@@ -288,6 +288,16 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--config", help="path to config.toml")
     ap.add_argument("--profile", help="model profile: fast-cheap (default), local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")
+    demo = ap.add_argument_group("HUD demo")
+    demo.add_argument("--demo-hud", action="store_true",
+                      help="play every HUD state live on screen (sends no clicks or keys)")
+    demo.add_argument("--record", metavar="FILE.mp4", help="with --demo-hud: render the demo to a video (needs ffmpeg)")
+    demo.add_argument("--shots", metavar="DIR", help="with --demo-hud: render each state to PNG")
+    demo.add_argument("--theme", choices=["auto", "dark", "light"], default="auto")
+    demo.add_argument("--reduce-motion", action="store_const", const=True, default=None,
+                      help="no springs, pulses or orbiting (default: follow the OS setting)")
+    demo.add_argument("--scale", type=float, default=1.0, help="pixel ratio for --record")
+    demo.add_argument("--once", action="store_true", help="live demo: quit after one loop")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", default=argparse.SUPPRESS, help="path to config.toml")
     common.add_argument("--profile", default=argparse.SUPPRESS, help="model profile")
@@ -337,7 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # `jester "do X"` is shorthand for `jester run "do X"`.
-    idx, takes_value = None, {"--config", "--profile"}
+    idx, takes_value = None, {"--config", "--profile", "--record", "--shots", "--theme", "--scale"}
     for i, a in enumerate(argv):
         if a.startswith("-") or (i and argv[i - 1] in takes_value):
             continue
@@ -349,6 +359,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, format="%(name)s: %(message)s")
     install_log_redaction()
+    if args.demo_hud:
+        try:
+            from .hud import demo
+        except ImportError as e:
+            print(f"The HUD needs PySide6: pip install 'jester' ({e})", file=sys.stderr)
+            return 1
+        return demo.main(args)
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
