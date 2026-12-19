@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://jester.local/spec/schema/hud-state.schema.json",
   "title": "Jester HUD state",
-  "description": "Every HUD (desktop QML, Android Compose) renders exactly these states. Pill text is cut to ~40 visible characters with an ellipsis by the HUD.",
+  "description": "Every HUD (desktop Qt, Android Compose) renders exactly these states. Pill text is cut to ~40 visible characters with an ellipsis by the HUD.",
   "type": "object",
   "required": [
     "state"
