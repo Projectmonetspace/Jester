@@ -170,14 +170,25 @@ def test_user_takeover_pauses_until_resume():
     assert "user took over" in fake.requests[0].messages[1].text
 
 
-def test_image_only_sent_when_screen_changes():
+def test_on_change_policy_sends_image_only_when_screen_changes():
     script = [{"action": "scroll", "direction": "down"}, {"action": "scroll", "direction": "down"},
               {"action": "click", "target": {"element": 1}}, {"action": "done", "summary": "", "success": True}]
-    a, fake, _ = agent(script)
+    a, fake, _ = agent(script, observation={"send_image": "on_change"})
     a.run("x")
     sent = [bool(r.messages[1].images) for r in fake.requests]
     # Scrolls do nothing in the sim, so the model already has the current frame; after the click it changes.
     assert sent == [True, False, False, True]
+
+
+def test_auto_policy_acts_from_tree_and_looks_only_when_needed():
+    script = [{"action": "look", "reason": "check the icons"},
+              {"action": "click", "target": {"element": 1}},
+              {"action": "scroll", "direction": "down"},   # no effect in the sim: forces a look next turn
+              {"action": "done", "summary": "", "success": True}]
+    a, fake, _ = agent(script)
+    a.run("x")
+    sent = [bool(r.messages[1].images) for r in fake.requests]
+    assert sent == [False, True, False, True]
 
 
 def test_steering_reaches_model():
@@ -217,4 +228,5 @@ def test_android_platform_uses_tap():
     a, fake, dev = agent(script, device=SimDevice("android"))
     a.run("check my mail")
     assert dev.performed[0][0]["action"] == "tap"
-    assert "- tap:" in fake.requests[0].messages[1].text and "- hotkey:" not in fake.requests[0].messages[1].text
+    system = fake.requests[0].messages[0].text
+    assert "- tap:" in system and "- hotkey:" not in system

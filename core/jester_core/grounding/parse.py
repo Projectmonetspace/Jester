@@ -219,6 +219,8 @@ def _target(v: Any, convention: str, image_size: tuple[int, int] | None) -> dict
             return {"element": int(s)}
         return _target(_box(v), convention, image_size)
     if isinstance(v, dict):
+        if isinstance(v.get("describe"), str) and v["describe"].strip():
+            return {"describe": v["describe"].strip()[:200]}
         for k in ("element", "element_id", "id", "index", "mark"):
             if k in v:
                 try:
@@ -270,6 +272,8 @@ def normalise(action: dict[str, Any], *, platform: str, convention: str = "none"
         else:
             if "x" in a and "y" in a:
                 a["target"] = {"x": a.pop("x"), "y": a.pop("y")}
+            elif isinstance(a.get("describe"), str):
+                a["target"] = {"describe": a.pop("describe")}
             else:
                 for k in ("coordinate", "point", "box", "start_box", "position"):
                     if k in a:

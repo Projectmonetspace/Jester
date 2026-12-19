@@ -25,7 +25,12 @@ class Step:
         bits = [name]
         if "target" in a:
             t = a["target"]
-            bits.append(f"[{t['element']}]" if "element" in t else f"({t['x']:.2f},{t['y']:.2f})")
+            if "element" in t:
+                bits.append(f"[{t['element']}]")
+            elif "describe" in t:
+                bits.append(f"<{t['describe'][:40]}>")
+            else:
+                bits.append(f"({t['x']:.2f},{t['y']:.2f})")
         for k in ("text", "keys", "direction", "name", "package", "question", "label"):
             if k in a:
                 v = "+".join(a[k]) if isinstance(a[k], list) else str(a[k])
@@ -47,6 +52,7 @@ class PromptContext:
     image_attached: bool = False
     max_elements: int = 150
     history_limit: int = 8
+    max_batch: int = 5
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -98,23 +104,23 @@ def _common(ctx: PromptContext) -> dict[str, str]:
 
 
 def system_prompt(ctx: PromptContext) -> str:
-    v = _common(ctx)
-    v["mode_rules"] = spec.load_text("prompts/mode_point.md").strip() if ctx.mode == "point" else ""
+    """The static part (rules, actions, reply format). Identical for every turn of a task, so providers can
+    cache it: it holds nothing from the screen or the task."""
+    v = {"platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
+         "mode_rules": spec.load_text("prompts/mode_point.md").strip() if ctx.mode == "point" else "",
+         "actions": actions_block(ctx.platform, ctx.mode),
+         "max_batch": str(max(1, ctx.max_batch))}
     return fill(spec.load_text("prompts/system.md"), v).strip()
 
 
 def actor_prompt(ctx: PromptContext) -> str:
+    """The per-turn part: task, plan, history, steering, and the screen."""
     v = _common(ctx)
     if ctx.image_attached:
         v["image_note"] = "A screenshot of the screen is attached."
     else:
-        v["image_note"] = "(No screenshot this step: the screen looks the same as before, or the model has no vision.)"
-    v["actions"] = actions_block(ctx.platform, ctx.mode)
+        v["image_note"] = "(No screenshot: decide from the element list, or use look if it is not enough.)"
     return fill(spec.load_text("prompts/actor.md"), v).strip()
-
-
-def planner_prompt(ctx: PromptContext) -> str:
-    return fill(spec.load_text("prompts/planner.md"), _common(ctx)).strip()
 
 
 def uitars_prompt(ctx: PromptContext) -> str:

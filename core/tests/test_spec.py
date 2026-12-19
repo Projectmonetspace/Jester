@@ -46,8 +46,9 @@ def test_catalog_validates_as_user_config():
 def test_prompts_have_no_unknown_placeholders():
     import re
     known = {"platform_name", "mode_rules", "task", "plan_block", "history_block", "steering_block", "screen_width",
-             "screen_height", "app", "elements", "image_note", "actions", "uitars_actions"}
-    for f in ["system.md", "actor.md", "planner.md", "uitars.md"]:
+             "screen_height", "app", "elements", "image_note", "actions", "uitars_actions", "max_batch",
+             "description", "format"}
+    for f in ["system.md", "actor.md", "uitars.md", "grounder.md"]:
         found = set(re.findall(r"\{\{(\w+)\}\}", spec.load_text(f"prompts/{f}")))
         assert found <= known, (f, found - known)
 

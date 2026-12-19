@@ -1,4 +1,12 @@
-"""The agent loop: observe → decide → gate → act → verify, until done, stopped or out of budget.
+"""The agent loop: observe → plan a batch → (ground) → gate → act → check, until done, stopped or out of budget.
+
+Speed rules:
+  * Act straight from the accessibility tree whenever it has the target; a screenshot goes to the planner only
+    when the element list is not enough (no tree, a failed step, the user took over, or the planner asks to look).
+  * The planner may return several actions per turn. Each one runs as soon as it is parsed from the stream.
+    Between them the screen is re-read locally (no model call); the rest of the batch is dropped if something
+    unexpected happened, and the planner looks again.
+  * A vision grounder is called only for {"describe": ...} targets the tree has no element for.
 
 Platform code supplies a Device (screen + input) and an Interaction (HUD, approvals, questions). The loop
 itself has no GUI and no OS code, so it runs the same on desktop, over ADB, and in tests (sim.SimDevice).
@@ -14,17 +22,20 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 from . import fastpath, prompts, spec
-from .config import Config
+from .config import Config, ModelInfo
 from .datatypes import ActionResult, Element, Observation
+from .grounding.batch import TERMINAL, BatchStreamParser, parse_batch
 from .grounding.coords import to_pixels
+from .grounding.grounder import grounder_prompt, parse_point
 from .grounding.parse import ParseError, normalise, parse_action
 from .log import StepLogger, new_task_id
 from .observe.frames import FrameGate, encode, hamming
-from .providers.base import Image, Message
+from .providers.base import Image, Message, ProviderError
 from .providers.router import AllProvidersFailed, Cancelled, Router
 from .safety import injection
 from .safety.gate import RiskGate
 from .safety.limits import Limits
+from .stats import TIMING_KEYS
 from .usage import UsageTracker
 
 log = logging.getLogger("jester.loop")
@@ -141,6 +152,7 @@ class TaskResult:
     usage: UsageTracker
     log_dir: str = ""
     history: list[prompts.Step] = field(default_factory=list)
+    timings: list[dict[str, float]] = field(default_factory=list)  # one per action step, see stats.py
 
 
 # --------------------------------------------------------------------------- helpers
@@ -165,7 +177,27 @@ def resolve(target: dict[str, Any], obs: Observation) -> Point:
             log.debug("element %s is disabled", el.id)
         cx, cy = el.center
         return int(round(cx)), int(round(cy))
+    if "describe" in target:
+        raise LookupError("a described target must be grounded first")
     return to_pixels(float(target["x"]), float(target["y"]), (obs.width, obs.height))
+
+
+def rematch(eid: int, old: Observation, new: Observation) -> int | None:
+    """Find element eid of an earlier observation on the new screen: same role and label, nearest position."""
+    el = old.element(eid)
+    if el is None:
+        return None
+    if old is new:
+        return eid
+    same = [e for e in new.elements if e.role == el.role and e.label() == el.label()]
+    if not same:
+        return None
+    cx, cy = el.center
+    return min(same, key=lambda e: (e.center[0] - cx) ** 2 + (e.center[1] - cy) ** 2).id
+
+
+def _actionable(obs: Observation) -> int:
+    return sum(1 for e in obs.elements if e.clickable or e.editable)
 
 
 def _status_text(action: dict[str, Any]) -> str:
@@ -173,6 +205,38 @@ def _status_text(action: dict[str, Any]) -> str:
     if reason:
         return reason[:60]
     return action["action"].replace("_", " ").capitalize()
+
+
+@dataclass
+class _State:
+    """Everything that carries over between turns of one task."""
+
+    logger: StepLogger
+    limits: Limits
+    mode: str
+    history: list[prompts.Step] = field(default_factory=list)
+    plan: str = ""
+    steering: list[str] = field(default_factory=list)
+    failures: int = 0
+    step: int = 0
+    turn: int = 0
+    prev_obs: Observation | None = None
+    pending_verify: tuple[int, dict[str, Any], float] | None = None  # (step, action, time acted)
+    force_image: bool = False
+    look: bool = False
+    last_sent_sig: tuple | None = None
+    last_image_size: tuple[int, int] | None = None
+
+
+@dataclass
+class _Finish:
+    status: str
+    summary: str
+    success: bool
+
+
+_END = "end"        # stop the batch, plan again
+_NEXT = "next"      # carry on with the batch
 
 
 # --------------------------------------------------------------------------- the agent
@@ -193,16 +257,21 @@ class Agent:
         obs_cfg = cfg.observation
         self.frames = FrameGate(int(obs_cfg.get("change_threshold", 6)))
         self.platform = device.platform
+        self.max_batch = max(1, int(cfg.planner.get("max_batch", 5)))
         self._hud_steps: list[dict[str, str]] = []
         self._task = ""
         self._model = ""
+        self._warning = ""
+        self._timing: dict[int, dict[str, float]] = {}
 
     # ---------------------------------------------------------------- HUD
 
     def _hud(self, state: str, text: str = "", **extra: Any) -> None:
         doc: dict[str, Any] = {"state": state, "text": text[:200], "task": self._task,
-                               "steps": self._hud_steps[-5:], "model": self._model,
+                               "steps": self._hud_steps[-5:], "model": self._model[:80],
                                "tokens": self.usage.tokens, "cost_usd": round(self.usage.cost_usd, 6)}
+        if self._warning:
+            doc["warning"] = self._warning[:80]
         doc.update(extra)
         if "buttons" not in doc:
             doc["buttons"] = ["stop"] if state not in ("done", "error", "hidden") else []
@@ -218,258 +287,522 @@ class Agent:
             self._hud_steps.append({"text": text[:60], "status": "running"})
         self._hud_steps = self._hud_steps[-5:]
 
+    def _check_cost(self) -> None:
+        warn = float(self.cfg.limits.get("cost_warn_usd") or 0)
+        if warn and not self._warning and self.usage.cost_usd >= warn:
+            cap = float(self.cfg.limits.get("max_cost_usd") or 0)
+            self._warning = f"Cost ${self.usage.cost_usd:.3f}" + (f" of ${cap:.2f} limit" if cap else "")
+
+    def _time(self, step: int, key: str, ms: float) -> None:
+        t = self._timing.setdefault(step, {k: 0.0 for k in TIMING_KEYS})
+        t[key] = round(t.get(key, 0.0) + ms, 1)
+
     # ---------------------------------------------------------------- run
 
     def run(self, task: str, *, mode: str | None = None, task_id: str | None = None) -> TaskResult:
         mode = mode or self.cfg.mode
         task_id = task_id or new_task_id()
         self._task = task
+        self._warning = ""
+        self._timing = {}
         lcfg = self.cfg.log
         logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", True)),
                             bool(lcfg.get("enabled", True)))
-        limits = Limits.from_config(self.cfg.limits, self.clock)
-        history: list[prompts.Step] = []
-        plan = ""
-        steering: list[str] = []
-        failures = 0
-        step = 0
-        prev_obs: Observation | None = None
-        pending_verify: tuple[int, dict[str, Any]] | None = None
-        last_image_size: tuple[int, int] | None = None
-        last_sent_sig: tuple | None = None
-        force_image = True
+        st = _State(logger, Limits.from_config(self.cfg.limits, self.clock), mode)
         self.frames.reset()
 
-        logger.write(0, "task_start", message=task, action={"mode": mode, "platform": self.platform})
+        logger.write(0, "task_start", message=task,
+                     action={"mode": mode, "platform": self.platform, "profile": self.cfg.profile})
         self._hud("thinking", "Starting…")
 
-        def finish(status: str, summary: str, success: bool) -> TaskResult:
-            self._hud_step("", "done" if success else "failed")
-            logger.write(step, "task_end", message=summary,
-                         result={"ok": success}, action={"status": status, "usage": self.usage.summary()})
+        def finish(f: _Finish) -> TaskResult:
+            self._hud_step("", "done" if f.success else "failed")
+            for s, t in sorted(self._timing.items()):
+                logger.write(s, "verify", timing=t, message="timing")
+            logger.write(st.step, "task_end", message=f.summary,
+                         result={"ok": f.success}, action={"status": f.status, "usage": self.usage.summary()})
             logger.close()
-            if status == "done" and success:
-                self._hud("done", summary or "Done", auto_hide_ms=3000)
-            elif status == "stopped":
+            if f.status == "done" and f.success:
+                self._hud("done", f.summary or "Done", auto_hide_ms=3000)
+            elif f.status == "stopped":
                 self._hud("hidden", "Stopped")
             else:
-                self._hud("error", summary, buttons=["retry"])
-            return TaskResult(task_id, status, summary, success, step, self.usage,
-                              str(logger.dir) if logger.enabled else "", history)
+                self._hud("error", f.summary, buttons=["retry"])
+            timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
+            return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
+                              str(logger.dir) if logger.enabled else "", st.history, timings)
 
         queued = fastpath.match(task, self.platform) if mode == "act" else None
 
         try:
             while True:
-                # ---- stop / pause / limits
-                if self.control.stopped:
-                    return finish("stopped", "Stopped by you", False)
-                if self.control.paused:
-                    self._hud("paused", self.control.pause_reason, buttons=["resume", "stop"])
-                    logger.write(step, "user", message=f"paused: {self.control.pause_reason}")
-                    while self.control.paused and not self.control.stopped:
-                        self.control.sleep(0.1)
-                    if self.control.stopped:
-                        continue
-                    force_image = True
-                    history.append(prompts.Step({"action": "wait", "reason": "user took over"},
-                                                "the user used the device; re-check the screen"))
-                why = limits.exceeded(step, self.usage, failures)
-                if why:
-                    return finish("limit", f"Stopped: {why}", False)
-                step += 1
-                steering += self.control.take_steering()
-
-                # ---- observe
-                obs = self.device.observe()
-                send_image = False
-                if obs.image is not None:
-                    changed, h = self.frames.check(obs.image)
-                    # Small changes (a dialog's text, a new list) can slip under the image hash; the tree catches them.
-                    if not changed and last_sent_sig is not None:
-                        changed = last_sent_sig != (obs.app, _sig(obs))
-                    obs.frame_hash, obs.changed = h, changed
-                if pending_verify and prev_obs is not None:
-                    vstep, vaction = pending_verify
-                    moved = _changed(prev_obs, obs, self.frames.threshold)
-                    if moved:
-                        failures = 0  # a step that visibly worked ends the failure streak
-                    else:
-                        history[-1].outcome = "no visible change"
-                        failures += 1  # same frame as before: no need to resend the image
-                    logger.write(vstep, "verify", result={"ok": moved, "changed": moved})
-                    pending_verify = None
-                for el, marker in injection.scan(obs):
-                    logger.write(step, "observe", message=f"possible injection in [{el.id}]: {marker!r}")
-                shot = logger.screenshot(step, obs.image)
-                logger.write(step, "observe", screenshot=shot,
-                             message=f"{len(obs.elements)} elements, app={obs.app or '?'}")
-                prev_obs = obs
-
-                # ---- decide
+                gate = self._between_steps(st)
+                if isinstance(gate, _Finish):
+                    return finish(gate)
+                st.turn += 1
+                st.steering += self.control.take_steering()
+                obs, capture_ms = self._observe(st)
                 if queued:
-                    raw_action = queued.pop(0)
-                    try:
-                        action = normalise(raw_action, platform=self.platform)
-                    except ParseError as e:
-                        queued = None
-                        history.append(prompts.Step(raw_action, f"invalid: {e}"))
-                        continue
+                    batch, queued = queued, None
                     self._model = "local fast path"
-                    logger.write(step, "model", message="fast path", action=action)
+                    logger.write(st.step + 1, "model", message="fast path", action={"actions": batch})
+                    out = self._run_batch(st, obs, capture_ms, ((a, False) for a in batch), None, trusted=True)
                 else:
-                    info = self.router.first_available("actor")
-                    if info is None:
-                        return finish("error", "No model available. Run `jester doctor`.", False)
-                    if step == 1 and self.cfg.chain("planner") and not plan:
-                        plan = self._plan(task, obs, history, steering)
-                    mode_image = self.cfg.observation.get("send_image", "auto")
-                    want = mode_image == "always" or (mode_image == "auto" and (
-                        force_image or obs.changed or not obs.elements or not obs.a11y_available))
-                    send_image = bool(info.vision and obs.image is not None and want and mode_image != "never")
-                    ctx = prompts.PromptContext(task, self.platform, obs, history, plan, steering, mode,
-                                                send_image, int(self.cfg.observation.get("max_elements", 150)))
-                    images: list[Image] = []
-                    if send_image:
-                        edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
-                        frame = encode(obs.image, edge, self.cfg.observation.get("format", "jpeg"),
-                                       int(self.cfg.observation.get("quality", 70)))
-                        images = [Image(frame.b64, frame.mime, frame.width, frame.height)]
-                        last_image_size = (frame.width, frame.height)
-                        self.frames.mark_sent(obs.frame_hash)
-                        last_sent_sig = (obs.app, _sig(obs))
-                        force_image = False
-                    messages = self._messages(info.prompt_style, ctx, images)
-                    self._model = info.ref
-                    self._hud("thinking", "Thinking…")
-                    try:
-                        routed = self.router.complete("actor", messages, max_tokens=700,
-                                                      json_mode=info.prompt_style == "json",
-                                                      cancel=self.control.stop_event)
-                    except Cancelled:
-                        continue
-                    except AllProvidersFailed as e:
-                        logger.write(step, "error", message=str(e))
-                        return finish("error", "All models failed: " + str(e)[:150], False)
-                    resp, info = routed.response, routed.info
-                    self._model = info.ref
-                    logger.write(step, "model", model={
-                        "provider": resp.provider, "model": resp.model, "tokens_in": resp.usage.tokens_in,
-                        "tokens_out": resp.usage.tokens_out, "cost_usd": routed.cost_usd,
-                        "latency_ms": round(resp.latency_ms, 1)}, message=resp.text[:2000])
-                    size = last_image_size or (obs.width, obs.height)
-                    try:
-                        action = parse_action(resp.text, platform=self.platform, prompt_style=info.prompt_style,
-                                              convention=info.coords, image_size=size)
-                    except ParseError as e:
-                        failures += 1
-                        history.append(prompts.Step({"action": "invalid"}, f"your reply was invalid: {e}"[:300]))
-                        logger.write(step, "error", message=f"parse: {e}")
-                        continue
-                    if steering:
-                        # Steering notes stay in the prompt until the model has acted on them once.
-                        steering = []
-
-                name = action["action"]
-                kind = spec.actions()[name]["kind"]
-                logger.write(step, "action", action=action)
-
-                # ---- point mode never acts
-                if mode == "point" and kind == "act":
-                    failures += 1
-                    history.append(prompts.Step(action, "not allowed in point mode: use point"))
-                    continue
-
-                # ---- control actions
-                if name == "done":
-                    return finish("done" if action.get("success", True) else "failed",
-                                  action.get("summary", ""), bool(action.get("success", True)))
-                if name == "ask_user":
-                    res = self._ask_user(action, logger, step)
-                    if res is None:
-                        return finish("stopped", "Stopped: waiting for you", False)
-                    history.append(prompts.Step(action, res))
-                    force_image = True
-                    continue
-                if name == "wait":
-                    self._hud_step(_status_text(action), "running")
-                    self._hud("acting", _status_text(action))
-                    self.control.sleep(action.get("ms", 1000) / 1000)
-                    history.append(prompts.Step(action, "waited"))
-                    continue
-
-                # ---- gate
-                decision = self.gate.evaluate(action, obs)
-                approved: bool | None = None
-                if decision.decision == "handoff":
-                    self._hud("paused", decision.prompt, buttons=["resume", "stop"])
-                    ok = self.ui.handoff(decision.prompt, self.control)
-                    logger.write(step, "gate", gate={"decision": "handoff", "category": decision.category,
-                                                     "reason": decision.reason, "approved": ok})
-                    if not ok:
-                        return finish("stopped", "Stopped: this step needs you", False)
-                    history.append(prompts.Step(action, "the user did this step themselves"))
-                    force_image = True
-                    continue
-                if decision.decision == "approve":
-                    timeout = float(self.cfg.safety.get("approval_timeout_s", 5))
-                    self._hud("approval", decision.prompt, buttons=["approve", "cancel"],
-                              approval={"prompt": decision.prompt, "category": decision.category,
-                                        "timeout_ms": max(1000, int(timeout * 1000))})
-                    approved = bool(self.ui.approve(decision.prompt, decision.category, timeout, self.control))
-                    logger.write(step, "gate", gate={"decision": "approve", "category": decision.category,
-                                                     "reason": decision.reason, "approved": approved})
-                    if not approved:
-                        return finish("cancelled", f"Cancelled: you did not approve “{decision.prompt}”", False)
-
-                # ---- act / point
-                try:
-                    points = {k: resolve(action[k], obs) for k in ("target", "from", "to") if k in action}
-                except LookupError as e:
-                    failures += 1
-                    history.append(prompts.Step(action, f"failed: {e}"))
-                    continue
-                text = _status_text(action)
-                if name == "point":
-                    p = points["target"]
-                    self._hud("pointing", action.get("label", text),
-                              point={"x": p[0], "y": p[1], "label": action.get("label", ""),
-                                     "shape": action.get("shape", "circle")})
-                    if not self.ui.point(p, action.get("label", ""), action.get("shape", "circle"), self.control):
-                        return finish("stopped", "Stopped", False)
-                    history.append(prompts.Step(action, "shown to the user"))
-                    force_image = True
-                    continue
-
-                self._hud_step(text, "running")
-                cursor = {"x": points["target"][0], "y": points["target"][1], "click": True} if "target" in points else None
-                self._hud("acting", text, **({"cursor": cursor} if cursor else {}))
-                if self.control.stopped or self.control.paused:
-                    continue  # never act after a stop/takeover that arrived while we were deciding
-                t0 = time.monotonic()
-                try:
-                    result = self.device.perform(action, points)
-                except Exception as e:  # device errors become failed steps, not crashes
-                    log.exception("perform failed")
-                    result = ActionResult(False, str(e)[:200])
-                logger.write(step, "action", action=action, result={"ok": result.ok, "error": result.error},
-                             duration_ms=round((time.monotonic() - t0) * 1000, 1))
-                if not result.ok:
-                    failures += 1
-                    self._hud_step(text, "failed")
-                    history.append(prompts.Step(action, f"failed: {result.error}"))
-                    force_image = True
-                    continue
-                history.append(prompts.Step(action, "ok"))
-                if spec.actions()[name].get("expects_change"):
-                    pending_verify = (step, action)
-                else:
-                    failures = 0
-                self.control.sleep(self.settle_s)
+                    out = self._planner_turn(st, obs, capture_ms)
+                if isinstance(out, _Finish):
+                    return finish(out)
         except Exception as e:
             log.exception("task crashed")
-            logger.write(step, "error", message=f"{type(e).__name__}: {e}")
-            return finish("error", f"Internal error: {e}", False)
+            logger.write(st.step, "error", message=f"{type(e).__name__}: {e}")
+            return finish(_Finish("error", f"Internal error: {e}", False))
+
+    # ---------------------------------------------------------------- per-turn pieces
+
+    def _between_steps(self, st: _State) -> _Finish | None:
+        """Stop, pause and limit checks. Returns a finish, or None to carry on."""
+        if self.control.stopped:
+            return _Finish("stopped", "Stopped by you", False)
+        if self.control.paused:
+            self._hud("paused", self.control.pause_reason, buttons=["resume", "stop"])
+            st.logger.write(st.step, "user", message=f"paused: {self.control.pause_reason}")
+            while self.control.paused and not self.control.stopped:
+                self.control.sleep(0.1)
+            if self.control.stopped:
+                return _Finish("stopped", "Stopped by you", False)
+            st.force_image = True
+            st.history.append(prompts.Step({"action": "wait", "reason": "user took over"},
+                                           "the user used the device; re-check the screen"))
+        why = st.limits.exceeded(st.step, self.usage, st.failures)
+        if why:
+            return _Finish("limit", f"Stopped: {why}", False)
+        return None
+
+    def _observe(self, st: _State) -> tuple[Observation, float]:
+        """Read the screen, settle the previous action's check, log the frame."""
+        t0 = time.monotonic()
+        obs = self.device.observe()
+        capture_ms = (time.monotonic() - t0) * 1000
+        if obs.image is not None:
+            changed, h = self.frames.check(obs.image)
+            # Small changes (a dialog's text, a new list) can slip under the image hash; the tree catches them.
+            if not changed and st.last_sent_sig is not None:
+                changed = st.last_sent_sig != (obs.app, _sig(obs))
+            obs.frame_hash, obs.changed = h, changed
+        if st.pending_verify and st.prev_obs is not None:
+            vstep, _vaction, acted_at = st.pending_verify
+            t1 = time.monotonic()
+            moved = _changed(st.prev_obs, obs, self.frames.threshold)
+            if moved:
+                st.failures = 0  # a step that visibly worked ends the failure streak
+            else:
+                st.history[-1].outcome = "no visible change"
+                st.failures += 1
+                # Let the planner see the screen, unless it already has exactly this frame.
+                st.force_image = st.force_image or obs.changed or st.last_sent_sig is None
+            # verify = settle time after acting + comparison (capture is counted separately)
+            self._time(vstep, "verify_ms", (t0 - acted_at) * 1000 + (time.monotonic() - t1) * 1000)
+            st.logger.write(vstep, "verify", result={"ok": moved, "changed": moved})
+            st.pending_verify = None
+        for el, marker in injection.scan(obs):
+            st.logger.write(st.step, "observe", message=f"possible injection in [{el.id}]: {marker!r}")
+        shot = st.logger.screenshot(st.step + 1, obs.image)
+        st.logger.write(st.step + 1, "observe", screenshot=shot,
+                        message=f"{len(obs.elements)} elements, app={obs.app or '?'}")
+        st.prev_obs = obs
+        return obs, capture_ms
+
+    def _want_image(self, st: _State, obs: Observation, info: ModelInfo) -> bool:
+        if not info.vision or obs.image is None:
+            return False
+        mode = self.cfg.observation.get("send_image", "auto")
+        if mode == "never":
+            return False
+        if mode == "always":
+            return True
+        if mode == "on_change":
+            return st.force_image or obs.changed or not obs.elements
+        sparse = not obs.a11y_available or _actionable(obs) < 2
+        return st.force_image or st.look or sparse
+
+    def _planner_turn(self, st: _State, obs: Observation, capture_ms: float) -> _Finish | None:
+        info = self.router.first_available("planner")
+        if info is None:
+            return _Finish("error", "No model available. Run `jester doctor`.", False)
+        send_image = self._want_image(st, obs, info)
+        ctx = prompts.PromptContext(self._task, self.platform, obs, st.history,
+                                    st.plan, st.steering, st.mode, send_image,
+                                    int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch)
+        images: list[Image] = []
+        if send_image:
+            edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
+            frame = encode(obs.image, edge, self.cfg.observation.get("format", "jpeg"),
+                           int(self.cfg.observation.get("quality", 70)))
+            images = [Image(frame.b64, frame.mime, frame.width, frame.height)]
+            st.last_image_size = (frame.width, frame.height)
+            self.frames.mark_sent(obs.frame_hash)
+            st.last_sent_sig = (obs.app, _sig(obs))
+        st.force_image = st.look = False
+        messages = self._messages(info.prompt_style, ctx, images)
+        self._model = info.ref
+        self._hud("thinking", "Thinking…")
+        t_req = time.monotonic()
+        stream = bool(self.cfg.planner.get("stream", True)) and info.prompt_style == "json"
+        try:
+            if stream:
+                rs = self.router.stream("planner", messages, max_tokens=900, json_mode=True,
+                                        cancel=self.control.stop_event)
+                info = rs.info
+            else:
+                routed = self.router.complete("planner", messages, max_tokens=900,
+                                              json_mode=info.prompt_style == "json", cancel=self.control.stop_event)
+                info = routed.info
+        except Cancelled:
+            return None
+        except AllProvidersFailed as e:
+            st.logger.write(st.step, "error", message=str(e))
+            return _Finish("error", "All models failed: " + str(e)[:150], False)
+        self._model = info.ref
+        size = st.last_image_size or (obs.width, obs.height)
+        if st.steering:
+            st.steering = []  # steering notes stay in the prompt until the model has seen them once
+
+        if not stream:
+            resp = routed.response
+            self._log_model(st, "planner", resp, routed.cost_usd, None)
+            items = self._parse_complete(st, resp.text, info, size)
+            if items is None:
+                return None
+            return self._run_batch(st, obs, capture_ms, iter(items), {"t_req": t_req, "ttft": resp.latency_ms})
+
+        parser = BatchStreamParser()
+        timing = {"t_req": t_req, "ttft": rs.ttft_ms}
+        logged = False
+
+        def actions() -> Any:
+            nonlocal logged
+            try:
+                for delta in rs:
+                    for raw in parser.feed(delta):
+                        yield raw, False
+            except Cancelled:
+                return
+            except ProviderError as e:
+                st.logger.write(st.step, "error", message=f"stream: {e}")
+                if parser.emitted == 0:
+                    st.failures += 1
+                    st.history.append(prompts.Step({"action": "invalid"}, "the model connection failed"))
+                    return
+            if rs.response is not None:
+                self._log_model(st, "planner", rs.response, rs.cost_usd, rs.ttft_ms)
+                logged = True
+            try:
+                rest = parser.finish()
+            except ParseError as e:
+                if parser.emitted == 0:
+                    st.failures += 1
+                    st.history.append(prompts.Step({"action": "invalid"}, f"your reply was invalid: {e}"[:300]))
+                    st.logger.write(st.step, "error", message=f"parse: {e}")
+                return
+            if rest.plan:
+                st.plan = rest.plan[:600]
+            for raw in rest.actions:
+                yield raw, False
+
+        try:
+            return self._run_batch(st, obs, capture_ms, actions(), timing)
+        finally:
+            rs.close(abort=self.control.stopped)
+            if not logged and rs.response is not None:  # batch ended before the reply did
+                self._log_model(st, "planner", rs.response, rs.cost_usd, rs.ttft_ms)
+
+    def _parse_complete(self, st: _State, text: str, info: ModelInfo, size: tuple[int, int]
+                        ) -> list[tuple[dict[str, Any], bool]] | None:
+        try:
+            if info.prompt_style == "json":
+                b = parse_batch(text)
+                if b.plan:
+                    st.plan = b.plan[:600]
+                return [(a, False) for a in b.actions]
+            act = parse_action(text, platform=self.platform, prompt_style=info.prompt_style,
+                               convention=info.coords, image_size=size)
+            return [(act, True)]
+        except ParseError as e:
+            st.failures += 1
+            st.history.append(prompts.Step({"action": "invalid"}, f"your reply was invalid: {e}"[:300]))
+            st.logger.write(st.step, "error", message=f"parse: {e}")
+            return None
+
+    def _log_model(self, st: _State, role: str, resp: Any, cost: float | None, ttft: float | None) -> None:
+        if resp.served_by:
+            self._model = f"{resp.provider}:{resp.model} via {resp.served_by}"
+        st.logger.write(st.step + 1, "model", model={
+            "provider": resp.provider, "model": resp.model, "role": role, "served_by": resp.served_by,
+            "tokens_in": resp.usage.tokens_in, "tokens_out": resp.usage.tokens_out, "cost_usd": cost,
+            "latency_ms": round(resp.latency_ms, 1), "ttft_ms": round(ttft, 1) if ttft is not None else None},
+            message=resp.text[:2000])
+        self._check_cost()
+
+    # ---------------------------------------------------------------- batches
+
+    def _run_batch(self, st: _State, obs: Observation, capture_ms: float,
+                   items: Any, timing: dict[str, Any] | None, trusted: bool = False) -> _Finish | None:
+        """Run actions in order until the batch ends, something unexpected happens, or the task finishes.
+
+        trusted: the local fast path's own sequence (e.g. scroll then done); a step with no visible effect
+        does not abort it."""
+        batch_obs = cur = obs
+        t_prev_end = timing["t_req"] if timing else time.monotonic()
+        first = True
+        count = 0
+        for raw, normalised in items:
+            t_ready = time.monotonic()
+            if timing is not None and count >= self.max_batch:
+                st.logger.write(st.step, "error", message=f"batch longer than {self.max_batch}; rest dropped")
+                break
+            if not first:
+                stop = self._between_steps(st)
+                if isinstance(stop, _Finish):
+                    return stop
+                if self.control.paused:
+                    break
+                # Re-read the screen locally (no model call) and make sure the plan still fits it.
+                prev_failures = st.failures
+                cur, capture_ms = self._observe(st)
+                if st.failures > prev_failures and not trusted:
+                    break  # the previous action had no visible effect: re-plan
+                control = str(raw.get("action", "")).lower() in TERMINAL | {"wait"}
+                if (cur.app != batch_obs.app and not trusted and not control
+                        and not any(k in raw for k in ("target", "from", "to", "element"))):
+                    # e.g. typing after a click that opened another app: where would the text go? Look again.
+                    st.history.append(prompts.Step({"action": "look"}, "the app changed; looking again"))
+                    break
+                remapped = self._remap(raw, normalised, batch_obs, cur)
+                if remapped is None:
+                    st.history.append(prompts.Step({"action": "wait"},
+                                                   "the screen changed; the rest of the plan was skipped"))
+                    break
+                raw = remapped
+            st.step += 1
+            count += 1
+            if timing is not None:
+                self._time(st.step, "model_ms", max(0.0, (t_ready - t_prev_end) * 1000))
+                if first and timing.get("ttft") is not None:
+                    self._time(st.step, "ttft_ms", float(timing["ttft"]))
+            self._time(st.step, "capture_ms", capture_ms)
+            first = False
+            out = self._execute(st, raw, normalised, cur)
+            t_prev_end = time.monotonic()
+            if isinstance(out, _Finish) or out == _END:
+                return out if isinstance(out, _Finish) else None
+        return None
+
+    def _remap(self, raw: dict[str, Any], normalised: bool, old: Observation, new: Observation
+               ) -> dict[str, Any] | None:
+        """Point element targets planned on `old` at the same elements on `new`. None if one is gone."""
+        out = dict(raw)
+        for k in ("target", "from", "to", "element", "element_id"):
+            v = out.get(k)
+            eid = None
+            if isinstance(v, dict) and "element" in v:
+                eid = v["element"]
+            elif k in ("element", "element_id") and v is not None:
+                eid = v
+            elif k == "target" and isinstance(v, (int, str)) and str(v).strip("[#]").isdigit():
+                eid = v
+            if eid is None:
+                continue
+            try:
+                new_id = rematch(int(str(eid).strip("[#]")), old, new)
+            except ValueError:
+                continue
+            if new_id is None:
+                return None
+            out[k] = {"element": new_id} if isinstance(v, dict) or k == "target" else new_id
+        return out
+
+    # ---------------------------------------------------------------- one action
+
+    def _execute(self, st: _State, raw: dict[str, Any], normalised: bool, obs: Observation) -> Any:
+        logger, step = st.logger, st.step
+        if normalised:
+            action = raw
+        else:
+            try:
+                action = normalise(raw, platform=self.platform)
+            except ParseError as e:
+                st.failures += 1
+                st.history.append(prompts.Step({"action": str(raw.get("action", "invalid"))[:20]},
+                                               f"invalid: {e}"[:300]))
+                logger.write(step, "error", message=f"parse: {e}")
+                return _END
+        name = action["action"]
+        kind = spec.actions()[name]["kind"]
+        logger.write(step, "action", action=action)
+
+        # ---- point mode never acts
+        if st.mode == "point" and kind == "act":
+            st.failures += 1
+            st.history.append(prompts.Step(action, "not allowed in point mode: use point"))
+            return _END
+
+        # ---- control actions
+        if name == "done":
+            return _Finish("done" if action.get("success", True) else "failed",
+                           action.get("summary", ""), bool(action.get("success", True)))
+        if name == "look":
+            st.look = True
+            st.history.append(prompts.Step(action, "screenshot attached next turn"))
+            return _END
+        if name == "ask_user":
+            res = self._ask_user(action, logger, step)
+            if res is None:
+                return _Finish("stopped", "Stopped: waiting for you", False)
+            st.history.append(prompts.Step(action, res))
+            st.force_image = True
+            return _END
+        if name == "wait":
+            self._hud_step(_status_text(action), "running")
+            self._hud("acting", _status_text(action))
+            self.control.sleep(action.get("ms", 1000) / 1000)
+            st.history.append(prompts.Step(action, "waited"))
+            return _NEXT
+
+        # ---- ground described targets (vision model), before the gate sees the action
+        for k in ("target", "from", "to"):
+            if k in action and "describe" in action[k]:
+                t0 = time.monotonic()
+                try:
+                    action[k] = self._ground(st, action[k]["describe"], obs)
+                except LookupError as e:
+                    self._time(step, "ground_ms", (time.monotonic() - t0) * 1000)
+                    st.failures += 1
+                    st.force_image = True
+                    st.history.append(prompts.Step(action, f"failed: {e}"))
+                    return _END
+                self._time(step, "ground_ms", (time.monotonic() - t0) * 1000)
+        if any(k in action for k in ("target", "from", "to")):
+            logger.write(step, "action", action=action, message="grounded")
+
+        # ---- gate
+        decision = self.gate.evaluate(action, obs)
+        risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
+        if decision.decision == "block":
+            st.failures += 1
+            st.history.append(prompts.Step(action, f"blocked: {decision.reason}"))
+            logger.write(step, "gate", gate={"decision": "block", "category": decision.category,
+                                             "reason": decision.reason})
+            return _END
+        if decision.decision == "handoff":
+            self._hud("paused", decision.prompt, buttons=["resume", "stop"])
+            ok = self.ui.handoff(decision.prompt, self.control)
+            logger.write(step, "gate", gate={"decision": "handoff", "category": decision.category,
+                                             "reason": decision.reason, "approved": ok})
+            if not ok:
+                return _Finish("stopped", "Stopped: this step needs you", False)
+            st.history.append(prompts.Step(action, "the user did this step themselves"))
+            st.force_image = True
+            return _END
+        if decision.decision == "approve":
+            timeout = float(self.cfg.safety.get("approval_timeout_s", 5))
+            self._hud("approval", decision.prompt, buttons=["approve", "cancel"],
+                      approval={"prompt": decision.prompt, "category": decision.category,
+                                "timeout_ms": max(1000, int(timeout * 1000))})
+            approved = bool(self.ui.approve(decision.prompt, decision.category, timeout, self.control))
+            logger.write(step, "gate", gate={"decision": "approve", "category": decision.category,
+                                             "reason": decision.reason, "approved": approved})
+            if not approved:
+                return _Finish("cancelled", f"Cancelled: you did not approve “{decision.prompt}”", False)
+
+        # ---- act / point
+        try:
+            points = {k: resolve(action[k], obs) for k in ("target", "from", "to") if k in action}
+        except LookupError as e:
+            st.failures += 1
+            st.history.append(prompts.Step(action, f"failed: {e}"))
+            return _END
+        text = _status_text(action)
+        if name == "point":
+            p = points["target"]
+            self._hud("pointing", action.get("label", text),
+                      point={"x": p[0], "y": p[1], "label": action.get("label", ""),
+                             "shape": action.get("shape", "circle")})
+            if not self.ui.point(p, action.get("label", ""), action.get("shape", "circle"), self.control):
+                return _Finish("stopped", "Stopped", False)
+            st.history.append(prompts.Step(action, "shown to the user"))
+            st.force_image = True
+            return _END
+
+        self._hud_step(text, "running")
+        cursor = {"x": points["target"][0], "y": points["target"][1], "click": True} if "target" in points else None
+        self._hud("acting", text, **({"cursor": cursor} if cursor else {}))
+        if self.control.stopped or self.control.paused:
+            return _END  # never act after a stop/takeover that arrived while we were deciding
+        t0 = time.monotonic()
+        try:
+            result = self.device.perform(action, points)
+        except Exception as e:  # device errors become failed steps, not crashes
+            log.exception("perform failed")
+            result = ActionResult(False, str(e)[:200])
+        action_ms = (time.monotonic() - t0) * 1000
+        self._time(step, "action_ms", action_ms)
+        logger.write(step, "action", action=action, result={"ok": result.ok, "error": result.error},
+                     duration_ms=round(action_ms, 1))
+        if not result.ok:
+            st.failures += 1
+            self._hud_step(text, "failed")
+            st.history.append(prompts.Step(action, f"failed: {result.error}"))
+            st.force_image = True
+            return _END
+        st.history.append(prompts.Step(action, "ok"))
+        acted_at = time.monotonic()
+        if spec.actions()[name].get("expects_change"):
+            st.pending_verify = (step, action, acted_at)
+        else:
+            st.failures = 0
+        self.control.sleep(self.settle_s)
+        return _END if risky else _NEXT
+
+    def _ground(self, st: _State, description: str, obs: Observation) -> dict[str, float]:
+        """Ask the grounder chain where a described element is. Returns {"x", "y"} fractions."""
+        if obs.image is None:
+            raise LookupError("no screenshot to find it on")
+        chain = self.cfg.chain("grounder")
+        if not chain:  # fall back to planner models that can point
+            chain = [(p, m) for p, m in self.cfg.chain("planner")
+                     if (i := self.cfg.model_info(p, m)).vision and i.coords != "none"]
+        if not chain:
+            raise LookupError("no grounder model is configured (roles.grounder)")
+        self._hud("thinking", "Looking for it…")
+        errors = []
+        for pid, model in chain:
+            info = self.cfg.model_info(pid, model)
+            if not info.vision:
+                continue
+            edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
+            frame = encode(obs.image, edge, self.cfg.observation.get("format", "jpeg"),
+                           int(self.cfg.observation.get("quality", 70)))
+            size = (frame.width, frame.height)
+            prompt = grounder_prompt(description, info, self.platform, size)
+            msgs = [Message("user", prompt, [Image(frame.b64, frame.mime, frame.width, frame.height)])]
+            try:
+                routed = self.router.complete("grounder", msgs, max_tokens=200,
+                                              json_mode=info.prompt_style == "json",
+                                              cancel=self.control.stop_event, chain=[(pid, model)])
+            except AllProvidersFailed as e:
+                errors.append(str(e)[:120])
+                continue
+            except Cancelled:
+                raise LookupError("stopped") from None
+            self._log_model(st, "grounder", routed.response, routed.cost_usd, None)
+            try:
+                pt = parse_point(routed.response.text, routed.info.coords, size)
+            except (ParseError, ValueError) as e:
+                errors.append(f"{info.ref}: {e}")
+                continue
+            if pt is None:
+                raise LookupError(f"could not find “{description[:60]}” on screen")
+            return {"x": round(pt[0], 4), "y": round(pt[1], 4)}
+        raise LookupError("grounding failed: " + "; ".join(errors)[:200] if errors else "no vision grounder available")
 
     # ---------------------------------------------------------------- pieces
 
@@ -479,17 +812,8 @@ class Agent:
                     Message("user", "Current screenshot:" if images else "(screen unchanged)", images)]
         if style == "autoglm":
             return [Message("user", prompts.autoglm_prompt(ctx), images)]
-        return [Message("system", prompts.system_prompt(ctx)), Message("user", prompts.actor_prompt(ctx), images)]
-
-    def _plan(self, task: str, obs: Observation, history: list[prompts.Step], steering: list[str]) -> str:
-        ctx = prompts.PromptContext(task, self.platform, obs, history, "", steering)
-        try:
-            routed = self.router.complete("planner", [Message("user", prompts.planner_prompt(ctx))],
-                                          max_tokens=400, cancel=self.control.stop_event)
-        except (AllProvidersFailed, Cancelled) as e:
-            log.info("planner unavailable: %s", e)
-            return ""
-        return routed.response.text.strip()[:1500]
+        return [Message("system", prompts.system_prompt(ctx), cache=True),
+                Message("user", prompts.actor_prompt(ctx), images)]
 
     def _ask_user(self, action: dict[str, Any], logger: StepLogger, step: int) -> str | None:
         kind = action.get("kind", "question")
