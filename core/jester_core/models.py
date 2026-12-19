@@ -1,0 +1,68 @@
+"""`jester models --refresh`: fetch live model lists and cache their metadata (vision, prices, free).
+
+Free model line-ups change weekly, so the catalogue in /spec only lists providers and a few stable picks;
+this cache fills in the rest. User config always wins over the cache.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Callable
+
+from .config import Config, cache_path
+from .providers.base import ProviderError
+from .providers.router import Router
+from .secrets import get_secret, redact
+
+
+def refresh(cfg: Config, providers: list[str] | None = None,
+            progress: Callable[[str, str], None] | None = None, router: Router | None = None) -> dict[str, dict]:
+    router = router or Router(cfg)
+    cache: dict[str, dict] = dict(cfg.model_cache)
+    for pid, p in cfg.providers.items():
+        if pid == "fake" or (providers and pid not in providers):
+            continue
+        if p.get("key_env") and not get_secret(p["key_env"]):
+            continue
+        try:
+            items = router.provider(pid).list_models()
+        except (ProviderError, OSError) as e:
+            if progress:
+                progress(pid, "failed: " + redact(str(e))[:120])
+            continue
+        for m in items:
+            entry = {k: v for k, v in m.items() if k != "id"}
+            if p.get("local"):
+                entry.setdefault("free", True)
+            cache[f"{pid}:{m['id']}"] = {**cache.get(f"{pid}:{m['id']}", {}), **entry}
+        if progress:
+            progress(pid, f"{len(items)} models")
+    path = cache_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cache, indent=1, sort_keys=True), encoding="utf-8")
+    cfg.model_cache = cache
+    return cache
+
+
+def listing(cfg: Config, provider: str | None = None, vision_only: bool = False, free_only: bool = False) -> list[dict]:
+    """Catalogue + cache, merged, as rows for display."""
+    rows: dict[str, dict] = {}
+    for pid, p in cfg.providers.items():
+        for m in p.get("models", []):
+            rows[f"{pid}:{m['id']}"] = {"provider": pid, "model": m["id"]}
+    for ref in cfg.model_cache:
+        pid, model = ref.split(":", 1)
+        rows.setdefault(ref, {"provider": pid, "model": model})
+    out = []
+    for ref, row in sorted(rows.items()):
+        if provider and row["provider"] != provider:
+            continue
+        info = cfg.model_info(row["provider"], row["model"])
+        if vision_only and not info.vision:
+            continue
+        if free_only and not (info.free or info.price_in == 0):
+            continue
+        out.append({**row, "vision": info.vision, "coords": info.coords, "style": info.prompt_style,
+                    "free": bool(info.free or (info.price_in == 0 and info.price_out == 0)),
+                    "price_in": info.price_in, "price_out": info.price_out})
+    return out
