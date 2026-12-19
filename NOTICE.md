@@ -1,0 +1,53 @@
+# NOTICE
+
+Jester
+Copyright 2026 The Jester authors.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+## Third-party code and ideas
+
+Jester contains no code copied from GPL or AGPL projects. Ideas from such projects were reimplemented
+from scratch. Code or constants reused from permissively licensed projects are listed here with their
+original notices.
+
+### UI-TARS (Apache-2.0)
+
+`core/jester_core/grounding/coords.py` (`smart_resize`) reimplements the image-resize rule that UI-TARS-1.5
+and Qwen2.5-VL use to map coordinates. It uses the same constants: factor 28, minimum 100·28² pixels,
+maximum 16384·28² pixels, maximum aspect ratio 200. These come from the UI-TARS repository
+(README_coordinates.md):
+
+    UI-TARS, by ByteDance Seed. Licensed under the Apache License, Version 2.0.
+    https://github.com/bytedance/UI-TARS
+
+The UI-TARS and AutoGLM action grammars that Jester parses (`grounding/parse.py`,
+`spec/prompts/uitars_actions_*.md`) are written from those projects' public documentation
+(UI-TARS: Apache-2.0; Open-AutoGLM: Apache-2.0). No source files were copied.
+
+### Ideas only (no code copied)
+
+These projects shaped the design; Jester's code for these ideas is original:
+
+| Project | Licence | Idea |
+|---|---|---|
+| Freefall | MIT | Fake/dry-run provider; per-step streaming of actions |
+| opensky | MIT | Local fast path for trivial commands; "show numbers / click N" |
+| DeskDive | Apache-2.0 | Takeover deadband; releasing held inputs on stop; physical-only approval |
+| Valen open-skydive | Apache-2.0 | Optional second-opinion coordinate check |
+| OmniParser | CC-BY-4.0 (code), MIT (v3 weights) | Set-of-marks prompting (not bundled) |
+| mobilerun / droidrun portal | AGPL-3.0 | Accessibility-tree observation on Android: reimplemented from scratch, no code used |
+
+### Runtime dependencies
+
+These are installed separately and are not included in this repository:
+
+| Package | Licence |
+|---|---|
+| httpx | BSD-3-Clause |
+| Pillow | MIT-CMU (HPND) |
+| fastjsonschema | BSD-3-Clause |
+| keyring (optional) | MIT |
+| pytest, jsonschema (development only) | MIT |
+
+Desktop (Phase 3) will add PySide6 (LGPL-3.0, used unmodified as a dynamically linked library), mss (MIT),
+pynput (LGPL-3.0, unmodified dependency) and faster-whisper (MIT).
