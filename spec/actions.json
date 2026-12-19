@@ -1,0 +1,42 @@
+{
+  "$comment": "Action catalogue shared by every Jester implementation. Drives platform support checks and the action list rendered into prompts. Field shapes are defined in schema/action.schema.json.",
+  "version": 1,
+  "actions": {
+    "click":      {"platforms": ["desktop"], "kind": "act", "expects_change": true,  "fields": "target, button? (left|right|middle), count? (1|2)", "doc": "Click an element. Use count 2 for double-click, button right for a context menu."},
+    "drag":       {"platforms": ["desktop"], "kind": "act", "expects_change": true,  "fields": "from, to", "doc": "Press at one target, move to another, release."},
+    "scroll":     {"platforms": ["desktop"], "kind": "act", "expects_change": true,  "fields": "direction (up|down|left|right), target?, amount? (1-20, default 3)", "doc": "Scroll the area under target, or the focused area."},
+    "type":       {"platforms": ["desktop", "android"], "kind": "act", "expects_change": true, "fields": "text, target?, clear? (bool), submit? (bool)", "doc": "Type text into target (or the focused field). submit presses Enter afterwards."},
+    "hotkey":     {"platforms": ["desktop"], "kind": "act", "expects_change": true,  "fields": "keys (list, e.g. [\"ctrl\",\"s\"])", "doc": "Press a key or key combination."},
+    "open_app":   {"platforms": ["desktop", "android"], "kind": "act", "expects_change": true, "fields": "name (or package on Android)", "doc": "Open or switch to an app by name."},
+    "wait":       {"platforms": ["desktop", "android"], "kind": "act", "expects_change": false, "fields": "ms? (100-10000)", "doc": "Wait for something to load."},
+    "tap":        {"platforms": ["android"], "kind": "act", "expects_change": true,  "fields": "target", "doc": "Tap an element."},
+    "long_press": {"platforms": ["android"], "kind": "act", "expects_change": true,  "fields": "target, ms? (300-3000)", "doc": "Touch and hold an element."},
+    "swipe":      {"platforms": ["android"], "kind": "act", "expects_change": true,  "fields": "direction (up|down|left|right) with optional target, OR from + to; ms?", "doc": "Swipe. direction is the finger movement: swipe up to scroll content down."},
+    "back":       {"platforms": ["android"], "kind": "act", "expects_change": true,  "fields": "", "doc": "Press Back."},
+    "home":       {"platforms": ["android"], "kind": "act", "expects_change": true,  "fields": "", "doc": "Go to the home screen."},
+    "recents":    {"platforms": ["android"], "kind": "act", "expects_change": true,  "fields": "", "doc": "Open the recent apps screen."},
+    "point":      {"platforms": ["desktop", "android"], "kind": "show", "expects_change": false, "fields": "target, label (short instruction), shape? (circle|arrow|box)", "doc": "Show the user where to act instead of acting. The user presses Done."},
+    "ask_user":   {"platforms": ["desktop", "android"], "kind": "control", "expects_change": false, "fields": "question, kind? (question|credential|takeover)", "doc": "Ask the user something, or hand control to them (credential: passwords, PINs, codes, payment details)."},
+    "done":       {"platforms": ["desktop", "android"], "kind": "control", "expects_change": false, "fields": "summary, success (bool)", "doc": "Finish the task. summary is shown to the user (max ~40 chars)."}
+  },
+  "aliases": {
+    "double_click": {"action": "click", "set": {"count": 2}},
+    "right_click":  {"action": "click", "set": {"button": "right"}},
+    "left_click":   {"action": "click"},
+    "press":        {"action": "hotkey"},
+    "key":          {"action": "hotkey"},
+    "input":        {"action": "type"},
+    "type_text":    {"action": "type"},
+    "launch":       {"action": "open_app"},
+    "finish":       {"action": "done"},
+    "finished":     {"action": "done"},
+    "long_click":   {"action": "long_press"},
+    "press_back":   {"action": "back"},
+    "press_home":   {"action": "home"}
+  },
+  "platform_translation": {
+    "$comment": "When a model uses the other platform's verb, translate instead of failing.",
+    "android": {"click": "tap"},
+    "desktop": {"tap": "click"}
+  }
+}

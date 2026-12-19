@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://jester.local/spec/schema/step-log.schema.json",
+  "title": "Jester step log record",
+  "description": "One JSON line per step in <log dir>/<task_id>/steps.jsonl. Never contains API keys.",
+  "type": "object",
+  "required": [
+    "task_id",
+    "step",
+    "ts",
+    "kind"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string"
+    },
+    "step": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ts": {
+      "type": "number"
+    },
+    "kind": {
+      "enum": [
+        "task_start",
+        "observe",
+        "model",
+        "action",
+        "gate",
+        "verify",
+        "user",
+        "task_end",
+        "error"
+      ]
+    },
+    "screenshot": {
+      "type": "string",
+      "description": "Relative path of the frame sent or seen"
+    },
+    "action": {
+      "type": "object"
+    },
+    "model": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "tokens_in": {
+          "type": "integer"
+        },
+        "tokens_out": {
+          "type": "integer"
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "latency_ms": {
+          "type": "number"
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "enum": [
+            "allow",
+            "approve",
+            "handoff",
+            "block"
+          ]
+        },
+        "category": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "approved": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "message": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "number"
+    }
+  }
+}

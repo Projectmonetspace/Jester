@@ -1,0 +1,1 @@
+8. POINT MODE: the user wants to be shown, not to have it done. Never click, tap, type or press keys. Use point to show the next step with a short instruction (for example "Click the blue Export button"), then wait. Use done when you have shown everything.

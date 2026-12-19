@@ -1,0 +1,721 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://jester.local/spec/schema/action.schema.json",
+  "title": "Jester action",
+  "description": "One action chosen by the model, after alias and convention normalisation. Coordinates are normalised to 0-1 of the observed screen. Platform support is in spec/actions.json.",
+  "type": "object",
+  "required": [
+    "action"
+  ],
+  "properties": {
+    "action": {
+      "enum": [
+        "click",
+        "drag",
+        "scroll",
+        "type",
+        "hotkey",
+        "open_app",
+        "wait",
+        "tap",
+        "long_press",
+        "swipe",
+        "back",
+        "home",
+        "recents",
+        "point",
+        "ask_user",
+        "done"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "thought": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "risk": {
+      "$ref": "#/definitions/risk"
+    }
+  },
+  "definitions": {
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "element"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "risk": {
+      "enum": [
+        "none",
+        "send",
+        "call",
+        "delete",
+        "purchase",
+        "submit",
+        "settings",
+        "credential",
+        "other"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "click"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/definitions/target"
+          },
+          "button": {
+            "enum": [
+              "left",
+              "right",
+              "middle"
+            ]
+          },
+          "count": {
+            "enum": [
+              1,
+              2
+            ]
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "button",
+            "count",
+            "reason",
+            "risk",
+            "target",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "drag"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "$ref": "#/definitions/target"
+          },
+          "to": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "from",
+            "reason",
+            "risk",
+            "thought",
+            "to"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "scroll"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ]
+          },
+          "target": {
+            "$ref": "#/definitions/target"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "direction"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "amount",
+            "direction",
+            "reason",
+            "risk",
+            "target",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "type"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "target": {
+            "$ref": "#/definitions/target"
+          },
+          "clear": {
+            "type": "boolean"
+          },
+          "submit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "clear",
+            "reason",
+            "risk",
+            "submit",
+            "target",
+            "text",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "hotkey"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "keys",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "open_app"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "package": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "name"
+            ]
+          },
+          {
+            "required": [
+              "package"
+            ]
+          }
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "name",
+            "package",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "wait"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "ms": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 10000
+          }
+        },
+        "propertyNames": {
+          "enum": [
+            "action",
+            "ms",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "tap"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "reason",
+            "risk",
+            "target",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "long_press"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/definitions/target"
+          },
+          "ms": {
+            "type": "integer",
+            "minimum": 300,
+            "maximum": 3000
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "ms",
+            "reason",
+            "risk",
+            "target",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "swipe"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ]
+          },
+          "target": {
+            "$ref": "#/definitions/target"
+          },
+          "from": {
+            "$ref": "#/definitions/target"
+          },
+          "to": {
+            "$ref": "#/definitions/target"
+          },
+          "ms": {
+            "type": "integer",
+            "minimum": 50,
+            "maximum": 3000
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "direction"
+            ]
+          },
+          {
+            "required": [
+              "from",
+              "to"
+            ]
+          }
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "direction",
+            "from",
+            "ms",
+            "reason",
+            "risk",
+            "target",
+            "thought",
+            "to"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "back"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "propertyNames": {
+          "enum": [
+            "action",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "home"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "propertyNames": {
+          "enum": [
+            "action",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "recents"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "propertyNames": {
+          "enum": [
+            "action",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "point"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/definitions/target"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "shape": {
+            "enum": [
+              "circle",
+              "arrow",
+              "box"
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "label"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "label",
+            "reason",
+            "risk",
+            "shape",
+            "target",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "ask_user"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "credential",
+              "takeover"
+            ]
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "kind",
+            "question",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "done"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "summary",
+          "success"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "reason",
+            "risk",
+            "success",
+            "summary",
+            "thought"
+          ]
+        }
+      }
+    }
+  ]
+}

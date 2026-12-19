@@ -1,0 +1,232 @@
+{
+  "$comment": "Starter catalogue. Model IDs change often: run `jester models --refresh` to list what each provider offers today, and `jester doctor` to test. Prices are USD per 1M tokens; null means unknown (tokens are still counted, and providers that report cost, such as OpenRouter, override this). Checked 2026-12-19.",
+  "version": 1,
+  "providers": {
+    "ollama": {
+      "kind": "openai",
+      "base_url": "http://localhost:11434/v1",
+      "key_env": null,
+      "free_tier": true,
+      "local": true,
+      "docs": "https://ollama.com",
+      "models": [
+        {
+          "id": "qwen3-vl:8b",
+          "vision": true,
+          "coords": "norm1000",
+          "price_in": 0,
+          "price_out": 0,
+          "notes": "Good local default with vision and grounding"
+        },
+        {
+          "id": "qwen2.5vl:7b",
+          "vision": true,
+          "coords": "pixels_qwen_resized",
+          "price_in": 0,
+          "price_out": 0
+        },
+        {
+          "id": "gemma3:4b",
+          "vision": true,
+          "coords": "none",
+          "price_in": 0,
+          "price_out": 0,
+          "notes": "Small; use set-of-marks"
+        }
+      ],
+      "notes": "Reachable from a phone on the LAN if started with OLLAMA_HOST=0.0.0.0"
+    },
+    "lmstudio": {
+      "kind": "openai",
+      "base_url": "http://localhost:1234/v1",
+      "key_env": null,
+      "free_tier": true,
+      "local": true,
+      "docs": "https://lmstudio.ai",
+      "models": []
+    },
+    "groq": {
+      "kind": "openai",
+      "base_url": "https://api.groq.com/openai/v1",
+      "key_env": "GROQ_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://console.groq.com/docs/vision",
+      "models": [
+        {
+          "id": "qwen/qwen3.8-27b",
+          "vision": true,
+          "coords": "none",
+          "json_mode": true,
+          "notes": "Vision model listed on Groq docs 2026-12-19; max 3 images per request"
+        }
+      ]
+    },
+    "gemini": {
+      "kind": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "key_env": "GEMINI_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://ai.google.dev/gemini-api/docs/models",
+      "models": [
+        {
+          "id": "gemini-flash-latest",
+          "vision": true,
+          "coords": "norm1000_yx",
+          "json_mode": true,
+          "notes": "Stable alias for the current Flash model"
+        }
+      ]
+    },
+    "openrouter": {
+      "kind": "openai",
+      "base_url": "https://openrouter.ai/api/v1",
+      "key_env": "OPENROUTER_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://openrouter.ai/models",
+      "models": [],
+      "notes": "Free models end in ':free'. `jester models --refresh --free` lists current ones with their image support.",
+      "reports_cost": true,
+      "headers": {
+        "X-Title": "Jester"
+      }
+    },
+    "cerebras": {
+      "kind": "openai",
+      "base_url": "https://api.cerebras.ai/v1",
+      "key_env": "CEREBRAS_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://inference-docs.cerebras.ai",
+      "models": []
+    },
+    "mistral": {
+      "kind": "openai",
+      "base_url": "https://api.mistral.ai/v1",
+      "key_env": "MISTRAL_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://docs.mistral.ai",
+      "models": []
+    },
+    "github": {
+      "kind": "openai",
+      "base_url": "https://models.github.ai/inference",
+      "key_env": "GITHUB_TOKEN",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://docs.github.com/en/github-models",
+      "models": []
+    },
+    "nvidia": {
+      "kind": "openai",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "key_env": "NVIDIA_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://build.nvidia.com",
+      "models": []
+    },
+    "cloudflare": {
+      "kind": "openai",
+      "base_url": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+      "key_env": "CLOUDFLARE_API_TOKEN",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://developers.cloudflare.com/workers-ai/",
+      "models": []
+    },
+    "huggingface": {
+      "kind": "openai",
+      "base_url": "https://router.huggingface.co/v1",
+      "key_env": "HF_TOKEN",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://huggingface.co/docs/inference-providers",
+      "models": []
+    },
+    "sambanova": {
+      "kind": "openai",
+      "base_url": "https://api.sambanova.ai/v1",
+      "key_env": "SAMBANOVA_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://docs.sambanova.ai",
+      "models": []
+    },
+    "together": {
+      "kind": "openai",
+      "base_url": "https://api.together.xyz/v1",
+      "key_env": "TOGETHER_API_KEY",
+      "free_tier": true,
+      "local": false,
+      "docs": "https://docs.together.ai",
+      "models": []
+    },
+    "openai": {
+      "kind": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "key_env": "OPENAI_API_KEY",
+      "free_tier": false,
+      "local": false,
+      "docs": "https://platform.openai.com/docs/models",
+      "models": []
+    },
+    "anthropic": {
+      "kind": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "key_env": "ANTHROPIC_API_KEY",
+      "free_tier": false,
+      "local": false,
+      "docs": "https://docs.anthropic.com/en/docs/about-claude/models",
+      "models": [],
+      "notes": "Claude models return absolute pixel coordinates of the image sent (coords: pixels_sent)"
+    },
+    "xai": {
+      "kind": "openai",
+      "base_url": "https://api.x.ai/v1",
+      "key_env": "XAI_API_KEY",
+      "free_tier": false,
+      "local": false,
+      "docs": "https://docs.x.ai",
+      "models": []
+    },
+    "deepseek": {
+      "kind": "openai",
+      "base_url": "https://api.deepseek.com/v1",
+      "key_env": "DEEPSEEK_API_KEY",
+      "free_tier": false,
+      "local": false,
+      "docs": "https://api-docs.deepseek.com",
+      "models": []
+    },
+    "fake": {
+      "kind": "fake",
+      "base_url": "",
+      "key_env": null,
+      "free_tier": true,
+      "local": true,
+      "docs": "",
+      "models": [
+        {
+          "id": "demo",
+          "vision": true,
+          "coords": "none",
+          "price_in": 0,
+          "price_out": 0,
+          "notes": "Offline scripted model for tests, demos and dry runs"
+        }
+      ]
+    }
+  },
+  "coord_conventions": {
+    "none": "Model targets elements by set-of-marks id only",
+    "norm1": "x,y in 0..1 of the image",
+    "norm1000": "x,y in 0..1000 of the image (Qwen3-VL, GUI-Owl, AutoGLM, UI-TARS v1)",
+    "norm1000_yx": "[y,x] or [ymin,xmin,ymax,xmax] in 0..1000 (Gemini)",
+    "pixels_sent": "absolute pixels of the image actually sent (Claude)",
+    "pixels_qwen_resized": "absolute pixels of the Qwen smart-resized image, factor 28 (Qwen2.5-VL, UI-TARS-1.5)"
+  }
+}

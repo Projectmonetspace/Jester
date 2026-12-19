@@ -1,0 +1,170 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://jester.local/spec/schema/hud-state.schema.json",
+  "title": "Jester HUD state",
+  "description": "Every HUD (desktop QML, Android Compose) renders exactly these states. Pill text is cut to ~40 visible characters with an ellipsis by the HUD.",
+  "type": "object",
+  "required": [
+    "state"
+  ],
+  "properties": {
+    "state": {
+      "enum": [
+        "hidden",
+        "listening",
+        "thinking",
+        "acting",
+        "pointing",
+        "approval",
+        "paused",
+        "done",
+        "error"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "level": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Voice level for listening"
+    },
+    "task": {
+      "type": "string"
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "text",
+          "status"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "running",
+              "failed",
+              "skipped"
+            ]
+          }
+        }
+      }
+    },
+    "model": {
+      "type": "string"
+    },
+    "tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cost_usd": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "approval": {
+      "type": "object",
+      "required": [
+        "prompt",
+        "timeout_ms"
+      ],
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1000
+        },
+        "request_id": {
+          "type": "string"
+        }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "label"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "shape": {
+          "enum": [
+            "circle",
+            "arrow",
+            "box"
+          ]
+        },
+        "box": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      }
+    },
+    "cursor": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "click": {
+          "type": "boolean"
+        },
+        "typing_box": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      }
+    },
+    "buttons": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "stop",
+          "done",
+          "approve",
+          "cancel",
+          "resume",
+          "retry"
+        ]
+      }
+    },
+    "auto_hide_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

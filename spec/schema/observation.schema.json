@@ -1,0 +1,146 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://jester.local/spec/schema/observation.schema.json",
+  "title": "Jester observation",
+  "description": "What the agent sees at one moment. Element bounds are in physical screen pixels of the observed display.",
+  "type": "object",
+  "required": [
+    "platform",
+    "screen",
+    "elements",
+    "timestamp"
+  ],
+  "properties": {
+    "platform": {
+      "enum": [
+        "desktop",
+        "android"
+      ]
+    },
+    "timestamp": {
+      "type": "number",
+      "description": "Unix seconds"
+    },
+    "screen": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "display": {
+          "type": "string"
+        }
+      }
+    },
+    "app": {
+      "type": "string"
+    },
+    "window_title": {
+      "type": "string"
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "mime": {
+          "type": "string"
+        }
+      }
+    },
+    "a11y_available": {
+      "type": "boolean"
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/element"
+      }
+    }
+  },
+  "definitions": {
+    "element": {
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "bounds"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "role": {
+          "type": "string",
+          "description": "Normalised role: button, link, text_field, checkbox, radio, switch, tab, menu_item, list_item, image, text, slider, combo_box, other"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "bounds": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[x, y, width, height] in screen pixels"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "focused": {
+          "type": "boolean"
+        },
+        "editable": {
+          "type": "boolean"
+        },
+        "clickable": {
+          "type": "boolean"
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "password": {
+          "type": "boolean"
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "native_id": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

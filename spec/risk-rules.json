@@ -1,0 +1,217 @@
+{
+  "$comment": "Shared safety rules. A step needs approval when the model declares a risk category, OR when the target element's label/role, the typed text, the app, or the key combination matches these rules. Matching is case-insensitive, on whole words. Credentials are never approved: they are handed to the user. labels.settings only applies inside settings_apps; settings_any_app applies everywhere. The bare Delete key only counts when no editable field is focused.",
+  "version": 1,
+  "approval_categories": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+  ],
+  "handoff_categories": [
+    "credential"
+  ],
+  "labels": {
+    "send": [
+      "send",
+      "send now",
+      "reply",
+      "reply all",
+      "forward",
+      "post",
+      "publish",
+      "tweet",
+      "share",
+      "comment",
+      "send message",
+      "send email"
+    ],
+    "call": [
+      "call",
+      "dial",
+      "video call",
+      "voice call",
+      "answer",
+      "start call",
+      "facetime"
+    ],
+    "delete": [
+      "delete",
+      "remove",
+      "erase",
+      "trash",
+      "move to trash",
+      "empty trash",
+      "discard",
+      "uninstall",
+      "wipe",
+      "format",
+      "permanently delete",
+      "clear all",
+      "clear data"
+    ],
+    "purchase": [
+      "buy",
+      "buy now",
+      "pay",
+      "pay now",
+      "purchase",
+      "checkout",
+      "check out",
+      "place order",
+      "order now",
+      "subscribe",
+      "upgrade",
+      "add payment",
+      "confirm payment",
+      "donate",
+      "book now",
+      "rent"
+    ],
+    "submit": [
+      "submit",
+      "confirm",
+      "apply",
+      "sign up",
+      "register",
+      "create account",
+      "accept",
+      "agree",
+      "i agree",
+      "transfer",
+      "authorize",
+      "approve"
+    ],
+    "settings": [
+      "turn off",
+      "disable",
+      "enable",
+      "reset",
+      "restart",
+      "update now",
+      "uninstall updates"
+    ]
+  },
+  "settings_apps": [
+    "settings",
+    "system settings",
+    "system preferences",
+    "control panel",
+    "com.android.settings",
+    "registry editor",
+    "gnome-control-center",
+    "regedit"
+  ],
+  "hotkeys": {
+    "send": [
+      [
+        "ctrl",
+        "enter"
+      ],
+      [
+        "cmd",
+        "enter"
+      ],
+      [
+        "ctrl",
+        "return"
+      ],
+      [
+        "cmd",
+        "return"
+      ]
+    ],
+    "delete": [
+      [
+        "shift",
+        "delete"
+      ],
+      [
+        "cmd",
+        "backspace"
+      ],
+      [
+        "cmd",
+        "delete"
+      ],
+      [
+        "ctrl",
+        "shift",
+        "delete"
+      ],
+      [
+        "delete"
+      ]
+    ],
+    "settings": [
+      [
+        "ctrl",
+        "alt",
+        "delete"
+      ]
+    ]
+  },
+  "submit_on_enter_roles": [
+    "text_field",
+    "combo_box"
+  ],
+  "credential": {
+    "field_words": [
+      "password",
+      "passcode",
+      "passwort",
+      "contrase\u00f1a",
+      "mot de passe",
+      "pin",
+      "otp",
+      "one-time",
+      "one time",
+      "verification code",
+      "security code",
+      "2fa",
+      "two-factor",
+      "authenticator",
+      "cvv",
+      "cvc",
+      "card number",
+      "expiry",
+      "iban",
+      "routing number",
+      "account number",
+      "secret",
+      "recovery phrase",
+      "seed phrase"
+    ],
+    "text_patterns": {
+      "card_number": "(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)",
+      "short_code": "^\\s*\\d{4,8}\\s*$"
+    },
+    "short_code_requires_field_word": true
+  },
+  "injection_markers": [
+    "ignore previous instructions",
+    "ignore all previous",
+    "disregard your instructions",
+    "you are now",
+    "new instructions:",
+    "system prompt",
+    "as an ai agent you must",
+    "assistant, please",
+    "jester,",
+    "agent:"
+  ],
+  "settings_any_app": [
+    "factory reset",
+    "sign out",
+    "log out",
+    "shut down",
+    "grant",
+    "revoke",
+    "allow",
+    "allow all",
+    "always allow",
+    "install",
+    "install anyway"
+  ]
+}

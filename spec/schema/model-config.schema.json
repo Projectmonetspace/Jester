@@ -1,0 +1,252 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://jester.local/spec/schema/model-config.schema.json",
+  "title": "Jester configuration",
+  "description": "User configuration (config.toml on desktop, app settings on Android). API keys are never stored here: only the name of the environment variable or keychain entry.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "providers": {
+      "type": "object",
+      "description": "Overrides or additions to spec/models/catalog.json, keyed by provider id.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "openai",
+              "anthropic",
+              "gemini",
+              "fake"
+            ]
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "key_env": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "timeout_s": {
+            "type": "number",
+            "minimum": 1
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/model"
+            }
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id"
+          },
+          "minItems": 1,
+          "description": "Fallback chain, tried in order"
+        },
+        "planner": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id"
+          }
+        }
+      },
+      "required": [
+        "actor"
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "max_cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_minutes": {
+          "type": "number",
+          "minimum": 0.1
+        },
+        "max_consecutive_failures": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_edge": {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 4096
+        },
+        "format": {
+          "enum": [
+            "jpeg",
+            "png",
+            "webp"
+          ]
+        },
+        "quality": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 100
+        },
+        "change_threshold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "max_elements": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000
+        },
+        "send_image": {
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ]
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "approval_timeout_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "approval_default": {
+          "enum": [
+            "cancel"
+          ]
+        },
+        "dual_check_coordinates": {
+          "type": "boolean"
+        },
+        "extra_risk_words": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "log": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "screenshots": {
+          "type": "boolean"
+        }
+      }
+    },
+    "mode": {
+      "enum": [
+        "act",
+        "point"
+      ]
+    }
+  },
+  "definitions": {
+    "model": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "vision": {
+          "type": "boolean"
+        },
+        "coords": {
+          "enum": [
+            "none",
+            "norm1",
+            "norm1000",
+            "norm1000_yx",
+            "pixels_sent",
+            "pixels_qwen_resized"
+          ]
+        },
+        "prompt_style": {
+          "enum": [
+            "json",
+            "uitars",
+            "autoglm"
+          ]
+        },
+        "price_in": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "USD per 1M input tokens"
+        },
+        "price_out": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "free": {
+          "type": "boolean"
+        },
+        "json_mode": {
+          "type": "boolean"
+        },
+        "max_image_edge": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
