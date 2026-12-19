@@ -5,29 +5,77 @@ from jester_core.providers.openai_compat import OpenAICompatProvider
 from jester_core.providers.router import Router
 
 
-def test_doctor_reports_missing_keys_and_working_models(monkeypatch):
+def _mysrv_cfg(monkeypatch, handler, coords="norm1000"):
     monkeypatch.setenv("MYSRV_KEY", "mysrv-secret-123456789")
-    seen = []
-
-    def handler(r):
-        seen.append(r)
-        body = r.read().decode()
-        text = "red" if "image_url" in body else "ok"
-        return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
-
     cfg = config.load(overrides={
-        "roles": {"actor": ["groq:x", "mysrv:vl-model"]},
+        "roles": {"planner": ["groq:x", "mysrv:vl-model"], "grounder": ["mysrv:vl-model"]},
         "providers": {"mysrv": {"kind": "openai", "base_url": "http://srv/v1", "key_env": "MYSRV_KEY",
-                                "models": [{"id": "vl-model", "vision": True}]}}})
+                                "models": [{"id": "vl-model", "vision": True, "coords": coords}]}}})
     client = httpx.Client(transport=httpx.MockTransport(handler))
     router = Router(cfg, providers={"mysrv": OpenAICompatProvider("mysrv", base_url="http://srv/v1",
                                                                   api_key="mysrv-secret-123456789", client=client)})
-    res = doctor.run(cfg, router=router)
-    assert [c.status for c in res] == ["skip", "ok"]
-    assert res[0].key == "missing" and "GROQ_API_KEY" in res[0].detail
-    assert res[1].key == "environment" and "sees images" in res[1].detail
-    assert len(seen) == 2
-    assert all("mysrv-secret" not in repr(c) for c in res)
+    return cfg, router
+
+
+def _reply(text, served_by=None):
+    body = {"choices": [{"message": {"content": text}}]}
+    if served_by:
+        body["provider"] = served_by
+    return httpx.Response(200, json=body)
+
+
+def smart_handler(seen, coord_reply='{"x": 720, "y": 310}'):
+    def handler(r):
+        seen.append(r)
+        body = r.read().decode()
+        if "red dot" in body:
+            return _reply(coord_reply, "Sail Research")
+        if "image_url" in body:
+            return _reply("red", "Sail Research")
+        if "send the email" in body:
+            return _reply('{"element": 3}', "Sail Research")
+        return _reply("ok", "Sail Research")
+    return handler
+
+
+def test_doctor_checks_keys_vision_coords_choice_and_host(monkeypatch):
+    seen = []
+    cfg, router = _mysrv_cfg(monkeypatch, smart_handler(seen))
+    res = {c.ref: c for c in doctor.run(cfg, profile="fast-cheap", router=router)}
+    assert res["groq:x"].status == "skip" and "GROQ_API_KEY" in res["groq:x"].detail
+    assert res["openrouter:deepseek/deepseek-v4.1-flash-1214"].status == "skip"  # no key
+    c = res["mysrv:vl-model"]
+    assert c.status == "ok", c.detail
+    assert c.roles == ["planner", "grounder"] and c.key == "environment"
+    assert "sees images" in c.detail and c.coords.startswith("ok") and c.choice.startswith("ok")
+    assert c.served_by == "Sail Research"
+    assert len(seen) == 4  # ping, image, dot, element choice
+    assert all("mysrv-secret" not in repr(x) for x in res.values())
+
+
+def test_doctor_spots_wrong_coordinate_convention(monkeypatch):
+    # The model answers in 0..1000, but the catalogue entry claims pixels of the sent image.
+    cfg, router = _mysrv_cfg(monkeypatch, smart_handler([], '{"x": 0.72, "y": 0.31}'), coords="norm1000")
+    c = next(x for x in doctor.run(cfg, profile="fast-cheap", router=router) if x.ref == "mysrv:vl-model")
+    assert c.status == "warn" and "norm1" in c.coords
+
+
+def test_doctor_covers_every_profile_by_default():
+    cfg = config.load()
+    refs = {c.ref: c for c in doctor.targets(cfg)}
+    assert {"openrouter:deepseek/deepseek-v4.1-flash-1214", "openrouter:deepseek/deepseek-v4.1-flash-1017",
+            "openrouter:qwen/qwen4-35b-a3b", "ollama:qwen4:35b-a3b", "gemini:gemini-3.8-flash",
+            "openrouter:google/gemini-3.8-flash"} <= set(refs)
+    assert set(refs["openrouter:qwen/qwen4-35b-a3b"].roles) == {"planner", "grounder"}
+    assert set(refs["gemini:gemini-3.8-flash"].profiles) == {"fast-cheap", "max-quality"}  # @free-flash + planner
+
+
+def test_guess_convention():
+    size = doctor.DOT_IMAGE
+    assert doctor.guess_convention('{"x": 720, "y": 310}', size) == "norm1000"
+    assert doctor.guess_convention('{"box_2d": [300, 710, 320, 730]}', size) == "norm1000_yx"
+    assert doctor.guess_convention("(0.72, 0.31)", size) == "norm1"
+    assert doctor.guess_convention("nothing", size) is None
 
 
 def test_models_refresh_writes_cache(monkeypatch):

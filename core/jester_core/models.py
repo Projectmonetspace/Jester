@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Callable
 
+from . import spec
 from .config import Config, cache_path
 from .providers.base import ProviderError
 from .providers.router import Router
@@ -44,6 +45,17 @@ def refresh(cfg: Config, providers: list[str] | None = None,
     return cache
 
 
+def watchlist_hits(cfg: Config) -> list[dict]:
+    """Watch-list models (e.g. Qwen-UI-Agent) that a refreshed provider list now offers."""
+    hits = []
+    for w in spec.catalog().get("watchlist", []):
+        terms = [t.lower() for t in w.get("match", [])]
+        found = sorted(ref for ref in cfg.model_cache if any(t in ref.lower() for t in terms))
+        if found:
+            hits.append({"name": w["name"], "refs": found, "intended_role": w.get("intended_role", "")})
+    return hits
+
+
 def listing(cfg: Config, provider: str | None = None, vision_only: bool = False, free_only: bool = False) -> list[dict]:
     """Catalogue + cache, merged, as rows for display."""
     rows: dict[str, dict] = {}
@@ -62,7 +74,10 @@ def listing(cfg: Config, provider: str | None = None, vision_only: bool = False,
             continue
         if free_only and not (info.free or info.price_in == 0):
             continue
+        pin, pout = info.price_for()
         out.append({**row, "vision": info.vision, "coords": info.coords, "style": info.prompt_style,
-                    "free": bool(info.free or (info.price_in == 0 and info.price_out == 0)),
-                    "price_in": info.price_in, "price_out": info.price_out})
+                    "free": bool(info.free or (pin == 0 and pout == 0)),
+                    "price_in": pin, "price_out": pout, "price": info.price_label(),
+                    "hosts": [h.get("name", h["slug"]) for h in info.hosts],
+                    "price_changes": info.price_changes})
     return out
