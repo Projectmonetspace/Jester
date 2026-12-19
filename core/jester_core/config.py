@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as _dt
 import json
 import os
 import re
@@ -14,21 +15,25 @@ from typing import Any
 from . import spec
 from .paths import config_dir
 
+DEFAULT_PROFILE = "fast-cheap"
+ROLES = ("planner", "grounder")
+
 DEFAULTS: dict[str, Any] = {
-    "roles": {
-        # Free/local first. Providers without a key are skipped instantly, so this works out of the box
-        # for whoever has any one of these set up.
-        "actor": ["gemini:gemini-flash-latest", "groq:qwen/qwen3.8-27b", "ollama:qwen3-vl:8b"],
-        "planner": [],
-    },
-    "limits": {"max_steps": 40, "max_cost_usd": 0.50, "max_minutes": 15, "max_consecutive_failures": 4},
+    "limits": {"max_steps": 40, "max_cost_usd": 0.05, "cost_warn_usd": 0.03, "max_minutes": 15,
+               "max_consecutive_failures": 4},
     "observation": {"max_edge": 1280, "format": "jpeg", "quality": 70, "change_threshold": 6,
                     "max_elements": 150, "send_image": "auto"},
+    "planner": {"max_batch": 5, "stream": True},
     "safety": {"approval_timeout_s": 5, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}},
+    "voice": {"engine": "local", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
+              "language": "", "hotkey": "", "cloud_model": "groq:whisper-large-v3-turbo"},
     "log": {"enabled": True, "dir": "", "screenshots": True},
     "mode": "act",
 }
+
+FREE_FLASH = "@free-flash"
+_FLASH_RE = re.compile(r"^gemini-(\d+(?:\.\d+)*)-flash$")
 
 
 @dataclass
@@ -43,10 +48,57 @@ class ModelInfo:
     free: bool = False
     json_mode: bool = False
     max_image_edge: int | None = None
+    price_changes: list[dict[str, Any]] = field(default_factory=list)
+    hosts: list[dict[str, Any]] = field(default_factory=list)
+    routing: dict[str, Any] | None = None
+    cache: str = "none"
+    extra_body: dict[str, Any] | None = None
+    alias: str | None = None  # e.g. "@free-flash" when this model was picked by an alias
 
     @property
     def ref(self) -> str:
         return f"{self.provider}:{self.model}"
+
+    def price_for(self, served_by: str | None = None, today: _dt.date | None = None) -> tuple[float | None, float | None]:
+        """USD per 1M tokens (in, out) for a call: the host that served it, else the first routed host,
+        else the base price with any dated price change that is in effect."""
+        if self.free:
+            return 0.0, 0.0
+        if self.hosts:
+            host = _match_host(self.hosts, served_by)
+            if host is None and self.routing and self.routing.get("order"):
+                host = _match_host(self.hosts, self.routing["order"][0])
+            if host is not None and host.get("price_in") is not None and host.get("price_out") is not None:
+                return float(host["price_in"]), float(host["price_out"])
+        pin, pout = self.price_in, self.price_out
+        day = (today or _dt.date.today()).isoformat()
+        for ch in sorted(self.price_changes, key=lambda c: c["effective_from"]):
+            if ch["effective_from"] <= day:
+                pin = ch.get("price_in", pin)
+                pout = ch.get("price_out", pout)
+        return pin, pout
+
+    def price_label(self, today: _dt.date | None = None) -> str:
+        pin, pout = self.price_for(today=today)
+        if pin is None or pout is None:
+            return "price unknown"
+        if pin == 0 and pout == 0:
+            return "free"
+        return f"${pin:g} / ${pout:g} per 1M"
+
+
+def _norm_host(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower().split("/")[0])
+
+
+def _match_host(hosts: list[dict[str, Any]], name: str | None) -> dict[str, Any] | None:
+    if not name:
+        return None
+    n = _norm_host(name)
+    for h in hosts:
+        if n in (_norm_host(h.get("slug", "")), _norm_host(h.get("name", ""))):
+            return h
+    return None
 
 
 @dataclass
@@ -60,30 +112,88 @@ class Config:
     mode: str = "act"
     source: str = ""
     model_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
+    profile: str = DEFAULT_PROFILE
+    planner: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["planner"]))
+    voice: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["voice"]))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
-        return [split_ref(r) for r in self.roles.get(role) or []]
+        if role == "actor":
+            role = "planner"
+        out = []
+        for r in self.roles.get(role) or []:
+            pid, model = split_ref(r)
+            out.append((pid, self.resolve_model(pid, model)))
+        return out
+
+    def resolve_model(self, provider: str, model: str) -> str:
+        """Expand aliases such as gemini:@free-flash (newest free-tier Flash the catalogue or refresh knows)."""
+        if model != FREE_FLASH:
+            return model
+        best: tuple[tuple[int, ...], str] | None = None
+        candidates = [m for m in self.providers.get(provider, {}).get("models", []) if m.get("free_tier")]
+        candidates += [{"id": k.split(":", 1)[1], **v} for k, v in self.model_cache.items()
+                       if k.startswith(provider + ":") and v.get("free_tier", True)]
+        for m in candidates:
+            mm = _FLASH_RE.match(m.get("id", ""))
+            if mm:
+                ver = tuple(int(x) for x in mm.group(1).split("."))
+                if best is None or ver > best[0]:
+                    best = (ver, m["id"])
+        return best[1] if best else "gemini-flash-latest"
 
     def model_info(self, provider: str, model: str) -> ModelInfo:
         """Metadata for a model: user config > catalogue > refreshed cache > heuristics by name."""
+        alias = model if model.startswith("@") else None
+        model = self.resolve_model(provider, model)
         p = self.providers.get(provider, {})
         entry: dict[str, Any] = {}
         for m in p.get("models", []):
             if m.get("id") == model:
                 entry = dict(m)
                 break
+        cached = self.model_cache.get(f"{provider}:{model}", {})
         if not entry:
-            entry = dict(self.model_cache.get(f"{provider}:{model}", {}))
+            entry = dict(cached)
+        elif cached:
+            # A refresh overwrites seed prices (but not hand-written metadata like coords).
+            for k in ("price_in", "price_out", "free"):
+                if cached.get(k) is not None:
+                    entry[k] = cached[k]
+            if cached.get("price_in") is not None:
+                entry.pop("price_changes", None)
         info = ModelInfo(provider, model, **_heuristics(provider, model, p.get("kind", "openai")))
-        for k in ("vision", "coords", "prompt_style", "price_in", "price_out", "free", "json_mode", "max_image_edge"):
+        for k in ("vision", "coords", "prompt_style", "price_in", "price_out", "free", "json_mode", "max_image_edge",
+                  "price_changes", "hosts", "routing", "cache", "extra_body"):
             if k in entry and entry[k] is not None:
-                setattr(info, k, entry[k])
+                setattr(info, k, copy.deepcopy(entry[k]))
+        info.alias = alias
         if p.get("local"):
             info.price_in = info.price_in if info.price_in is not None else 0.0
             info.price_out = info.price_out if info.price_out is not None else 0.0
-        if info.free or model.endswith(":free"):
+        if info.free or model.endswith(":free") or p.get("billing") == "free":
             info.price_in, info.price_out, info.free = 0.0, 0.0, True
         return info
+
+    def all_profile_refs(self) -> list[tuple[str, str, str]]:
+        """(profile, role, ref) for every model in every catalogue profile plus the active roles."""
+        out: list[tuple[str, str, str]] = []
+        seen: set[tuple[str, str]] = set()
+        for name, prof in profiles().items():
+            for role, refs in prof.get("roles", {}).items():
+                for r in refs:
+                    if (role, r) not in seen:
+                        seen.add((role, r))
+                        out.append((name, role, r))
+        for role, refs in self.roles.items():
+            for r in refs:
+                if (role, r) not in seen:
+                    seen.add((role, r))
+                    out.append(("config", role, r))
+        return out
+
+
+def profiles() -> dict[str, dict[str, Any]]:
+    return spec.catalog().get("profiles", {})
 
 
 def split_ref(ref: str) -> tuple[str, str]:
@@ -104,13 +214,13 @@ def _heuristics(provider: str, model: str, kind: str) -> dict[str, Any]:
         return {"vision": True, "coords": "norm1000", "prompt_style": "autoglm"}
     if kind == "anthropic":
         return {"vision": True, "coords": "pixels_sent"}
-    if kind == "gemini" or m.startswith("gemini"):
+    if kind == "gemini" or m.startswith("gemini") or m.startswith("google/gemini"):
         return {"vision": True, "coords": "norm1000_yx"}
     if kind == "fake":
         return {"vision": True, "coords": "none"}
     if re.search(r"qwen2\.?5[-_]?vl", m):
         return {"vision": True, "coords": "pixels_qwen_resized"}
-    if re.search(r"qwen3[-_.]?vl|gui-owl", m):
+    if re.search(r"qwen3[-_.]?vl|gui-owl|qwen4|mai-ui|ui-agent", m):
         return {"vision": True, "coords": "norm1000"}
     if re.search(r"vision|[-_.]vl\b|vl[-_:]|llava|pixtral|gemma-?3|gpt-4o|gpt-4\.1|gpt-5|gpt-6|\bo[34]\b|grok-.*vision|llama-4|scout|maverick|qwen3\.\d", m):
         out["vision"] = True
@@ -136,8 +246,10 @@ def cache_path() -> Path:
     return config_dir() / "models-cache.json"
 
 
-def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None) -> Config:
-    """Load config.toml (if present), validate it against the spec and merge with defaults and the catalogue."""
+def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None,
+         profile: str | None = None) -> Config:
+    """Load config.toml (if present), validate it against the spec and merge with defaults, the chosen
+    profile and the catalogue. Precedence: overrides > config.toml roles > profile > defaults."""
     p = Path(path) if path else default_path()
     user: dict[str, Any] = {}
     if p.is_file():
@@ -146,7 +258,19 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
         spec.validate("model-config", user)
     if overrides:
         user = _merge(user, overrides)
-    merged = _merge(DEFAULTS, {k: v for k, v in user.items() if k != "providers"})
+    merged = _merge(DEFAULTS, {k: v for k, v in user.items() if k not in ("providers", "roles", "profile")})
+    profs = profiles()
+    name = profile or os.environ.get("JESTER_PROFILE") or user.get("profile") or DEFAULT_PROFILE
+    if name not in profs:
+        raise ValueError(f"unknown profile {name!r}; choose one of: {', '.join(profs)}")
+    roles: dict[str, list[str]] = {r: list(v) for r, v in profs[name].get("roles", {}).items()}
+    user_roles = dict(user.get("roles") or {})
+    if user_roles.get("actor") and not user_roles.get("planner"):
+        user_roles["planner"] = user_roles["actor"]  # old name
+    user_roles.pop("actor", None)
+    for r, refs in user_roles.items():
+        if refs:
+            roles[r] = list(refs)
     providers = copy.deepcopy(spec.catalog()["providers"])
     for pid, pover in (user.get("providers") or {}).items():
         base = providers.get(pid, {"kind": "openai", "base_url": "", "key_env": None, "models": []})
@@ -162,9 +286,10 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
             cache = json.loads(cp.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             cache = {}
-    return Config(providers=providers, roles=merged["roles"], limits=merged["limits"],
+    return Config(providers=providers, roles=roles, limits=merged["limits"],
                   observation=merged["observation"], safety=merged["safety"], log=merged["log"],
-                  mode=merged.get("mode", "act"), source=str(p) if p.is_file() else "", model_cache=cache)
+                  mode=merged.get("mode", "act"), source=str(p) if p.is_file() else "", model_cache=cache,
+                  profile=name, planner=merged["planner"], voice=merged["voice"])
 
 
 def expand_url(url: str) -> str:
@@ -174,22 +299,34 @@ def expand_url(url: str) -> str:
 
 EXAMPLE_TOML = """\
 # Jester configuration. Keys are never stored here: put them in the environment, the OS keychain
-# (`jester keys set GROQ_API_KEY`) or a .env file. Run `jester doctor` after editing.
+# (`jester keys set OPENROUTER_API_KEY`) or a .env file. Run `jester doctor` after editing.
 
-[roles]
-# Tried in order; on a rate limit (429), error or missing key the next one is used.
-actor = ["gemini:gemini-flash-latest", "groq:qwen/qwen3.8-27b", "ollama:qwen3-vl:8b"]
-# Optional stronger model that writes and repairs the plan.
-planner = []
+# fast-cheap (default): DeepSeek V4.1 Flash on OpenRouter plans and picks elements, Qwen4 grounds pixels.
+# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.
+profile = "fast-cheap"
+
+# Uncomment to replace a profile's chain. Tried in order; on 429, 5xx, timeout or a missing key the next is used.
+# [roles]
+# planner = ["openrouter:deepseek/deepseek-v4.1-flash-1214", "openrouter:qwen/qwen4-35b-a3b", "gemini:@free-flash"]
+# grounder = ["openrouter:qwen/qwen4-35b-a3b", "ollama:qwen4:35b-a3b"]
 
 [limits]
 max_steps = 40
-max_cost_usd = 0.50
+max_cost_usd = 0.05    # per task; a 20-step fast-cheap task costs about $0.006-0.009
+cost_warn_usd = 0.03   # HUD warning
 max_minutes = 15
+
+[planner]
+max_batch = 5          # actions per model turn (e.g. click field, type, Enter)
+stream = true          # run each action as soon as it is parsed
 
 [observation]
 max_edge = 1280        # long edge of frames sent to the model
-send_image = "auto"    # auto: only to vision models, only when the screen changed
+send_image = "auto"    # auto: only when the element list is not enough
+
+[voice]
+engine = "local"       # local (faster-whisper + Silero VAD), groq, openrouter
+local_model = "base"   # base or small; int8 on CPU
 
 # Add or override a provider (any OpenAI-compatible server works):
 # [providers.myserver]
@@ -197,4 +334,8 @@ send_image = "auto"    # auto: only to vision models, only when the screen chang
 # base_url = "http://192.168.1.20:8000/v1"
 # key_env = "MYSERVER_KEY"
 # models = [{ id = "ui-tars-1.5-7b", vision = true, coords = "pixels_qwen_resized", prompt_style = "uitars" }]
+#
+# A Gemini key on the free tier: count its calls as $0.
+# [providers.gemini]
+# billing = "free"
 """

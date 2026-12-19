@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+import json
+import time
+from typing import Any, Generator
 
 import httpx
 
 from .base import Provider, ProviderError, Request, Response, Usage, raise_for_status
+
+
+def _usage(u: dict[str, Any]) -> Usage:
+    return Usage(int(u.get("promptTokenCount") or 0),
+                 int(u.get("candidatesTokenCount") or 0) + int(u.get("thoughtsTokenCount") or 0))
 
 
 class GeminiProvider(Provider):
@@ -25,7 +32,7 @@ class GeminiProvider(Provider):
         # Key in a header, not the URL, so it never lands in logs or tracebacks.
         return {"x-goog-api-key": self.api_key or "", "content-type": "application/json", **self.headers}
 
-    def _complete(self, req: Request) -> Response:
+    def _body(self, req: Request) -> dict[str, Any]:
         system = "\n\n".join(m.text for m in req.messages if m.role == "system")
         contents = []
         for m in req.messages:
@@ -41,6 +48,10 @@ class GeminiProvider(Provider):
         body: dict[str, Any] = {"contents": contents, "generationConfig": gen}
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
+        return body
+
+    def _complete(self, req: Request) -> Response:
+        body = self._body(req)
         model = req.model if req.model.startswith("models/") else f"models/{req.model}"
         try:
             r = self._client_or_new().post(f"{self.base_url}/{model}:generateContent", headers=self._headers(),
@@ -60,11 +71,45 @@ class GeminiProvider(Provider):
         if not cands:
             reason = (data.get("promptFeedback") or {}).get("blockReason", "no candidates")
             raise ProviderError(f"{self.id}: empty response ({reason})", self.id)
-        u = data.get("usageMetadata") or {}
-        return Response(text=text, provider=self.id, model=req.model,
-                        usage=Usage(int(u.get("promptTokenCount") or 0),
-                                    int(u.get("candidatesTokenCount") or 0) + int(u.get("thoughtsTokenCount") or 0)),
+        return Response(text=text, provider=self.id, model=req.model, usage=_usage(data.get("usageMetadata") or {}),
                         raw=data)
+
+    def stream(self, req: Request) -> Generator[str, None, Response]:
+        """streamGenerateContent with server-sent events; returns the final Response."""
+        model = req.model if req.model.startswith("models/") else f"models/{req.model}"
+        t0 = time.monotonic()
+        parts: list[str] = []
+        usage, ttft = Usage(), None
+        try:
+            with self._client_or_new().stream("POST", f"{self.base_url}/{model}:streamGenerateContent",
+                                              params={"alt": "sse"}, headers=self._headers(),
+                                              json=self._body(req), timeout=req.timeout_s) as r:
+                if r.status_code >= 400:
+                    r.read()
+                    raise_for_status(r.status_code, r.text, self.id, r.headers.get("retry-after"))
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    try:
+                        chunk = json.loads(line[5:].strip())
+                    except ValueError:
+                        continue
+                    if chunk.get("usageMetadata"):
+                        usage = _usage(chunk["usageMetadata"])
+                    for cand in chunk.get("candidates") or []:
+                        for p in (cand.get("content") or {}).get("parts") or []:
+                            t = p.get("text")
+                            if t and not p.get("thought"):
+                                if ttft is None:
+                                    ttft = (time.monotonic() - t0) * 1000
+                                parts.append(t)
+                                yield t
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"{self.id}: timed out", self.id) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(f"{self.id}: connection failed ({type(e).__name__})", self.id) from e
+        return Response(text="".join(parts), provider=self.id, model=req.model, usage=usage,
+                        latency_ms=(time.monotonic() - t0) * 1000, ttft_ms=ttft)
 
     def list_models(self) -> list[dict[str, Any]]:
         r = self._client_or_new().get(f"{self.base_url}/models", headers=self._headers(), params={"pageSize": 1000}, timeout=20)

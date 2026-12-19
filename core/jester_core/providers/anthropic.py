@@ -43,7 +43,9 @@ class AnthropicProvider(Provider):
         body: dict[str, Any] = {"model": req.model, "max_tokens": req.max_tokens,
                                 "temperature": req.temperature, "messages": messages}
         if system:
-            body["system"] = system
+            cached = req.cache_control and any(m.cache for m in req.messages if m.role == "system")
+            body["system"] = ([{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+                              if cached else system)
         try:
             r = self._client_or_new().post(f"{self.base_url}/v1/messages", headers=self._headers(),
                                            json=body, timeout=req.timeout_s)

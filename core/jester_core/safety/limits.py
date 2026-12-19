@@ -12,7 +12,7 @@ from ..usage import UsageTracker
 @dataclass
 class Limits:
     max_steps: int = 40
-    max_cost_usd: float = 0.50
+    max_cost_usd: float = 0.05
     max_minutes: float = 15
     max_consecutive_failures: int = 4
     clock: Callable[[], float] = time.monotonic

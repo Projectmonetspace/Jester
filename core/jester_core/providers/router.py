@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import logging
+import queue
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Iterator
 
 from ..config import Config, ModelInfo, expand_url
 from ..secrets import get_secret, redact
@@ -81,19 +82,20 @@ class Router:
             self._providers[provider_id] = build_provider(self.cfg, provider_id)
         return self._providers[provider_id]
 
-    def first_available(self, role: str) -> ModelInfo | None:
-        for pid, model in self.cfg.chain(role):
+    def first_available(self, role: str, chain: list[tuple[str, str]] | None = None) -> ModelInfo | None:
+        for pid, model in (chain if chain is not None else self.cfg.chain(role)):
             if pid in self._disabled or self._cooldown.get(f"{pid}:{model}", 0) > self._clock():
                 continue
             return self.cfg.model_info(pid, model)
         return None
 
-    def complete(self, role: str, messages: list[Message], *, max_tokens: int = 600, json_mode: bool = False,
-                 cancel: threading.Event | None = None, temperature: float = 0.2) -> RoutedResponse:
-        chain = self.cfg.chain(role)
+    # ------------------------------------------------------------------ shared chain walking
+
+    def _candidates(self, role: str, chain: list[tuple[str, str]] | None, attempts: list[Attempt]
+                    ) -> Iterator[tuple[str, ModelInfo, Provider]]:
+        chain = chain if chain is not None else self.cfg.chain(role)
         if not chain:
             raise AllProvidersFailed(f"no models configured for role {role!r}")
-        attempts: list[Attempt] = []
         for pid, model in chain:
             ref = f"{pid}:{model}"
             if pid in self._disabled:
@@ -110,33 +112,79 @@ class Router:
                 self._disabled[pid] = str(e).split(": ", 1)[-1]
                 attempts.append(Attempt(ref, f"skipped: {self._disabled[pid]}"))
                 continue
-            msgs = messages if info.vision else _strip_images(messages)
-            sent_images = info.vision and any(m.images for m in messages)
-            req = Request(messages=msgs, model=model, max_tokens=max_tokens, temperature=temperature,
-                          json_mode=json_mode and info.json_mode, timeout_s=provider.timeout_s)
+            yield ref, info, provider
+
+    def _request(self, info: ModelInfo, provider: Provider, messages: list[Message], max_tokens: int,
+                 json_mode: bool, temperature: float) -> Request:
+        msgs = messages if info.vision else _strip_images(messages)
+        pcfg = self.cfg.providers.get(info.provider, {})
+        cache_control = info.cache == "explicit" or (pcfg.get("kind") == "anthropic")
+        if not pcfg.get("prompt_cache", pcfg.get("kind") == "anthropic"):
+            cache_control = False
+        return Request(messages=msgs, model=info.model, max_tokens=max_tokens, temperature=temperature,
+                       json_mode=json_mode and info.json_mode, timeout_s=provider.timeout_s,
+                       routing=info.routing, cache_control=cache_control, extra_body=info.extra_body)
+
+    def _failed(self, ref: str, pid: str, e: ProviderError, attempts: list[Attempt]) -> None:
+        """Record a failed attempt; rate limits cool the model down, auth errors disable the provider."""
+        if isinstance(e, RateLimited):
+            cool = e.retry_after if e.retry_after is not None else 30.0
+            self._cooldown[ref] = self._clock() + min(cool, 3600)
+            attempts.append(Attempt(ref, f"rate limited; cooling down {cool:.0f}s"))
+            log.info("%s rate limited, falling back", ref)
+        elif isinstance(e, AuthError):
+            self._disabled[pid] = "authentication failed"
+            attempts.append(Attempt(ref, redact(str(e))))
+        else:
+            attempts.append(Attempt(ref, redact(str(e))))
+
+    def _cost(self, resp: Response, info: ModelInfo) -> float | None:
+        pin, pout = info.price_for(resp.served_by)
+        return self.usage.add(resp, pin, pout)
+
+    @staticmethod
+    def _all_failed(role: str, attempts: list[Attempt]) -> AllProvidersFailed:
+        detail = "; ".join(f"{a.ref}: {a.outcome}" for a in attempts)
+        return AllProvidersFailed(f"all models for {role!r} failed ({detail})")
+
+    # ------------------------------------------------------------------ one-shot
+
+    def complete(self, role: str, messages: list[Message], *, max_tokens: int = 600, json_mode: bool = False,
+                 cancel: threading.Event | None = None, temperature: float = 0.2,
+                 chain: list[tuple[str, str]] | None = None) -> RoutedResponse:
+        attempts: list[Attempt] = []
+        for ref, info, provider in self._candidates(role, chain, attempts):
+            req = self._request(info, provider, messages, max_tokens, json_mode, temperature)
             try:
                 resp = self._call(provider, req, cancel)
-            except RateLimited as e:
-                cool = e.retry_after if e.retry_after is not None else 30.0
-                self._cooldown[ref] = self._clock() + min(cool, 3600)
-                attempts.append(Attempt(ref, f"rate limited; cooling down {cool:.0f}s"))
-                log.info("%s rate limited, falling back", ref)
-                continue
-            except AuthError as e:
-                self._disabled[pid] = "authentication failed"
-                attempts.append(Attempt(ref, redact(str(e))))
-                continue
-            except BadRequest as e:
-                attempts.append(Attempt(ref, redact(str(e))))
-                continue
             except ProviderError as e:
-                attempts.append(Attempt(ref, redact(str(e))))
+                self._failed(ref, info.provider, e, attempts)
                 continue
-            cost = self.usage.add(resp, info.price_in, info.price_out)
+            cost = self._cost(resp, info)
             attempts.append(Attempt(ref, "ok"))
-            return RoutedResponse(resp, info, cost, attempts, sent_images)
-        detail = "; ".join(f"{a.ref}: {a.outcome}" for a in attempts)
-        raise AllProvidersFailed(f"all models for {role!r} failed ({detail})")
+            return RoutedResponse(resp, info, cost, attempts, info.vision and any(m.images for m in messages))
+        raise self._all_failed(role, attempts)
+
+    # ------------------------------------------------------------------ streaming
+
+    def stream(self, role: str, messages: list[Message], *, max_tokens: int = 600, json_mode: bool = False,
+               cancel: threading.Event | None = None, temperature: float = 0.2,
+               chain: list[tuple[str, str]] | None = None) -> "RoutedStream":
+        """Start a streamed call. Falls back to the next model on any error before the first token; after that,
+        an error ends the stream (the caller re-plans on its next turn)."""
+        attempts: list[Attempt] = []
+        for ref, info, provider in self._candidates(role, chain, attempts):
+            req = self._request(info, provider, messages, max_tokens, json_mode, temperature)
+            st = RoutedStream(self, provider, req, info, attempts, cancel,
+                              info.vision and any(m.images for m in messages))
+            try:
+                st.start()
+            except ProviderError as e:
+                self._failed(ref, info.provider, e, attempts)
+                continue
+            attempts.append(Attempt(ref, "ok"))
+            return st
+        raise self._all_failed(role, attempts)
 
     def _call(self, provider: Provider, req: Request, cancel: threading.Event | None) -> Response:
         if cancel is None:
@@ -152,6 +200,129 @@ class Router:
 
     def close(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
+
+
+class RoutedStream:
+    """Iterate to get text deltas. After the iteration ends, .response and .cost_usd are set.
+
+    The provider generator runs on a worker thread so a stop request (cancel) interrupts at once."""
+
+    def __init__(self, router: Router, provider: Provider, req: Request, info: ModelInfo,
+                 attempts: list[Attempt], cancel: threading.Event | None, sent_images: bool) -> None:
+        self.router, self.provider, self.req, self.info = router, provider, req, info
+        self.attempts, self.cancel, self.sent_images = attempts, cancel, sent_images
+        self.response: Response | None = None
+        self.cost_usd: float | None = None
+        self.ttft_ms: float | None = None
+        self._q: queue.Queue[tuple[str, object]] = queue.Queue()
+        self._closed = threading.Event()   # stop reading now (Stop pressed)
+        self._detached = False             # the caller is done, but let the reply finish for accounting
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._first: str | None = None
+        self._t0 = 0.0
+
+    def _produce(self) -> None:
+        gen = self.provider.stream(self.req)
+        try:
+            while not self._closed.is_set():
+                try:
+                    delta = next(gen)
+                except StopIteration as stop:
+                    with self._lock:
+                        if self._detached and self.response is None:
+                            self._finish(stop.value)  # nobody is reading any more: account for it here
+                        else:
+                            self._q.put(("done", stop.value))
+                    return
+                if not self._detached:
+                    self._q.put(("delta", delta))
+            gen.close()
+            with self._lock:
+                if self.response is None:
+                    # Cut off mid-reply (the user pressed Stop): tokens may still be billed, so count the call
+                    # as one with an unknown price instead of silently dropping it.
+                    self.router.usage.add(Response("", self.provider.id, self.req.model), None, None)
+                    self.response = Response("", self.provider.id, self.req.model)
+        except BaseException as e:  # noqa: BLE001 - handed to the consumer thread
+            self._q.put(("error", e))
+
+    def _get(self) -> tuple[str, object]:
+        while True:
+            if self.cancel is not None and self.cancel.is_set():
+                self.close(abort=True)
+                raise Cancelled()
+            try:
+                return self._q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+
+    def start(self) -> None:
+        self._t0 = time.monotonic()
+        self._thread = threading.Thread(target=self._produce, name="jester-stream", daemon=True)
+        self._thread.start()
+        kind, val = self._get()
+        if kind == "error":
+            if isinstance(val, ProviderError):
+                raise val
+            raise ProviderError(f"{self.provider.id}: {type(val).__name__}: {val}", self.provider.id)
+        self.ttft_ms = (time.monotonic() - self._t0) * 1000
+        if kind == "done":
+            with self._lock:
+                self._finish(val)  # empty reply
+        else:
+            self._first = str(val)
+
+    def __iter__(self) -> Iterator[str]:
+        if self._first is not None:
+            first, self._first = self._first, None
+            yield first
+        while self.response is None and not self._closed.is_set():
+            kind, val = self._get()
+            if kind == "delta":
+                yield str(val)
+            elif kind == "done":
+                with self._lock:
+                    if self.response is None:
+                        self._finish(val)
+            else:
+                if isinstance(val, ProviderError):
+                    raise val
+                raise ProviderError(f"{self.provider.id}: {type(val).__name__}: {val}", self.provider.id)
+
+    def _finish(self, resp: object) -> None:
+        if not isinstance(resp, Response):
+            resp = Response(text="", provider=self.provider.id, model=self.req.model)
+        resp.latency_ms = resp.latency_ms or (time.monotonic() - self._t0) * 1000
+        if resp.ttft_ms is None:
+            resp.ttft_ms = self.ttft_ms
+        self.response = resp
+        self.cost_usd = self.router._cost(resp, self.info)
+
+    def close(self, abort: bool = False, wait_s: float = 1.0) -> None:
+        """The caller has what it needs (e.g. the batch ended early).
+
+        abort=False: let the rest of the reply arrive in the background, up to wait_s, so its tokens and cost
+        are counted. abort=True (Stop pressed): stop reading at once."""
+        if abort:
+            self._closed.set()
+            return
+        with self._lock:
+            if self.response is not None:
+                return
+            self._detached = True
+            while True:  # a reply that already finished is sitting in the queue
+                try:
+                    kind, val = self._q.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == "done":
+                    self._finish(val)
+                    return
+        if self._thread is not None:
+            self._thread.join(wait_s)
+        if self.response is None:
+            self._closed.set()
 
 
 def _strip_images(messages: list[Message]) -> list[Message]:

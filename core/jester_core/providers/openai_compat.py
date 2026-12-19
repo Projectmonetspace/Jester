@@ -4,20 +4,30 @@ GitHub Models, NVIDIA NIM, Cloudflare, Hugging Face, SambaNova, Together, OpenAI
 from __future__ import annotations
 
 import json
-from typing import Any, Iterator
+import time
+from typing import Any, Generator
 
 import httpx
 
 from .base import Message, Provider, ProviderError, Request, Response, Usage, raise_for_status
 
 
-def _content(m: Message) -> Any:
-    if not m.images:
+def _content(m: Message, cache_control: bool = False) -> Any:
+    if not m.images and not (cache_control and m.cache and m.text):
         return m.text
     parts: list[dict[str, Any]] = [{"type": "text", "text": m.text}] if m.text else []
+    if cache_control and m.cache and parts:
+        # OpenRouter passes this through to hosts that need explicit breakpoints (Alibaba Qwen, Anthropic,
+        # Gemini); hosts that cache automatically (DeepSeek) ignore it.
+        parts[-1]["cache_control"] = {"type": "ephemeral"}
     for im in m.images:
         parts.append({"type": "image_url", "image_url": {"url": f"data:{im.mime};base64,{im.data_b64}"}})
     return parts
+
+
+def _served_by(data: dict[str, Any]) -> str | None:
+    v = data.get("provider")
+    return v if isinstance(v, str) and v else None
 
 
 class OpenAICompatProvider(Provider):
@@ -41,7 +51,7 @@ class OpenAICompatProvider(Provider):
     def _body(self, req: Request, stream: bool = False) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": req.model,
-            "messages": [{"role": m.role, "content": _content(m)} for m in req.messages],
+            "messages": [{"role": m.role, "content": _content(m, req.cache_control)} for m in req.messages],
             "max_tokens": req.max_tokens,
             "temperature": req.temperature,
         }
@@ -52,6 +62,11 @@ class OpenAICompatProvider(Provider):
             body["stream_options"] = {"include_usage": True}
         if self.id == "openrouter":
             body["usage"] = {"include": True}
+            if req.routing:
+                body["provider"] = dict(req.routing)
+        if req.extra_body:
+            for k, v in req.extra_body.items():
+                body.setdefault(k, v)
         return body
 
     def _complete(self, req: Request) -> Response:
@@ -73,10 +88,15 @@ class OpenAICompatProvider(Provider):
         u = data.get("usage") or {}
         usage = Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0),
                       float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None)
-        return Response(text=text, provider=self.id, model=data.get("model") or req.model, usage=usage, raw=data)
+        return Response(text=text, provider=self.id, model=data.get("model") or req.model, usage=usage, raw=data,
+                        served_by=_served_by(data))
 
-    def stream(self, req: Request) -> Iterator[str]:
-        """Yield text deltas as they arrive (server-sent events)."""
+    def stream(self, req: Request) -> Generator[str, None, Response]:
+        """Yield text deltas as they arrive (server-sent events); return the final Response."""
+        t0 = time.monotonic()
+        text: list[str] = []
+        usage = Usage()
+        model, served_by, ttft = req.model, None, None
         try:
             with self._client_or_new().stream("POST", f"{self.base_url}/chat/completions", headers=self._headers(),
                                               json=self._body(req, stream=True), timeout=req.timeout_s) as r:
@@ -93,14 +113,29 @@ class OpenAICompatProvider(Provider):
                         chunk = json.loads(payload)
                     except ValueError:
                         continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    if chunk.get("error"):
+                        raise ProviderError(f"{self.id}: stream error {str(chunk['error'])[:200]}", self.id)
+                    model = chunk.get("model") or model
+                    served_by = _served_by(chunk) or served_by
+                    u = chunk.get("usage")
+                    if isinstance(u, dict):
+                        usage = Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0),
+                                      float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None)
                     for ch in chunk.get("choices") or []:
                         delta = (ch.get("delta") or {}).get("content")
                         if delta:
+                            if ttft is None:
+                                ttft = (time.monotonic() - t0) * 1000
+                            text.append(delta)
                             yield delta
         except httpx.TimeoutException as e:
             raise ProviderError(f"{self.id}: timed out", self.id) from e
         except httpx.HTTPError as e:
             raise ProviderError(f"{self.id}: connection failed ({type(e).__name__})", self.id) from e
+        return Response(text="".join(text), provider=self.id, model=model, usage=usage,
+                        latency_ms=(time.monotonic() - t0) * 1000, served_by=served_by, ttft_ms=ttft)
 
     def list_models(self) -> list[dict[str, Any]]:
         r = self._client_or_new().get(f"{self.base_url}/models", headers=self._headers(), timeout=20)

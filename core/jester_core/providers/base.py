@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Literal
+from typing import Any, Generator, Literal
 
 Role = Literal["system", "user", "assistant"]
 
@@ -22,6 +22,7 @@ class Message:
     role: Role
     text: str = ""
     images: list[Image] = field(default_factory=list)
+    cache: bool = False  # static prefix worth marking for provider-side prompt caching
 
 
 @dataclass
@@ -32,6 +33,9 @@ class Request:
     temperature: float = 0.2
     json_mode: bool = False
     timeout_s: float = 60.0
+    routing: dict[str, Any] | None = None     # OpenRouter provider routing ({order, allow_fallbacks, ...})
+    cache_control: bool = False               # send explicit cache_control on messages marked cache=True
+    extra_body: dict[str, Any] | None = None  # extra provider-specific fields from the catalogue/config
 
 
 @dataclass
@@ -49,6 +53,8 @@ class Response:
     usage: Usage = field(default_factory=Usage)
     latency_ms: float = 0.0
     raw: Any = None
+    served_by: str | None = None    # upstream host, e.g. OpenRouter's "Sail Research"
+    ttft_ms: float | None = None    # time to first token when streamed
 
 
 class ProviderError(Exception):
@@ -95,8 +101,14 @@ class Provider:
         resp.latency_ms = (time.monotonic() - t0) * 1000
         return resp
 
-    def stream(self, req: Request) -> Iterator[str]:
-        yield self.complete(req).text
+    def stream(self, req: Request) -> Generator[str, None, Response]:
+        """Yield text deltas; the generator's return value is the final Response (usage, host, timing).
+
+        Providers without native streaming yield the whole reply as one chunk."""
+        resp = self.complete(req)
+        resp.ttft_ms = resp.latency_ms
+        yield resp.text
+        return resp
 
     def list_models(self) -> list[dict[str, Any]]:
         return []
