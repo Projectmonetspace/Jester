@@ -49,9 +49,11 @@ These are installed separately and are not included in this repository:
 | keyring (optional) | MIT |
 | faster-whisper (optional, `voice` extra) | MIT; bundles the Silero VAD model (MIT) |
 | pytest, jsonschema (development only) | MIT |
+| PySide6-Essentials / Qt 6 (desktop HUD) | LGPL-3.0; used unmodified as dynamically linked libraries, replaceable by the user |
+| mss (desktop capture and HUD backdrop) | MIT |
 
-Desktop (Phase 3) will add PySide6 (LGPL-3.0, used unmodified as a dynamically linked library), mss (MIT),
-and pynput (LGPL-3.0, unmodified dependency).
+pynput (LGPL-3.0, unmodified dependency) arrives with the rest of Phase 3. The HUD's look (orb, juggling-ball
+mark, pill, panel, ghost cursor) is Jester's own and is drawn in code; no third-party artwork or fonts are bundled.
 
 ### Models
 

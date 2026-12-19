@@ -47,8 +47,8 @@ jester/
 │       │   ├── macos.py              # mss/CGWindow + AX + pynput + sharingType
 │       │   ├── linux_x11.py          # mss + AT-SPI + pynput
 │       │   └── android_adb.py        # Phase 5: adbutils + uiautomator2 (+ scrcpy view)
-│       ├── hud/                      # PySide6 + QML: orb, pill, panel, ghost cursor, point overlay
-│       ├── commandbar/               # floating command bar (same QML stack)
+│       ├── hud/                      # PySide6 (QPainter, no QML): orb, pill, panel, ghost cursor, point overlay
+│       ├── commandbar/               # floating command bar (same stack)
 │       ├── input_guard.py            # physical-vs-synthetic input → pause; Esc×2; global hotkey
 │       ├── voice.py                  # push-to-talk; faster-whisper or Groq Whisper
 │       └── cli.py                    # `jester "do X"`, `--android`, `--demo-hud`, `doctor`
@@ -122,8 +122,8 @@ Each platform declares which actions it supports. Validation rejects an action t
 
 States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinking, acting, pointing, approval, paused, done, error`. Each carries its payload (text ≤ 40 characters, step list, model, tokens and cost, countdown).
 
-- **Desktop (PySide6/QML):** frameless, translucent, always-on-top, `WindowDoesNotAcceptFocus`, input mask = pill rectangle only, so clicks pass through everywhere else. Orb = layered radial gradients plus `MultiEffect` blur, spring animations, honours reduce-motion. The pill uses native backdrop blur where available (DWM acrylic or Mica on Win 11, `NSVisualEffectView` on macOS) and a translucent fill on Linux. Positioned at top-centre of the **screen Jester is working on**, below the menu bar or notch. Position is draggable and remembered.
-- **Capture exclusion:** Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`; macOS `sharingType = .none`; Linux hides the HUD for one frame (or masks its known rectangle).
+- **Desktop (PySide6, QPainter):** plain widgets painted in code rather than QML, to keep RAM and start-up low (the HUD is on screen 0.14 s after launch; about 87 MB RSS for the demo). One `HudView` and one `CursorView` paint onto any QPainter and are advanced by `tick(dt)`, so the live windows and the offline `--record`/`--shots` renders share every pixel. Frameless, translucent, always on top, `WindowDoesNotAcceptFocus` (focus is allowed only while you type in the steering box). Clicks pass through everywhere except the pill and panel: an X11 input-only shape region on Linux; on Windows and macOS, fully transparent pixels already pass clicks. Springs drive size, position and the orb; reduce-motion (OS setting or `--reduce-motion`) snaps them and stops pulses and orbiting. Frosted glass: on Windows and macOS, where the HUD is excluded from capture, `mss` grabs the pixels behind it about 3 times a second and the HUD blurs them itself. On Linux it uses a denser tint. Positioned at top-centre of the **screen you're using** (the one under the pointer when a task starts), below the menu bar or notch; draggable for the session. Theme follows the OS light/dark setting; if the OS doesn't say, it matches the brightness behind the pill.
+- **Capture exclusion:** Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`; macOS `sharingType = .none`; Linux has no equivalent, so the capture layer blanks the HUD's known rectangle (never hide-and-flicker).
 - **Ghost cursor:** a separate click-through window, also excluded from capture. Eased glide, then a ripple on click; a field highlight while typing.
 - **Android:** Compose in a `TYPE_ACCESSIBILITY_OVERLAY` window, placed below the status bar or cutout (`WindowInsets`). `RenderEffect.createBlurEffect` for the orb (API 31+; flat fallback on API 30). Ripple dot on taps and a trail on swipes. The overlay is hidden for the instant of `takeScreenshot`.
 - **`jester --demo-hud`** (and a "Demo HUD" button on Android) cycles through every state with fake data, so you can approve the look first.

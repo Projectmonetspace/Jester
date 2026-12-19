@@ -4,8 +4,9 @@ An open-source, lightweight assistant that sees your screen and operates it for 
 free or paid. It runs on Windows, macOS and Linux, and on Android as a native app. It can also drive an
 Android phone from your computer over ADB.
 
-> **Status: Phase 2 (the shared brain) is done, with the updated model setup.** The desktop app (Phase 3),
-> the Android app (Phase 4) and the ADB mode (Phase 5) are next. Today you can run the agent against
+> **Status: Phase 2 (the shared brain) is done, with the updated model setup. Phase 3 has started with the
+> HUD (`jester --demo-hud`).** Real screen capture and input, the command bar and push-to-talk come next,
+> then the Android app (Phase 4) and the ADB mode (Phase 5). Today you can run the agent against
 > simulated screens.
 
 ```bash
@@ -14,8 +15,41 @@ uv run jester run --dry-run --stats "email Sam about lunch"  # offline demo, the
 uv run jester doctor                                         # test every model in every profile (keys never shown)
 uv run jester run --sim "email Sam about lunch"              # your real model, simulated screens
 uv run jester --profile local-free run --sim "..."           # Ollama only, $0
+uv run jester --demo-hud                                     # every HUD state, live on your screen
 uv run pytest                                                # test suite (no network)
 ```
+
+## The HUD
+
+![HUD states, dark](docs/hud/hud-states-dark.png)
+
+A small orb and a frosted pill sit at the top centre of the screen. The pill shows what Jester is doing
+in at most 40 characters, plus a Stop button. Click the pill to open the step panel: the task, the
+last 5 steps, the model and the host that served it, tokens and cost against the limit, and a box for
+steering Jester mid-task. Drag the pill to move it. The orb has one colour and glyph per state:
+
+| State | Look |
+|---|---|
+| listening | cyan, level bars and the live transcript ("Listening: open chrome and…") |
+| thinking | violet, three juggling balls (Jester's mark) |
+| acting | blue, a sweep around the orb; the ghost cursor shows each click with a ripple and each typing target with a box |
+| pointing | rose, a marker with a label on the thing you asked about (point mode) |
+| approval | amber, Approve / Cancel and a 5-second ring; silence means Cancel |
+| paused | grey, Resume / Stop (shown when you take over or a step is yours, like card details) |
+| done | green check, hides after 3 s |
+| error | red, Retry |
+
+The HUD never takes focus (except while you type in the steering box). Clicks pass through everywhere
+except the pill and the panel. It follows the OS light/dark setting and appears on the monitor you're
+using, and it honours the OS reduce-motion setting (`--reduce-motion` forces it). Windows and macOS hide
+it from screenshots and screen sharing, so Jester never sees its own HUD. On Linux/X11 that isn't
+possible: the capture layer blanks the HUD's rectangle instead, and the pill uses a denser tint because
+it can't blur what's behind it.
+
+`jester --demo-hud` plays a scripted task. It sends no clicks or keys and calls no model. `--theme
+light|dark`, `--record demo.mp4` (needs ffmpeg) and `--shots DIR` render it offline.
+See also [the panel](docs/hud/hud-acting-panel-dark.png), [light theme](docs/hud/hud-states-light.png),
+[point mode](docs/hud/hud-pointing-light.png) and [the demo video](docs/hud/jester-hud-demo-dark.mp4).
 
 ## Models
 
