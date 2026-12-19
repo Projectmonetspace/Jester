@@ -1,0 +1,131 @@
+"""OpenAI Chat Completions wire format. Covers Ollama, LM Studio, Groq, OpenRouter, Cerebras, Mistral,
+GitHub Models, NVIDIA NIM, Cloudflare, Hugging Face, SambaNova, Together, OpenAI, xAI, DeepSeek."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Iterator
+
+import httpx
+
+from .base import Message, Provider, ProviderError, Request, Response, Usage, raise_for_status
+
+
+def _content(m: Message) -> Any:
+    if not m.images:
+        return m.text
+    parts: list[dict[str, Any]] = [{"type": "text", "text": m.text}] if m.text else []
+    for im in m.images:
+        parts.append({"type": "image_url", "image_url": {"url": f"data:{im.mime};base64,{im.data_b64}"}})
+    return parts
+
+
+class OpenAICompatProvider(Provider):
+    kind = "openai"
+
+    def __init__(self, *args: Any, client: httpx.Client | None = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._client = client
+
+    def _headers(self) -> dict[str, str]:
+        h = {"Content-Type": "application/json", **self.headers}
+        if self.api_key:
+            h["Authorization"] = f"Bearer {self.api_key}"
+        return h
+
+    def _client_or_new(self) -> httpx.Client:
+        if self._client is None:
+            self._client = httpx.Client(timeout=self.timeout_s)
+        return self._client
+
+    def _body(self, req: Request, stream: bool = False) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": req.model,
+            "messages": [{"role": m.role, "content": _content(m)} for m in req.messages],
+            "max_tokens": req.max_tokens,
+            "temperature": req.temperature,
+        }
+        if req.json_mode:
+            body["response_format"] = {"type": "json_object"}
+        if stream:
+            body["stream"] = True
+            body["stream_options"] = {"include_usage": True}
+        if self.id == "openrouter":
+            body["usage"] = {"include": True}
+        return body
+
+    def _complete(self, req: Request) -> Response:
+        try:
+            r = self._client_or_new().post(f"{self.base_url}/chat/completions", headers=self._headers(),
+                                           json=self._body(req), timeout=req.timeout_s)
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"{self.id}: timed out", self.id) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(f"{self.id}: connection failed ({type(e).__name__})", self.id) from e
+        raise_for_status(r.status_code, r.text, self.id, r.headers.get("retry-after"))
+        try:
+            data = r.json()
+            text = data["choices"][0]["message"].get("content") or ""
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise ProviderError(f"{self.id}: unexpected response shape", self.id) from e
+        if isinstance(text, list):  # some servers return content parts
+            text = "".join(p.get("text", "") for p in text if isinstance(p, dict))
+        u = data.get("usage") or {}
+        usage = Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0),
+                      float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None)
+        return Response(text=text, provider=self.id, model=data.get("model") or req.model, usage=usage, raw=data)
+
+    def stream(self, req: Request) -> Iterator[str]:
+        """Yield text deltas as they arrive (server-sent events)."""
+        try:
+            with self._client_or_new().stream("POST", f"{self.base_url}/chat/completions", headers=self._headers(),
+                                              json=self._body(req, stream=True), timeout=req.timeout_s) as r:
+                if r.status_code >= 400:
+                    r.read()
+                    raise_for_status(r.status_code, r.text, self.id, r.headers.get("retry-after"))
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(payload)
+                    except ValueError:
+                        continue
+                    for ch in chunk.get("choices") or []:
+                        delta = (ch.get("delta") or {}).get("content")
+                        if delta:
+                            yield delta
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"{self.id}: timed out", self.id) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(f"{self.id}: connection failed ({type(e).__name__})", self.id) from e
+
+    def list_models(self) -> list[dict[str, Any]]:
+        r = self._client_or_new().get(f"{self.base_url}/models", headers=self._headers(), timeout=20)
+        raise_for_status(r.status_code, r.text, self.id)
+        data = r.json()
+        items = data.get("data", data if isinstance(data, list) else [])
+        out = []
+        for m in items:
+            mid = m.get("id") or m.get("name")
+            if not mid:
+                continue
+            entry: dict[str, Any] = {"id": mid}
+            arch = m.get("architecture") or {}
+            mods = arch.get("input_modalities")
+            if isinstance(mods, list):
+                entry["vision"] = "image" in mods
+            pricing = m.get("pricing") or {}
+            try:
+                if pricing:
+                    entry["price_in"] = float(pricing.get("prompt", 0)) * 1e6
+                    entry["price_out"] = float(pricing.get("completion", 0)) * 1e6
+                    entry["free"] = entry["price_in"] == 0 and entry["price_out"] == 0
+            except (TypeError, ValueError):
+                pass
+            if mid.endswith(":free"):
+                entry["free"] = True
+            out.append(entry)
+        return out

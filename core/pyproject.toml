@@ -1,0 +1,25 @@
+[project]
+name = "jester-core"
+version = "0.1.0"
+description = "Jester agent core: loop, providers, grounding and safety (no GUI)"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+  "httpx>=0.27",
+  "pillow>=10",
+  "fastjsonschema>=2.19",
+]
+
+[project.optional-dependencies]
+keyring = ["keyring>=25"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["jester_core"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"../spec" = "jester_core/_spec"

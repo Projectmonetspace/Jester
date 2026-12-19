@@ -1,0 +1,128 @@
+"""Provider-neutral request/response types and errors."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any, Iterator, Literal
+
+Role = Literal["system", "user", "assistant"]
+
+
+@dataclass
+class Image:
+    data_b64: str
+    mime: str = "image/jpeg"
+    width: int = 0
+    height: int = 0
+
+
+@dataclass
+class Message:
+    role: Role
+    text: str = ""
+    images: list[Image] = field(default_factory=list)
+
+
+@dataclass
+class Request:
+    messages: list[Message]
+    model: str
+    max_tokens: int = 600
+    temperature: float = 0.2
+    json_mode: bool = False
+    timeout_s: float = 60.0
+
+
+@dataclass
+class Usage:
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float | None = None  # set when the provider reports it
+
+
+@dataclass
+class Response:
+    text: str
+    provider: str
+    model: str
+    usage: Usage = field(default_factory=Usage)
+    latency_ms: float = 0.0
+    raw: Any = None
+
+
+class ProviderError(Exception):
+    """A provider call failed. retryable: worth trying the next provider in the chain."""
+
+    retryable = True
+
+    def __init__(self, message: str, provider: str = "", status: int | None = None) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.status = status
+
+
+class RateLimited(ProviderError):
+    def __init__(self, message: str, provider: str = "", retry_after: float | None = None) -> None:
+        super().__init__(message, provider, 429)
+        self.retry_after = retry_after
+
+
+class AuthError(ProviderError):
+    """Bad or missing key. Not retried on the same provider; the chain moves on."""
+
+
+class BadRequest(ProviderError):
+    """The request itself was rejected (e.g. model does not accept images)."""
+
+
+class Provider:
+    """Base class. Subclasses implement _complete; stream() falls back to one chunk."""
+
+    kind = "base"
+
+    def __init__(self, provider_id: str, base_url: str = "", api_key: str | None = None,
+                 headers: dict[str, str] | None = None, timeout_s: float = 60.0) -> None:
+        self.id = provider_id
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.headers = dict(headers or {})
+        self.timeout_s = timeout_s
+
+    def complete(self, req: Request) -> Response:
+        t0 = time.monotonic()
+        resp = self._complete(req)
+        resp.latency_ms = (time.monotonic() - t0) * 1000
+        return resp
+
+    def stream(self, req: Request) -> Iterator[str]:
+        yield self.complete(req).text
+
+    def list_models(self) -> list[dict[str, Any]]:
+        return []
+
+    def _complete(self, req: Request) -> Response:  # pragma: no cover - abstract
+        raise NotImplementedError
+
+
+def parse_retry_after(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        return None
+
+
+def raise_for_status(status: int, body: str, provider: str, retry_after: str | None = None) -> None:
+    """Map HTTP status codes onto the error types the router understands."""
+    if status < 400:
+        return
+    snippet = body[:300]
+    if status == 429:
+        raise RateLimited(f"{provider}: rate limited (429) {snippet}", provider, parse_retry_after(retry_after))
+    if status in (401, 403):
+        raise AuthError(f"{provider}: authentication failed ({status})", provider, status)
+    if status in (400, 404, 413, 415, 422):
+        raise BadRequest(f"{provider}: request rejected ({status}) {snippet}", provider, status)
+    raise ProviderError(f"{provider}: server error ({status}) {snippet}", provider, status)
