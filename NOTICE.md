@@ -47,7 +47,14 @@ These are installed separately and are not included in this repository:
 | Pillow | MIT-CMU (HPND) |
 | fastjsonschema | BSD-3-Clause |
 | keyring (optional) | MIT |
+| faster-whisper (optional, `voice` extra) | MIT; bundles the Silero VAD model (MIT) |
 | pytest, jsonschema (development only) | MIT |
 
 Desktop (Phase 3) will add PySide6 (LGPL-3.0, used unmodified as a dynamically linked library), mss (MIT),
-pynput (LGPL-3.0, unmodified dependency) and faster-whisper (MIT).
+and pynput (LGPL-3.0, unmodified dependency).
+
+### Models
+
+Jester calls models over their public APIs or a local Ollama server; no model weights are included.
+Qwen4-35B-A3B is Apache-2.0 (Qwen team, Alibaba). Qwen-UI-Agent (Tongyi-MAI, Apache-2.0) is listed in the
+catalogue's watch list only; it has no public weights yet.

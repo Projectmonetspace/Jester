@@ -99,18 +99,22 @@ Each platform declares which actions it supports. Validation rejects an action t
 ## 4. Agent loop
 
 ```
-             ┌──────────── steering text / voice (queued, injected next turn) ───────────┐
-             ▼                                                                           │
- observe ──► decide ──────────► gate ─────────► act ─────────► verify ──┐               │
- (frame if   (actor; planner   (risk rules,   (backend,       (diff +   │ fail → retry  │
-  changed,    every N steps     secrets,       ghost cursor    expected │ ×2 → replan   │
-  a11y tree,  or on failure)    limits) ─► HUD (approve 5s)    in HUD)   state)  ─────────┘
-  set-of-marks)
+             ┌──────────── steering text / voice (queued, injected next turn) ─────────────────┐
+             ▼                                                                                 │
+ observe ──► planner ───► per action, as soon as it streams in: ──────────────────────────┐    │
+ (a11y tree;  (batch of    [describe → grounder] ─► gate ─► act ─► local re-check ──next──┘    │
+  screenshot   ≤5 actions,  (vision, pixels)       (approve 5s)    (tree/frame diff; unexpected │
+  only when    element ids)                                         change → drop rest) ───────┘
+  needed)
 ```
 
+*Updated 19 Dec 2026 (model setup change, approved before Phase 3); this replaces the earlier actor/planner split.*
+
 - **Observation:** capture at 5–10 Hz in a watcher thread. Compute a perceptual hash; a new model frame is produced only when the hash changes beyond a threshold or after an action settles (screen stable for ~300 ms). Frames are downscaled (long edge ≤ 1280, configurable per model) and JPEG/WebP-encoded. The a11y tree is pruned to visible, interactive elements, each with an id, role, name and bounds. Screen text goes inside an **untrusted-content block** (§6).
-- **Roles:** `planner` (stronger, called rarely) writes or updates a short plan. `actor` (fast, cheap) returns exactly one action as JSON. Each role has its own provider chain from config.
-- **Text-only models** get the set-of-marks list (no image). Vision models get image plus marks. Native-grounding models get the image and return coordinates; `grounding/coords.py` converts them using the model's catalogued convention.
+- **Roles:** `planner` plans the task and picks numbered elements from the set-of-marks list; it is never asked for pixel coordinates. It may return up to 5 actions per turn (e.g. click field → type → Enter). `grounder` is a vision model called only when the planner gives `{"describe": "..."}` because the accessibility tree has no usable target (canvas apps, games, custom-drawn UI); it answers in its own coordinate convention and `grounding/coords.py` converts. Each role has a fallback chain (429, 5xx, timeout or missing key → next). `actor` is accepted as the old name of `planner`.
+- **Profiles** (`profile = ...` in config, or `jester --profile`): `fast-cheap` (default: DeepSeek V4.1 Flash 1214 on OpenRouter with provider order Sail Research → Morph → Perplexity → River → Cohere, then the 1017 snapshot, then Qwen4-35B-A3B, then the newest free Gemini Flash; Qwen4-35B-A3B grounds, Ollama `qwen4:35b-a3b` as local fallback), `local-free` (Ollama only, $0), `max-quality` (Gemini 3.8 Flash plans, ~10x the cost). Defined in `spec/models/catalog.json`.
+- **Speed:** act straight from the accessibility tree whenever it has the target; a screenshot goes to the planner only when the tree is missing or sparse, after a failed step or a takeover, or when the planner asks with `look`. Replies stream and each action runs as soon as it parses. Between batch actions the screen is re-read locally (no model call); element targets are re-matched by role and label, and the rest of the batch is dropped if one is gone. The static system prompt (rules, actions, reply format) is marked for prompt caching. Per-step timing (capture, model wait, first token, grounding, action, verify) is logged; `jester run --stats` names the slowest part.
+- **Costs:** prices are per host where OpenRouter routes (the served host is read back from each response) and can change on a date (`price_changes`, e.g. Gemini doubles on 2027-01-01). Default limit $0.05 per task, HUD warning at $0.03; a 20-step fast-cheap task is expected to cost about $0.006–0.009.
 - **Verify:** compare before and after (frame hash, tree delta, the expected element appearing or disappearing). Up to two retries, then replan. Hard limits: `max_steps`, `max_cost_usd`, `max_minutes`.
 - **Providers:** `router.py` walks the fallback chain on 429, 5xx or timeout, honours `Retry-After`, and counts tokens and cost per task from catalogue prices. Keys come from the env, `.env` or the OS keychain, and are **redacted** in every log line.
 
@@ -140,13 +144,13 @@ States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinki
 
 **Phase 2: shared brain**: spec schemas plus fixtures → catalogue → provider adapters plus router plus usage → grounding (set-of-marks, coordinate conventions) → loop plus verify → safety gate → `jester doctor` → unit tests with mocked providers.
 
-**Phase 3: desktop**: HUD demo mode (`--demo-hud`) **first, for your approval** → backends (Windows, macOS, X11) → input guard plus stops → point overlay plus ghost cursor → command bar plus CLI → voice → wire the real loop → measure RAM and start time.
+**Phase 3: desktop**: HUD demo mode (`--demo-hud`) **first, for your approval** → backends (Windows, macOS, X11) → input guard plus stops → point overlay plus ghost cursor → command bar plus CLI → voice (push-to-talk → Silero VAD → faster-whisper base/small, int8, CPU; optional Groq whisper-large-v3-turbo; live transcript in the pill, then "Thinking…") → wire the real loop → measure RAM and start time.
 
 **Phase 4: Android**: project skeleton plus onboarding → accessibility service (tree, gestures, text, global actions, screenshots) → **touch-takeover prototype** (riskiest item) → HUD demo → Kotlin loop passing `/spec/fixtures` → providers plus Keystore-encrypted keys → voice → APK size check → GitHub Release workflow.
 
 **Phase 5: ADB mode**: `android_adb` backend (adbutils plus uiautomator2), scrcpy live view, `jester --android "do X"`; reuses the Python loop unchanged.
 
-**Phase 6: proof**: action and provider test suites, `bench/` (10 desktop and 10 Android tasks), runs on one Ollama, one Groq, one Gemini free and one OpenRouter free model; README with quick starts, model table and known limits.
+**Phase 6: proof**: action and provider test suites, `bench/` (10 desktop and 10 Android tasks) run on four configurations: `fast-cheap`, `local-free`, `max-quality` and the Gemini free tier. Report success rate, average time, cost per task and success per dollar. README with quick starts, model table and known limits.
 
 ## 8. Decisions (approved 19 Dec 2026)
 
