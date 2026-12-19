@@ -165,6 +165,16 @@
     "auto_hide_ms": {
       "type": "integer",
       "minimum": 0
+    },
+    "warning": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Short warning shown under the pill, e.g. the cost warning."
+    },
+    "transcript": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Live speech-to-text while listening."
     }
   }
 }

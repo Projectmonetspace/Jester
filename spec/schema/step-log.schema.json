@@ -64,6 +64,22 @@
         },
         "latency_ms": {
           "type": "number"
+        },
+        "served_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Host that served the request (OpenRouter provider name)."
+        },
+        "role": {
+          "type": "string"
+        },
+        "ttft_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
         }
       }
     },
@@ -111,6 +127,41 @@
     },
     "duration_ms": {
       "type": "number"
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Milliseconds spent in each part of the step.",
+      "properties": {
+        "capture_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "model_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ttft_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ground_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "action_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "verify_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "total_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     }
   }
 }

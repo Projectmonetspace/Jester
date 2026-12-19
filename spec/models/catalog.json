@@ -1,6 +1,6 @@
 {
-  "$comment": "Starter catalogue. Model IDs change often: run `jester models --refresh` to list what each provider offers today, and `jester doctor` to test. Prices are USD per 1M tokens; null means unknown (tokens are still counted, and providers that report cost, such as OpenRouter, override this). Checked 2026-12-19.",
-  "version": 1,
+  "$comment": "Starter catalogue. Model IDs change often: run `jester models --refresh` to list what each provider offers today (it overwrites the seed prices here), and `jester doctor` to test. Prices are USD per 1M tokens; null means unknown (shown as \"price unknown\"; tokens are still counted, and providers that report cost, such as OpenRouter, override this). `price_changes` entries take effect automatically on their `effective_from` date. Checked 2026-12-19.",
+  "version": 2,
   "providers": {
     "ollama": {
       "kind": "openai",
@@ -10,6 +10,15 @@
       "local": true,
       "docs": "https://ollama.com",
       "models": [
+        {
+          "id": "qwen4:35b-a3b",
+          "vision": true,
+          "coords": "norm1000",
+          "price_in": 0,
+          "price_out": 0,
+          "context": 1048576,
+          "notes": "local-free planner + grounder. 37 GB download (q4_K_M); needs ~40 GB of RAM or VRAM."
+        },
         {
           "id": "qwen3-vl:8b",
           "vision": true,
@@ -59,6 +68,13 @@
           "coords": "none",
           "json_mode": true,
           "notes": "Vision model listed on Groq docs 2026-12-19; max 3 images per request"
+        },
+        {
+          "id": "whisper-large-v3-turbo",
+          "vision": false,
+          "coords": "none",
+          "modality": "stt",
+          "notes": "Optional cloud speech-to-text (OpenAI-compatible /audio/transcriptions)."
         }
       ]
     },
@@ -71,13 +87,52 @@
       "docs": "https://ai.google.dev/gemini-api/docs/models",
       "models": [
         {
+          "id": "gemini-3.8-flash",
+          "vision": true,
+          "coords": "norm1000",
+          "json_mode": true,
+          "context": 1048576,
+          "free_tier": true,
+          "price_in": 0.75,
+          "price_out": 3.75,
+          "price_changes": [
+            {
+              "effective_from": "2027-01-01",
+              "price_in": 1.5,
+              "price_out": 7.5
+            }
+          ],
+          "computer_use": true,
+          "notes": "max-quality planner. Native computer use (x,y on a 0-999 grid). Free tier available; paid price doubles on 2027-01-01."
+        },
+        {
+          "id": "gemini-3.6-flash",
+          "vision": true,
+          "coords": "norm1000",
+          "json_mode": true,
+          "context": 1048576,
+          "free_tier": true,
+          "price_in": 0.75,
+          "price_out": 3.75,
+          "price_changes": [
+            {
+              "effective_from": "2027-01-01",
+              "price_in": 1.5,
+              "price_out": 7.5
+            }
+          ],
+          "notes": "Previous Flash. Google's pricing page (checked 2026-12-19) lists the same price as 3.8 Flash."
+        },
+        {
           "id": "gemini-flash-latest",
           "vision": true,
           "coords": "norm1000_yx",
           "json_mode": true,
+          "free_tier": true,
           "notes": "Stable alias for the current Flash model"
         }
-      ]
+      ],
+      "notes": "`gemini:@free-flash` means the newest free-tier Flash model that `jester models --refresh` reports (gemini-3.8-flash as of 2026-12-19). Keys on a billed project are charged the paid price; set billing = \"free\" on this provider in config.toml if yours is a free-tier key so costs show $0."
     },
     "openrouter": {
       "kind": "openai",
@@ -86,12 +141,114 @@
       "free_tier": true,
       "local": false,
       "docs": "https://openrouter.ai/models",
-      "models": [],
-      "notes": "Free models end in ':free'. `jester models --refresh --free` lists current ones with their image support.",
+      "models": [
+        {
+          "id": "deepseek/deepseek-v4.1-flash-1214",
+          "vision": true,
+          "coords": "none",
+          "json_mode": true,
+          "context": 1048576,
+          "price_in": 0.09,
+          "price_out": 0.3,
+          "hosts": [
+            {
+              "slug": "sail-research",
+              "name": "Sail Research",
+              "price_in": 0.09,
+              "price_out": 0.3,
+              "cache_read": 0.0006,
+              "note": "cheapest of the five; fp4"
+            },
+            {
+              "slug": "morph",
+              "name": "Morph",
+              "price_in": 0.1,
+              "price_out": 0.4,
+              "note": "fastest, ~245 tok/s; fp8. Its separate morph/fast tier costs 0.90/3.65 and is not selected by the base slug"
+            },
+            {
+              "slug": "perplexity",
+              "name": "Perplexity",
+              "price_in": 0.105,
+              "price_out": 0.42,
+              "note": "quickest first token, ~0.15 s; context 262,144 on this host"
+            },
+            {
+              "slug": "river",
+              "name": "River",
+              "price_in": 0.12,
+              "price_out": 0.48
+            },
+            {
+              "slug": "cohere",
+              "name": "Cohere",
+              "price_in": 0.1,
+              "price_out": 0.5,
+              "note": "fp8"
+            }
+          ],
+          "routing": {
+            "order": [
+              "sail-research",
+              "morph",
+              "perplexity",
+              "river",
+              "cohere"
+            ],
+            "allow_fallbacks": true
+          },
+          "cache": "auto",
+          "notes": "Default planner + chooser (fast-cheap). Text+image in, no audio. Picks set-of-marks numbers; never asked for pixels. Caching is automatic on DeepSeek hosts."
+        },
+        {
+          "id": "deepseek/deepseek-v4.1-flash-1017",
+          "vision": true,
+          "coords": "none",
+          "json_mode": true,
+          "context": 1048576,
+          "price_in": null,
+          "price_out": null,
+          "cache": "auto",
+          "notes": "Oct 17 snapshot; first fallback. Seed price unknown, `models --refresh` fills it in."
+        },
+        {
+          "id": "qwen/qwen4-35b-a3b",
+          "vision": true,
+          "coords": "norm1000",
+          "json_mode": true,
+          "context": 1048576,
+          "price_in": 0.06,
+          "price_out": 0.36,
+          "cache": "explicit",
+          "notes": "Apache-2.0 open weights. Pixel grounder fallback and planner fallback. Hosts range $0.02-0.12 input. Coordinates: Qwen3-VL family uses 0-1000; the Qwen4 card does not state it, so `jester doctor` measures it. Alibaba host needs explicit cache_control."
+        },
+        {
+          "id": "google/gemini-3.8-flash",
+          "vision": true,
+          "coords": "norm1000",
+          "json_mode": true,
+          "context": 1048576,
+          "price_in": 0.825,
+          "price_out": 4.125,
+          "cache": "explicit",
+          "notes": "Same model through OpenRouter (OpenRouter's listed price is 10% above Google's)."
+        },
+        {
+          "id": "qwen/qwen-audio-3.1-asr-flash",
+          "vision": false,
+          "coords": "none",
+          "modality": "stt",
+          "price_in": 0.15,
+          "price_out": 0.47,
+          "notes": "Speech-to-text only (audio in, transcript out). Optional cloud STT; experimental in Jester."
+        }
+      ],
+      "notes": "Free models end in ':free'. `jester models --refresh --free` lists current ones with their image support. Provider routing (`routing`) is sent as OpenRouter's `provider: {order, allow_fallbacks}`.",
       "reports_cost": true,
       "headers": {
         "X-Title": "Jester"
-      }
+      },
+      "prompt_cache": true
     },
     "cerebras": {
       "kind": "openai",
@@ -224,9 +381,109 @@
   "coord_conventions": {
     "none": "Model targets elements by set-of-marks id only",
     "norm1": "x,y in 0..1 of the image",
-    "norm1000": "x,y in 0..1000 of the image (Qwen3-VL, GUI-Owl, AutoGLM, UI-TARS v1)",
+    "norm1000": "x,y in 0..1000 of the image (Qwen3-VL, Qwen4, GUI-Owl, AutoGLM, UI-TARS v1, Gemini computer use)",
     "norm1000_yx": "[y,x] or [ymin,xmin,ymax,xmax] in 0..1000 (Gemini)",
     "pixels_sent": "absolute pixels of the image actually sent (Claude)",
     "pixels_qwen_resized": "absolute pixels of the Qwen smart-resized image, factor 28 (Qwen2.5-VL, UI-TARS-1.5)"
+  },
+  "profiles": {
+    "fast-cheap": {
+      "description": "Default. DeepSeek V4.1 Flash plans and picks elements; Qwen4 grounds pixels only when the accessibility tree has no target.",
+      "default": true,
+      "roles": {
+        "planner": [
+          "openrouter:deepseek/deepseek-v4.1-flash-1214",
+          "openrouter:deepseek/deepseek-v4.1-flash-1017",
+          "openrouter:qwen/qwen4-35b-a3b",
+          "gemini:@free-flash"
+        ],
+        "grounder": [
+          "openrouter:qwen/qwen4-35b-a3b",
+          "ollama:qwen4:35b-a3b"
+        ]
+      },
+      "expected_cost_20_steps_usd": [
+        0.006,
+        0.009
+      ]
+    },
+    "local-free": {
+      "description": "Ollama only, $0. qwen4:35b-a3b does everything.",
+      "roles": {
+        "planner": [
+          "ollama:qwen4:35b-a3b"
+        ],
+        "grounder": [
+          "ollama:qwen4:35b-a3b"
+        ]
+      }
+    },
+    "max-quality": {
+      "description": "Gemini 3.8 Flash plans (native computer use); same grounder chain. About 10x the cost of fast-cheap.",
+      "roles": {
+        "planner": [
+          "gemini:gemini-3.8-flash",
+          "openrouter:google/gemini-3.8-flash",
+          "openrouter:deepseek/deepseek-v4.1-flash-1214"
+        ],
+        "grounder": [
+          "openrouter:qwen/qwen4-35b-a3b",
+          "ollama:qwen4:35b-a3b"
+        ]
+      }
+    }
+  },
+  "watchlist": [
+    {
+      "name": "Qwen-UI-Agent",
+      "variants": [
+        "27B",
+        "35B-A3B",
+        "4B"
+      ],
+      "by": "Tongyi-MAI (Alibaba)",
+      "license": "Apache-2.0",
+      "status": "unavailable",
+      "checked": "2026-12-19",
+      "coords": "unknown",
+      "price": "unknown",
+      "match": [
+        "qwen-ui-agent",
+        "ui-agent"
+      ],
+      "intended_role": "grounder (first choice), and 4B for local-free",
+      "sources": [
+        "https://github.com/Tongyi-MAI/MAI-UI",
+        "arXiv 2607.28227"
+      ],
+      "notes": "Announced 2026-07-30 (ScreenSpot-Pro 81.5%, OSWorld-Verified 79.5%), but no weights on Hugging Face and no OpenRouter or Ollama listing. `jester models --refresh` looks for it and says when it appears; add it to the front of roles.grounder then."
+    }
+  ],
+  "voice": {
+    "local": {
+      "engine": "faster-whisper",
+      "models": [
+        "base",
+        "small"
+      ],
+      "default": "base",
+      "compute_type": "int8",
+      "device": "cpu",
+      "vad": "silero"
+    },
+    "cloud": [
+      "groq:whisper-large-v3-turbo",
+      "openrouter:qwen/qwen-audio-3.1-asr-flash"
+    ],
+    "android": {
+      "local": [
+        "whisper.cpp tiny",
+        "whisper.cpp base",
+        "SpeechRecognizer"
+      ],
+      "cloud": [
+        "groq:whisper-large-v3-turbo"
+      ]
+    }
   }
 }

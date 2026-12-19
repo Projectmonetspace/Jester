@@ -45,6 +45,17 @@
             "items": {
               "$ref": "#/definitions/model"
             }
+          },
+          "prompt_cache": {
+            "type": "boolean",
+            "description": "Mark the static system prompt for provider-side prompt caching (cache_control)."
+          },
+          "billing": {
+            "enum": [
+              "paid",
+              "free"
+            ],
+            "description": "free: the key is on a free tier, so costs are counted as $0."
           }
         }
       }
@@ -53,28 +64,35 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "actor": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z0-9_\\-]+:.+$",
-            "description": "provider_id:model_id"
-          },
-          "minItems": 1,
-          "description": "Fallback chain, tried in order"
-        },
         "planner": {
           "type": "array",
           "items": {
             "type": "string",
             "pattern": "^[a-z0-9_\\-]+:.+$",
-            "description": "provider_id:model_id"
-          }
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Plans the task and picks numbered elements. Fallback chain, tried in order."
+        },
+        "grounder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Finds pixel coordinates when the accessibility tree has no usable target."
+        },
+        "actor": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "minItems": 1,
+          "description": "Old name for planner; still accepted."
         }
-      },
-      "required": [
-        "actor"
-      ]
+      }
     },
     "limits": {
       "type": "object",
@@ -97,6 +115,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 20
+        },
+        "cost_warn_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Show a HUD warning once a task has cost this much."
         }
       }
     },
@@ -134,9 +157,11 @@
         "send_image": {
           "enum": [
             "auto",
+            "on_change",
             "always",
             "never"
-          ]
+          ],
+          "description": "auto: only when the element list is not enough (no accessibility tree, a failed step, the planner asks to look). on_change: whenever the screen changed."
         }
       }
     },
@@ -188,6 +213,83 @@
         "act",
         "point"
       ]
+    },
+    "profile": {
+      "type": "string",
+      "description": "Model profile from the catalogue: fast-cheap (default), local-free, max-quality. roles.* override it."
+    },
+    "planner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_batch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Most actions the planner may return per turn."
+        },
+        "stream": {
+          "type": "boolean",
+          "description": "Stream replies and run each action as soon as it is parsed."
+        },
+        "reasoning_effort": {
+          "enum": [
+            "off",
+            "low",
+            "high"
+          ],
+          "description": "Sent to models that support it."
+        }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "enum": [
+            "local",
+            "groq",
+            "openrouter"
+          ]
+        },
+        "local_model": {
+          "enum": [
+            "tiny",
+            "base",
+            "small"
+          ]
+        },
+        "compute_type": {
+          "enum": [
+            "int8",
+            "float16",
+            "float32"
+          ]
+        },
+        "device": {
+          "enum": [
+            "cpu",
+            "cuda",
+            "auto"
+          ]
+        },
+        "vad": {
+          "enum": [
+            "silero",
+            "none"
+          ]
+        },
+        "language": {
+          "type": "string"
+        },
+        "hotkey": {
+          "type": "string"
+        },
+        "cloud_model": {
+          "type": "string"
+        }
+      }
     }
   },
   "definitions": {
@@ -245,6 +347,125 @@
         },
         "notes": {
           "type": "string"
+        },
+        "context": {
+          "type": "integer"
+        },
+        "free_tier": {
+          "type": "boolean"
+        },
+        "computer_use": {
+          "type": "boolean"
+        },
+        "modality": {
+          "enum": [
+            "chat",
+            "stt"
+          ]
+        },
+        "cache": {
+          "enum": [
+            "auto",
+            "explicit",
+            "none"
+          ],
+          "description": "auto: the host caches by itself; explicit: needs cache_control blocks."
+        },
+        "price_changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "effective_from"
+            ],
+            "properties": {
+              "effective_from": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "price_in": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "price_out": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slug"
+            ],
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "price_in": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "price_out": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cache_read": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "routing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "order": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "allow_fallbacks": {
+              "type": "boolean"
+            },
+            "sort": {
+              "enum": [
+                "price",
+                "throughput",
+                "latency"
+              ]
+            },
+            "max_price": {
+              "type": "object"
+            }
+          }
+        },
+        "extra_body": {
+          "type": "object",
+          "description": "Extra request fields sent as-is (e.g. OpenRouter reasoning settings)."
         }
       }
     }
