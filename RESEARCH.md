@@ -1,6 +1,6 @@
 # Jester: Phase 1 research
 
-_Researched 19 December 2026. Stars, licences, repo sizes and last-push dates come from the GitHub REST API on that day. Architecture notes come from each project's README and docs. Where I relied on general knowledge rather than a source read today, the text says so._
+_Researched 19 December 2026 (§2.4 added the same day after review). Stars, licences, repo sizes and last-push dates come from the GitHub REST API on that day. Architecture notes come from each project's README and docs. Where I relied on general knowledge rather than a source read today, the text says so._
 
 ---
 
@@ -91,6 +91,37 @@ Sources: [openai.com/index/meet-skydive](https://openai.com/index/meet-skydive/)
 | [window-vibrancy](https://github.com/tauri-apps/window-vibrancy) | Apache-2.0 / MIT | Reference for native blur APIs (DWM acrylic, NSVisualEffectView). We reimplement the few calls through ctypes and pyobjc. |
 | [litellm](https://github.com/BerriAI/litellm) | MIT core plus a proprietary enterprise folder ("Other") | **Not used**: too heavy for the 150 MB / 2 s budget. A thin provider layer of our own covers every provider (see §4). |
 
+### 2.4 Skydive-specific alternatives (added after your review)
+
+After Skydive launched on 14 Dec, about 30 "open Skydive" repos appeared in five days. Below are the ones with real traction or ideas worth taking. **Caution:** they are all under a week old. Some star counts rose implausibly fast (Freefall gained 33k in 4 days), and none has a track record. We take **ideas only** and copy no code, even where the licence would allow it.
+
+| Project | Stars | Licence | Stack | Platforms | What's worth taking |
+|---|---:|---|---|---|---|
+| [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) | 33.5k | MIT | Python brain + native Mac app | macOS (Win/Linux preview) | A **planner that streams one command per line, each executed as it arrives**, so the first action starts before the reply ends. A change-gated, timestamped screen stream. A small "decision model" (for me? done? risky?). A fake provider and dry-run mode that need no key. `doctor --ping` |
+| [saadkamal/opensky](https://github.com/saadkamal/opensky) | 6.1k | MIT | JS (Electron, ~130–190 MB updates) | macOS, Win, Linux (X11, Hyprland, GNOME Wayland via portal) | A **local fast path**: "scroll down" (in 70+ languages) and "point to Search" are answered from the a11y tree **without a model call**. A manual "show numbers / click 2" mode. Sending, buying or deleting always asks; paying and deleting never auto-run |
+| [lymvista/DeskDive](https://github.com/lymvista/DeskDive) | 3.9k | Apache-2.0 | Rust, 14–18 MB binary | Linux (X11+Wayland), macOS, Win | **Takeover deadband** (small jitter ignored) and **release all held keys and buttons on pause**. **Approvals can't come from synthetic or MCP input**, only a physical click. HUD excluded from frames. ~11 ms stop acknowledgement. A 5-role inference router |
+| [web-casa/divemakeup](https://github.com/web-casa/divemakeup) | 1.0k | Apache-2.0 (LICENSE file) | Go, ~30 MB | macOS 14+, Win, Linux | **Read-only by default**: it annotates until you allow acting |
+| [icodehq/icode-dive](https://github.com/icodehq/icode-dive) | 0.6k | Apache-2.0 | Go | Desktop | **Real streaming** via realtime models (Qwen-Omni-Realtime, Gemini Live: audio + frames + tools in one session). Its own eval: realtime models are good executors for short explicit commands, weak planners. A Confirm pill **next to the target** with a countdown ring and hover-to-pause. Replay never re-executes |
+| [EschatiaLabs/localdive](https://github.com/EschatiaLabs/localdive) | 0.5k | Apache-2.0 | Python + Qt | macOS, Win, Linux (X11) | Fully local via Ollama. A tiny decision model reading **first-token logprobs**. "Show me" mode (point, never click). Uses the **same Python + Qt stack we chose** |
+| [Valen-Team/open-skydive](https://github.com/Valen-Team/open-skydive) | 0.4k | Apache-2.0 | JS | macOS, Win, Linux | **"Dual" verification**: before an auto-click on raw coordinates, an independent location check on an unmarked screenshot. Esc once = interrupt, twice = exit. Local Sherpa-ONNX speech (134 MB) |
+| [MiG-NJU/MiniSkydive](https://github.com/MiG-NJU/MiniSkydive) | 0.3k | Apache-2.0 | Python + Swift | macOS, Win, Android (app + ADB) | Acts before you finish speaking. On-device streaming ASR (SenseVoice-Small int8, ~20 ms partials). A draw/ink overlay mode |
+| [milind-soni/tiptour-macos](https://github.com/milind-soni/tiptour-macos) | 0.8k | MIT (fork of Clicky) | Swift | macOS | Voice tour-guide UX for point mode |
+| [Steelman-Labs/open-skydive](https://github.com/Steelman-Labs/open-skydive) | 0.2k | Apache-2.0 | Python | macOS | — |
+| [fundotinc/joyride](https://github.com/fundotinc/joyride) | 0.6k | MIT | Kotlin | Android 13+ | A client for **OpenAI's own Skydive service** (needs a ChatGPT Pro plan), not an open agent. Only shows that Android Quick Settings tile start/stop works well |
+| [colonelpanic8/freefall](https://github.com/colonelpanic8/freefall) | 0.3k | MIT | Rust | Linux, Win, Android | Also an **unofficial client of OpenAI's Skydive**: not model-agnostic |
+| [Samraaj/Pocketdive](https://github.com/Samraaj/Pocketdive) | 0.2k | **GPL-3.0** | TS | — | Don't copy |
+| [sleep2agi/Awesome-SkyDive](https://github.com/sleep2agi/Awesome-SkyDive) | — | — | list | — | Index of the above |
+
+**What changes in Jester because of these** (recorded in ARCHITECTURE.md §9):
+1. **Streaming actions**: parse and gate each action as soon as it has streamed in (Freefall).
+2. **Local fast path**: trivial commands and "point to X" matched against the a11y tree with no model call (Opensky).
+3. **Takeover deadband plus release of held inputs** on pause (DeskDive).
+4. **Approval requires physical input**: synthetic events can never press Approve (DeskDive).
+5. **Optional second check for raw-coordinate clicks** before any auto-run risky click (Valen "Dual").
+6. **Fake provider plus dry-run mode** for tests and first-run demos (Freefall).
+7. **Manual numbers mode** ("show numbers", "click 7") built on our set-of-marks (Opensky).
+8. **Realtime streaming provider** (Gemini Live) as a later, optional provider kind for true live video and voice. The core loop stays turn-based (iCode Dive eval).
+
 ---
 
 ## 3. Comparison: architecture, grounding, models, platforms
@@ -99,7 +130,7 @@ Sources: [openai.com/index/meet-skydive](https://openai.com/index/meet-skydive/)
 
 | Project | Architecture | How it grounds clicks | Models | Platforms | Footprint | Licence |
 |---|---|---|---|---|---|---|
-| **UI-TARS-desktop** | Electron app plus "operators" (local computer, remote, browser). Screenshot → VLM → parsed action. | **Native coordinates** from the UI-TARS model, which outputs `click(start_box='(x,y)')` normalised to 0–1000. Parser rescales to the screen. | UI-TARS-1.5 / Seed-VL through OpenAI-compatible endpoints | Win, macOS, browser | Heavy (Electron, ~200 MB+) | Apache-2.0 |
+| **UI-TARS-desktop** | Electron app plus "operators" (local computer, remote, browser). Screenshot → VLM → parsed action. | **Native coordinates** from the UI-TARS model, which outputs `click(start_box='(x,y)')` (UI-TARS-1.5: absolute pixels on the smart-resized image). Parser rescales to the screen. | UI-TARS-1.5 / Seed-VL through OpenAI-compatible endpoints | Win, macOS, browser | Heavy (Electron, ~200 MB+) | Apache-2.0 |
 | **Agent-S (S3)** | A "generalist" planner plus a separate **grounding model**, with Behaviour Best-of-N over several rollouts. Now has a notarised Mac app with a local-sandbox mode. | Planner describes the element in words; the grounding model (e.g. UI-TARS-1.5-7B) returns pixels. Can also use the a11y tree. | Any (OpenAI, Anthropic, Gemini, OpenRouter, Ollama) plus a grounder | macOS, Win, Linux | Medium | Apache-2.0 |
 | **Open Interpreter OS mode** | Was a Python screenshot loop with OCR and icon matching (2024). The current project is a Rust coding agent; **OS mode is gone**. | Was OCR text search plus icon detection, then click on the found text | Was GPT-4V | Was all desktop | n/a | Now Apache-2.0. The 2024 Python releases were AGPL-3.0 from memory, so nothing reused. |
 | **self-operating-computer** | Simple loop: screenshot → model → pyautogui. | Three modes: raw percentage coordinates, **OCR** (click text by ID), and **set-of-marks** (YOLO boxes labelled with numbers). | GPT-4o/4.1, o1, Gemini, Claude 3, Qwen-VL, LLaVA via Ollama | Win, macOS, Linux | Small (13 MB repo) | MIT |
@@ -114,7 +145,7 @@ Sources: [openai.com/index/meet-skydive](https://openai.com/index/meet-skydive/)
 | **AppAgent** | Two phases: **explore and learn** (writes per-app docs), then deploy. ADB control. | `uiautomator dump` XML → **numbered labels drawn on the screenshot** | GPT-4V, Qwen-VL | Android | Tiny | MIT |
 | **Mobile-Agent** | v1: pure vision (OCR plus icon detection); v2: multi-agent with reflection; v3/3.5: the **GUI-Owl** native GUI model family (2B–235B). | v1 OCR and detection; v3+ **native coordinates** from GUI-Owl | GPT-4o / Qwen-VL, GUI-Owl | Android, PC, web | Varies | MIT |
 | **Midscene.js** | JS SDK and YAML flows for natural-language UI automation and testing. | **Pure vision**: VLM returns boxes and coordinates (Qwen-VL, UI-TARS, Gemini, Doubao) | Vision models | Web, Android (adb), iOS | Large monorepo, light SDK | MIT |
-| **UI-TARS (model)** | End-to-end GUI model with a desktop and mobile action space (`long_press`, `press_home`, `press_back`, `open_app`…). | **Native coordinates**, 0–1000 normalised | UI-TARS-1.5-7B (Ollama/vLLM/HF) | Desktop, Android | 7B model | Apache-2.0 |
+| **UI-TARS (model)** | End-to-end GUI model with a desktop and mobile action space (`long_press`, `press_home`, `press_back`, `open_app`…). | **Native coordinates** (v1: 0–1000; v1.5: smart-resized pixels) | UI-TARS-1.5-7B (Ollama/vLLM/HF) | Desktop, Android | 7B model | Apache-2.0 |
 | **Open-AutoGLM** | Phone agent framework plus **AutoGLM-Phone-9B** model; ADB or HDC (HarmonyOS); text via ADB Keyboard. | **Native coordinates** (normalised) from the model | AutoGLM-Phone-9B, OpenAI-compatible | Android, HarmonyOS | Small framework, 9B model | Apache-2.0 |
 | **ARTEMIS** (Google, new) | ADB-tethered test automation with its own loop; integrates with coding agents; self-reports 99%+ on AndroidWorld. | OCR plus visual grounding (README; not checked in depth) | Gemini family (from README) | Android | Medium | Apache-2.0 |
 | **Mika** (new) | Kotlin, on-device. Works on a **hidden background virtual screen** so you keep using the phone. Also does calls, a sandbox and MCP. | AccessibilityService tree plus screenshots | Your own keys (OpenAI, Gemini…) | Android | Large app | Apache-2.0 |
@@ -137,15 +168,15 @@ Sources: [openai.com/index/meet-skydive](https://openai.com/index/meet-skydive/)
 
 Most providers on your list speak the **OpenAI Chat Completions** wire format, so one HTTP client covers them: Ollama, LM Studio, Groq, OpenRouter, Cerebras, Mistral, GitHub Models, NVIDIA NIM, Cloudflare Workers AI (OpenAI-compatible endpoint), Hugging Face router, SambaNova, Together, xAI, DeepSeek, OpenAI, and Gemini's OpenAI-compatible endpoint. **Anthropic** needs its own Messages adapter. A native Gemini adapter is optional (better image handling). Three adapters cover everything.
 
-Coordinate conventions to put in the model catalogue (from general knowledge; each will be re-checked against a conformance fixture in Phase 2):
+Coordinate conventions for the model catalogue. UI-TARS and AutoGLM were checked against their source code on 19 Dec; the rest come from general knowledge and are pinned by conformance fixtures:
 
 | Model family | Output format | Normalisation |
 |---|---|---|
-| UI-TARS-1.5 | `click(start_box='(x,y)')` | 0–1000 relative |
+| UI-TARS-1.5 | `click(start_box='(x,y)')` | **absolute pixels of the smart-resized image** (factor 28, max 16384·28² px), verified in `README_coordinates.md` |
 | Qwen2.5-VL | absolute pixels | pixels of the **resized** input image (smart-resize to multiples of 28) |
 | Qwen3-VL / GUI-Owl | `[x, y]` | 0–1000 relative |
 | Gemini 2.x / 3.x | `[y, x]` or `[ymin, xmin, ymax, xmax]` | 0–1000, **y first** |
-| AutoGLM-Phone | `[x, y]` | 0–999 relative |
+| AutoGLM-Phone | `do(action="Tap", element=[x,y])` | 0–1000 relative, verified in `phone_agent/actions/handler.py` |
 | Claude computer use | `[x, y]` | absolute pixels of the image sent |
 | Generic LLM (no grounding) | element ID from set-of-marks | n/a |
 

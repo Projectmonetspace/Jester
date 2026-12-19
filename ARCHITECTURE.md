@@ -1,6 +1,6 @@
 # Jester: architecture plan (Phase 1 proposal)
 
-_Status: **proposal, awaiting approval**. No code has been written yet. Background and sources are in [RESEARCH.md](RESEARCH.md)._
+_Status: **approved 19 Dec 2026** with all four recommendations (§8). Background and sources are in [RESEARCH.md](RESEARCH.md)._
 
 ## 1. Principles
 
@@ -148,9 +148,22 @@ States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinki
 
 **Phase 6: proof**: action and provider test suites, `bench/` (10 desktop and 10 Android tasks), runs on one Ollama, one Groq, one Gemini free and one OpenRouter free model; README with quick starts, model table and known limits.
 
-## 8. Decisions I need from you
+## 8. Decisions (approved 19 Dec 2026)
 
-1. **Desktop UI framework:** I recommend **PySide6** over Tauri (one process, Python only, easiest path to the RAM, start-time and instant-pause targets). OK?
-2. **pynput (LGPL-3.0)** as an unmodified dependency: OK? The alternative is a permissive-only input stack, which means more custom platform code.
-3. **Linux scope for v1:** X11 first, Wayland documented as limited (portal-based support later). OK?
-4. **APK signing and developer verification:** you will need to register a (free) Android developer identity for the release key before global enforcement in 2027. Should I plan for that, or document only the ADB-install path for now?
+1. **Desktop UI framework:** PySide6 (Essentials wheel, Qt Quick/QML).
+2. **pynput (LGPL-3.0):** allowed as an unmodified dynamic dependency. No code copied.
+3. **Linux:** X11 fully supported in v1. Wayland documented as limited (portal support later).
+4. **Android signing:** plan for a free verified Android developer identity for the release key, and also document ADB install and the advanced flow.
+
+## 9. Ideas adopted from the Skydive alternatives (see RESEARCH.md §2.4)
+
+| Idea | Source | Where it lands |
+|---|---|---|
+| Parse, gate and run each action as soon as it streams in | Freefall | `core/providers` streaming + `loop.py` (Phase 2: streaming-ready interface; used by desktop in Phase 3) |
+| Local fast path: trivial commands and "point to X" via the a11y tree, no model call | Opensky | `core/fastpath.py` (Phase 2) |
+| Takeover deadband plus release held keys and buttons on pause | DeskDive | `desktop/input_guard.py` (Phase 3); deadband value lives in config |
+| Approve and Cancel accept **physical input only** | DeskDive | HUD (Phase 3/4); `ApprovalRequest` carries a nonce that only the HUD's physical-click handler sees |
+| Optional second location check for raw-coordinate risky clicks | Valen "Dual" | `safety/` hook, off by default |
+| Fake provider plus dry-run mode | Freefall | `providers/fake.py`, `jester run --sim --dry-run` (Phase 2) |
+| "Show numbers" / "click 7" manual mode | Opensky | set-of-marks overlay plus `fastpath` (Phase 2 parsing, Phase 3 overlay) |
+| Optional realtime streaming provider (Gemini Live) | iCode Dive, Opensky | Later, optional; the loop stays turn-based |
