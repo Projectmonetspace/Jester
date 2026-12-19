@@ -1,0 +1,27 @@
+[project]
+name = "jester"
+version = "0.1.0"
+description = "Jester desktop: sees your screen and does what you ask, with any AI model"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+  "jester-core",
+]
+
+[project.optional-dependencies]
+# Phase 3 adds the GUI / input stack here (PySide6, mss, pynput, faster-whisper).
+keyring = ["jester-core[keyring]"]
+
+[project.scripts]
+jester = "jester_desktop.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["jester_desktop"]
+
+[tool.uv.sources]
+jester-core = { workspace = true }
