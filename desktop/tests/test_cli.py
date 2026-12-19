@@ -47,4 +47,5 @@ def test_config_init_and_show(capsys, tmp_path):
     assert main(["config", "init"]) == 0
     assert (tmp_path / "config.toml").is_file()
     assert main(["config", "show"]) == 0
-    assert '"actor"' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert '"planner"' in out and '"profile": "fast-cheap"' in out

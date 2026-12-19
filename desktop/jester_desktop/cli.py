@@ -2,10 +2,11 @@
 
   jester "open the downloads folder"      run a task (desktop control arrives in Phase 3; use --sim now)
   jester run --sim "email Sam"            run against the simulated screens with your configured model
-  jester run --dry-run "email Sam"        fully offline: simulated screens + a scripted fake model
-  jester doctor [--all]                   test every key and model (never prints keys)
-  jester models [--refresh] [--vision] [--free] [--provider groq]
-  jester keys set GROQ_API_KEY            store a key in the OS keychain
+  jester run --dry-run --stats "email Sam" fully offline (scripted fake model); --stats shows where time went
+  jester --profile local-free run ...     pick a model profile: fast-cheap (default), local-free, max-quality
+  jester doctor [--profile P] [--all]     test every key and model (never prints keys)
+  jester models [--refresh] [--vision] [--free] [--provider openrouter]
+  jester keys set OPENROUTER_API_KEY      store a key in the OS keychain
   jester keys list                        show where each key comes from
   jester config init|path|show
 """
@@ -22,7 +23,7 @@ import time
 from typing import Any
 
 from jester_core import config as jconfig
-from jester_core import doctor, models
+from jester_core import doctor, models, stats
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.secrets import install_log_redaction, secret_source, set_secret
 
@@ -78,6 +79,10 @@ class TerminalInteraction(NullInteraction):
         extra = ""
         if state["state"] in ("done", "error"):
             extra = f"  [{state.get('model', '')}, {state.get('tokens', 0)} tokens, ${state.get('cost_usd') or 0:.4f}]"
+        warn = state.get("warning", "")
+        if warn and warn != getattr(self, "_warned", ""):
+            self._warned = warn
+            print(f"  {'warning':>9} │ {warn}")
         print(f"  {state['state']:>9} │ {state.get('text', '')}{extra}")
 
     def approve(self, prompt: str, category: str, timeout_s: float, control: AgentControl) -> bool:
@@ -103,15 +108,29 @@ class TerminalInteraction(NullInteraction):
 
 def _load(args: argparse.Namespace) -> jconfig.Config:
     overrides: dict[str, Any] = {}
-    if getattr(args, "model", None):
-        overrides.setdefault("roles", {})["actor"] = args.model
-    if getattr(args, "planner", None):
-        overrides.setdefault("roles", {})["planner"] = args.planner
+    planner = (getattr(args, "model", None) or []) + (getattr(args, "planner", None) or [])
+    if planner:
+        overrides.setdefault("roles", {})["planner"] = planner
+    if getattr(args, "grounder", None):
+        overrides.setdefault("roles", {})["grounder"] = args.grounder
     if getattr(args, "max_steps", None):
         overrides.setdefault("limits", {})["max_steps"] = args.max_steps
     if getattr(args, "max_cost", None) is not None:
         overrides.setdefault("limits", {})["max_cost_usd"] = args.max_cost
-    return jconfig.load(getattr(args, "config", None), overrides or None)
+    return jconfig.load(getattr(args, "config", None), overrides or None, profile=getattr(args, "profile", None))
+
+
+# The offline demo: batched replies, as the real planner sends them.
+DRY_RUN_SCRIPT = [
+    {"thought": "Mail is on the home screen", "plan": "open Mail, compose, fill in, send",
+     "actions": [{"action": "click", "target": {"element": 1}, "reason": "Opening Mail"}]},
+    {"thought": "Start a new message", "actions": [{"action": "click", "target": {"element": 1}, "reason": "New message"}]},
+    {"thought": "Fill in the message and send it in one go", "actions": [
+        {"action": "type", "target": {"element": 1}, "text": "sam@example.com", "reason": "Adding recipient"},
+        {"action": "type", "target": {"element": 3}, "text": "Lunch on Friday?", "reason": "Writing message"},
+        {"action": "click", "target": {"element": 4}, "reason": "Sending", "risk": "send"}]},
+    {"actions": [{"action": "done", "summary": "Sent the email to Sam", "success": True}]},
+]
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -128,17 +147,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         from jester_core.providers.fake import FakeProvider
         from jester_core.providers.router import Router
 
-        cfg.roles["actor"] = ["fake:demo"]
-        cfg.roles["planner"] = []
-        script = [
-            {"thought": "Mail is on the home screen", "action": "click", "target": {"element": 1}, "reason": "Opening Mail"},
-            {"thought": "Start a new message", "action": "click", "target": {"element": 1}, "reason": "New message"},
-            {"action": "type", "target": {"element": 1}, "text": "sam@example.com", "reason": "Adding recipient"},
-            {"action": "type", "target": {"element": 3}, "text": "Lunch on Friday?", "reason": "Writing message"},
-            {"action": "click", "target": {"element": 4}, "reason": "Sending", "risk": "send"},
-            {"action": "done", "summary": "Sent the email to Sam", "success": True},
-        ]
-        router = Router(cfg, providers={"fake": FakeProvider(script=script)})
+        cfg.roles["planner"] = ["fake:demo"]
+        cfg.roles["grounder"] = []
+        router = Router(cfg, providers={"fake": FakeProvider(script=DRY_RUN_SCRIPT)})
     if not (args.sim or args.dry_run):
         print("Desktop control (screen capture + input) arrives in Phase 3.\n"
               "For now:  jester run --sim \"...\"  (your model, simulated screens)  or  --dry-run  (offline).")
@@ -148,7 +159,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     device = SimDevice("android" if args.platform == "android" else "desktop")
     ui = TerminalInteraction(args.quiet)
     agent = Agent(cfg, device, ui, router, settle_s=0)
-    print(f"Jester │ {task}  ({'dry run' if args.dry_run else 'simulated screens'}, mode {args.mode or cfg.mode})")
+    where = "dry run" if args.dry_run else f"simulated screens, profile {cfg.profile}"
+    print(f"Jester │ {task}  ({where}, mode {args.mode or cfg.mode})")
     try:
         res = agent.run(task, mode=args.mode)
     except KeyboardInterrupt:
@@ -160,30 +172,46 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
+    if args.stats:
+        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
     return 0 if res.success else 1
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = _load(args)
-    print(f"Config: {cfg.source or '(defaults; run `jester config init` to customise)'}")
-    print("Checking models (keys are never shown)…\n")
+    scope = f"profile {args.profile}" if args.profile else "every profile"
+    print(f"Config: {cfg.source or '(defaults; run `jester config init` to customise)'} │ active profile: {cfg.profile}")
+    print(f"Checking {scope} (keys are never shown)…\n")
 
     def show(c: doctor.Check) -> None:
         lat = f" {c.latency_ms:.0f} ms" if c.latency_ms is not None else ""
+        host = f" via {c.served_by}" if c.served_by else ""
         vis = " 👁" if c.vision else ""
-        role = f"[{c.role}] " if c.role else ""
-        print(f"  {ICONS.get(c.status, '?')} {role}{c.ref}{vis}{lat}\n      key: {c.key or '-'} │ {c.detail}")
+        where = "/".join(c.roles) + (f" in {', '.join(c.profiles)}" if c.profiles else " (config)")
+        print(f"  {ICONS.get(c.status, '?')} {c.ref}{vis}{lat}{host}  [{where}]  {c.price}")
+        print(f"      key: {c.key or '-'} │ {c.detail}")
+        for label, val in (("coords", c.coords), ("choice", c.choice)):
+            if val:
+                print(f"      {label}: {val}")
 
-    results = doctor.run(cfg, include_all=args.all, vision=not args.no_vision, progress=show)
-    ok = [c for c in results if c.status in ("ok", "warn") and c.role == "actor"]
+    try:
+        results = doctor.run(cfg, profile=args.profile, include_all=args.all, vision=not args.no_vision,
+                             progress=show)
+    except ValueError as e:
+        print(e)
+        return 2
+    working = {c.ref for c in results if c.status in ("ok", "warn")}
+    first = next((f"{p}:{m}" for p, m in cfg.chain("planner") if f"{p}:{m}" in working), None)
     print()
-    if ok:
-        print(f"Ready: the actor will use {ok[0].ref} first.")
+    if first:
+        g = next((f"{p}:{m}" for p, m in cfg.chain("grounder") if f"{p}:{m}" in working), None)
+        print(f"Ready ({cfg.profile}): the planner will use {first} first"
+              + (f", the grounder {g}." if g else "; no working grounder (canvas apps and games will be harder)."))
         return 0
-    print("No working actor model yet. Easiest free options:\n"
-          "  • Gemini:  get a key at aistudio.google.com, then  jester keys set GEMINI_API_KEY\n"
-          "  • Groq:    console.groq.com/keys, then  jester keys set GROQ_API_KEY\n"
-          "  • Local:   install Ollama, then  ollama pull qwen3-vl:8b")
+    print(f"No working planner for profile {cfg.profile} yet. Options:\n"
+          "  • fast-cheap (default): an OpenRouter key at openrouter.ai/keys, then  jester keys set OPENROUTER_API_KEY\n"
+          "  • Gemini free tier:     a key at aistudio.google.com, then  jester keys set GEMINI_API_KEY\n"
+          "  • local-free:           install Ollama, then  ollama pull qwen4:35b-a3b  and  jester --profile local-free ...")
     return 1
 
 
@@ -192,13 +220,18 @@ def cmd_models(args: argparse.Namespace) -> int:
     if args.refresh:
         models.refresh(cfg, [args.provider] if args.provider else None,
                        progress=lambda pid, msg: print(f"  {pid}: {msg}"))
+        for hit in models.watchlist_hits(cfg):
+            print(f"  ★ {hit['name']} is now listed: {', '.join(hit['refs'][:4])}. "
+                  f"Add it to the front of roles.grounder in config.toml ({hit['intended_role']}).")
     rows = models.listing(cfg, args.provider, args.vision, args.free)
     if args.json:
         print(json.dumps(rows, indent=1))
         return 0
     for r in rows:
-        price = "free" if r["free"] else (f"${r['price_in']:.2f}/${r['price_out']:.2f} per M" if r["price_in"] is not None else "price ?")
-        print(f"  {'👁' if r['vision'] else '  '} {r['provider']}:{r['model']}  ({price}, coords {r['coords']}, {r['style']})")
+        dated = "".join(f", {c.get('price_in')}/{c.get('price_out')} from {c['effective_from']}" for c in r["price_changes"])
+        hosts = f", hosts: {', '.join(r['hosts'])}" if r["hosts"] else ""
+        print(f"  {'👁' if r['vision'] else '  '} {r['provider']}:{r['model']}  ({r['price']}{dated}, "
+              f"coords {r['coords']}, {r['style']}{hosts})")
     print(f"\n{len(rows)} models. 👁 = can see images. Refresh live lists with --refresh.")
     return 0
 
@@ -241,8 +274,9 @@ def cmd_config(args: argparse.Namespace) -> int:
         print(f"Wrote {path}")
     else:
         cfg = _load(args)
-        print(json.dumps({"source": cfg.source, "roles": cfg.roles, "limits": cfg.limits,
-                          "observation": cfg.observation, "safety": cfg.safety, "mode": cfg.mode}, indent=1))
+        print(json.dumps({"source": cfg.source, "profile": cfg.profile, "roles": cfg.roles, "limits": cfg.limits,
+                          "planner": cfg.planner, "observation": cfg.observation, "voice": cfg.voice,
+                          "safety": cfg.safety, "mode": cfg.mode}, indent=1))
     return 0
 
 
@@ -252,9 +286,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jester", description="Jester: sees your screen and does what you ask.")
     ap.add_argument("--version", action="version", version="jester 0.1.0")
     ap.add_argument("--config", help="path to config.toml")
+    ap.add_argument("--profile", help="model profile: fast-cheap (default), local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", default=argparse.SUPPRESS, help="path to config.toml")
+    common.add_argument("--profile", default=argparse.SUPPRESS, help="model profile")
     sub = ap.add_subparsers(dest="cmd")
 
     run = sub.add_parser("run", help="run a task", parents=[common])
@@ -264,15 +300,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--point", dest="mode", action="store_const", const="point", help="show me, don't do it")
     run.add_argument("--android", action="store_true", help="drive an Android phone over ADB (Phase 5)")
     run.add_argument("--platform", choices=["desktop", "android"], default="desktop", help="simulated platform")
-    run.add_argument("--model", action="append", help="actor model provider:model (repeat for a fallback chain)")
-    run.add_argument("--planner", action="append", help="planner model provider:model")
+    run.add_argument("--model", "--planner", dest="model", action="append",
+                     help="planner model provider:model (repeat for a fallback chain)")
+    run.add_argument("--grounder", action="append", help="grounder model provider:model (repeatable)")
+    run.add_argument("--stats", action="store_true", help="print per-step timing and the slowest part")
     run.add_argument("--max-steps", type=int)
     run.add_argument("--max-cost", type=float)
     run.add_argument("-q", "--quiet", action="store_true")
     run.set_defaults(func=cmd_run, mode=None)
 
     doc = sub.add_parser("doctor", help="test every key and model", parents=[common])
-    doc.add_argument("--all", action="store_true", help="also test providers not used by a role")
+    doc.add_argument("--all", action="store_true", help="also test providers not used by any profile")
     doc.add_argument("--no-vision", action="store_true", help="skip the image test")
     doc.set_defaults(func=cmd_doctor)
 
@@ -299,7 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # `jester "do X"` is shorthand for `jester run "do X"`.
-    idx, takes_value = None, {"--config"}
+    idx, takes_value = None, {"--config", "--profile"}
     for i, a in enumerate(argv):
         if a.startswith("-") or (i and argv[i - 1] in takes_value):
             continue

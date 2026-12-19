@@ -10,8 +10,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Phase 3 adds the GUI / input stack here (PySide6, mss, pynput, faster-whisper).
+# Phase 3 adds the GUI / input stack here (PySide6, mss, pynput).
 keyring = ["jester-core[keyring]"]
+voice = ["jester-core[voice]"]
 
 [project.scripts]
 jester = "jester_desktop.cli:main"
