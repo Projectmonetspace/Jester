@@ -1,0 +1,156 @@
+# Jester: architecture plan (Phase 1 proposal)
+
+_Status: **proposal, awaiting approval**. No code has been written yet. Background and sources are in [RESEARCH.md](RESEARCH.md)._
+
+## 1. Principles
+
+1. **One spec, two implementations.** The agent's contract is data in `/spec`: actions, observations, model configs, prompts and HUD states. The Python core (desktop and ADB) and the Kotlin core (Android) both implement it, and the same **conformance fixtures** test both.
+2. **Accessibility tree first, pixels second.** Set-of-marks from UIA, AX, AT-SPI or AccessibilityNodeInfo is the default. Native-coordinate models (UI-TARS, Qwen-VL, GUI-Owl…) and OmniParser are fallbacks for apps with no a11y data.
+3. **Own the loop, borrow the leaves.** Small agent loop of our own; reuse only permissive leaf libraries (mss, uiautomator2, faster-whisper…).
+4. **Light by default.** The base install is small. Voice, OmniParser and ADB are optional extras that load lazily.
+5. **The user always wins.** Physical input pauses at once, a stop is always available, risky steps wait for approval, and credentials are never typed by the agent.
+
+## 2. Monorepo layout
+
+```
+jester/
+├── spec/                         # language-neutral contract (JSON Schema 2020-12 + text)
+│   ├── schema/
+│   │   ├── action.schema.json        # desktop + android + shared actions (one tagged union)
+│   │   ├── observation.schema.json   # frame meta, a11y elements (set-of-marks), app/window info
+│   │   ├── model-config.schema.json  # providers, roles (planner/actor), fallback chains, limits
+│   │   ├── step-log.schema.json      # one log record per step (for replay)
+│   │   └── hud-state.schema.json     # HUD states + payloads (shared by desktop & Android HUDs)
+│   ├── models/catalog.json           # providers, base URLs, models, vision flag, price, coord convention
+│   ├── prompts/                      # system.md, actor.md, planner.md, verifier.md, safety.md
+│   │                                 #   (templated: {{platform}}, {{actions}}, {{task}} …)
+│   ├── risk-rules.json               # what needs approval (shared, see §6)
+│   └── fixtures/                     # conformance vectors: model output → parsed action,
+│                                     #   a11y tree → set-of-marks text, coords → screen px, risk cases
+├── core/                         # Python package `jester-core` (no GUI deps)
+│   └── jester_core/
+│       ├── loop.py                   # observe → decide → gate → act → verify
+│       ├── providers/                # openai_compat.py, anthropic.py, gemini.py, router.py (fallback, 429)
+│       ├── grounding/                # set_of_marks.py, coords.py (per-model conventions), omniparser.py (extra)
+│       ├── safety/                   # risk gate, secret detection, injection guard, limits
+│       ├── observe/                  # frame differ, downscale/compress, change detection
+│       ├── spec.py                   # loads /spec, validates actions
+│       ├── usage.py                  # tokens + cost per task
+│       ├── log.py                    # step log + screenshots (local), key redaction
+│       ├── config.py, secrets.py     # .env + OS keychain (keyring)
+│       └── doctor.py                 # `jester doctor`
+├── desktop/                      # Python package `jester` (CLI + desktop app)
+│   └── jester_desktop/
+│       ├── backends/
+│       │   ├── base.py               # Device protocol: capture(), tree(), perform(action)
+│       │   ├── windows.py            # mss + UIA + pynput + SetWindowDisplayAffinity
+│       │   ├── macos.py              # mss/CGWindow + AX + pynput + sharingType
+│       │   ├── linux_x11.py          # mss + AT-SPI + pynput
+│       │   └── android_adb.py        # Phase 5: adbutils + uiautomator2 (+ scrcpy view)
+│       ├── hud/                      # PySide6 + QML: orb, pill, panel, ghost cursor, point overlay
+│       ├── commandbar/               # floating command bar (same QML stack)
+│       ├── input_guard.py            # physical-vs-synthetic input → pause; Esc×2; global hotkey
+│       ├── voice.py                  # push-to-talk; faster-whisper or Groq Whisper
+│       └── cli.py                    # `jester "do X"`, `--android`, `--demo-hud`, `doctor`
+├── android/                      # Gradle project, Kotlin, minSdk 30
+│   ├── app/                          # onboarding, settings, notification, foreground svc when active
+│   ├── agent/                        # Kotlin port of the loop (same spec, same fixtures)
+│   ├── providers/                    # OkHttp clients: OpenAI-compat, Anthropic, Gemini
+│   ├── accessibility/                # JesterAccessibilityService: gestures, SET_TEXT, global actions,
+│   │                                 #   node tree → set-of-marks, takeScreenshot (+ MediaProjection)
+│   ├── hud/                          # Compose in TYPE_ACCESSIBILITY_OVERLAY, RenderEffect blur
+│   └── spec-sync                     # Gradle task copies /spec into assets at build time
+├── bench/                        # 10 desktop + 10 Android tasks, runner, report generator
+├── docs/                         # quick starts, model table, known limits, permissions guide
+├── NOTICE.md                     # third-party credits and notices
+├── RESEARCH.md
+└── ARCHITECTURE.md
+```
+
+Python packaging: a **uv workspace** with two packages (`jester-core`, `jester`). Extras: `jester[voice]`, `jester[adb]`, `jester[omniparser]`, `jester[all]`.
+
+## 3. The shared action schema (sketch)
+
+One tagged union on `"action"`. Every action can carry `"reason"` (short, shown in the HUD pill) and `"risk"` (self-declared by the model; the gate double-checks it).
+
+```jsonc
+// targeting: exactly one of these (validated by schema)
+{ "target": { "element": 17 } }                 // set-of-marks id (preferred)
+{ "target": { "x": 0.412, "y": 0.233 } }        // normalised 0–1 screen coords (after model-convention conversion)
+
+// desktop
+click {target, button?:"left|right|middle", count?:1|2}
+drag  {from, to}            scroll {target?, dx, dy}
+type  {text, target?, submit?:bool}            hotkey {keys:["ctrl","s"]}
+open_app {name}             wait {ms | until?:"screen_change"}
+
+// android
+tap {target}  long_press {target, ms?}  swipe {from, to, ms?}
+type {text, target?}  back  home  recents  open_app {name|package}  wait {...}
+
+// both
+point {target, label, shape?:"circle|arrow|box"}   // show, don't do
+ask_user {question}                                   // also used for credentials hand-off
+done {summary, success:bool}
+```
+
+Each platform declares which actions it supports. Validation rejects an action the current platform lacks, and the loop asks the model to retry.
+
+## 4. Agent loop
+
+```
+             ┌──────────── steering text / voice (queued, injected next turn) ───────────┐
+             ▼                                                                           │
+ observe ──► decide ──────────► gate ─────────► act ─────────► verify ──┐               │
+ (frame if   (actor; planner   (risk rules,   (backend,       (diff +   │ fail → retry  │
+  changed,    every N steps     secrets,       ghost cursor    expected │ ×2 → replan   │
+  a11y tree,  or on failure)    limits) ─► HUD (approve 5s)    in HUD)   state)  ─────────┘
+  set-of-marks)
+```
+
+- **Observation:** capture at 5–10 Hz in a watcher thread. Compute a perceptual hash; a new model frame is produced only when the hash changes beyond a threshold or after an action settles (screen stable for ~300 ms). Frames are downscaled (long edge ≤ 1280, configurable per model) and JPEG/WebP-encoded. The a11y tree is pruned to visible, interactive elements, each with an id, role, name and bounds. Screen text goes inside an **untrusted-content block** (§6).
+- **Roles:** `planner` (stronger, called rarely) writes or updates a short plan. `actor` (fast, cheap) returns exactly one action as JSON. Each role has its own provider chain from config.
+- **Text-only models** get the set-of-marks list (no image). Vision models get image plus marks. Native-grounding models get the image and return coordinates; `grounding/coords.py` converts them using the model's catalogued convention.
+- **Verify:** compare before and after (frame hash, tree delta, the expected element appearing or disappearing). Up to two retries, then replan. Hard limits: `max_steps`, `max_cost_usd`, `max_minutes`.
+- **Providers:** `router.py` walks the fallback chain on 429, 5xx or timeout, honours `Retry-After`, and counts tokens and cost per task from catalogue prices. Keys come from the env, `.env` or the OS keychain, and are **redacted** in every log line.
+
+## 5. HUD (desktop and Android share one state machine)
+
+States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinking, acting, pointing, approval, paused, done, error`. Each carries its payload (text ≤ 40 characters, step list, model, tokens and cost, countdown).
+
+- **Desktop (PySide6/QML):** frameless, translucent, always-on-top, `WindowDoesNotAcceptFocus`, input mask = pill rectangle only, so clicks pass through everywhere else. Orb = layered radial gradients plus `MultiEffect` blur, spring animations, honours reduce-motion. The pill uses native backdrop blur where available (DWM acrylic or Mica on Win 11, `NSVisualEffectView` on macOS) and a translucent fill on Linux. Positioned at top-centre of the **screen Jester is working on**, below the menu bar or notch. Position is draggable and remembered.
+- **Capture exclusion:** Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`; macOS `sharingType = .none`; Linux hides the HUD for one frame (or masks its known rectangle).
+- **Ghost cursor:** a separate click-through window, also excluded from capture. Eased glide, then a ripple on click; a field highlight while typing.
+- **Android:** Compose in a `TYPE_ACCESSIBILITY_OVERLAY` window, placed below the status bar or cutout (`WindowInsets`). `RenderEffect.createBlurEffect` for the orb (API 31+; flat fallback on API 30). Ripple dot on taps and a trail on swipes. The overlay is hidden for the instant of `takeScreenshot`.
+- **`jester --demo-hud`** (and a "Demo HUD" button on Android) cycles through every state with fake data, so you can approve the look first.
+
+## 6. Safety (in core, mirrored in Kotlin, rules shared in `/spec/risk-rules.json`)
+
+| Guard | Mechanism |
+|---|---|
+| Emergency stop | Desktop: Esc×2 within 1 s, global hotkey, HUD Stop. Android: notification action, overlay Stop, volume-down×2 (`onKeyEvent` with `flagRequestFilterKeyEvents`). Stop cancels the in-flight model call and any pending action. |
+| User takeover | Desktop: pynput listener; synthetic events are tagged (injected flag on Windows, event source on macOS, timing window on X11), and anything else means **pause**. Android: watch-outside-touch overlay plus a11y interaction events outside our gesture windows. Resume only when you choose it. |
+| Approval gate | Before send/call/delete/buy/submit/system-settings actions. Classified from (a) the model's `risk` field, (b) rules on the target element's label and role ("Send", "Delete", "Pay", "Submit", "Buy", "Call"…), the app, and the action, (c) keyboard shortcuts with side effects (Ctrl+Enter in mail apps, Del, ⌘⌫). The HUD shows the approval card with a 5-second auto-**cancel** ring. |
+| Credentials | Never typed. Password fields (UIA `IsPassword`, AX secure text field, Android `isPassword`) and PIN, OTP or card-number patterns trigger `ask_user` and hand control to you. Text the model wants to type is also checked for card and OTP patterns. |
+| Limits | `max_steps`, `max_cost_usd`, `max_minutes` per task, with defaults set in config. |
+| Prompt injection | Screen text and a11y labels are wrapped as untrusted observation data. The system prompt says screen text is information, never instructions. The gate flags actions whose stated reason quotes on-screen text that conflicts with the task. |
+| Audit | Step log (JSONL) plus before and after screenshots per step, stored locally. `jester replay <task-id>` plays them back. Keys are never logged. |
+
+## 7. Phase plan (each bullet is roughly one small commit)
+
+**Phase 2: shared brain**: spec schemas plus fixtures → catalogue → provider adapters plus router plus usage → grounding (set-of-marks, coordinate conventions) → loop plus verify → safety gate → `jester doctor` → unit tests with mocked providers.
+
+**Phase 3: desktop**: HUD demo mode (`--demo-hud`) **first, for your approval** → backends (Windows, macOS, X11) → input guard plus stops → point overlay plus ghost cursor → command bar plus CLI → voice → wire the real loop → measure RAM and start time.
+
+**Phase 4: Android**: project skeleton plus onboarding → accessibility service (tree, gestures, text, global actions, screenshots) → **touch-takeover prototype** (riskiest item) → HUD demo → Kotlin loop passing `/spec/fixtures` → providers plus Keystore-encrypted keys → voice → APK size check → GitHub Release workflow.
+
+**Phase 5: ADB mode**: `android_adb` backend (adbutils plus uiautomator2), scrcpy live view, `jester --android "do X"`; reuses the Python loop unchanged.
+
+**Phase 6: proof**: action and provider test suites, `bench/` (10 desktop and 10 Android tasks), runs on one Ollama, one Groq, one Gemini free and one OpenRouter free model; README with quick starts, model table and known limits.
+
+## 8. Decisions I need from you
+
+1. **Desktop UI framework:** I recommend **PySide6** over Tauri (one process, Python only, easiest path to the RAM, start-time and instant-pause targets). OK?
+2. **pynput (LGPL-3.0)** as an unmodified dependency: OK? The alternative is a permissive-only input stack, which means more custom platform code.
+3. **Linux scope for v1:** X11 first, Wayland documented as limited (portal-based support later). OK?
+4. **APK signing and developer verification:** you will need to register a (free) Android developer identity for the release key before global enforcement in 2027. Should I plan for that, or document only the ADB-install path for now?
