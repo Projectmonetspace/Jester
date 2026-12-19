@@ -1,0 +1,160 @@
+{
+ "$comment": "Shared conformance cases. The Python core (core/tests/test_conformance.py) and the Kotlin core must both pass every case.",
+ "smart_resize": [
+  {
+   "in": [
+    1080,
+    1920
+   ],
+   "out": [
+    1092,
+    1932
+   ]
+  },
+  {
+   "in": [
+    2400,
+    1080
+   ],
+   "out": [
+    2408,
+    1092
+   ]
+  },
+  {
+   "in": [
+    4000,
+    6000
+   ],
+   "out": [
+    2912,
+    4368
+   ]
+  },
+  {
+   "in": [
+    720,
+    1280
+   ],
+   "out": [
+    728,
+    1288
+   ]
+  }
+ ],
+ "to_fraction": [
+  {
+   "values": [
+    500,
+    250
+   ],
+   "convention": "norm1000",
+   "out": [
+    0.5,
+    0.25
+   ]
+  },
+  {
+   "values": [
+    250,
+    500
+   ],
+   "convention": "norm1000_yx",
+   "out": [
+    0.5,
+    0.25
+   ]
+  },
+  {
+   "values": [
+    0.3,
+    0.7
+   ],
+   "convention": "norm1",
+   "out": [
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "values": [
+    640,
+    360
+   ],
+   "convention": "pixels_sent",
+   "image_size": [
+    1280,
+    720
+   ],
+   "out": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "values": [
+    560,
+    350
+   ],
+   "convention": "pixels_qwen_resized",
+   "image_size": [
+    1920,
+    1080
+   ],
+   "out": [
+    0.2899,
+    0.3205
+   ]
+  },
+  {
+   "values": [
+    100,
+    100,
+    300,
+    200
+   ],
+   "convention": "norm1000",
+   "out": [
+    0.2,
+    0.15
+   ]
+  },
+  {
+   "values": [
+    0.25,
+    0.75
+   ],
+   "convention": "none",
+   "out": [
+    0.25,
+    0.75
+   ]
+  },
+  {
+   "values": [
+    400,
+    600
+   ],
+   "convention": "none",
+   "out": [
+    0.4,
+    0.6
+   ]
+  },
+  {
+   "values": [
+    1440,
+    900
+   ],
+   "convention": "none",
+   "image_size": [
+    1920,
+    1080
+   ],
+   "out": [
+    0.75,
+    0.8333
+   ]
+  }
+ ]
+}

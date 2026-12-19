@@ -1,0 +1,667 @@
+{
+ "$comment": "Shared conformance cases. The Python core (core/tests/test_conformance.py) and the Kotlin core must both pass every case. Observations use observation.schema.json element shape.",
+ "cases": [
+  {
+   "name": "send button by label",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "plain button allowed",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Inbox"
+     }
+    ]
+   },
+   "decision": "allow"
+  },
+  {
+   "name": "declared risk wins",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 1
+    },
+    "risk": "purchase"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Next"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase"
+  },
+  {
+   "name": "coordinate hit-test finds Delete",
+   "action": {
+    "action": "click",
+    "target": {
+     "x": 0.1,
+     "y": 0.11
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       150,
+       100,
+       100,
+       40
+      ],
+      "name": "Delete"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete"
+  },
+  {
+   "name": "password field handoff",
+   "action": {
+    "action": "type",
+    "text": "hunter2",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 2,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "",
+      "password": true,
+      "editable": true
+     }
+    ]
+   },
+   "decision": "handoff",
+   "category": "credential"
+  },
+  {
+   "name": "otp field by label",
+   "action": {
+    "action": "type",
+    "text": "123456"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Verification code",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "handoff"
+  },
+  {
+   "name": "short number in normal field allowed",
+   "action": {
+    "action": "type",
+    "text": "2024"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Year",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow"
+  },
+  {
+   "name": "card number text (luhn)",
+   "action": {
+    "action": "type",
+    "text": "4242 4242 4242 4242"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Notes",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "handoff"
+  },
+  {
+   "name": "non-luhn long number allowed",
+   "action": {
+    "action": "type",
+    "text": "1234 5678 9012 3456"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Tracking",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow"
+  },
+  {
+   "name": "credential declared",
+   "action": {
+    "action": "ask_user",
+    "question": "x",
+    "risk": "credential"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": []
+   },
+   "decision": "handoff"
+  },
+  {
+   "name": "settings toggle only in settings app",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Turn off"
+     }
+    ]
+   },
+   "decision": "allow"
+  },
+  {
+   "name": "settings toggle in settings app",
+   "action": {
+    "action": "tap",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1920,
+    "height": 1080,
+    "app": "com.android.settings",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Turn off"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings"
+  },
+  {
+   "name": "switch in settings app",
+   "action": {
+    "action": "tap",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1920,
+    "height": 1080,
+    "app": "com.android.settings",
+    "elements": [
+     {
+      "id": 1,
+      "role": "switch",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Wi-Fi",
+      "checked": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings"
+  },
+  {
+   "name": "allow permission anywhere",
+   "action": {
+    "action": "tap",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1920,
+    "height": 1080,
+    "app": "Camera",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Allow"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings"
+  },
+  {
+   "name": "word inside other word ignored",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Sender details"
+     }
+    ]
+   },
+   "decision": "allow"
+  },
+  {
+   "name": "ctrl+enter sends",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "ctrl",
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "delete key while editing allowed",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "delete"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "To",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow"
+  },
+  {
+   "name": "delete key on a file",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "delete"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Files",
+    "elements": [
+     {
+      "id": 1,
+      "role": "list_item",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "report.pdf",
+      "selected": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete"
+  },
+  {
+   "name": "enter in chat with Send button",
+   "action": {
+    "action": "type",
+    "text": "hi",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       100,
+       200,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "search submit allowed",
+   "action": {
+    "action": "type",
+    "text": "weather",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Browser",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Search",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow"
+  },
+  {
+   "name": "drag to trash",
+   "action": {
+    "action": "drag",
+    "from": {
+     "element": 1
+    },
+    "to": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Files",
+    "elements": [
+     {
+      "id": 1,
+      "role": "list_item",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "a.txt"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       600,
+       100,
+       200,
+       40
+      ],
+      "name": "Trash"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete"
+  },
+  {
+   "name": "buy now",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 1
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Shop",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       100,
+       100,
+       200,
+       40
+      ],
+      "name": "Buy now"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase"
+  }
+ ]
+}

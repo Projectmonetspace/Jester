@@ -1,0 +1,391 @@
+{
+ "$comment": "Shared conformance cases. The Python core (core/tests/test_conformance.py) and the Kotlin core must both pass every case. 'out' is the exact normalised action; 'error' is a substring of the error message.",
+ "cases": [
+  {
+   "name": "json element click",
+   "in": {
+    "text": "{\"thought\":\"x\",\"action\":\"click\",\"target\":{\"element\":12},\"reason\":\"Open\",\"risk\":\"none\"}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "element": 12
+    },
+    "thought": "x",
+    "reason": "Open",
+    "risk": "none"
+   }
+  },
+  {
+   "name": "json in code fence with prose",
+   "in": {
+    "text": "Sure!\n```json\n{\"action\":\"type\",\"text\":\"hello\",\"submit\":true}\n```",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "type",
+    "text": "hello",
+    "submit": true
+   }
+  },
+  {
+   "name": "think tags stripped",
+   "in": {
+    "text": "<think>{\"action\":\"done\"}</think>{\"action\":\"scroll\",\"direction\":\"down\"}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "scroll",
+    "direction": "down"
+   }
+  },
+  {
+   "name": "alias double_click",
+   "in": {
+    "text": "{\"action\":\"double_click\",\"target\":{\"element\":3}}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "element": 3
+    },
+    "count": 2
+   }
+  },
+  {
+   "name": "alias right_click",
+   "in": {
+    "text": "{\"action\":\"right_click\",\"element\":4}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "element": 4
+    },
+    "button": "right"
+   }
+  },
+  {
+   "name": "platform translation click to tap",
+   "in": {
+    "text": "{\"action\":\"click\",\"target\":{\"element\":2}}",
+    "platform": "android",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "tap",
+    "target": {
+     "element": 2
+    }
+   }
+  },
+  {
+   "name": "flattened x/y fractions",
+   "in": {
+    "text": "{\"action\":\"click\",\"x\":0.5,\"y\":0.25}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "x": 0.5,
+     "y": 0.25
+    }
+   }
+  },
+  {
+   "name": "norm1000 coordinate list",
+   "in": {
+    "text": "{\"action\":\"tap\",\"coordinate\":[500,250]}",
+    "platform": "android",
+    "prompt_style": "json",
+    "convention": "norm1000",
+    "image_size": null
+   },
+   "out": {
+    "action": "tap",
+    "target": {
+     "x": 0.5,
+     "y": 0.25
+    }
+   }
+  },
+  {
+   "name": "gemini yx box",
+   "in": {
+    "text": "{\"action\":\"click\",\"box\":[200,100,400,300]}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "norm1000_yx",
+    "image_size": null
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "x": 0.2,
+     "y": 0.3
+    }
+   }
+  },
+  {
+   "name": "pixels_sent",
+   "in": {
+    "text": "{\"action\":\"click\",\"x\":640,\"y\":360}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "pixels_sent",
+    "image_size": [
+     1280,
+     720
+    ]
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "x": 0.5,
+     "y": 0.5
+    }
+   }
+  },
+  {
+   "name": "hotkey string keys lowercased",
+   "in": {
+    "text": "{\"action\":\"press\",\"keys\":[\"Ctrl\",\"S\"]}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "hotkey",
+    "keys": [
+     "ctrl",
+     "s"
+    ]
+   }
+  },
+  {
+   "name": "unknown risk becomes other",
+   "in": {
+    "text": "{\"action\":\"click\",\"target\":{\"element\":1},\"risk\":\"spicy\"}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "element": 1
+    },
+    "risk": "other"
+   }
+  },
+  {
+   "name": "done defaults",
+   "in": {
+    "text": "{\"action\":\"finish\"}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "done",
+    "summary": "",
+    "success": true
+   }
+  },
+  {
+   "name": "uitars click resized pixels",
+   "in": {
+    "text": "Thought: open it\nAction: click(start_box='(560,350)')",
+    "platform": "desktop",
+    "prompt_style": "uitars",
+    "convention": "pixels_qwen_resized",
+    "image_size": [
+     1920,
+     1080
+    ]
+   },
+   "out": {
+    "action": "click",
+    "target": {
+     "x": 0.2899,
+     "y": 0.3205
+    },
+    "thought": "open it"
+   }
+  },
+  {
+   "name": "uitars type with submit",
+   "in": {
+    "text": "Thought: t\nAction: type(content='hello\\n')",
+    "platform": "desktop",
+    "prompt_style": "uitars",
+    "convention": "pixels_qwen_resized",
+    "image_size": [
+     1920,
+     1080
+    ]
+   },
+   "out": {
+    "action": "type",
+    "text": "hello",
+    "submit": true,
+    "thought": "t"
+   }
+  },
+  {
+   "name": "uitars android scroll becomes swipe",
+   "in": {
+    "text": "Thought: t\nAction: scroll(start_box='(540,1200)', direction='down')",
+    "platform": "android",
+    "prompt_style": "uitars",
+    "convention": "pixels_qwen_resized",
+    "image_size": [
+     1080,
+     2400
+    ]
+   },
+   "out": {
+    "action": "swipe",
+    "direction": "up",
+    "target": {
+     "x": 0.4945,
+     "y": 0.4983
+    },
+    "thought": "t"
+   }
+  },
+  {
+   "name": "uitars finished",
+   "in": {
+    "text": "Thought: t\nAction: finished(content='All set')",
+    "platform": "desktop",
+    "prompt_style": "uitars",
+    "convention": "none",
+    "image_size": null
+   },
+   "out": {
+    "action": "done",
+    "summary": "All set",
+    "success": true,
+    "thought": "t"
+   }
+  },
+  {
+   "name": "autoglm tap",
+   "in": {
+    "text": "do(action=\"Tap\", element=[500,250])",
+    "platform": "android",
+    "prompt_style": "autoglm",
+    "convention": "norm1000",
+    "image_size": null
+   },
+   "out": {
+    "action": "tap",
+    "target": {
+     "x": 0.5,
+     "y": 0.25
+    }
+   }
+  },
+  {
+   "name": "autoglm launch",
+   "in": {
+    "text": "<think>x</think><answer>do(action=\"Launch\", app=\"Settings\")</answer>",
+    "platform": "android",
+    "prompt_style": "autoglm",
+    "convention": "norm1000",
+    "image_size": null
+   },
+   "out": {
+    "action": "open_app",
+    "name": "Settings"
+   }
+  },
+  {
+   "name": "autoglm finish",
+   "in": {
+    "text": "finish(message=\"Done!\")",
+    "platform": "android",
+    "prompt_style": "autoglm",
+    "convention": "norm1000",
+    "image_size": null
+   },
+   "out": {
+    "action": "done",
+    "summary": "Done!",
+    "success": true
+   }
+  },
+  {
+   "name": "error: desktop action on android",
+   "in": {
+    "text": "{\"action\":\"hotkey\",\"keys\":[\"ctrl\",\"c\"]}",
+    "platform": "android",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "error": "hotkey"
+  },
+  {
+   "name": "error: unknown action",
+   "in": {
+    "text": "{\"action\":\"teleport\"}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "error": "teleport"
+  },
+  {
+   "name": "error: no json",
+   "in": {
+    "text": "I think I should click the button",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "error": ""
+  },
+  {
+   "name": "error: missing target",
+   "in": {
+    "text": "{\"action\":\"click\"}",
+    "platform": "desktop",
+    "prompt_style": "json",
+    "convention": "none",
+    "image_size": null
+   },
+   "error": ""
+  }
+ ]
+}

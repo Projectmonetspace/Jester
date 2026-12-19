@@ -1,0 +1,86 @@
+{
+ "$comment": "Shared conformance cases. The Python core (core/tests/test_conformance.py) and the Kotlin core must both pass every case. 'first' is the first action without 'reason'; null means the model must handle it. Matches also end with a done action.",
+ "cases": [
+  {
+   "command": "scroll down",
+   "platform": "desktop",
+   "first": {
+    "action": "scroll",
+    "direction": "down",
+    "amount": 3
+   }
+  },
+  {
+   "command": "scroll down",
+   "platform": "android",
+   "first": {
+    "action": "swipe",
+    "direction": "up"
+   }
+  },
+  {
+   "command": "click 12",
+   "platform": "desktop",
+   "first": {
+    "action": "click",
+    "target": {
+     "element": 12
+    }
+   }
+  },
+  {
+   "command": "tap #4",
+   "platform": "android",
+   "first": {
+    "action": "tap",
+    "target": {
+     "element": 4
+    }
+   }
+  },
+  {
+   "command": "go back",
+   "platform": "android",
+   "first": {
+    "action": "back"
+   }
+  },
+  {
+   "command": "go home",
+   "platform": "android",
+   "first": {
+    "action": "home"
+   }
+  },
+  {
+   "command": "press ctrl+shift+t",
+   "platform": "desktop",
+   "first": {
+    "action": "hotkey",
+    "keys": [
+     "ctrl",
+     "shift",
+     "t"
+    ]
+   }
+  },
+  {
+   "command": "open Firefox",
+   "platform": "desktop",
+   "first": {
+    "action": "open_app",
+    "name": "Firefox"
+   }
+  },
+  {
+   "command": "open mail and send Sam the report",
+   "platform": "desktop",
+   "first": null
+  },
+  {
+   "command": "book a table for two tonight",
+   "platform": "desktop",
+   "first": null
+  }
+ ]
+}
