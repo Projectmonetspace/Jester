@@ -1,0 +1,349 @@
+"""The live HUD windows.
+
+HudWindow: frameless, always on top, never takes focus (except while you type in the
+steering box), excluded from screen capture where the OS allows, click-through
+everywhere except the pill/panel, draggable by the pill.
+CursorOverlay: a click-through layer over the screen for the ghost cursor, ripples,
+typing box and point-mode marker. Shown only while there is something to draw.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from PySide6.QtCore import QElapsedTimer, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QCursor, QGuiApplication, QImage, QKeyEvent, QPainter
+from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
+
+from . import platform as plat
+from .cursor import CursorView
+from .view import HudView
+
+FRAME_MS = 16
+TOP_GAP = 6
+
+
+def _flags(extra: Qt.WindowType = Qt.WindowType(0)) -> Qt.WindowType:
+    return (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.NoDropShadowWindowHint | extra)
+
+
+class CursorOverlay(QWidget):
+    def __init__(self, view: CursorView, above: QWidget | None = None) -> None:
+        super().__init__(None, _flags(Qt.WindowType.WindowTransparentForInput))
+        self.view = view
+        self.above = above  # kept on top of the overlay
+        for a in (Qt.WidgetAttribute.WA_TranslucentBackground, Qt.WidgetAttribute.WA_TransparentForMouseEvents,
+                  Qt.WidgetAttribute.WA_ShowWithoutActivating, Qt.WidgetAttribute.WA_NoSystemBackground):
+            self.setAttribute(a)
+        self._excluded = False
+
+    def place(self, geo: QRect) -> None:
+        self.setGeometry(geo)
+
+    def sync(self) -> None:
+        if self.view.visible:
+            if not self.isVisible():
+                self.show()
+                if not self._excluded:
+                    self._excluded = plat.exclude_from_capture(int(self.winId()))
+                if self.above is not None and self.above.isVisible():
+                    self.above.raise_()
+            self.update()
+        elif self.isVisible():
+            self.hide()
+
+    def paintEvent(self, _e: Any) -> None:  # noqa: N802
+        p = QPainter(self)
+        self.view.paint(p)
+        p.end()
+
+
+class HudWindow(QWidget):
+    docReceived = Signal(dict)  # thread-safe entry point for the agent loop
+
+    def __init__(self, dark: bool | None = None, reduce_motion: bool | None = None) -> None:
+        super().__init__(None, _flags())
+        self.app = QApplication.instance()
+        self._theme_auto = dark is None
+        if dark is None:
+            dark = plat.system_dark(self.app)
+            dark = True if dark is None else dark
+        if reduce_motion is None:
+            reduce_motion = plat.reduce_motion()
+        self.view = HudView(dark, reduce_motion)
+        self.cursor_view = CursorView(dark, reduce_motion)
+        self.overlay = CursorOverlay(self.cursor_view, self)
+        self.on_steer: Callable[[str], None] = lambda text: None
+        for a in (Qt.WidgetAttribute.WA_TranslucentBackground, Qt.WidgetAttribute.WA_ShowWithoutActivating,
+                  Qt.WidgetAttribute.WA_NoSystemBackground):
+            self.setAttribute(a)
+        self.setMouseTracking(True)
+        w, h = self.view.size()
+        self.setFixedSize(int(w), int(h))
+
+        self.editor = QLineEdit(self)
+        self.editor.setPlaceholderText("Steer Jester… e.g. “use the cheaper one”")
+        self.editor.setFrame(False)
+        self.editor.hide()
+        self.editor.returnPressed.connect(self._steer)
+        self.editor.installEventFilter(self)
+        self._style_editor()
+
+        self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._timer.timeout.connect(self._frame)
+        self._clock = QElapsedTimer()
+        self._driver: Callable[[float], None] | None = None
+        self._drag: QPoint | None = None
+        self._press: str | None = None
+        self._moved = False
+        self._user_offset: QPoint | None = None   # where you dragged the HUD, per session
+        self._region_key: tuple | None = None
+        self._excluded = False
+        self._backdrop = plat.Backdrop()
+        self._backdrop_timer = QTimer(self)
+        self._backdrop_timer.timeout.connect(self._refresh_backdrop)
+        self._focus_mode = False
+        self.docReceived.connect(self.show_state)
+        if self._theme_auto:
+            try:
+                self.app.styleHints().colorSchemeChanged.connect(lambda *_: self._follow_theme())
+            except Exception:
+                pass
+        self.place()
+
+    # ------------------------------------------------------------ public
+
+    def post(self, doc: dict[str, Any]) -> None:
+        """Call from any thread."""
+        self.docReceived.emit(dict(doc))
+
+    def show_state(self, doc: dict[str, Any]) -> None:
+        if doc.get("state") != "hidden" and self.view.model.state == "hidden":
+            self.place()  # a new task appears on the monitor you're working on
+        self.view.update(doc)
+        dpr = self.screen().devicePixelRatio() if self.screen() else 1.0
+        self.cursor_view.update(doc, lambda x, y: (x / dpr, y / dpr))
+        if doc.get("state") != "hidden" and not self.isVisible():
+            self.show()
+        self._wake()
+
+    def drive(self, fn: Callable[[float], None]) -> None:
+        """Hand the clock to ``fn(dt)`` (the demo player ticks the views itself)."""
+        self._driver = fn
+        self._wake()
+
+    def cursor_changed(self) -> None:
+        self.overlay.sync()
+
+    def screen_geometry(self) -> QRect:
+        return self._active_screen().geometry()
+
+    def place(self) -> None:
+        scr = self._active_screen()
+        avail = scr.availableGeometry()
+        self.overlay.place(scr.geometry())
+        if self._user_offset is not None:
+            self.move(avail.topLeft() + self._user_offset)
+        else:
+            self.move(avail.center().x() - self.width() // 2, avail.top() + TOP_GAP - 20)
+
+    # ------------------------------------------------------------ Qt
+
+    def showEvent(self, e: Any) -> None:  # noqa: N802
+        super().showEvent(e)
+        if not self._excluded:
+            self._excluded = plat.exclude_from_capture(int(self.winId()))
+        if self._backdrop.enabled:
+            self._backdrop_timer.start(300)
+            self._refresh_backdrop()
+        self._wake()
+
+    def hideEvent(self, e: Any) -> None:  # noqa: N802
+        self._backdrop_timer.stop()
+        super().hideEvent(e)
+
+    def paintEvent(self, _e: Any) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        p.fillRect(self.rect(), Qt.GlobalColor.transparent)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        self.view.paint(p)
+        p.end()
+        self._sync_input_region()
+        self._sync_editor()
+
+    def mouseMoveEvent(self, e: Any) -> None:  # noqa: N802
+        pos = e.position()
+        if self._drag is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            delta = e.globalPosition().toPoint() - self._drag
+            if delta.manhattanLength() > 4 or self._moved:
+                self._moved = True
+                self.move(self.pos() + delta)
+                self._drag = e.globalPosition().toPoint()
+                self._user_offset = self.pos() - self._active_screen().availableGeometry().topLeft()
+            return
+        hit = self.view.hit(pos.x(), pos.y())
+        if hit != self.view.hover:
+            self.view.hover = hit
+            self.setCursor(Qt.CursorShape.PointingHandCursor if hit and hit != "panel"
+                           else Qt.CursorShape.ArrowCursor)
+            self._wake()
+
+    def mousePressEvent(self, e: Any) -> None:  # noqa: N802
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        hit = self.view.hit(e.position().x(), e.position().y())
+        self._press, self._moved = hit, False
+        if hit and hit.startswith("btn:"):
+            self.view.pressed = hit
+        elif hit in ("pill", "panel"):
+            self._drag = e.globalPosition().toPoint()
+        elif hit == "field":
+            self._start_typing()
+        self._wake()
+
+    def mouseReleaseEvent(self, e: Any) -> None:  # noqa: N802
+        hit = self.view.hit(e.position().x(), e.position().y())
+        if self._press and self._press.startswith("btn:") and hit == self._press:
+            self.view.on_button(self._press[4:], False)
+        elif self._press == "pill" and not self._moved and hit == "pill":
+            self.view.toggle_panel()
+        self.view.pressed = None
+        self._drag, self._press = None, None
+        self._wake()
+
+    def leaveEvent(self, _e: Any) -> None:  # noqa: N802
+        self.view.hover = None
+        self._wake()
+
+    def eventFilter(self, obj: Any, ev: Any) -> bool:  # noqa: N802
+        if obj is self.editor and isinstance(ev, QKeyEvent) and ev.type() == QKeyEvent.Type.KeyPress \
+                and ev.key() == Qt.Key.Key_Escape:
+            self.editor.clear()
+            self._stop_typing()
+            return True
+        if obj is self.editor and ev.type() == ev.Type.FocusOut:
+            self._stop_typing()
+        return False
+
+    # ------------------------------------------------------------ internals
+
+    def _active_screen(self) -> Any:
+        return QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+
+    def _wake(self) -> None:
+        if not self._timer.isActive():
+            self._clock.restart()
+            self._timer.start(FRAME_MS)
+        self.update()
+
+    def _frame(self) -> None:
+        dt = self._clock.restart() / 1000.0
+        if self._driver:
+            self._driver(dt)
+        else:
+            self.view.tick(dt)
+            self.cursor_view.tick(dt)
+        self.update()
+        self.overlay.sync()
+        if not self._driver and not self.view.animating and not self.cursor_view.visible:
+            self._timer.stop()  # idle: no CPU between updates
+        if self.view.model.state == "hidden" and self.view.appear.value < 0.01 and not self._driver:
+            self.hide()
+
+    def _sync_input_region(self) -> None:
+        rects = [(r.x(), r.y(), r.width(), r.height()) for r in self.view.input_rects()]
+        key = tuple(rects)
+        if key == self._region_key:
+            return
+        self._region_key = key
+        if QGuiApplication.platformName() == "xcb":
+            dpr = self.devicePixelRatioF()
+            if not plat.set_input_region_x11(int(self.winId()), rects, dpr):
+                self.setMask(self.view.input_region() if rects else QRegion_empty())
+        # Windows and macOS pass clicks through fully transparent pixels already.
+
+    def _sync_editor(self) -> None:
+        rect = self.view.field_rect()
+        show = rect is not None
+        if show:
+            self.editor.setGeometry(rect.adjusted(12, 4, -40, -4).toRect())
+        if show != self.editor.isVisible():
+            self.editor.setVisible(show)
+            self.view.live_field = show
+            if not show:
+                self._stop_typing()
+
+    def _start_typing(self) -> None:
+        if not self.editor.isVisible():
+            return
+        self._focus_mode = True
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.setFlag(Qt.WindowType.WindowDoesNotAcceptFocus, False)
+        self.activateWindow()
+        self.editor.setFocus(Qt.FocusReason.MouseFocusReason)
+
+    def _stop_typing(self) -> None:
+        if not self._focus_mode:
+            return
+        self._focus_mode = False
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.setFlag(Qt.WindowType.WindowDoesNotAcceptFocus, True)
+        self.editor.clearFocus()
+
+    def _steer(self) -> None:
+        text = self.editor.text().strip()
+        self.editor.clear()
+        self._stop_typing()
+        if text:
+            self.on_steer(text)
+
+    def _style_editor(self) -> None:
+        col = self.view.theme.text
+        self.editor.setStyleSheet(f"QLineEdit {{ background: transparent; color: {col}; border: none;"
+                                  " font-size: 13px; }")
+
+    def _follow_theme(self) -> None:
+        dark = plat.system_dark(self.app)
+        if dark is not None:
+            self.view.set_theme(dark)
+            self.cursor_view.set_theme(dark)
+            self._style_editor()
+            self._wake()
+
+    def _refresh_backdrop(self) -> None:
+        if not self.isVisible() or not self._backdrop.enabled:
+            return
+        from .demo import blur
+        dpr = self.devicePixelRatioF()
+        g = self.geometry()
+        got = self._backdrop.grab(int(g.x() * dpr), int(g.y() * dpr), int(g.width() * dpr), int(g.height() * dpr))
+        if got is None:
+            self.view.backdrop = None
+            return
+        data, w, h = got
+        img = QImage(data, w, h, QImage.Format.Format_ARGB32).copy()  # BGRA bytes == ARGB32 little-endian
+        self.view.backdrop = blur(img, dpr)
+        if self._theme_auto and plat.system_dark(self.app) is None:
+            self.view.set_theme(_luminance(img) < 0.55)  # no OS scheme: match what's behind
+        self.update()
+
+
+def _luminance(img: QImage) -> float:
+    small = img.scaled(8, 8)
+    total = 0.0
+    for y in range(8):
+        for x in range(8):
+            c = small.pixelColor(x, y)
+            total += 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
+    return total / 64
+
+
+def QRegion_empty() -> Any:  # noqa: N802
+    from PySide6.QtGui import QRegion
+    return QRegion(0, 0, 1, 1)
+

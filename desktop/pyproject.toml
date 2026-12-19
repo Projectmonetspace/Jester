@@ -7,10 +7,12 @@ license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = [
   "jester-core",
+  "PySide6-Essentials>=6.8",
+  "mss>=10",
 ]
 
 [project.optional-dependencies]
-# Phase 3 adds the GUI / input stack here (PySide6, mss, pynput).
+# pynput (global hotkeys, input) arrives with the rest of Phase 3.
 keyring = ["jester-core[keyring]"]
 voice = ["jester-core[voice]"]
 
