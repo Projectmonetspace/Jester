@@ -22,6 +22,11 @@ class Prefs(context: Context) {
         get() = p.getString("planner_chain", "")!!
         set(v) = p.edit().putString("planner_chain", v.trim()).apply()
 
+    /** Comma-separated provider:model refs that replace the profile's grounder chain; empty = use the profile. */
+    var grounderChain: String
+        get() = p.getString("grounder_chain", "")!!
+        set(v) = p.edit().putString("grounder_chain", v.trim()).apply()
+
     /** Base URL of an Ollama / LM Studio server on the local network, e.g. http://192.168.1.20:11434/v1 */
     var localServer: String
         get() = p.getString("local_server", "")!!
@@ -70,7 +75,11 @@ class Prefs(context: Context) {
             "observation" to mapOf("send_image" to sendImage),
         )
         val chain = plannerChain.split(",").map { it.trim() }.filter { ":" in it }
-        if (chain.isNotEmpty()) user["roles"] = mapOf("planner" to chain)
+        val grounder = grounderChain.split(",").map { it.trim() }.filter { ":" in it }
+        val roles = linkedMapOf<String, Any?>()
+        if (chain.isNotEmpty()) roles["planner"] = chain
+        if (grounder.isNotEmpty()) roles["grounder"] = grounder
+        if (roles.isNotEmpty()) user["roles"] = roles
         if (localServer.isNotEmpty()) user["providers"] = mapOf("ollama" to mapOf("base_url" to localServer))
         return AgentConfig.load(user, profile, keys = keys::get)
     }

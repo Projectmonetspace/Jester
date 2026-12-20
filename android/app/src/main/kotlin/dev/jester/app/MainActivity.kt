@@ -139,9 +139,9 @@ private fun Onboarding(onDone: () -> Unit) {
             }
             3 -> {
                 Title("Choose a model")
-                Body("Paste an API key. It is encrypted with the Android Keystore and stays on this phone; it is never logged.")
-                KeyQuickSetup()
-                Note("OpenRouter (default) costs about a cent for a 20-step task. Gemini has a free tier. You can also point Jester at Ollama or LM Studio on your computer in Settings.")
+                Body("Paste an OpenRouter key (every model, pay per use; openrouter.ai/keys) or a Gemini key (free tier; aistudio.google.com/apikey). Jester checks it, loads the models and picks one; you can choose another. The key is encrypted with the Android Keystore, stays on this phone and is never logged.")
+                KeyAndModels()
+                Note("You can also point Jester at Ollama or LM Studio on your computer in Settings.")
                 Next("Next") { step++ }
             }
             else -> {
@@ -171,39 +171,6 @@ private fun Safety() {
     }
 }
 
-@Composable
-private fun KeyQuickSetup() {
-    val keys = JesterApp.instance.keys
-    val prefs = JesterApp.instance.prefs
-    val options = listOf(
-        Triple("OpenRouter", "OPENROUTER_API_KEY", "fast-cheap"),
-        Triple("Gemini (free tier)", "GEMINI_API_KEY", "max-quality"),
-    )
-    var choice by rememberSaveable { mutableIntStateOf(0) }
-    var key by rememberSaveable { mutableStateOf("") }
-    var saved by remember { mutableStateOf(keys.hint(options[0].second)) }
-    Spacer(Modifier.height(8.dp))
-    options.forEachIndexed { i, (label, env, _) ->
-        Row(Modifier.fillMaxWidth().clickable { choice = i; saved = keys.hint(env) }, verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = choice == i, onClick = { choice = i; saved = keys.hint(env) })
-            Text(label)
-            if (keys.has(env)) Text("  (set)", color = MaterialTheme.colorScheme.secondary, fontSize = 13.sp)
-        }
-    }
-    OutlinedTextField(key, { key = it }, label = { Text(options[choice].second) }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = {
-            val (_, env, profile) = options[choice]
-            keys.set(env, key); key = ""; saved = keys.hint(env)
-            // With only a Gemini key, the Gemini-first profile is the one that will work.
-            if (env == "GEMINI_API_KEY" && !keys.has("OPENROUTER_API_KEY")) prefs.profile = profile
-        }, enabled = key.isNotBlank()) { Text("Save key") }
-        Spacer(Modifier.width(12.dp))
-        saved?.let { Text("Saved $it", color = MaterialTheme.colorScheme.secondary) }
-    }
-}
-
 // ---------------------------------------------------------------------------------------------- home
 
 @Composable
@@ -228,7 +195,7 @@ private fun Home(onSettings: () -> Unit) {
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         Spacer(Modifier.height(8.dp))
-        StatusLine(connected, if (connected) "Ready · ${prefs.profile}" else "Accessibility is off: Jester can't see the screen")
+        StatusLine(connected, if (connected) "Ready · " + prefs.plannerChain.split(",").first().trim().substringAfter(":").ifEmpty { prefs.profile } else "Accessibility is off: Jester can't see the screen")
         if (!connected) TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Turn it on") }
         Spacer(Modifier.height(16.dp))
         CommandBox { text, mode -> error = activity.run(text, mode); history = prefs.history }
@@ -284,6 +251,10 @@ private fun SettingsScreen(onBack: () -> Unit) {
             Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
 
+        Section("Model")
+        Note("Paste a key and Jester loads OpenRouter's models and picks one. Tap another to switch.")
+        KeyAndModels()
+
         Section("Profile")
         AgentConfig.profiles().forEach { (name, p) ->
             Row(Modifier.fillMaxWidth().clickable { profile = name; prefs.profile = name }.padding(vertical = 4.dp)) {
@@ -313,7 +284,7 @@ private fun SettingsScreen(onBack: () -> Unit) {
         Note("Ollama or LM Studio on your computer (same Wi-Fi). Used by the local-free profile.")
 
         Section("Custom planner chain")
-        var chain by remember { mutableStateOf(prefs.plannerChain) }
+        var chain by remember(prefs.plannerChain) { mutableStateOf(prefs.plannerChain) }
         OutlinedTextField(chain, { chain = it; prefs.plannerChain = it }, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("openrouter:deepseek/deepseek-v4.1-flash-1214, gemini:@free-flash") })
         Note("Optional. provider:model, comma separated, tried in order. Empty uses the profile.")
