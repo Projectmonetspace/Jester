@@ -96,8 +96,8 @@ class Backdrop:
             return None
         try:
             if self._sct is None:
-                import mss
-                self._sct = mss.mss()
+                from ..capture import new_mss
+                self._sct = new_mss()
             shot = self._sct.grab({"left": x, "top": y, "width": w, "height": h})
             return shot.bgra, shot.width, shot.height
         except Exception:

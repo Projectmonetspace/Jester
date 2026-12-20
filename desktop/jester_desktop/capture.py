@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from PIL import Image, ImageStat
+from PIL import Image
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,12 @@ def pointer_position() -> tuple[float, float] | None:
         return None
 
 
+def new_mss() -> Any:
+    """mss ≥ 10.1 renamed the factory to MSS; keep working on both."""
+    import mss
+    return (getattr(mss, "MSS", None) or mss.mss)()
+
+
 def mask_rects(img: Image.Image, rects: list[tuple[float, float, float, float]]) -> Image.Image:
     """Paint over regions (Jester's own HUD where the OS can't hide it) with the colour around them."""
     if not rects:
@@ -88,8 +94,18 @@ def mask_rects(img: Image.Image, rects: list[tuple[float, float, float, float]])
         x1, y1 = min(W, int(x + w)), min(H, int(y + h))
         if x1 <= x0 or y1 <= y0:
             continue
-        ring = out.crop((max(0, x0 - 4), max(0, y0 - 4), min(W, x1 + 4), min(H, y1 + 4)))
-        fill = tuple(int(v) for v in ImageStat.Stat(ring).median[:3])
+        # Sample only the 4 px strips around the rect, never the rect itself.
+        strips = [(x0, max(0, y0 - 4), x1, y0), (x0, y1, x1, min(H, y1 + 4)),
+                  (max(0, x0 - 4), y0, x0, y1), (x1, y0, min(W, x1 + 4), y1)]
+        px: list[tuple[int, ...]] = []
+        for box in strips:
+            if box[2] > box[0] and box[3] > box[1]:
+                raw = img.crop(box).convert("RGB").tobytes()
+                px.extend(tuple(raw[i:i + 3]) for i in range(0, len(raw), 3))
+        if px:
+            fill = tuple(sorted(p[c] for p in px)[len(px) // 2] for c in range(3))
+        else:
+            fill = (0, 0, 0)
         draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=fill)
     return out
 
@@ -105,8 +121,7 @@ class Capturer:
     def _sct(self) -> Any:
         sct = getattr(self._local, "sct", None)
         if sct is None:  # mss handles are per thread
-            import mss
-            sct = self._local.sct = mss.mss()
+            sct = self._local.sct = new_mss()
         return sct
 
     def monitors(self) -> list[Monitor]:

@@ -67,7 +67,7 @@ class AxBackend:
             err, vals = AS.AXUIElementCopyMultipleAttributeValues(el, ATTRS, 0, None)
             if err or vals is None:
                 continue
-            a = dict(zip(ATTRS, vals))  # a missing attribute comes back as an AXError value
+            a = dict(zip(ATTRS, vals, strict=False))  # a missing attribute comes back as an AXError value
             try:
                 q.extend(list(a.get("AXChildren") or []))
             except TypeError:
