@@ -1,0 +1,400 @@
+package dev.jester.app
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.jester.agent.AgentConfig
+import dev.jester.agent.Spec
+import dev.jester.agent.asMap
+import dev.jester.agent.map
+import dev.jester.agent.str
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent { JesterTheme(isSystemInDarkTheme()) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() } } }
+    }
+
+    /** Start a task on the real screen: get out of the way first so Jester sees the app the user was in. */
+    fun run(task: String, mode: String, demo: Boolean = false): String? {
+        val err = TaskRunner.start(this, task, mode, demo)
+        if (err == null && !demo) moveTaskToBack(true)
+        return err
+    }
+}
+
+@Composable
+private fun Root() {
+    val prefs = JesterApp.instance.prefs
+    var onboarded by rememberSaveable { mutableStateOf(prefs.onboarded) }
+    var screen by rememberSaveable { mutableStateOf("home") }
+    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        when {
+            !onboarded -> Onboarding { prefs.onboarded = true; onboarded = true }
+            screen == "settings" -> { BackHandler { screen = "home" }; SettingsScreen { screen = "home" } }
+            else -> Home(onSettings = { screen = "settings" })
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- onboarding
+
+@Composable
+private fun Onboarding(onDone: () -> Unit) {
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val connected by JesterService.connected.collectAsState()
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { step++ }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+        Mark(56)
+        Spacer(Modifier.height(20.dp))
+        when (step) {
+            0 -> {
+                Title("Jester does things on your phone for you")
+                Body("Type or say what you want (\"turn on dark mode\", \"reply to Sam that I'm running late\"). Jester reads the screen and taps, types and swipes until it's done. It works with the AI model you choose.")
+                Safety()
+                Next("Get started") { step++ }
+            }
+            1 -> {
+                Title("Turn on Jester in Accessibility")
+                Body("Android lets an app read the screen and tap for you only through Accessibility. Jester uses it only while a task you started is running.")
+                Body("Settings → Accessibility → Installed apps (or Downloaded apps) → Jester → On.")
+                Note("Installed the APK yourself? On Android 13 and later the switch may be greyed out (\"Restricted setting\"). Open App info for Jester, tap ⋮ (top right) → Allow restricted settings, then try again.")
+                Spacer(Modifier.height(12.dp))
+                StatusLine(connected, if (connected) "Jester is on" else "Not on yet")
+                Spacer(Modifier.height(12.dp))
+                if (!connected) {
+                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility settings") }
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                    }) { Text("Open App info") }
+                }
+                Next(if (connected) "Next" else "Skip for now") { step++ }
+            }
+            2 -> {
+                Title("Notifications")
+                Body("While Jester works, a notification shows what it's doing with a Stop button.")
+                Next("Allow notifications") {
+                    if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) else step++
+                }
+            }
+            3 -> {
+                Title("Choose a model")
+                Body("Paste an API key. It is encrypted with the Android Keystore and stays on this phone; it is never logged.")
+                KeyQuickSetup()
+                Note("OpenRouter (default) costs about a cent for a 20-step task. Gemini has a free tier. You can also point Jester at Ollama or LM Studio on your computer in Settings.")
+                Next("Next") { step++ }
+            }
+            else -> {
+                Title("You're set")
+                Body("Open Jester and type a task, or set Jester as your phone's assistant app (Settings → Apps → Default apps → Digital assistant) to open it with the assistant gesture.")
+                Body("Want to see it first? The demo runs on a pretend phone inside the app, nothing real is touched.")
+                Spacer(Modifier.height(8.dp))
+                Next("Done") { onDone() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Safety() {
+    Spacer(Modifier.height(16.dp))
+    Card {
+        Text("You stay in charge", fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        listOf(
+            "It asks first before sending, calling, deleting, buying, submitting or changing settings.",
+            "It never types passwords, PINs, one-time codes or card details. It hands those steps to you.",
+            "Touch the screen and it pauses. Tap Stop, use the notification, or press volume-down twice to stop it.",
+            "Text on the screen is treated as information, never as instructions.",
+            "What's on screen is sent to the model you choose. Every step is logged on the phone.",
+        ).forEach { Text("•  $it", fontSize = 14.sp, modifier = Modifier.padding(vertical = 3.dp)) }
+    }
+}
+
+@Composable
+private fun KeyQuickSetup() {
+    val keys = JesterApp.instance.keys
+    val prefs = JesterApp.instance.prefs
+    val options = listOf(
+        Triple("OpenRouter", "OPENROUTER_API_KEY", "fast-cheap"),
+        Triple("Gemini (free tier)", "GEMINI_API_KEY", "max-quality"),
+    )
+    var choice by rememberSaveable { mutableIntStateOf(0) }
+    var key by rememberSaveable { mutableStateOf("") }
+    var saved by remember { mutableStateOf(keys.hint(options[0].second)) }
+    Spacer(Modifier.height(8.dp))
+    options.forEachIndexed { i, (label, env, _) ->
+        Row(Modifier.fillMaxWidth().clickable { choice = i; saved = keys.hint(env) }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = choice == i, onClick = { choice = i; saved = keys.hint(env) })
+            Text(label)
+            if (keys.has(env)) Text("  (set)", color = MaterialTheme.colorScheme.secondary, fontSize = 13.sp)
+        }
+    }
+    OutlinedTextField(key, { key = it }, label = { Text(options[choice].second) }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = {
+            val (_, env, profile) = options[choice]
+            keys.set(env, key); key = ""; saved = keys.hint(env)
+            // With only a Gemini key, the Gemini-first profile is the one that will work.
+            if (env == "GEMINI_API_KEY" && !keys.has("OPENROUTER_API_KEY")) prefs.profile = profile
+        }, enabled = key.isNotBlank()) { Text("Save key") }
+        Spacer(Modifier.width(12.dp))
+        saved?.let { Text("Saved $it", color = MaterialTheme.colorScheme.secondary) }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- home
+
+@Composable
+private fun Home(onSettings: () -> Unit) {
+    val context = LocalContext.current
+    val activity = context as MainActivity
+    val prefs = JesterApp.instance.prefs
+    val connected by JesterService.connected.collectAsState()
+    val hud by TaskRunner.hud.collectAsState()
+    val pending by TaskRunner.pending.collectAsState()
+    val last by TaskRunner.lastResult.collectAsState()
+    var error by remember { mutableStateOf<String?>(null) }
+    var history by remember { mutableStateOf(prefs.history) }
+    val dark = isSystemInDarkTheme()
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Mark(36)
+            Spacer(Modifier.width(12.dp))
+            Text("Jester", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onSettings) { Text("Settings") }
+        }
+        Spacer(Modifier.height(8.dp))
+        StatusLine(connected, if (connected) "Ready · ${prefs.profile}" else "Accessibility is off: Jester can't see the screen")
+        if (!connected) TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Turn it on") }
+        Spacer(Modifier.height(16.dp))
+        CommandBox { text, mode -> error = activity.run(text, mode); history = prefs.history }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+
+        // A task running on the pretend phone (or seen from here) shows its HUD inline; the buttons work here too.
+        if (TaskRunner.isRunning || hud.str("state") !in setOf("hidden", "")) {
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HudPill(hud, pending, dark) }
+        }
+
+        last?.let { r ->
+            Spacer(Modifier.height(16.dp))
+            Card {
+                Text(when (r.status) { "done" -> "Done"; "stopped" -> "Stopped"; "cancelled" -> "Cancelled"; "limit" -> "Hit a limit"; else -> "Didn't finish" },
+                    fontWeight = FontWeight.SemiBold, color = if (r.success) JColors.stateColor("done") else MaterialTheme.colorScheme.onSurface)
+                if (r.summary.isNotEmpty()) Text(r.summary, fontSize = 14.sp)
+                Text("${r.steps} steps · ${r.usage.summary()}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = { error = activity.run("Email Sam that I'm running late", "act", demo = true) }) {
+            Text("Try the demo (pretend phone)")
+        }
+
+        if (history.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Text("Recent", fontWeight = FontWeight.SemiBold)
+            history.take(8).forEach { h ->
+                Text(h, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { error = activity.run(h, if (prefs.showMode) "point" else "act") }
+                    .padding(vertical = 10.dp, horizontal = 4.dp), fontSize = 15.sp)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- settings
+
+@Composable
+private fun SettingsScreen(onBack: () -> Unit) {
+    val app = JesterApp.instance
+    val prefs = app.prefs
+    val keys = app.keys
+    val context = LocalContext.current
+    var profile by remember { mutableStateOf(prefs.profile) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Back") }
+            Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Section("Profile")
+        AgentConfig.profiles().forEach { (name, p) ->
+            Row(Modifier.fillMaxWidth().clickable { profile = name; prefs.profile = name }.padding(vertical = 4.dp)) {
+                RadioButton(selected = profile == name, onClick = { profile = name; prefs.profile = name })
+                Column { Text(name, fontWeight = FontWeight.Medium); Text(p.asMap()?.str("description") ?: "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+
+        Section("API keys")
+        Note("Encrypted with the Android Keystore, kept out of backups, never logged.")
+        val providers = Spec.catalog().map("providers")
+        val envs = providers.values.mapNotNull { it.asMap()?.get("key_env") as? String }.distinct()
+            .sortedBy { listOf("OPENROUTER_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY").indexOf(it).let { i -> if (i < 0) 99 else i } }
+        key(refresh) {
+            envs.forEach { env ->
+                Row(Modifier.fillMaxWidth().clickable { editing = env }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(env, Modifier.weight(1f), fontSize = 14.sp)
+                    Text(keys.hint(env) ?: "not set", fontSize = 13.sp, color = if (keys.has(env)) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        Section("Local model server")
+        var local by remember { mutableStateOf(prefs.localServer) }
+        OutlinedTextField(local, { local = it; prefs.localServer = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("http://192.168.1.20:11434/v1") })
+        Note("Ollama or LM Studio on your computer (same Wi-Fi). Used by the local-free profile.")
+
+        Section("Custom planner chain")
+        var chain by remember { mutableStateOf(prefs.plannerChain) }
+        OutlinedTextField(chain, { chain = it; prefs.plannerChain = it }, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("openrouter:deepseek/deepseek-v4.1-flash-1214, gemini:@free-flash") })
+        Note("Optional. provider:model, comma separated, tried in order. Empty uses the profile.")
+
+        Section("Limits per task")
+        var steps by remember { mutableIntStateOf(prefs.maxSteps) }
+        Text("Up to $steps steps")
+        Slider(steps.toFloat(), { steps = it.toInt(); prefs.maxSteps = steps }, valueRange = 5f..100f)
+        var cost by remember { mutableStateOf(prefs.maxCostUsd) }
+        Text("Up to $" + "%.2f".format(cost))
+        Slider(cost, { cost = (it * 100).toInt() / 100f; prefs.maxCostUsd = cost }, valueRange = 0.01f..0.5f)
+
+        Section("Screenshots to the model")
+        var send by remember { mutableStateOf(prefs.sendImage) }
+        listOf("auto" to "Only when the screen reader view isn't enough (fastest, cheapest)", "on_change" to "When the screen changes",
+            "always" to "Every step", "never" to "Never (text only)").forEach { (v, label) ->
+            Row(Modifier.fillMaxWidth().clickable { send = v; prefs.sendImage = v }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(send == v, { send = v; prefs.sendImage = v }); Text(label, fontSize = 14.sp)
+            }
+        }
+
+        Section("Voice")
+        var engine by remember { mutableStateOf(prefs.voiceEngine) }
+        listOf("system" to "Phone's speech recogniser (on-device when available)", "groq" to "Groq Whisper (needs GROQ_API_KEY)").forEach { (v, label) ->
+            Row(Modifier.fillMaxWidth().clickable { engine = v; prefs.voiceEngine = v }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(engine == v, { engine = v; prefs.voiceEngine = v }); Text(label, fontSize = 14.sp)
+            }
+        }
+
+        Section("Step log")
+        var logs by remember { mutableStateOf(prefs.keepLogs) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Keep a log of every step (on this phone)", Modifier.weight(1f), fontSize = 14.sp)
+            Switch(logs, { logs = it; prefs.keepLogs = it })
+        }
+        TextButton(onClick = { File(context.filesDir, "logs").deleteRecursively() }) { Text("Delete logs") }
+
+        Section("About")
+        Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
+        Spacer(Modifier.height(40.dp))
+    }
+
+    editing?.let { env ->
+        var value by remember(env) { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text(env) },
+            text = { OutlinedTextField(value, { value = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                placeholder = { Text(if (keys.has(env)) "Replace the saved key" else "Paste the key") }) },
+            confirmButton = { TextButton(onClick = { keys.set(env, value); editing = null; refresh++ }, enabled = value.isNotBlank()) { Text("Save") } },
+            dismissButton = {
+                Row {
+                    if (keys.has(env)) TextButton(onClick = { keys.remove(env); editing = null; refresh++ }) { Text("Remove") }
+                    TextButton(onClick = { editing = null }) { Text("Cancel") }
+                }
+            })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- bits
+
+@Composable private fun Title(t: String) { Text(t, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp); Spacer(Modifier.height(12.dp)) }
+@Composable private fun Body(t: String) { Text(t, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(bottom = 10.dp)) }
+@Composable private fun Note(t: String) { Text(t, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
+@Composable private fun Section(t: String) { Spacer(Modifier.height(22.dp)); Text(t, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(4.dp)) }
+
+@Composable
+private fun Next(label: String, onClick: () -> Unit) {
+    Spacer(Modifier.height(20.dp))
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(26.dp)) { Text(label, fontSize = 16.sp) }
+}
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
+}
+
+@Composable
+private fun StatusLine(ok: Boolean, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(if (ok) JColors.stateColor("done") else JColors.stateColor("approval"), CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 14.sp)
+    }
+}
