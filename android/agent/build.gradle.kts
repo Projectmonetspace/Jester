@@ -1,5 +1,6 @@
 // The agent core in plain Kotlin: same contract as jester_core (Python), checked against /spec/fixtures.
 plugins {
+    `java-library`
     kotlin("jvm")
 }
 
@@ -31,7 +32,7 @@ tasks.processResources { dependsOn(syncSpec) }
 tasks.processTestResources { dependsOn(syncFixtures) }
 
 dependencies {
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    api("com.squareup.okhttp3:okhttp:4.12.0") // in the public API (Router, providers)
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
