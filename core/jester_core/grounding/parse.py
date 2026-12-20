@@ -295,10 +295,16 @@ def normalise(action: dict[str, Any], *, platform: str, convention: str = "none"
     if name in ("scroll", "swipe") and isinstance(a.get("direction"), str):
         a["direction"] = a["direction"].lower()
     if name == "done":
+        if "summary" not in a:
+            a["summary"] = a.pop("text", None) or a.pop("message", None) or ""
         a.setdefault("summary", "")
         a.setdefault("success", True)
     if name == "point":
         a.setdefault("label", a.pop("text", "") or a.get("reason", "") or "Here")
+    if name == "note" and "text" not in a:
+        a["text"] = a.pop("message", None) or a.pop("label", None) or a.get("reason", "") or ""
+    if name == "note" and a.get("shape") not in (None, "circle", "arrow", "box", "underline"):
+        a.pop("shape")
     if name == "ask_user" and "question" not in a and "text" in a:
         a["question"] = a.pop("text")
     if "risk" in a:

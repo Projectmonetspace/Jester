@@ -24,6 +24,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.jester.agent.AgentControl
+import dev.jester.agent.str
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -79,7 +80,9 @@ class Overlay(private val service: JesterService) {
         if (!TaskRunner.isRunning) {
             listOfNotNull(pointer, watcher).forEach { runCatching { wm.removeView(it) } }
             pointer = null; watcher = null
-            main.postDelayed({ if (!TaskRunner.isRunning) { hud?.let { runCatching { wm.removeView(it) } }; hud = null; lastRects = emptyList(); owner.stop() } }, 3500)
+            // A reply stays long enough to read: about 20 characters a second, at most 12 s more.
+            val keep = 3500L + minOf(12_000L, TaskRunner.hud.value.str("reply").length * 50L)
+            main.postDelayed({ if (!TaskRunner.isRunning) { hud?.let { runCatching { wm.removeView(it) } }; hud = null; lastRects = emptyList(); owner.stop() } }, keep)
         }
     }, 50)
 

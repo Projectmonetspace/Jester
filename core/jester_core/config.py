@@ -27,10 +27,10 @@ DEFAULTS: dict[str, Any] = {
     "safety": {"approval_timeout_s": 5, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
-              "language": "", "hotkey": "", "cloud_model": ""},
+              "language": "", "hotkey": "", "cloud_model": "", "auto_send": True},
     "log": {"enabled": True, "dir": "", "screenshots": True},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
-                "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share",
+                "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
                             "panel": "<ctrl>+<alt>+h"}},
     "mode": "act",
@@ -333,12 +333,14 @@ send_image = "auto"    # auto: only when the element list is not enough
 engine = "auto"        # auto: local if installed, else a key you saved (OpenRouter, Gemini, Groq)
                        # local (faster-whisper + Silero VAD, audio stays here), openrouter, gemini, groq
 local_model = "base"   # base or small; int8 on CPU
+auto_send = true       # run what you said as soon as you let go (false: leave it in the box to edit)
 
 [desktop]
 monitor = "active"     # the monitor under the pointer when a task starts, or 1, 2, …
 theme = "auto"         # auto (follow the OS), light, dark
 pointer = "share"      # share: use your mouse while Jester thinks; it waits for you, then puts the pointer back
                        # stay: same, pointer stays where Jester clicked; strict: any input of yours pauses it
+stay_open = true       # after a task the pill waits for the next one (Hide or Esc Esc puts it away)
 # [desktop.hotkeys]
 # command_bar = "<ctrl>+<alt>+j"
 # talk = "<ctrl>+<alt>+v"   # hold to talk

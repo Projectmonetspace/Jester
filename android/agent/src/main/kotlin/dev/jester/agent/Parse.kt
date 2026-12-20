@@ -255,6 +255,7 @@ object Parse {
         if (name == "hotkey" && a["keys"] is List<*>) a["keys"] = (a["keys"] as List<*>).map { pyStr(it).lowercase() }
         if ((name == "scroll" || name == "swipe") && a["direction"] is String) a["direction"] = (a["direction"] as String).lowercase()
         if (name == "done") {
+            if ("summary" !in a) a["summary"] = a.remove("text")?.takeIf(::truthy) ?: a.remove("message")?.takeIf(::truthy) ?: ""
             a.putIfAbsent("summary", "")
             a.putIfAbsent("success", true)
         }
@@ -262,6 +263,10 @@ object Parse {
             val text = a.remove("text") ?: ""
             if ("label" !in a) a["label"] = text.takeIf(::truthy) ?: a["reason"]?.takeIf(::truthy) ?: "Here"
         }
+        if (name == "note" && "text" !in a) {
+            a["text"] = a.remove("message")?.takeIf(::truthy) ?: a.remove("label")?.takeIf(::truthy) ?: a["reason"]?.takeIf(::truthy) ?: ""
+        }
+        if (name == "note" && "shape" in a && a["shape"] !in listOf("circle", "arrow", "box", "underline")) a.remove("shape")
         if (name == "ask_user" && "question" !in a && "text" in a) a["question"] = a.remove("text")
         if ("risk" in a) {
             val risk = pyStr(a["risk"]?.takeIf(::truthy) ?: "none").lowercase()

@@ -286,6 +286,7 @@ class Agent:
         self._model = ""
         self._warning = ""
         self._timing: dict[int, dict[str, float]] = {}
+        self.done_hide_ms = 3000   # 0: the "done" pill stays (the resident app moves on to its ready state)
 
     # ---------------------------------------------------------------- HUD
 
@@ -346,11 +347,13 @@ class Agent:
                          result={"ok": f.success}, action={"status": f.status, "usage": self.usage.summary()})
             logger.close()
             if f.status == "done" and f.success:
-                self._hud("done", f.summary or "Done", auto_hide_ms=3000)
+                self._hud("done", f.summary or "Done", auto_hide_ms=self.done_hide_ms,
+                          **({"reply": f.summary[:600]} if f.summary else {}))
             elif f.status == "stopped":
                 self._hud("hidden", "Stopped")
             else:
-                self._hud("error", f.summary, buttons=["retry"])
+                self._hud("error", f.summary, buttons=["retry"],
+                          **({"reply": f.summary[:600]} if len(f.summary) > 40 else {}))
             timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
             return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
                               str(logger.dir) if logger.enabled else "", st.history, timings)
@@ -706,6 +709,10 @@ class Agent:
         if any(k in action for k in ("target", "from", "to")):
             logger.write(step, "action", action=action, message="grounded")
 
+        # ---- a note on the screen: harmless, never gated, never waits
+        if name == "note":
+            return self._note(st, action, obs)
+
         # ---- gate
         decision = self.gate.evaluate(action, obs)
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
@@ -784,6 +791,23 @@ class Agent:
             st.failures = 0
         self.control.sleep(self.settle_s)
         return _END if risky else _NEXT
+
+    def _note(self, st: _State, action: dict[str, Any], obs: Observation) -> str:
+        note: dict[str, Any] = {"text": str(action.get("text", ""))[:300]}
+        if "target" in action:
+            try:
+                x, y = resolve(action["target"], obs)
+            except LookupError:
+                pass  # the words still help without the mark
+            else:
+                note.update(x=x, y=y, shape=action.get("shape", "circle"))
+        extra: dict[str, Any] = {"note": note}
+        if action.get("clear"):
+            extra["clear_notes"] = True
+        self._hud("acting", _status_text(action) if action.get("reason") else "Showing you", **extra)
+        st.logger.write(st.step, "action", action=action, result={"ok": True})
+        st.history.append(prompts.Step(action, "shown on the screen"))
+        return _NEXT
 
     def _ground(self, st: _State, description: str, obs: Observation) -> dict[str, float]:
         """Ask the grounder chain where a described element is. Returns {"x", "y"} fractions."""

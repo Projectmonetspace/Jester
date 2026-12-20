@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://jester.local/spec/schema/hud-state.schema.json",
   "title": "Jester HUD state",
-  "description": "Every HUD (desktop Qt, Android Compose) renders exactly these states. Pill text is cut to ~40 visible characters with an ellipsis by the HUD.",
+  "description": "Every HUD (desktop Qt, Android Compose) renders exactly these states. Pill text is cut to ~40 visible characters with an ellipsis by the HUD; longer text (replies, notes) is drawn on the screen overlay, wrapped.",
   "type": "object",
   "required": [
     "state"
@@ -18,6 +18,7 @@
         "approval",
         "paused",
         "done",
+        "ready",
         "error"
       ]
     },
@@ -158,7 +159,9 @@
           "approve",
           "cancel",
           "resume",
-          "retry"
+          "retry",
+          "hide",
+          "clear"
         ]
       }
     },
@@ -175,6 +178,53 @@
       "type": "string",
       "maxLength": 200,
       "description": "Live speech-to-text while listening."
+    },
+    "reply": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "Jester's answer or task summary, drawn wrapped on the screen under the pill until cleared or the next task starts."
+    },
+    "note": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "description": "A note to draw on the screen overlay. With x/y (screenshot pixels) it marks that spot; without, it replaces the reply card. ttl_ms makes it fade (toasts).",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "shape": {
+          "enum": [
+            "circle",
+            "arrow",
+            "box",
+            "underline"
+          ]
+        },
+        "ttl_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "clear_notes": {
+      "type": "boolean",
+      "description": "Remove every note and the reply card from the screen."
+    },
+    "queue": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Tasks waiting their turn, oldest first."
     }
   }
 }

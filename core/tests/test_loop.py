@@ -300,3 +300,35 @@ def test_zoom_not_found_keeps_the_first_point_and_off_disables_it():
     a, fake, _ = agent([CLICK_PLAY, {"x": 0.5, "y": 0.5}, DONE], device=dev,
                        roles={"planner": ["fake:demo"], "grounder": ["fake:demo"]}, observation={"zoom": "off"})
     assert a.run("play").success and len(fake.requests) == 3
+
+
+def test_note_is_drawn_without_waiting_and_done_carries_the_reply():
+    ui = UI(approve=True)
+    script = [{"thought": "read it", "actions": [
+        {"action": "note", "text": "This is the inbox", "target": {"element": 1}, "shape": "box"},
+        {"action": "note", "text": "Nothing urgent today", "clear": True},
+        {"action": "done", "summary": "You have 2 unread emails, none urgent. The newest is from Sam about "
+                                      "Friday's meeting.", "success": True}]}]
+    a, fake, dev = agent(script, ui)
+    res = a.run("anything new in my mail?")
+    assert res.success and dev.performed == [] and len(fake.requests) == 1   # one turn: notes never stop the batch
+    notes = [s for s in ui.states if "note" in s]
+    assert notes[0]["note"]["text"] == "This is the inbox" and notes[0]["note"]["shape"] == "box"
+    assert "x" in notes[0]["note"] and "x" not in notes[1]["note"] and notes[1]["clear_notes"] is True
+    assert ui.states[-1]["state"] == "done" and ui.states[-1]["reply"].startswith("You have 2 unread")
+    for s in ui.states:
+        spec.validate("hud-state", s)
+
+
+def test_reply_alias_becomes_done():
+    a, _fake, _dev = agent([{"action": "reply", "text": "Hi! What can I do for you?"}])
+    res = a.run("hi")
+    assert res.success and res.summary == "Hi! What can I do for you?"
+
+
+def test_resident_done_pill_stays():
+    ui = UI(approve=True)
+    a, _, _ = agent([{"action": "done", "summary": "Hello!", "success": True}], ui)
+    a.done_hide_ms = 0
+    a.run("hi")
+    assert ui.states[-1]["auto_hide_ms"] == 0

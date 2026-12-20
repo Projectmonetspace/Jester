@@ -300,6 +300,11 @@
         },
         "cloud_model": {
           "type": "string"
+        },
+        "auto_send": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run what you said as soon as you let go of the talk key or mic, also in the command bar. false leaves the words in the box to edit."
         }
       }
     },
@@ -376,6 +381,11 @@
           ],
           "default": "share",
           "description": "share: you can use the mouse while Jester thinks; before it clicks or types it waits until you let go, then puts your pointer back. stay: the same, but the pointer stays where Jester clicked. strict: any input of yours while Jester works pauses it."
+        },
+        "stay_open": {
+          "type": "boolean",
+          "default": true,
+          "description": "After a task, keep the pill up in its ready state with Jester's reply on the screen, instead of hiding it."
         }
       }
     }

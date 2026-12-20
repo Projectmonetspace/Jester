@@ -132,6 +132,24 @@ class LoopTest {
         assertTrue("POINT MODE" in s.fake.requests[0].messages[0].text)
     }
 
+    @Test fun noteIsDrawnWithoutWaitingAndDoneCarriesTheReply() {
+        val s = agent(listOf(act("action" to "note", "text" to "This is the inbox", "target" to el(1), "shape" to "box"),
+            act("action" to "note", "text" to "Nothing urgent", "clear" to true),
+            act("action" to "done", "summary" to "You have 2 unread emails, none urgent. The newest is from Sam.", "success" to true)))
+        val res = s.agent.run("anything new in my mail?")
+        assertTrue(res.success); assertTrue(s.dev.performed.isEmpty())
+        val notes = s.ui.states.filter { "note" in it }.map { it["note"].asMap()!! }
+        assertEquals("This is the inbox", notes[0]["text"]); assertEquals("box", notes[0]["shape"]); assertTrue("x" in notes[0])
+        assertTrue("x" !in notes[1]); assertEquals(true, s.ui.states.first { it["note"].asMap() == notes[1] }["clear_notes"])
+        assertEquals("You have 2 unread emails, none urgent. The newest is from Sam.", s.ui.states.last()["reply"])
+        for (st in s.ui.states) Spec.validate("hud-state", st)
+    }
+
+    @Test fun replyAliasBecomesDone() {
+        val res = agent(listOf(act("action" to "reply", "text" to "Hi! What can I do for you?"))).agent.run("hi")
+        assertTrue(res.success); assertEquals("Hi! What can I do for you?", res.summary)
+    }
+
     @Test fun stopBeforeStart() {
         val s = agent(email)
         s.agent.control.stop()

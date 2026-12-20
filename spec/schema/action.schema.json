@@ -24,6 +24,7 @@
         "home",
         "recents",
         "point",
+        "note",
         "look",
         "ask_user",
         "done"
@@ -728,6 +729,57 @@
             "risk",
             "success",
             "summary",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "note"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "target": {
+            "$ref": "#/definitions/target"
+          },
+          "shape": {
+            "enum": [
+              "circle",
+              "arrow",
+              "box",
+              "underline"
+            ]
+          },
+          "clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "clear",
+            "reason",
+            "risk",
+            "shape",
+            "target",
+            "text",
             "thought"
           ]
         }

@@ -129,6 +129,8 @@ class Agent(
     private var warning = ""
     private val timing = sortedMapOf<Int, MutableMap<String, Double>>()
     private val cancel: () -> Boolean = { control.stopped }
+    /** How long the "done" pill stays; 0 keeps it (and the reply) up until the next task or a tap. */
+    var doneHideMs: Long = 3000L
 
     // ------------------------------------------------------------------ HUD
 
@@ -186,8 +188,11 @@ class Agent(
                 "action" to mapOf("status" to f.status, "usage" to usage.summary()))
             log.close()
             when {
-                f.status == "done" && f.success -> hud("done", f.summary.ifEmpty { "Done" }, "auto_hide_ms" to 3000L)
+                f.status == "done" && f.success -> if (f.summary.isNotEmpty())
+                    hud("done", f.summary, "auto_hide_ms" to doneHideMs, "reply" to f.summary.take(600))
+                    else hud("done", "Done", "auto_hide_ms" to doneHideMs)
                 f.status == "stopped" -> hud("hidden", "Stopped")
+                f.summary.length > 40 -> hud("error", f.summary, "buttons" to listOf("retry"), "reply" to f.summary.take(600))
                 else -> hud("error", f.summary, "buttons" to listOf("retry"))
             }
             val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
@@ -525,6 +530,21 @@ class Agent(
             time(step, "ground_ms", nowMs() - t0)
         }
         if (listOf("target", "from", "to").any { it in action }) log.write(step, "action", "action" to action, "message" to "grounded")
+
+        if (name == "note") {  // a note on the screen: harmless, never gated, never waits
+            val note = linkedMapOf<String, Any?>("text" to action.str("text").take(300))
+            action["target"].asMap()?.let { t ->
+                try {
+                    val p = resolve(t, obs)
+                    note["x"] = p.first.toLong(); note["y"] = p.second.toLong(); note["shape"] = action.str("shape", "circle")
+                } catch (_: LookupException) { /* the words still help without the mark */ }
+            }
+            val extra = mutableListOf<Pair<String, Any?>>("note" to note)
+            if (action["clear"] == true) extra += "clear_notes" to true
+            hud("acting", if (truthy(action["reason"])) statusText(action) else "Showing you", *extra.toTypedArray())
+            st.history += Step(action, "shown on the screen")
+            return Next
+        }
 
         val decision = gate.evaluate(action, obs)
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"

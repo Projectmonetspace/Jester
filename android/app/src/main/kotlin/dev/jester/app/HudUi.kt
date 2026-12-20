@@ -83,6 +83,13 @@ fun HudPill(state: Map<String, Any?>, pending: Pending?, dark: Boolean) {
                 Text(headline(state, pending), color = g.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 3,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
+            // Replies and notes are wrapped in full, never cut to the pill's width.
+            val reply = state.str("reply").takeIf { it.isNotEmpty() && it != headline(state, pending) && pending == null }
+            val note = state["note"].asMap()?.str("text")?.takeIf { it.isNotEmpty() && pending == null }
+            (reply ?: note)?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = g.text, fontSize = 14.sp, maxLines = 12, overflow = TextOverflow.Ellipsis)
+            }
             val steps = state["steps"].asList().orEmpty().mapNotNull { it.asMap() }.takeLast(3)
             if (steps.size > 1 && pending == null && s in setOf("thinking", "acting")) {
                 Spacer(Modifier.height(6.dp))

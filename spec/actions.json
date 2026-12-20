@@ -132,6 +132,16 @@
       "fields": "target, label (short instruction), shape? (circle|arrow|box)",
       "doc": "Show the user where to act instead of acting. The user presses Done."
     },
+    "note": {
+      "kind": "show",
+      "doc": "Write a short note on the user's screen while you keep working: explain what you see, or mark a spot (with target). It does not wait for the user. clear: true removes your earlier notes first.",
+      "fields": "text (1-2 short sentences), target? (marks that spot), shape? (circle|arrow|box|underline), clear? (bool)",
+      "platforms": [
+        "desktop",
+        "android"
+      ],
+      "expects_change": false
+    },
     "look": {
       "platforms": [
         "desktop",
@@ -160,7 +170,7 @@
       "kind": "control",
       "expects_change": false,
       "fields": "summary, success (bool)",
-      "doc": "Finish the task. summary is shown to the user (max ~40 chars)."
+      "doc": "Finish the task. summary is shown to the user as a note on the screen: 1-3 short sentences. When the task was a question or a greeting, summary is your answer."
     }
   },
   "aliases": {
@@ -214,6 +224,18 @@
     },
     "look_at_screen": {
       "action": "look"
+    },
+    "annotate": {
+      "action": "note"
+    },
+    "say": {
+      "action": "note"
+    },
+    "reply": {
+      "action": "done"
+    },
+    "answer": {
+      "action": "done"
     }
   },
   "platform_translation": {
