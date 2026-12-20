@@ -54,6 +54,35 @@ def font(px: float, weight: QFont.Weight = QFont.Weight.Normal, spacing: float =
     return f
 
 
+def paint_glass(p: QPainter, rect: QRectF, radius: float, th: Theme, backdrop: QImage | None = None) -> None:
+    """Jester's frosted surface: layered shadow, blurred backdrop (or a denser tint), top highlight, hairline."""
+    path = QPainterPath()
+    path.addRoundedRect(rect, radius, radius)
+    for i in range(7):  # soft layered shadow
+        g = rect.adjusted(-i * 1.6, -i * 1.2 + 3, i * 1.6, i * 1.6 + 4)
+        sp = QPainterPath()
+        sp.addRoundedRect(g, radius + i * 1.6, radius + i * 1.6)
+        p.fillPath(sp, _c(th.shadow, 0.22 * (1 - i / 7)))
+    p.save()
+    p.setClipPath(path)
+    if backdrop is not None:
+        p.drawImage(QPointF(0, 0), backdrop)
+        p.fillPath(path, _c(th.frost_tint))
+        p.fillPath(path, _c(th.surface, 0.55))
+    else:
+        solid = QColor(*th.surface)
+        solid.setAlpha(min(255, th.surface[3] + 70))
+        p.fillPath(path, solid)
+    hi = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + min(rect.height(), 44)))
+    hi.setColorAt(0, _c(th.surface_hi))
+    hi.setColorAt(1, QColor(0, 0, 0, 0))
+    p.fillPath(path, hi)
+    p.restore()
+    p.setPen(QPen(_c(th.border), 1.0))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+
+
 class HudView:
     def __init__(self, dark: bool = True, reduce_motion: bool = False) -> None:
         self.theme: Theme = theme(dark)
@@ -120,11 +149,12 @@ class HudView:
             self.orb_scale.kick(2.2)
             if m.state == "done":
                 self.check.restart()
-                self.done_t = 0.0
             if m.state == "approval":
                 self.ring_t, self._approval_fired = 0.0, False
         elif m.state == "approval" and (m.approval or {}).get("request_id") != (prev.approval or {}).get("request_id"):
             self.ring_t, self._approval_fired = 0.0, False
+        if m.state != prev.state or m.auto_hide_ms != prev.auto_hide_ms:
+            self.done_t = 0.0
         if m.pill_text != prev.pill_text:
             self.old_text = prev.pill_text if prev.state != "hidden" else ""
             self.text_fade.restart()
@@ -150,7 +180,7 @@ class HudView:
             return True
         if not (self.text_fade.done and self.color_fade.done and self.check.done):
             return True
-        if m in ("listening", "thinking", "acting", "approval") or (m == "done" and self.model.auto_hide_ms):
+        if m in ("listening", "thinking", "acting", "approval") or (m != "hidden" and self.model.auto_hide_ms):
             return True
         return self.expanded and any(s.get("status") == "running" for s in self.model.steps)
 
@@ -170,7 +200,7 @@ class HudView:
             if self.ring_t >= m.approval_timeout_s and not self._approval_fired:
                 self._approval_fired = True
                 self.on_button("cancel", True)       # silence means no
-        if m.state == "done" and m.auto_hide_ms:
+        if m.state != "hidden" and m.auto_hide_ms:
             self.done_t += dt
             if self.done_t * 1000 >= m.auto_hide_ms and self.appear.target > 0:
                 self.appear.set(0.0)
@@ -287,32 +317,7 @@ class HudView:
         p.restore()
 
     def _glass(self, p: QPainter, rect: QRectF, radius: float) -> None:
-        th = self.theme
-        path = QPainterPath()
-        path.addRoundedRect(rect, radius, radius)
-        for i in range(7):  # soft layered shadow
-            g = rect.adjusted(-i * 1.6, -i * 1.2 + 3, i * 1.6, i * 1.6 + 4)
-            sp = QPainterPath()
-            sp.addRoundedRect(g, radius + i * 1.6, radius + i * 1.6)
-            p.fillPath(sp, _c(th.shadow, 0.22 * (1 - i / 7)))
-        p.save()
-        p.setClipPath(path)
-        if self.backdrop is not None:
-            p.drawImage(QPointF(0, 0), self.backdrop)
-            p.fillPath(path, _c(th.frost_tint))
-            p.fillPath(path, _c(th.surface, 0.55))
-        else:
-            solid = QColor(*th.surface)
-            solid.setAlpha(min(255, th.surface[3] + 70))
-            p.fillPath(path, solid)
-        hi = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + min(rect.height(), 44)))
-        hi.setColorAt(0, _c(th.surface_hi))
-        hi.setColorAt(1, QColor(0, 0, 0, 0))
-        p.fillPath(path, hi)
-        p.restore()
-        p.setPen(QPen(_c(th.border), 1.0))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(path)
+        paint_glass(p, rect, radius, self.theme, self.backdrop)
 
     # ---- pill
 
