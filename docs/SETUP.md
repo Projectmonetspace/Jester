@@ -200,6 +200,18 @@ build is signed with a different one and Android refuses to install over it.
 Touch the screen to pause Jester; press **Stop** on the pill or in the notification, or press Volume-down
 twice, to stop it.
 
+**Hands-free on the phone.** On Jester's home screen, turn on **Hands-free voice** and allow the microphone.
+Then go back to any app and just talk: "Jester, open WhatsApp and message Mum that I'm on my way". A
+notification, *Jester is listening*, stays while it listens; Android's green microphone dot shows too.
+It works like the computer: after a task the pill says *Listening for your next task* for 20 s, so just
+say the next one. Any other time start with "Jester, …". A short "stop" always works, "thanks" puts the
+pill away, and "stop listening" (or **Stop listening** in the notification) turns the microphone off.
+Approvals still need a tap.
+Hands-free uses your OpenRouter, Gemini or Groq key to turn sentences into text. Silence never leaves
+the phone, and an hour of talking costs a few cents. Android only lets an app open the microphone while it
+is on screen, so after a restart, or if Android closed Jester, open Jester once and it starts listening
+again. For the same reason, set *App info → Battery → Unrestricted* (step 5 above).
+
 ---
 
 ## 7. A phone from your computer

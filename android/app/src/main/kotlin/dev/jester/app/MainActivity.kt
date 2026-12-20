@@ -2,6 +2,7 @@ package dev.jester.app
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -58,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jester.agent.AgentConfig
@@ -72,6 +74,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent { JesterTheme(isSystemInDarkTheme()) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() } } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Android only lets a visible app open the microphone: (re)start hands-free while Jester is on screen.
+        val prefs = JesterApp.instance.prefs
+        if (prefs.onboarded && prefs.handsFree && !ListenService.active.value) ListenService.start(this)
+        current = this
+    }
+
+    override fun onPause() { if (current === this) current = null; super.onPause() }
+
+    companion object {
+        /** Jester's own screen while it is open (a spoken task moves it out of the way first). */
+        @Volatile var current: MainActivity? = null; private set
     }
 
     /** Start a task on the real screen: get out of the way first so Jester sees the app the user was in. */
@@ -200,6 +217,8 @@ private fun Home(onSettings: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         CommandBox { text, mode -> error = activity.run(text, mode); history = prefs.history }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+        Spacer(Modifier.height(12.dp))
+        HandsFreeCard()
 
         // A task running on the pretend phone (or seen from here) shows its HUD inline; the buttons work here too.
         if (TaskRunner.isRunning || hud.str("state") !in setOf("hidden", "")) {
@@ -230,6 +249,35 @@ private fun Home(onSettings: () -> Unit) {
                     .padding(vertical = 10.dp, horizontal = 4.dp), fontSize = 15.sp)
             }
         }
+    }
+}
+
+/** The hands-free switch: the microphone stays open and every sentence you say is a task. */
+@Composable
+private fun HandsFreeCard() {
+    val context = LocalContext.current
+    val prefs = JesterApp.instance.prefs
+    val active by ListenService.active.collectAsState()
+    var problem by remember { mutableStateOf<String?>(null) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        problem = if (ok) ListenService.start(context) else "Hands-free needs the microphone permission"
+    }
+    fun turnOn() {
+        prefs.handsFree = true
+        problem = if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            ListenService.start(context) else { askMic.launch(Manifest.permission.RECORD_AUDIO); null }
+    }
+    val word = prefs.wakeWord.replaceFirstChar { it.uppercase() }
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Hands-free voice", fontWeight = FontWeight.SemiBold)
+                Text(if (active) (if (word.isEmpty()) "Listening. Just say what you want." else "Listening. Say “$word, …” any time.")
+                    else "Just talk to Jester, no taps.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(active, { on -> if (on) turnOn() else { prefs.handsFree = false; ListenService.stop(context); problem = null } })
+        }
+        problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
     }
 }
 
@@ -313,6 +361,20 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 RadioButton(engine == v, { engine = v; prefs.voiceEngine = v }); Text(label, fontSize = 14.sp)
             }
         }
+
+        Section("Hands-free")
+        var wake by remember { mutableStateOf(prefs.wakeWord.isNotEmpty()) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Start with “Jester” when the pill isn't waiting for me (recommended)", Modifier.weight(1f), fontSize = 14.sp)
+            Switch(wake, { on ->
+                wake = on; prefs.wakeWord = if (on) "jester" else ""
+                if (ListenService.active.value) { ListenService.stop(context); ListenService.start(context) }
+            })
+        }
+        Note("After a task the pill takes your next sentence for 20 seconds without the wake word. A short “stop” always " +
+            "works, “thanks” puts the pill away, and “stop listening” turns the microphone off. Only your sentences are " +
+            "sent to be turned into text (OpenRouter, Gemini or Groq, whichever key you saved): silence never leaves the phone. " +
+            "Approvals still need a tap, so a video or a call can't approve anything.")
 
         Section("Step log")
         var logs by remember { mutableStateOf(prefs.keepLogs) }

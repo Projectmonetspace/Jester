@@ -51,8 +51,7 @@ class Overlay(private val service: JesterService) {
         setContent(content)
     }
 
-    fun taskStarted(ctl: AgentControl) = main.post {
-        control = ctl
+    private fun ensureHud() {
         owner.start()
         if (hud == null) {
             hud = compose {
@@ -64,6 +63,22 @@ class Overlay(private val service: JesterService) {
                 y = (service.resources.displayMetrics.density * 8).toInt()
             }) }
         }
+    }
+
+    /** Hands-free: show the pill without a task (waiting for your next one, or listening to you). */
+    fun showIdle() = main.post { ensureHud() }
+
+    /** Take the idle pill away again (a task keeps it). */
+    fun hideIdle() = main.post {
+        if (TaskRunner.isRunning || control != null) return@post
+        hud?.let { runCatching { wm.removeView(it) } }
+        hud = null; lastRects = emptyList()
+        owner.stop()
+    }
+
+    fun taskStarted(ctl: AgentControl) = main.post {
+        control = ctl
+        ensureHud()
         if (pointer == null) {
             pointer = compose {
                 val state by TaskRunner.hud.collectAsState()
@@ -82,7 +97,7 @@ class Overlay(private val service: JesterService) {
             pointer = null; watcher = null
             // A reply stays long enough to read: about 20 characters a second, at most 12 s more.
             val keep = 3500L + minOf(12_000L, TaskRunner.hud.value.str("reply").length * 50L)
-            main.postDelayed({ if (!TaskRunner.isRunning) { hud?.let { runCatching { wm.removeView(it) } }; hud = null; lastRects = emptyList(); owner.stop() } }, keep)
+            main.postDelayed({ if (!TaskRunner.isRunning && !TaskRunner.keepPill) { hud?.let { runCatching { wm.removeView(it) } }; hud = null; lastRects = emptyList(); owner.stop() } }, keep)
         }
     }, 50)
 

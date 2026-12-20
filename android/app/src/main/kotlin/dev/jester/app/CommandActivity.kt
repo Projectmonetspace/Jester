@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,13 @@ class CommandActivity : ComponentActivity() {
         }
         val question = intent.getStringExtra(EXTRA_QUESTION)
         setContent {
+            // Answered by voice (hands-free): the question is gone, so close the sheet.
+            val pending by TaskRunner.pending.collectAsState()
+            var seen by remember { mutableStateOf(false) }
+            LaunchedEffect(pending) {
+                if (pending is Pending.Question) seen = true
+                else if (question != null && seen) { answered = true; finish() }
+            }
             JesterTheme(isSystemInDarkTheme()) {
                 Sheet(question, onDismiss = { finish() }) { text, mode ->
                     when {

@@ -86,6 +86,7 @@ Nothing real is touched. Without a key it replays a scripted model, so you can s
 |---|---|
 | Type a task in the app, or in the quick sheet, and tap **Go** | Jester steps aside and works on the app you were in |
 | **Do it / Show me** | *Show me* never taps: it puts a marker on the screen with an instruction, and you tap **Done** |
+| **Hands-free voice** (home screen) | just talk, no taps: the microphone stays open (a foreground service with a *Jester is listening* notification) and each sentence becomes a task, a correction or "stop". After a task the pill takes your next sentence for 20 s; otherwise start with "Jester, …". "Thanks" hides the pill, "stop listening" turns the mic off. A loudness detector on the phone finds sentences; only those are transcribed (OpenRouter, Gemini or Groq key) |
 | 🎙 | talk instead of typing. *System* uses the phone's recogniser (on-device when the phone offers it); *Groq* uses Whisper (needs `GROQ_API_KEY`) |
 | Open the quick sheet while a task runs | tell it something new ("use my work account"); it reaches the model on its next step |
 | **Touch the screen** | Jester pauses at once. **Resume** on the overlay continues |
@@ -141,6 +142,9 @@ step or a takeover, or when the model asks to look.
 - **Typing** uses `ACTION_SET_TEXT`, which replaces the field's text. Fields that only react to key presses
   (some PIN pads, terminal emulators) won't see it. Jester never types into PIN or password fields anyway.
 - **One display:** Jester sees and acts on the main display only.
+- **Hands-free:** Android only lets an app open the microphone from the foreground, so listening starts
+  when you open Jester (and again after a restart). Calls take the microphone away while they last.
+  Approvals are tap-only: a voice from a video or a call can't approve anything.
 - **Voice:** the system recogniser may send audio to Google unless the phone offers on-device recognition
   (Android 12+ on many phones). Groq sends audio to Groq. whisper.cpp on-device is not bundled yet (it
   would add 40–80 MB).

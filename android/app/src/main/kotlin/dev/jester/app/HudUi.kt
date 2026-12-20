@@ -78,7 +78,7 @@ fun HudPill(state: Map<String, Any?>, pending: Pending?, dark: Boolean) {
         // The width limits sit on the content, so the glass behind it and the border always match.
         Column(Modifier.widthIn(min = 220.dp, max = 440.dp).border(1.dp, g.border, shape).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StateDot(accent, busy = s in setOf("thinking", "acting", "listening") && pending == null)
+                StateDot(accent, busy = s in setOf("thinking", "acting", "listening", "ready") && pending == null)
                 Spacer(Modifier.width(10.dp))
                 Text(headline(state, pending), color = g.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 3,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -130,6 +130,7 @@ private fun buttons(state: Map<String, Any?>, pending: Pending?): List<Btn> = wh
         val b = state["buttons"].asList().orEmpty().map { it.toString() }
         buildList {
             if ("stop" in b) add(Btn("Stop", "resume" !in b) { TaskRunner.stop() })
+            if ("hide" in b) add(Btn("Hide", false) { TaskRunner.hideReady() })
             if ("resume" in b) add(Btn("Resume", true) { TaskRunner.resume() })
             if ("retry" in b) TaskRunner.lastTask?.let { (task, mode) ->
                 add(Btn("Retry", true) { JesterService.instance?.let { TaskRunner.start(it, task, mode) } })

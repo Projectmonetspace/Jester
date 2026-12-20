@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import dev.jester.agent.Agent
@@ -18,6 +20,8 @@ import dev.jester.agent.Point
 import dev.jester.agent.Router
 import dev.jester.agent.SimDevice
 import dev.jester.agent.TaskResult
+import dev.jester.agent.Wake
+import dev.jester.agent.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -77,16 +81,138 @@ object TaskRunner {
             settleS = if (demo) 0.2 else 0.4, logDir = logDir)
         service?.overlay?.taskStarted(ctl)
         notify(context, task)
+        readyOpen = false; readySeq++; shown = false
         thread = Thread({
-            val res = try { agent.run(task, mode) } finally {
+            var res: TaskResult? = null
+            try { res = agent.run(task, mode) } finally {
                 agent.router.close()
                 _pending.value = null
                 service?.overlay?.taskEnded()
                 cancelNotification(context)
+                val r = res
+                main.post { afterTask(r) }
             }
             _last.value = res
         }, "jester-task").apply { isDaemon = true; start() }
         return null
+    }
+
+    // ------------------------------------------------------------------ hands-free (ListenService)
+
+    private val main = Handler(Looper.getMainLooper())
+    /** The pill is waiting for your next task and takes it without the wake word. */
+    @Volatile var readyOpen = false; private set
+    @Volatile private var shown = false   // the pill shows hands-free "Listening…" / "Got it…"
+    private var readySeq = 0
+    private var lastReply = ""
+    private const val READY_AFTER_MS = 1600L
+    private const val READY_MS = 20_000L  // then the wake word is needed, so a song Jester started isn't a task
+
+    /** Jester is waiting on you: no wake word needed. */
+    val engaged: Boolean get() = _pending.value is Pending.Question || (!isRunning && (shown || readyOpen))
+
+    /** Keep the overlay pill up after a task (the ready pill, or hands-free listening). */
+    val keepPill: Boolean get() = readyOpen || shown
+
+    /** Something you said or typed: an answer, a stop, a correction for the running task, or a new task. */
+    fun submit(context: Context, text: String): String? {
+        val t = text.trim()
+        if (t.isEmpty()) return null
+        if (_pending.value is Pending.Question) { reply(t); return null }
+        if (isRunning) {
+            if (Wake.isStop(t)) stop() else { steer(t); note("Noted: $t") }
+            return null
+        }
+        return start(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act")
+    }
+
+    private fun note(text: String) { publish(_hud.value + ("note" to mapOf("text" to text.take(120), "ttl_ms" to 2600L))) }
+
+    private fun overlay() = JesterService.instance?.overlay
+
+    private fun afterTask(res: TaskResult?) {
+        lastReply = if (res != null && res.status == "done") res.summary else ""
+        if (!ListenService.active.value) return
+        if (res != null && res.status == "stopped") return  // you stopped it: the pill goes away, as asked
+        if (res != null && res.status != "done") return     // an error stays up with Retry
+        main.postDelayed({ showReady() }, READY_AFTER_MS)
+    }
+
+    fun showReady() {
+        if (isRunning || !ListenService.active.value) return
+        readyOpen = true
+        val seq = ++readySeq
+        publish(mapOf("state" to "ready", "text" to "Listening for your next task", "reply" to lastReply, "buttons" to listOf("hide")))
+        overlay()?.showIdle()
+        main.postDelayed({ if (seq == readySeq && !isRunning && !shown) hideReady() }, READY_MS)
+    }
+
+    /** Put the pill away (Hide, "thanks", or nobody spoke for a while). The wake word still works. */
+    fun hideReady() {
+        readyOpen = false; readySeq++; shown = false
+        ListenService.instance?.closeWindow()
+        if (!isRunning) { publish(mapOf("state" to "hidden")); overlay()?.hideIdle() }
+    }
+
+    fun onSpeech(speaking: Boolean, free: Boolean = true) {
+        if (speaking) {
+            if (isRunning || !free || ListenService.muted) return  // during a task, or before the wake word: listen quietly
+            shown = true
+            publish(mapOf("state" to "listening", "text" to "Listening…", "buttons" to listOf("hide")))
+            overlay()?.showIdle()
+        } else if (shown && !isRunning) {
+            publish(mapOf("state" to "thinking", "text" to "Got it…"))
+        }
+    }
+
+    fun onHeard(kind: String, text: String) {
+        val app = JesterApp.instance
+        when (kind) {
+            "command" -> {
+                shown = false; readyOpen = false; readySeq++
+                val err = submit(app, text)
+                if (err != null) message(err) else if (isRunning) MainActivity.current?.moveTaskToBack(true) // let it see your app
+            }
+            "stop" -> stop()
+            "wake" -> if (isRunning) note("I'm listening") else {
+                shown = true
+                publish(mapOf("state" to "listening", "text" to "Yes? I'm listening", "buttons" to listOf("hide")))
+                overlay()?.showIdle()
+                main.postDelayed({ if (shown && _hud.value.str("state") == "listening") restore() }, (ListenService.FOLLOW_S * 1000).toLong())
+            }
+            "dismiss" -> hideReady()
+            "sleep" -> {
+                shown = false; readyOpen = false; readySeq++
+                if (isRunning) note("Microphone off") else message("Microphone off. Turn hands-free back on in Jester.", "done")
+            }
+            "error" -> { val wasShown = shown; restore(); if (wasShown) message(text) }
+            else -> restore()  // not meant for Jester, or nothing heard
+        }
+    }
+
+    /** Hands-free heard nothing for Jester: back to how the pill was. */
+    private fun restore() {
+        if (!shown) return
+        shown = false
+        if (isRunning) return
+        if (readyOpen) publish(mapOf("state" to "ready", "text" to "Listening for your next task", "reply" to lastReply, "buttons" to listOf("hide")))
+        else { publish(mapOf("state" to "hidden")); overlay()?.hideIdle() }
+    }
+
+    private fun message(text: String, state: String = "error") {
+        val ov = overlay()
+        if (ov == null) { android.widget.Toast.makeText(JesterApp.instance, text, android.widget.Toast.LENGTH_LONG).show(); return }
+        val seq = ++readySeq
+        readyOpen = false
+        shown = true
+        publish(mapOf("state" to state, "text" to text.take(120)))
+        ov.showIdle()
+        main.postDelayed({ if (seq == readySeq && !isRunning) { shown = false; publish(mapOf("state" to "hidden")); ov.hideIdle() } }, 4000)
+    }
+
+    fun onListeningStopped() {
+        if (keepPill && !isRunning && _hud.value.str("state") != "done") hideReady()
+        readyOpen = false
     }
 
     fun stop(reason: String = "Stopped by you") {

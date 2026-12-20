@@ -12,6 +12,7 @@ object JColors {
         "hidden" to Color(0xFF94A3B8), "listening" to Color(0xFF22D3EE), "thinking" to Color(0xFFA78BFA),
         "acting" to Color(0xFF60A5FA), "pointing" to Color(0xFFF472B6), "approval" to Color(0xFFF59E0B),
         "paused" to Color(0xFF94A3B8), "done" to Color(0xFF22C55E), "error" to Color(0xFFEF4444),
+        "ready" to Color(0xFF22D3EE),
     )
     val balls = listOf(Color(0xFF22D3EE), Color(0xFFF472B6), Color(0xFFFBBF24))
 

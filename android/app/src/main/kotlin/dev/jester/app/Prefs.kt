@@ -50,6 +50,16 @@ class Prefs(context: Context) {
         get() = p.getString("voice_engine", "system")!!
         set(v) = p.edit().putString("voice_engine", v).apply()
 
+    /** Hands-free: the microphone stays open while Jester runs, and each sentence you say is a task. */
+    var handsFree: Boolean
+        get() = p.getBoolean("hands_free", true)
+        set(v) = p.edit().putBoolean("hands_free", v).apply()
+
+    /** Say this first when the pill isn't waiting for you ("Jester, open WhatsApp"). Empty: every sentence counts. */
+    var wakeWord: String
+        get() = p.getString("wake_word", "jester")!!
+        set(v) = p.edit().putString("wake_word", v.trim()).apply()
+
     var showMode: Boolean
         get() = p.getBoolean("show_mode", false)
         set(v) = p.edit().putBoolean("show_mode", v).apply()

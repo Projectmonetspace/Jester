@@ -60,7 +60,7 @@ fun CommandBox(
     var listening by remember { mutableStateOf(false) }
     var voiceNote by remember { mutableStateOf("") }
     val voice = remember { mutableStateOf<Voice?>(null) }
-    DisposableEffect(Unit) { onDispose { voice.value?.cancel() } }
+    DisposableEffect(Unit) { onDispose { voice.value?.cancel(); ListenService.muted = false } }
 
     fun submit() {
         val t = text.trim()
@@ -73,11 +73,12 @@ fun CommandBox(
     fun startVoice() {
         val v = Voice.create(context)
         voice.value = v
+        ListenService.muted = true  // push-to-talk has the microphone
         listening = true
         voiceNote = "Listening…"
         v.start(onPartial = { voiceNote = it; if (it != "Listening…" && it != "Transcribing…") text = it },
-            onFinal = { listening = false; voiceNote = ""; if (it.isNotEmpty()) { text = it; submit() } },
-            onError = { listening = false; voiceNote = it })
+            onFinal = { listening = false; ListenService.muted = false; voiceNote = ""; if (it.isNotEmpty()) { text = it; submit() } },
+            onError = { listening = false; ListenService.muted = false; voiceNote = it })
     }
 
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->

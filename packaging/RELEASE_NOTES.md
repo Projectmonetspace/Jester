@@ -7,7 +7,8 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
   start with "Jester, …". "Stop" always works, "thanks" puts the pill away, "stop listening" turns the
   microphone off (back on from the tray). Silence is never sent: only your sentences are transcribed, a
   few cents for an hour of talking. Approvals still need a click, so a video or a call can't approve
-  anything.
+  anything. On Android, turn on **Hands-free voice** on the home screen: the same rules, while you use any
+  app.
 - **Voice is more reliable.** Quiet laptop microphones are no longer cut off as silence ("I didn't catch
   that"), and a second speech model is asked before Jester gives up.
 - **Jester stays with you.** After a task the pill no longer closes: the answer appears on the screen and

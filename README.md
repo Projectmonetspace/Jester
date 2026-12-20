@@ -187,6 +187,7 @@ Accessibility (on Android 13+ first allow *restricted settings* in App info), al
 
 | Do this | To |
 |---|---|
+| turn on **Hands-free voice**, then just talk ("Jester, …") | no taps: the mic stays open and each sentence becomes a task, a correction or "stop"; after a task, just say the next one |
 | type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a glass pill at the top shows each step |
 | **Show me** | markers on screen instead of taps |
 | touch the screen | Jester pauses; **Resume** on the pill continues |

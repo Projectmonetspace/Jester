@@ -24,10 +24,16 @@ class JesterApp : Application() {
                 description = "Shown while Jester is working, with a Stop button."
                 setShowBadge(false)
             })
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_LISTEN, "Hands-free listening", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shown while Jester listens for you, with a Stop listening button."
+                setShowBadge(false)
+            })
     }
 
     companion object {
         const val CHANNEL_TASK = "task"
+        const val CHANNEL_LISTEN = "listen"
         lateinit var instance: JesterApp; private set
     }
 }
