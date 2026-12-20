@@ -3,6 +3,7 @@
   jester "open the downloads folder"      run a task on this desktop, with the HUD
   jester app                              stay running: Ctrl+Alt+J new task, hold Ctrl+Alt+V to talk
   jester "find X" --point                 show me where, don't click
+  jester --android "open the clock"       drive a phone over ADB (USB debugging on, nothing installed on it)
   jester run --sim "email Sam"            run against the simulated screens with your configured model
   jester run --dry-run --stats "email Sam" fully offline (scripted fake model); --stats shows where time went
   jester --profile local-free run ...     pick a model profile: fast-cheap (default), local-free, max-quality
@@ -35,12 +36,13 @@ ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 # --------------------------------------------------------------------------- terminal UI
 
-def _timed_input(prompt: str, timeout: float) -> str | None:
+def _timed_input(prompt: str, timeout: float, newline_on_timeout: bool = True) -> str | None:
     """Read a line from the keyboard with a timeout. None on timeout or when stdin is not a terminal."""
     if not sys.stdin.isatty():
         return None
-    sys.stdout.write(prompt)
-    sys.stdout.flush()
+    if prompt:
+        sys.stdout.write(prompt)
+        sys.stdout.flush()
     if os.name == "nt":
         import msvcrt
 
@@ -53,13 +55,15 @@ def _timed_input(prompt: str, timeout: float) -> str | None:
                     return buf
                 buf += ch
             time.sleep(0.05)
-        print()
+        if newline_on_timeout:
+            print()
         return None
     import select
 
     ready, _, _ = select.select([sys.stdin], [], [], timeout)
     if not ready:
-        print()
+        if newline_on_timeout:
+            print()
         return None
     return sys.stdin.readline().rstrip("\n")
 
@@ -106,6 +110,63 @@ class TerminalInteraction(NullInteraction):
         return ans is not None and ans.strip().lower() != "s"
 
 
+class AdbInteraction(TerminalInteraction):
+    """The terminal UI for a phone driven over adb. Touching the phone pauses the task (see android/watch.py);
+    this asks at the terminal whether to carry on. While it waits on the person (an approval, a handoff, a
+    question), touches on the phone are theirs to make and pause nothing."""
+
+    GRACE_S = 1.0  # a finger still on the glass as the person presses Enter is not a takeover
+
+    def __init__(self, quiet: bool = False) -> None:
+        super().__init__(quiet)
+        self.control: AgentControl | None = None
+        self._waiting = 0
+        self._free_at = 0.0
+
+    def busy(self) -> bool:
+        return self._waiting > 0 or time.monotonic() < self._free_at
+
+    def _wait(self, fn: Any, *a: Any) -> Any:
+        self._waiting += 1
+        try:
+            return fn(*a)
+        finally:
+            self._waiting -= 1
+            self._free_at = time.monotonic() + self.GRACE_S
+
+    def approve(self, prompt: str, category: str, timeout_s: float, control: AgentControl) -> bool:
+        return self._wait(super().approve, prompt, category, timeout_s, control)
+
+    def handoff(self, prompt: str, control: AgentControl) -> bool:
+        return self._wait(super().handoff, prompt, control)
+
+    def ask(self, question: str, control: AgentControl) -> str | None:
+        return self._wait(super().ask, question, control)
+
+    def point(self, point: tuple[int, int], label: str, shape: str, control: AgentControl) -> bool:
+        return self._wait(super().point, point, label, shape, control)
+
+    def hud(self, state: dict[str, Any]) -> None:
+        super().hud(state)
+        c = self.control
+        # "paused" also opens handoffs and questions; only a takeover sets the control's pause flag.
+        if state["state"] != "paused" or c is None or not c.paused:
+            return
+        if not sys.stdin.isatty():  # nobody at a keyboard: give the phone back after a moment
+            c.sleep(5)
+            c.resume()
+            return
+        print("    Enter = carry on · s + Enter = stop · (Volume-down twice on the phone also stops)", flush=True)
+        while c.paused and not c.stopped:
+            ans = _timed_input("", 0.25, newline_on_timeout=False)
+            if ans is None:
+                continue
+            if ans.strip().lower() in ("s", "stop"):
+                c.stop()
+            else:
+                c.resume()
+
+
 # --------------------------------------------------------------------------- commands
 
 def _load(args: argparse.Namespace) -> jconfig.Config:
@@ -140,9 +201,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not task:
         print("Tell me what to do, e.g.  jester run --sim \"email Sam about lunch\"")
         return 2
-    if args.android:
-        print("Driving an Android phone over ADB arrives in Phase 5.")
-        return 2
     cfg = _load(args)
     router = None
     if args.dry_run:
@@ -153,6 +211,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         cfg.roles["grounder"] = []
         router = Router(cfg, providers={"fake": FakeProvider(script=DRY_RUN_SCRIPT)})
     router = _fake_router(args, cfg) or router
+    if args.android and not (args.sim or args.dry_run):
+        return _run_android(args, cfg, task, router)
+    if args.android:
+        args.platform = "android"
     if not (args.sim or args.dry_run):
         return _run_desktop(args, cfg, task, router)
     from jester_core.sim import SimDevice
@@ -233,6 +295,76 @@ def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
     if args.stats:
         print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
     return 0 if res.success else 1
+
+
+def _run_android(args: argparse.Namespace, cfg: jconfig.Config, task: str, router: Any) -> int:
+    """Drive a phone over adb: nothing installed on it, approvals at this terminal."""
+    from .android.adb import Adb, AdbError, find_adb, pick_device
+    from .android.device import AdbDevice
+    from .android.watch import PhoneWatch
+
+    path = find_adb()
+    if not path:
+        print("adb not found. Install Android platform-tools (developer.android.com/tools/releases/platform-tools)\n"
+              "and put it on PATH, or set JESTER_ADB to the adb binary.", file=sys.stderr)
+        return 1
+    try:
+        devices = Adb(None, path).devices()
+    except AdbError as e:
+        print(f"adb failed: {e}", file=sys.stderr)
+        return 1
+    serial, problem = pick_device(devices, args.serial)
+    if serial is None:
+        print(problem, file=sys.stderr)
+        return 1
+    adb = Adb(serial, path)
+    device = AdbDevice(adb)
+    ui = AdbInteraction(args.quiet)
+    agent = Agent(cfg, device, ui, router, settle_s=0.5)
+    ui.control = agent.control
+    watch = PhoneWatch(adb, agent.control, ui.busy)
+    watching = watch.start()
+    viewer = _scrcpy(path, serial) if args.view else None
+    model = next((d.model for d in devices if d.serial == serial), "") or serial
+    print(f"Jester │ {task}  (Android: {model}, profile {cfg.profile}, mode {args.mode or cfg.mode})")
+    print("        " + ("touching the phone pauses · Volume-down twice stops · " if watching else "")
+          + "Ctrl+C stops · approvals happen here")
+    try:
+        res = agent.run(task, mode=args.mode)
+    except KeyboardInterrupt:
+        agent.control.stop()
+        print("\nStopped.")
+        return 130
+    finally:
+        watch.stop()
+        if viewer is not None:
+            viewer.terminate()
+        device.close()
+        agent.router.close()
+    print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    if res.log_dir:
+        print(f"Log:    {res.log_dir}")
+    if args.stats:
+        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+    return 0 if res.success else 1
+
+
+def _scrcpy(adb_path: str, serial: str) -> Any:
+    """A view-only mirror of the phone in a window (scrcpy, if installed). Jester never sends input through it."""
+    import shutil
+    import subprocess
+
+    exe = shutil.which("scrcpy")
+    if not exe:
+        print("        (--view needs scrcpy: github.com/Genymobile/scrcpy; carrying on without a mirror)")
+        return None
+    env = dict(os.environ, ADB=adb_path)
+    try:
+        return subprocess.Popen([exe, "-s", serial, "--no-control", "--window-title", "Jester: phone"],
+                                env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        print(f"        (couldn't start scrcpy: {e})")
+        return None
 
 
 def cmd_app(args: argparse.Namespace) -> int:
@@ -381,7 +513,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--sim", action="store_true", help="simulated screens, real model")
     run.add_argument("--dry-run", action="store_true", help="simulated screens and a scripted fake model (offline)")
     run.add_argument("--point", dest="mode", action="store_const", const="point", help="show me, don't do it")
-    run.add_argument("--android", action="store_true", help="drive an Android phone over ADB (Phase 5)")
+    run.add_argument("--android", action="store_true",
+                     help="drive an Android phone over ADB (USB debugging on; nothing is installed on the phone)")
+    run.add_argument("--serial", help="with --android: which device, when several are connected (see adb devices)")
+    run.add_argument("--view", action="store_true", help="with --android: mirror the phone in a window (needs scrcpy)")
     run.add_argument("--platform", choices=["desktop", "android"], default="desktop",
                      help="with --sim/--dry-run: which simulated platform")
     run.add_argument("--model", "--planner", dest="model", action="append",
@@ -425,17 +560,34 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    # `jester "do X"` is shorthand for `jester run "do X"`.
-    idx, takes_value = None, {"--config", "--profile", "--record", "--shots", "--theme", "--scale"}
+def shorthand(argv: list[str]) -> list[str]:
+    """`jester "do X"` is shorthand for `jester run "do X"`; run's own options may come first
+    (`jester --android "do X"`)."""
+    top = {"--config", "--profile", "--record", "--shots", "--theme", "--scale"}
+    idx, takes_value = None, top | {"--serial", "--model", "--planner", "--grounder", "--max-steps", "--max-cost",
+                                    "--platform", "--fake-script"}
     for i, a in enumerate(argv):
         if a.startswith("-") or (i and argv[i - 1] in takes_value):
             continue
         idx = i
         break
-    if idx is not None and argv[idx] not in COMMANDS:
-        argv = argv[:idx] + ["run"] + argv[idx:]
+    if idx is None or argv[idx] in COMMANDS:
+        return argv
+    head, run_opts, i = [], [], 0
+    top_flags = top | {"-v", "--verbose", "--demo-hud", "--reduce-motion", "--once"}
+    while i < idx:
+        a = argv[i]
+        dest = head if a.split("=", 1)[0] in top_flags else run_opts
+        dest.append(a)
+        if a in takes_value and i + 1 < idx:
+            dest.append(argv[i + 1])
+            i += 1
+        i += 1
+    return head + ["run"] + run_opts + argv[idx:]
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = shorthand(list(sys.argv[1:] if argv is None else argv))
     ap = build_parser()
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, format="%(name)s: %(message)s")
