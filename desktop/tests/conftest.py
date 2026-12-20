@@ -2,7 +2,7 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def offline_model_list(monkeypatch):
+def offline_model_list(monkeypatch, tmp_path):
     """Tests never fetch OpenRouter's model list; reasoning settings fall back to the generic ones."""
     import jester_core.reasoning as r
 
@@ -11,3 +11,5 @@ def offline_model_list(monkeypatch):
     r.reset()
     monkeypatch.setattr(r, "fetcher", offline)
     monkeypatch.setattr(r, "_cache_file", lambda: __import__("pathlib").Path("/nonexistent/jester-models.json"))
+    import jester_core.picks as p
+    monkeypatch.setattr(p, "_speed_file", lambda: tmp_path / "openrouter-speed.json")

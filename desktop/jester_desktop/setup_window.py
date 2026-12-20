@@ -206,7 +206,7 @@ class SetupWindow(QDialog):
 
     def measure(self) -> None:
         if self.key and self.suggestions and not self._busy:
-            self._start(self._time, self.key)
+            self._start(self._time, self.key, None, True)
 
     def use_selected(self) -> None:
         item = self.list.currentItem()
@@ -243,11 +243,12 @@ class SetupWindow(QDialog):
         self.sig.models.emit(sugg, models, bool(info["has_credits"]))
         self._time(key, models)
 
-    def _time(self, key: str, models: list[dict[str, Any]] | None = None) -> None:
+    def _time(self, key: str, models: list[dict[str, Any]] | None = None, force: bool = False) -> None:
         models = models if models is not None else self.models  # this runs off the UI thread: no shared state
         ids = picks.candidates(picks.suggest(models), models=models)
-        self.sig.status.emit(f"Measuring speed: one tiny request to each of {len(ids)} models…", "info")
-        self.sig.timed.emit(picks.measure(key, ids))
+        if force:
+            self.sig.status.emit(f"Measuring speed: one tiny request to each of {len(ids)} models…", "info")
+        self.sig.timed.emit(picks.measure_cached(key, ids, force=force))  # today's numbers are reused
 
     def _gemini(self, key: str) -> None:
         self.sig.status.emit("Checking the key…", "info")

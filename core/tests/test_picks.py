@@ -82,3 +82,22 @@ def test_measure_times_each_model_and_sends_routing():
 def test_fetch_models():
     c = _client(lambda r: httpx.Response(200, json={"data": [{"id": "a/b"}]}))
     assert picks.fetch_models(c) == [{"id": "a/b"}]
+
+
+def test_speed_is_measured_once_a_day(monkeypatch):
+    calls = []
+
+    def fake_measure(key, ids, **kw):
+        calls.append(list(ids))
+        return {m: (None if m == "bad/x" else 0.5) for m in ids}
+    monkeypatch.setattr(picks, "measure", fake_measure)
+    first = picks.measure_cached("k", ["a/x", "b/x", "bad/x"])
+    assert first == {"a/x": 0.5, "b/x": 0.5, "bad/x": None} and calls == [["a/x", "b/x", "bad/x"]]
+    again = picks.measure_cached("k", ["a/x", "b/x", "c/x", "bad/x"])     # setup opened again later
+    assert calls[-1] == ["c/x", "bad/x"]                                    # only new or failed models
+    assert again["a/x"] == 0.5 and again["c/x"] == 0.5
+    picks.measure_cached("k", ["a/x"], force=True)                           # "Measure speed again"
+    assert calls[-1] == ["a/x"]
+    assert "k" not in picks._speed_file().read_text()                        # the key is never saved
+    picks.measure_cached("k", ["a/x"], max_age_s=0)                          # a day later: measured again
+    assert calls[-1] == ["a/x"]
