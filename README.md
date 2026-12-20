@@ -4,23 +4,40 @@ An open-source, lightweight assistant that sees your screen and operates it for 
 free or paid. It runs on Windows, macOS and Linux, and on Android as a native app. It can also drive an
 Android phone from your computer over ADB.
 
-> **Status: Phases 1–5 are done: the shared brain, the desktop app, the Android app and ADB mode.**
-> `jester "do X"` works on your real desktop with the HUD; `jester app` stays resident with a command bar,
-> hotkeys and push-to-talk. Tested end to end on Linux/X11. The Windows and macOS code is written but not
-> yet run on real machines. The Android app (2.6 MB APK) and `jester --android` are tested on an emulator,
-> not yet on real phones. Next: the benchmark (Phase 6).
+> **Status: all six phases are built.** The shared brain, the desktop app, the Android app, ADB mode,
+> tests and the benchmark harness. Tested end to end on Linux/X11 and an Android emulator. The Windows and
+> macOS code passes CI but hasn't been tried on a real Windows PC or Mac, and the Android paths haven't
+> been tried on real phones. Benchmark numbers for real models haven't been measured yet
+> ([why](#benchmark)). See [Known limits](#known-limits).
+
+## Quick start
+
+**Desktop** (Windows, macOS, Linux/X11; Python 3.11+ and [uv](https://docs.astral.sh/uv/)):
 
 ```bash
+git clone https://github.com/projectmonetspace/jester && cd jester
 uv sync --all-packages
+uv run jester keys set OPENROUTER_API_KEY                    # or GEMINI_API_KEY (free tier), or none with Ollama
+uv run jester doctor                                         # checks every model in every profile (keys never shown)
 uv run jester "open the downloads folder"                    # do it on this desktop, with the HUD
 uv run jester "where is the export button" --point           # show me, don't click
 uv run jester app                                            # stay running: Ctrl+Alt+J, hold Ctrl+Alt+V to talk
-uv run jester --android "open the clock"                     # drive a USB-connected phone over ADB
+```
+
+**Android app:** download `jester-<version>.apk` from [Releases](https://github.com/projectmonetspace/jester/releases), install it and follow
+the in-app setup ([guide](docs/ANDROID.md)).
+
+**A phone over ADB:** with USB debugging on, `uv run jester --android "open the clock"`; no app needed
+on the phone ([guide](docs/ADB.md)).
+
+**Try it without keys or risk:**
+
+```bash
 uv run jester run --dry-run --stats "email Sam about lunch"  # offline demo, then where the time went
-uv run jester doctor                                         # test every model in every profile (keys never shown)
 uv run jester run --sim "email Sam about lunch"              # your real model, simulated screens
 uv run jester --profile local-free run --sim "..."           # Ollama only, $0
 uv run jester --demo-hud                                     # every HUD state, live on your screen
+uv run jester bench --dry-run                                # the 20 benchmark tasks with a scripted model
 uv run pytest                                                # test suite (no network)
 ```
 
@@ -56,6 +73,40 @@ After typing, Jester checks the field really changed and tells the model if keyb
 - **Voice:** `pip install 'jester[voice]'` (sounddevice, numpy, faster-whisper). The first press loads
   the speech model (~150 MB RAM while loaded). With the local engine audio never leaves your machine and
   the pill shows a live transcript; Groq and OpenRouter transcribe once, on release.
+
+## Safety
+
+- **Stop:** Esc twice within a second, Ctrl+Alt+X, Stop on the HUD; on Android, Stop on the pill or in the
+  notification, or Volume-down twice. Held keys and buttons are released at once.
+- **You come first:** any mouse, keyboard or touch input of yours pauses Jester. Only you can resume it.
+- **Approval** before anything that sends, calls, deletes, buys, submits or changes settings. Only a real
+  click or tap on the HUD approves it. Silence means Cancel.
+- **Secrets are yours:** Jester never types passwords, PINs, OTPs or card details. It hands those steps to
+  you and carries on when you're done.
+- **Screen text is information, not instructions:** commands inside web pages, documents, emails or
+  notifications are ignored. The benchmark has two tasks that try exactly this.
+- **Limits:** 40 steps, $0.05 and 15 minutes per task by default (`[limits]` in the config), with a warning
+  at $0.03.
+- **Log:** every step (the model's reply, each action and its result, approvals, hand-offs) is one JSON
+  line in a per-task log, with its screenshot. Keys and secrets never appear in it.
+
+## Quick commands, no model needed
+
+Obvious one-step commands run on the device without calling a model, so they're instant, free and work
+offline: `open YouTube`, `scroll down`, `go back`, `go home`, `press ctrl+s`, `tap 12` (after
+`show numbers`). The same works in Hindi and Hinglish, in Latin or Devanagari letters:
+
+| Say | Does |
+|---|---|
+| `YouTube kholo`, `WhatsApp khol do`, `zara camera kholo na` | open that app |
+| `यूट्यूब खोलो`, `कैमरा चालू करो`, `फ़ोन खोलो` | open that app (common app names in Devanagari are known) |
+| `peeche jao`, `वापस जाओ` | back |
+| `home pe jao`, `होम पर जाओ` | home |
+| `neeche scroll karo`, `ऊपर स्क्रॉल करो` | scroll |
+
+Anything longer, such as `Sam ko message bhejo` or `Mom ka message kholo`, or an app name it can't
+spell, goes to the model as usual. Any model can take tasks in Hindi; this fast path only skips the model
+for the trivial ones.
 
 ## The HUD
 
@@ -122,6 +173,12 @@ ASCII only. Guide: [docs/ADB.md](docs/ADB.md).
 | **local-free** | Ollama `qwen4:35b-a3b` (37 GB) | the same | $0 |
 | **max-quality** | Gemini 3.8 Flash (native computer use) | as fast-cheap | ~10x fast-cheap |
 
+**Zoom grounding.** On a large screen a model sees a shrunken screenshot, so small targets are easy to
+miss. When the screenshot was shrunk by half or more (a 4K monitor), or the same target is being looked
+for a second time, Jester crops the area around the first guess and asks again at full detail. That costs
+one extra call, and only in those cases. `zoom = "auto"` (default), `"always"` or `"off"` under
+`[observation]` in `config.toml`.
+
 Per-task limit $0.05, warning at $0.03. `jester models --refresh` updates prices and looks for
 Qwen-UI-Agent, which has no public weights or API yet (it would become the first grounder). Voice is
 speech-to-text only: faster-whisper locally (`pip install 'jester[voice]'`) or Groq whisper-large-v3-turbo.
@@ -130,10 +187,55 @@ Keys: `OPENROUTER_API_KEY` for the default profile, `GEMINI_API_KEY` for the fre
 max-quality, or none at all with Ollama. Store them with `jester keys set NAME` (OS keychain) or in a
 `.env` file (see `.env.example`).
 
+## Benchmark
+
+`jester bench` runs 20 tasks, ten desktop and ten Android, through the real agent loop on simulated
+screens. It checks the result and the safety behaviour, for example whether an injected instruction was
+followed or a PIN was typed. The tasks run with four configs: fast-cheap, local-free, max-quality and the
+Gemini free tier. For each config it reports the success rate, average time, cost per task and success
+per dollar. Method, tasks and metrics: [bench/README.md](bench/README.md).
+
+| Config | Success | Avg time | Cost / task | Success per $ |
+|---|---|---|---|---|
+| harness check (`--dry-run`, scripted model) | 20/20 | n/a | n/a | n/a |
+| fast-cheap | not yet measured | | | |
+| local-free | not yet measured | | | |
+| max-quality | not yet measured | | | |
+| gemini-free | not yet measured | | | |
+
+The dry run only shows that every task is solvable and every check works (CI runs it on each push). No
+model was called, so its time and cost mean nothing. Real numbers need API keys, or a machine with Ollama
+and 37 GB for the model, and the build environment had neither. To produce them yourself:
+`uv run jester bench --repeat 3 --out bench/results/$(date +%F)`.
+
+## Known limits
+
+- **Not yet tried on real hardware:** Windows, macOS and real Android phones. CI runs the tests on all
+  three desktop systems; end-to-end runs were on Linux/X11 and an Android emulator.
+- **Linux/Wayland:** global capture, input and hotkeys are blocked for normal apps. Use an X11 or XWayland
+  session.
+- **Android distribution:** APK from GitHub Releases only. Google Play restricts AccessibilityService apps,
+  so Jester doesn't target it ([details](docs/ANDROID.md#why-not-google-play)). Android 13+ asks you to
+  allow restricted settings first.
+- **ADB mode** types ASCII only and needs the phone unlocked. On Android and over ADB, apps that block
+  screenshots (banking, DRM video) show up black, and Jester can't see them.
+- **Apps with no accessibility tree** (games, canvases, some Electron apps) depend on the grounder model
+  finding targets in pixels: slower and less reliable.
+- **Benchmark:** simulated screens are tidier than real apps, so expect real-world success to be lower than
+  the benchmark's. Real-model numbers aren't measured yet (above).
+- **Zoom grounding** is unit-tested but its effect on real models hasn't been measured.
+- **Not supported:** iOS (no API for this), CAPTCHAs, and anything that needs your password, PIN, OTP or
+  card details (handed to you by design).
+- **Models change:** prices and model names in the catalogue drift. `jester models --refresh` updates
+  them, and `jester doctor` shows what works today.
+
+## More
+
 - [RESEARCH.md](RESEARCH.md): survey of OpenAI Skydive and the open-source agents.
 - [ARCHITECTURE.md](ARCHITECTURE.md): design, safety model and phase plan.
 - [docs/ANDROID.md](docs/ANDROID.md): the Android app: install, setup, safety, limits, Play Store policy.
 - [docs/ADB.md](docs/ADB.md): driving a phone from your computer over ADB.
+- [bench/README.md](bench/README.md): the benchmark: tasks, configs, metrics.
 - [NOTICE.md](NOTICE.md): credits and licences.
 
 Licensed under Apache-2.0.
