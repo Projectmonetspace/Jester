@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared safety rules. A step needs approval when the model declares a risk category, OR when the target element's label/role, the typed text, the app, or the key combination matches these rules. Matching is case-insensitive, on whole words. Credentials are never approved: they are handed to the user. labels.settings only applies inside settings_apps; settings_any_app applies everywhere. The bare Delete key only counts when no editable field is focused.",
+  "$comment": "Shared safety rules. A step needs approval when the model declares a risk category, OR when the target element's label/role, the typed text, the app, or the key combination matches these rules. Matching is case-insensitive, on whole words. Credentials are never approved: they are handed to the user. labels.settings only applies inside settings_apps; settings_any_app applies everywhere. A tap whose target has no label (no element under it, or an element with an empty name, as in canvas apps or vision-grounded points) is checked against the same label words using the step's own reason, since nothing else says what it hits. The bare Delete key only counts when no editable field is focused.",
   "version": 1,
   "approval_categories": [
     "send",

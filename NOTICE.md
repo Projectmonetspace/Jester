@@ -32,6 +32,7 @@ These projects shaped the design; Jester's code for these ideas is original:
 |---|---|---|
 | Freefall | MIT | Fake/dry-run provider; per-step streaming of actions |
 | opensky | MIT | Local fast path for trivial commands; "show numbers / click N" |
+| Jiwa (Aryabandhu, Yashu Developer; fork of opensky) | MIT | A tap whose target is known only from the screenshot gets the same safety check as a labelled one |
 | DeskDive | Apache-2.0 | Takeover deadband; releasing held inputs on stop; physical-only approval |
 | Valen open-skydive | Apache-2.0 | Optional second-opinion coordinate check |
 | OmniParser | CC-BY-4.0 (code), MIT (v3 weights) | Set-of-marks prompting (not bundled) |

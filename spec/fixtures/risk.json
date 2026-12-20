@@ -662,6 +662,108 @@
    },
    "decision": "approve",
    "category": "purchase"
+  },
+  {
+   "name": "unlabelled tap whose reason says send",
+   "action": {
+    "action": "tap",
+    "target": {
+     "x": 0.83,
+     "y": 0.92
+    },
+    "reason": "Tap Send to send the message"
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1080,
+    "height": 2280,
+    "app": "com.example.chat",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "unlabelled tap with a harmless reason allowed",
+   "action": {
+    "action": "tap",
+    "target": {
+     "x": 0.5,
+     "y": 0.18
+    },
+    "reason": "Open the chat with Sam"
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1080,
+    "height": 2280,
+    "app": "com.example.chat",
+    "elements": []
+   },
+   "decision": "allow",
+   "category": "none"
+  },
+  {
+   "name": "element without a label falls back to the reason",
+   "action": {
+    "action": "tap",
+    "target": {
+     "element": 1
+    },
+    "reason": "Delete the photo"
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1080,
+    "height": 2280,
+    "app": "com.example.gallery",
+    "elements": [
+     {
+      "id": 1,
+      "role": "image_button",
+      "bounds": [
+       960,
+       80,
+       96,
+       96
+      ],
+      "name": ""
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete"
+  },
+  {
+   "name": "a labelled target ignores the reason",
+   "action": {
+    "action": "tap",
+    "target": {
+     "element": 1
+    },
+    "reason": "Search for the thread before we send"
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1080,
+    "height": 2280,
+    "app": "com.example.chat",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       960,
+       80,
+       96,
+       96
+      ],
+      "name": "Search"
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
   }
  ]
 }

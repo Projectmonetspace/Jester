@@ -155,6 +155,17 @@ class RiskGate:
                 return "settings", f"the target is labelled “{label[:40]}”"
             if settings_app and el.role in ("switch", "checkbox", "radio", "slider"):
                 return "settings", "toggling a control in system settings"
+        if name in _POINTER_ACTIONS and (el is None or not el.label().strip()):
+            # Nothing on screen names the target (a canvas app, or a point from the vision grounder), so the
+            # step's own reason is the only description of what it hits.
+            reason = str(action.get("reason") or "")
+            for cat, words in self.labels.items():
+                if cat == "settings" and not settings_app:
+                    continue
+                if _has_phrase(reason, words):
+                    return cat, f"the target has no label and the step says “{reason[:40]}”"
+            if _has_phrase(reason, self.rules["settings_any_app"]):
+                return "settings", f"the target has no label and the step says “{reason[:40]}”"
         if name == "hotkey":
             combo = frozenset(_KEY_ALIASES.get(k, k) for k in action.get("keys", []))
             for cat, combos in self.hotkeys.items():

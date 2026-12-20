@@ -78,6 +78,17 @@ class RiskGate(extraWords: Map<String, List<String>> = emptyMap()) {
                 return "settings" to "toggling a control in system settings"
             }
         }
+        if (name in POINTER_ACTIONS && (el == null || el.label().isBlank())) {
+            // Nothing on screen names the target (a canvas app, or a point from the vision grounder), so the
+            // step's own reason is the only description of what it hits.
+            val reason = action["reason"]?.let { pyStr(it) } ?: ""
+            val why = "the target has no label and the step says “${reason.take(40)}”"
+            for ((cat, words) in labels) {
+                if (cat == "settings" && !settingsApp) continue
+                if (hasPhrase(reason, words) != null) return cat to why
+            }
+            if (hasPhrase(reason, rules.strings("settings_any_app")) != null) return "settings" to why
+        }
         if (name == "hotkey") {
             val keys = action.list("keys").map { it.toString() }
             val combo = keys.map { canonKey(it) }.toSet()
