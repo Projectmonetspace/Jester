@@ -47,13 +47,25 @@ deletes their saved keys).
    - Battery savers on some phones (Xiaomi, Huawei, Oppo) kill accessibility services. If Jester keeps
      turning off, set its battery use to *Unrestricted*.
 2. **Allow notifications:** the running-task notification carries the Stop button.
-3. **Add a model key.** Keys are encrypted with a key held in the Android Keystore (`EncryptedSharedPreferences`),
-   excluded from cloud backup and device transfer, and redacted from every log line.
-   - **OpenRouter** (default profile *fast-cheap*): about $0.006–0.009 for a 20-step task.
-   - **Gemini** (free tier): pick the *max-quality* profile, or put `gemini:@free-flash` first in the custom
-     planner chain.
+3. **Paste a model key.** Paste an OpenRouter key (`sk-or-…`) or a Gemini key (`AIza…`). Jester can tell which
+   is which.
+   - **An OpenRouter key** is checked with OpenRouter first and saved only if it's accepted. Jester then
+     loads OpenRouter's live model list and shows these suggestions, each with an estimated cost per
+     20-step task:
+     - **Recommended:** the default model.
+     - **Fastest:** each suggestion gets one tiny request on your key; under a cent in total.
+     - **Cheapest.**
+     - **Smartest.**
+     - **Free.**
+
+     Jester uses the recommended model, or the free one if the account has no credits. Tap another to switch,
+     now or later in Settings → *Model*.
+   - **A Gemini key** (free tier) sets Gemini Flash for planning and for finding things on the screen.
    - **Local, $0:** run Ollama or LM Studio on your computer, enter its address in Settings → *Local model
      server* (e.g. `http://192.168.1.20:11434/v1`), and choose *local-free*.
+
+   Keys are encrypted with a key held in the Android Keystore (`EncryptedSharedPreferences`), excluded from
+   cloud backup and device transfer, and redacted from every log line.
 4. Optional: make Jester the **digital assistant** (Settings → Apps → Default apps → Digital assistant app).
    The assistant gesture (long-press home, or swipe from a bottom corner) then opens Jester's quick sheet
    over any app.
