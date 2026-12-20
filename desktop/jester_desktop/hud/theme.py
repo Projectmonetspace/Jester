@@ -13,6 +13,7 @@ STATE_COLORS: dict[str, str] = {
     "approval": "#F59E0B",
     "paused": "#94A3B8",
     "done": "#22C55E",
+    "ready": "#22D3EE",
     "error": "#EF4444",
 }
 

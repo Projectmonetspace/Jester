@@ -71,6 +71,9 @@ def timeline() -> list[Key]:
                    "tokens": 11800, "cost_usd": 0.0020}),
         Key(13.2, {"state": "acting", "text": "Sorting by price", **base, "steps": _steps(4), "tokens": 13900,
                    "cost_usd": 0.0024, "cursor": {"x": P["sort"][0], "y": P["sort"][1], "click": True}}),
+        Key(14.0, {"state": "acting", "text": "Showing you", **base, "steps": _steps(4), "tokens": 14300,
+                   "cost_usd": 0.0025, "note": {"text": "Cheapest non-stop: €84, lands 10:05", "shape": "circle",
+                                               "x": P["result"][0], "y": P["result"][1]}}),
         Key(14.8, {"state": "approval", "text": "Open checkout for the €84 flight?", **base, "steps": _steps(5),
                    "tokens": 15200, "cost_usd": 0.0027,
                    "approval": {"prompt": "Open checkout for the €84 flight?", "category": "buy",
@@ -81,12 +84,17 @@ def timeline() -> list[Key]:
         Key(19.6, {"state": "paused", "text": "Card details are yours to enter", **base, "steps": _steps(6, False),
                    "tokens": 16900, "cost_usd": 0.0031}, panel=False),
         Key(22.2, {"state": "pointing", "text": "The currency switch is here", "task": "Where do I change the currency?",
+                   "clear_notes": True,
                    "steps": [], "tokens": 2400, "cost_usd": 0.0003, "model": MODEL,
                    "point": {"x": P["currency"][0], "y": P["currency"][1], "label": "Change currency here",
                              "shape": "circle"}}),
         Key(25.2, {"state": "paused", "text": "You moved the mouse, so I paused"}),
         Key(27.4, {"state": "error", "text": "No model answered. Check your keys"}),
-        Key(29.6, {"state": "done", "text": "Found 3 flights under €90", "auto_hide_ms": 3000}),
+        Key(29.6, {"state": "done", "text": "Found 3 flights under €90", "auto_hide_ms": 0,
+                   "reply": "Found 3 flights under €90 for next Friday. The cheapest is TAP at 7:05 for €74; "
+                            "it is open in the first tab, ready for you to book."}),
+        Key(31.4, {"state": "ready", "text": "Ready for the next task", "buttons": ["hide"],
+                   "note": {"text": "Queued: email the options to Sam", "ttl_ms": 2400}}),
         Key(34.0, {"state": "hidden"}),
     ]
     return k
@@ -355,6 +363,9 @@ class Renderer:
         img.setDevicePixelRatio(self.dpr)
         p = QPainter(img)
         p.drawImage(0, 0, self.stage)
+        self.cursor.anchor = self.view.card_anchor(*self.origin)
+        self.cursor.anchor_alpha = self.view.appear.value
+        self.cursor.screen_h = float(self.stage.height() / self.dpr)
         self.cursor.paint(p)
         p.translate(*self.origin)
         self.view.paint(p)
@@ -406,11 +417,13 @@ SHOTS = [  # (name, time in the timeline, crop: 'hud' or 'full')
     ("thinking", 4.5, "hud"),
     ("acting", 6.3, "hud"),
     ("acting-panel", 10.2, "panel"),
+    ("note", 14.6, "full"),
     ("approval", 16.2, "hud"),
     ("paused", 20.6, "hud"),
     ("pointing", 23.4, "full"),
     ("error", 28.2, "hud"),
-    ("done", 30.4, "hud"),
+    ("done", 30.4, "full"),
+    ("ready", 32.0, "full"),
 ]
 
 

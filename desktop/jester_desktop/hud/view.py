@@ -293,6 +293,13 @@ class HudView:
             reg = reg.united(QRegion(rect))
         return reg
 
+    def card_anchor(self, ox: float, oy: float) -> tuple[float, float, float]:
+        """Where the reply card hangs, for a view drawn at (ox, oy): (centre x, top below, bottom above)."""
+        r = self._rects or self._layout()
+        parts = [r[k] for k in ("pill", "warning", "panel") if k in r and r[k].height() > 1]
+        bottom = max(q.bottom() for q in parts)
+        return ox + r["pill"].center().x(), oy + bottom + 10, oy + r["pill"].top() - 10
+
     def field_rect(self) -> QRectF | None:
         r = self._rects
         return r.get("field") if self.panel.value > 0.98 else None
@@ -444,7 +451,19 @@ class HudView:
         p.setBrush(spec)
         p.drawEllipse(QPointF(c.x() - rad * 0.3, c.y() - rad * 0.5), rad * 0.55, rad * 0.4)
         getattr(self, "_glyph_" + m.state, lambda *a: None)(p, c, rad, col)
+        if m.queue and m.state != "hidden":
+            self._paint_queue_badge(p, QPointF(c.x() + rad * 0.8, c.y() - rad * 0.8), len(m.queue))
         p.restore()
+
+    def _paint_queue_badge(self, p: QPainter, c: QPointF, n: int) -> None:
+        """How many tasks are waiting their turn."""
+        text = str(n) if n < 10 else "9+"
+        p.setPen(QPen(QColor(255, 255, 255, 230), 1.4))
+        p.setBrush(QColor(BALLS[2]))
+        p.drawEllipse(c, 8.5, 8.5)
+        p.setFont(self._f_label)
+        p.setPen(QColor(30, 24, 8))
+        p.drawText(QRectF(c.x() - 9, c.y() - 9, 18, 18), Qt.AlignmentFlag.AlignCenter, text)
 
     def _ink(self, width: float = 2.4, alpha: int = 245) -> QPen:
         pen = QPen(QColor(255, 255, 255, alpha), width)
@@ -557,6 +576,13 @@ class HudView:
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
+
+    def _glyph_ready(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
+        """Waiting for you: Jester's three balls, resting."""
+        p.setPen(QPen(QColor(255, 255, 255, 200), 1.2))
+        for (dx, dy), hexc in zip(((0.0, -0.3), (-0.3, 0.22), (0.3, 0.22)), BALLS, strict=True):
+            p.setBrush(QColor(hexc))
+            p.drawEllipse(QPointF(c.x() + dx * rad, c.y() + dy * rad), rad * 0.22, rad * 0.22)
 
     def _glyph_error(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
         p.setPen(self._ink(3.4))

@@ -78,6 +78,7 @@ class HudWindow(QWidget):
         self.cursor_view = CursorView(dark, reduce_motion)
         self.overlay = CursorOverlay(self.cursor_view, self)
         self.on_steer: Callable[[str], None] = lambda text: None
+        self.on_pill: Callable[[], bool] = lambda: False   # a click on the pill; True if handled
         for a in (Qt.WidgetAttribute.WA_TranslucentBackground, Qt.WidgetAttribute.WA_ShowWithoutActivating,
                   Qt.WidgetAttribute.WA_NoSystemBackground):
             self.setAttribute(a)
@@ -112,6 +113,7 @@ class HudWindow(QWidget):
         self._mapReceived.connect(self.set_screen_map)
         self._dodgeRequested.connect(self.dodge)
         self._captureHide.connect(self._capture_hide)
+        self._last_doc: dict[str, Any] = {"state": "hidden"}
         self._smap: Any = None                     # capture.ScreenMap of the monitor Jester works on
         self._qscreen: Any = None
         self._dodged = False
@@ -136,6 +138,12 @@ class HudWindow(QWidget):
                 self.view.toggle_panel()
                 self._wake()
             return
+        if doc.get("_keep"):
+            # an update on top of what is showing (a toast, the queue): keep the rest as it is
+            base = {k: v for k, v in self._last_doc.items() if k not in ("note", "clear_notes", "cursor", "reply")}
+            doc = {**base, **{k: v for k, v in doc.items() if k != "state" or not base}}
+        else:
+            self._last_doc = dict(doc)
         if doc.get("state") != "hidden" and self.view.model.state == "hidden":
             self.place()  # a new task appears on the monitor you're working on
         self.view.update(doc)
@@ -223,10 +231,12 @@ class HudWindow(QWidget):
         clicks = [self._to_input(o.x() + r.x(), o.y() + r.y(), r.width(), r.height()) for r in self.view.input_rects()]
         paint = [self._to_input(o.x() + r.x() - 14, o.y() + r.y() - 14, r.width() + 28, r.height() + 28)
                  for r in self.view.input_rects()]
+        og = self.overlay.geometry()
         if self.cursor_view.alpha.value > 0.01:
             cx, cy = self.cursor_view.pos.value
-            og = self.overlay.geometry()
             paint.append(self._to_input(og.x() + cx - 6, og.y() + cy - 6, 90, 56))
+        for r in self.cursor_view.card_rects():  # the reply card is Jester's words, never the model's input
+            paint.append(self._to_input(og.x() + r.x() - 8, og.y() + r.y() - 8, r.width() + 16, r.height() + 16))
         self._link.set_hud_rects(clicks, paint)
 
     def dodge(self) -> None:
@@ -315,7 +325,8 @@ class HudWindow(QWidget):
         if self._press and self._press.startswith("btn:") and hit == self._press:
             self.view.on_button(self._press[4:], False)
         elif self._press == "pill" and not self._moved and hit == "pill":
-            self.view.toggle_panel()
+            if not self.on_pill():
+                self.view.toggle_panel()
         self.view.pressed = None
         self._drag, self._press = None, None
         self._wake()
@@ -353,13 +364,23 @@ class HudWindow(QWidget):
             self.view.tick(dt)
             self.cursor_view.tick(dt)
         self.update()
+        self._sync_anchor()
         if not self._capturing:
             self.overlay.sync()
-        if not self._driver and not self.view.animating and not self.cursor_view.visible:
+        if not self._driver and not self.view.animating and not self.cursor_view.animating:
             self._timer.stop()  # idle: no CPU between updates
         if self.view.model.state == "hidden" and self.view.appear.value < 0.01 and not self._driver \
                 and not self._capturing:
             self.hide()
+
+    def _sync_anchor(self) -> None:
+        """Tell the overlay where the pill is, so the reply card hangs right under it."""
+        og = self.overlay.geometry()
+        o = self.geometry().topLeft()
+        cv = self.cursor_view
+        cv.anchor = self.view.card_anchor(o.x() - og.x(), o.y() - og.y())
+        cv.anchor_alpha = self.view.appear.value if self.isVisible() else 0.0
+        cv.screen_h = float(og.height())
 
     def _sync_input_region(self) -> None:
         rects = [(r.x(), r.y(), r.width(), r.height()) for r in self.view.input_rects()]

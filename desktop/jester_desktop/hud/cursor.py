@@ -1,7 +1,9 @@
-"""CursorView: Jester's ghost cursor, click ripples, typing box and point-mode marker.
+"""CursorView: Jester's ghost cursor, click ripples, typing box, point-mode marker, and the
+words Jester writes on your screen: the reply card under the pill, notes that mark a spot,
+and short toasts ("Queued: …").
 
 Paints onto a click-through overlay that covers one screen. Coordinates are logical
-pixels of that screen.
+pixels of that screen. Text is wrapped, never cut to the pill's width.
 """
 from __future__ import annotations
 
@@ -16,6 +18,10 @@ from .theme import BALLS, STATE_COLORS, theme
 from .view import _c, font
 
 RIPPLE_S = 0.55
+CARD_W = 420.0        # widest the reply card gets
+NOTE_W = 280.0        # widest a note next to a mark gets
+MAX_MARKS = 8
+WRAP = int(Qt.TextFlag.TextWordWrap) | int(Qt.AlignmentFlag.AlignLeft) | int(Qt.AlignmentFlag.AlignTop)
 
 
 class CursorView:
@@ -33,6 +39,15 @@ class CursorView:
         self.t = 0.0
         self._click_pending: tuple[float, float] | None = None
         self._shown = False
+        # words on the screen
+        self.reply = ""
+        self.reply_in = Tween(0.3)
+        self.marks: list[dict[str, Any]] = []      # {x, y, shape, text, age}
+        self.toasts: list[dict[str, Any]] = []     # {text, ttl, age}
+        self.anchor = (0.0, 60.0, 0.0)             # (centre x, top below the pill, bottom above the pill)
+        self.anchor_alpha = 1.0                    # the pill's own fade: the reply card follows it
+        self.screen_h = 0.0
+        self._card_rects: list[QRectF] = []
         self.set_reduce_motion(reduce_motion)
 
     def set_theme(self, dark: bool) -> None:
@@ -48,6 +63,7 @@ class CursorView:
 
     def update(self, doc: dict[str, Any], to_local=lambda x, y: (x, y)) -> None:
         state = doc.get("state", "hidden")
+        self._update_words(doc, state, to_local)
         self.color = QColor(STATE_COLORS.get(state, STATE_COLORS["acting"]))
         cur = doc.get("cursor") if state == "acting" else None
         if cur and "x" in cur:
@@ -62,7 +78,7 @@ class CursorView:
                 self._click_pending = (x, y)
         elif state not in ("acting",):
             self.alpha.set(0.0)
-            self._shown = False if state in ("hidden", "done", "error") else self._shown
+            self._shown = False if state in ("hidden", "done", "ready", "error") else self._shown
         box = (cur or {}).get("typing_box")
         if box:
             x1, y1 = to_local(box[0], box[1])
@@ -85,10 +101,51 @@ class CursorView:
         else:
             self.point = None
 
+    def _update_words(self, doc: dict[str, Any], state: str, to_local: Any) -> None:
+        if (state == "hidden" and not doc.get("_keep")) or doc.get("clear_notes"):
+            self.reply, self.marks, self.toasts = "", [], []
+        if "reply" in doc:
+            self._set_reply(str(doc["reply"] or ""))  # "" takes the card away
+        note = doc.get("note")
+        if isinstance(note, dict) and note.get("text") is not None:
+            text = " ".join(str(note.get("text") or "").split())[:300]
+            if "x" in note and "y" in note:
+                x, y = to_local(note["x"], note["y"])
+                self.marks = [m for m in self.marks if math.hypot(m["x"] - x, m["y"] - y) > 12]
+                self.marks.append({"x": x, "y": y, "shape": note.get("shape") or "circle", "text": text, "age": 0.0})
+                self.marks = self.marks[-MAX_MARKS:]
+            elif note.get("ttl_ms"):
+                if text:
+                    self.toasts = [t for t in self.toasts if t["text"] != text][-2:]
+                    self.toasts.append({"text": text, "ttl": note["ttl_ms"] / 1000, "age": 0.0})
+            elif text:
+                self._set_reply(text)
+
+    def _set_reply(self, text: str) -> None:
+        text = " ".join(text.split())[:600]
+        if text != self.reply:
+            self.reply = text
+            self.reply_in.restart()
+
+    @property
+    def has_words(self) -> bool:
+        return bool(self.marks or self.toasts or (self.reply and self.anchor_alpha > 0.01))
+
     @property
     def visible(self) -> bool:
         return (self.alpha.value > 0.01 or self.alpha.target > 0 or bool(self.ripples) or self.point is not None
-                or self.box_alpha.value > 0.01)
+                or self.box_alpha.value > 0.01 or self.has_words)
+
+    @property
+    def animating(self) -> bool:
+        """Needs frames (the overlay may stay up without them while words sit still)."""
+        return (self.alpha.value > 0.01 or self.alpha.target > 0 or bool(self.ripples) or self.point is not None
+                or self.box_alpha.value > 0.01 or bool(self.toasts) or not self.reply_in.done
+                or any(m["age"] < 0.4 for m in self.marks))
+
+    def card_rects(self) -> list[QRectF]:
+        """Where the reply card and toasts were drawn last frame (overlay coordinates)."""
+        return list(self._card_rects)
 
     # ------------------------------------------------------------ time
 
@@ -107,6 +164,12 @@ class CursorView:
         for r in self.ripples:
             r[2] += dt
         self.ripples = [r for r in self.ripples if r[2] < RIPPLE_S]
+        self.reply_in.tick(dt)
+        for m in self.marks:
+            m["age"] += dt
+        for t in self.toasts:
+            t["age"] += dt
+        self.toasts = [t for t in self.toasts if t["age"] < t["ttl"]]
 
     # ------------------------------------------------------------ paint
 
@@ -119,8 +182,151 @@ class CursorView:
             self._paint_ripple(p, x, y, age)
         if self.point:
             self._paint_point(p, self.point)
+        for m in self.marks:
+            self._paint_mark(p, m)
+        self._paint_cards(p)
         if self.alpha.value > 0.01:
             self._paint_cursor(p, *self.pos.value)
+        p.restore()
+
+    # ------------------------------------------------------------ words
+
+    def _bubble_bg(self) -> QColor:
+        return QColor(20, 20, 28, 238) if self.theme.dark else QColor(255, 255, 255, 248)
+
+    def _shadow(self, p: QPainter, r: QRectF, radius: float) -> None:
+        for i in range(5):
+            sp = QPainterPath()
+            sp.addRoundedRect(r.adjusted(-i, -i + 2, i, i + 3), radius + i, radius + i)
+            p.fillPath(sp, QColor(0, 0, 0, 22 - i * 4))
+
+    def _wrapped(self, text: str, f: QFont, max_w: float, max_h: float = 1e5) -> tuple[float, float]:
+        fm = QFontMetricsF(f)
+        br = fm.boundingRect(QRectF(0, 0, max_w, max_h), WRAP, text)
+        return min(max_w, br.width()), min(max_h, br.height())
+
+    def _paint_cards(self, p: QPainter) -> None:
+        """The reply card under the pill, then any toasts under it."""
+        self._card_rects = []
+        cx, below, above = self.anchor
+        y = below
+        items: list[tuple[str, float, bool]] = []
+        if self.reply and self.anchor_alpha > 0.01:
+            items.append((self.reply, self.anchor_alpha * self.reply_in.eased, True))
+        for t in self.toasts:
+            fade = min(1.0, t["age"] / 0.2, (t["ttl"] - t["age"]) / 0.4)
+            items.append((t["text"], max(0.0, fade), False))
+        f_body = font(13.5)
+        limit_h = max(120.0, (self.screen_h or 900) * 0.45)
+        rects: list[tuple[QRectF, str, float, bool]] = []
+        for text, a, main in items:
+            tw, th_ = self._wrapped(text, f_body, CARD_W - 32, limit_h)
+            head = 20.0 if main else 0.0
+            w = max(160.0 if main else 0.0, tw) + 32
+            h = th_ + head + 22
+            rects.append((QRectF(cx - w / 2, y, w, h), text, a, main))
+            y += h + 8
+        if rects and self.screen_h and y > self.screen_h - 8 and above > 0:
+            # the pill sits low (it dodged a target): stack the cards upwards instead
+            shift = above - y  # the last card ends just above the pill
+            rects = [(r.translated(0, shift), t, a, m) for r, t, a, m in rects]
+        for r, text, a, main in rects:
+            self._paint_card(p, r, text, a, main, f_body)
+            self._card_rects.append(r)
+
+    def _paint_card(self, p: QPainter, r: QRectF, text: str, a: float, main: bool, f_body: QFont) -> None:
+        if a <= 0.01:
+            return
+        th = self.theme
+        p.save()
+        p.setOpacity(a)
+        lift = (1 - a) * -6
+        r = r.translated(0, lift)
+        self._shadow(p, r, 14)
+        path = QPainterPath()
+        path.addRoundedRect(r, 14, 14)
+        p.fillPath(path, self._bubble_bg())
+        p.setPen(QPen(_c(QColor(BALLS[0]), 0.55), 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        top = r.top() + 11
+        if main:
+            # Jester's mark and name: whose words these are
+            for i, hexc in enumerate(BALLS):
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(hexc))
+                p.drawEllipse(QPointF(r.left() + 20 + i * 7, top + 7), 3.0, 3.0)
+            p.setFont(font(10.5, QFont.Weight.Bold, 0.6))
+            p.setPen(_c(QColor(th.text), 0.6))
+            p.drawText(QRectF(r.left() + 46, top, 120, 15), Qt.AlignmentFlag.AlignVCenter, "JESTER")
+            top += 20
+        p.setFont(f_body)
+        p.setPen(QColor(th.text))
+        p.drawText(QRectF(r.left() + 16, top, r.width() - 32, r.bottom() - top - 9), WRAP, text)
+        p.restore()
+
+    def _paint_mark(self, p: QPainter, m: dict[str, Any]) -> None:
+        col = QColor(BALLS[1])
+        x, y = m["x"], m["y"]
+        k = 1.0 if self.reduce_motion else min(1.0, m["age"] / 0.35)
+        ease = 1 - (1 - k) ** 3
+        p.save()
+        p.setOpacity(ease)
+        pen = QPen(col, 3.0)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        shape = m["shape"]
+        if shape == "arrow":
+            back = QPointF(x - 52, y + 52)
+            p.drawLine(back, QPointF(x - 8, y + 8))
+            head = QPainterPath(QPointF(x, y))
+            head.lineTo(x - 16, y + 3)
+            head.lineTo(x - 3, y + 16)
+            head.closeSubpath()
+            p.fillPath(head, col)
+            anchor = QPointF(back.x(), back.y() + 4)
+        elif shape == "box":
+            r = QRectF(x - 60, y - 22, 120, 44)
+            p.drawRoundedRect(r, 10, 10)
+            anchor = QPointF(x, r.bottom())
+        elif shape == "underline":
+            # a hand-drawn swoosh under the spot
+            path = QPainterPath(QPointF(x - 60, y + 14))
+            path.cubicTo(QPointF(x - 20, y + 20), QPointF(x + 20, y + 10), QPointF(x + 60 * ease, y + 15))
+            p.drawPath(path)
+            anchor = QPointF(x, y + 20)
+        else:
+            # a slightly open, hand-drawn ring (drawn on as it appears)
+            ring = QRectF(x - 28, y - 22, 56, 44)
+            p.drawArc(ring, 100 * 16, int(-350 * 16 * ease))
+            anchor = QPointF(x, ring.bottom())
+        p.restore()
+        if m["text"]:
+            self._paint_note(p, anchor, m["text"], ease, col)
+
+    def _paint_note(self, p: QPainter, anchor: QPointF, text: str, a: float, col: QColor) -> None:
+        f = font(13, QFont.Weight.Medium)
+        tw, th_ = self._wrapped(text, f, NOTE_W - 24)
+        w, h = tw + 24, th_ + 16
+        r = QRectF(anchor.x() - w / 2, anchor.y() + 12, w, h)
+        dev = p.device()
+        if dev is not None and dev.width() > 0:
+            r.moveLeft(max(6.0, min(r.left(), dev.width() - w - 6)))
+            if r.bottom() > dev.height() - 6:
+                r.moveBottom(anchor.y() - 60)
+        p.save()
+        p.setOpacity(a)
+        self._shadow(p, r, 12)
+        path = QPainterPath()
+        path.addRoundedRect(r, 12, 12)
+        p.fillPath(path, self._bubble_bg())
+        p.setPen(QPen(_c(col, 0.85), 1.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        p.setFont(f)
+        p.setPen(QColor(self.theme.text))
+        p.drawText(r.adjusted(12, 8, -12, -8), WRAP, text)
         p.restore()
 
     def _paint_cursor(self, p: QPainter, x: float, y: float) -> None:

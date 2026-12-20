@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-STATES = ("hidden", "listening", "thinking", "acting", "pointing", "approval", "paused", "done", "error")
+STATES = ("hidden", "listening", "thinking", "acting", "pointing", "approval", "paused", "done", "ready", "error")
 PILL_CHARS = 40
 
 DEFAULT_BUTTONS: dict[str, list[str]] = {
@@ -17,15 +17,16 @@ DEFAULT_BUTTONS: dict[str, list[str]] = {
     "approval": ["approve", "cancel"],
     "paused": ["resume", "stop"],
     "done": [],
+    "ready": ["hide"],
     "error": ["retry"],
 }
 
 BUTTON_LABELS = {"stop": "Stop", "done": "Got it", "approve": "Approve", "cancel": "Cancel",
-                 "resume": "Resume", "retry": "Retry"}
+                 "resume": "Resume", "retry": "Retry", "hide": "Hide", "clear": "Clear"}
 
 DEFAULT_TEXT = {"listening": "Listening…", "thinking": "Thinking…", "acting": "Working…",
                 "pointing": "Here it is", "approval": "Allow this?", "paused": "Paused",
-                "done": "Done", "error": "Something went wrong"}
+                "done": "Done", "ready": "Ready for the next task", "error": "Something went wrong"}
 
 
 def clip(text: str, limit: int = PILL_CHARS) -> str:
@@ -51,6 +52,7 @@ class HudModel:
     auto_hide_ms: int = 0
     warning: str = ""
     transcript: str = ""
+    queue: list[str] = field(default_factory=list)
 
     @classmethod
     def from_doc(cls, doc: dict[str, Any], prev: HudModel | None = None) -> HudModel:
@@ -72,9 +74,11 @@ class HudModel:
             point=doc.get("point"),
             cursor=doc.get("cursor"),
             buttons=list(doc["buttons"]) if "buttons" in doc else list(DEFAULT_BUTTONS[state]),
-            auto_hide_ms=int(doc.get("auto_hide_ms") or (3000 if state == "done" else 0)),
+            auto_hide_ms=int(doc["auto_hide_ms"] if doc.get("auto_hide_ms") is not None
+                             else (3000 if state == "done" else 0)),
             warning=str(doc.get("warning") or ""),
             transcript=str(doc.get("transcript") or ""),
+            queue=[str(q) for q in (doc.get("queue", keep.queue) or [])][:20],
         )
         if state == "approval" and "stop" in m.buttons and len(m.buttons) > 2:
             m.buttons.remove("stop")  # the pill has room for two choices
