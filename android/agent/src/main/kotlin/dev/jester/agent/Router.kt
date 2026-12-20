@@ -75,7 +75,17 @@ class Router(
         var cacheControl = info.cache == "explicit" || p["kind"] == "anthropic"
         if (!((p["prompt_cache"] as? Boolean) ?: (p["kind"] == "anthropic"))) cacheControl = false
         return ModelRequest(msgs, info.model, maxTokens, temperature, jsonMode && info.jsonMode, provider.timeoutS,
-            info.routing, cacheControl, info.extraBody)
+            info.routing, cacheControl, extra(info))
+    }
+
+    /** Catalogue extras, plus OpenRouter's `reasoning` field so models don't think at length by default. */
+    internal fun extra(info: ModelInfo): Map<String, Any?>? {
+        val extra = LinkedHashMap(info.extraBody ?: emptyMap())
+        if (info.provider == "openrouter" && "reasoning" !in extra) {
+            val setting = cfg.planner["reasoning_effort"] as? String ?: "off"
+            Reasoning.param(Reasoning.modelMeta(info.model), setting)?.let { extra["reasoning"] = it }
+        }
+        return extra.ifEmpty { null }
     }
 
     private fun failed(ref: String, pid: String, e: ProviderError, attempts: MutableList<Attempt>) = synchronized(this) {

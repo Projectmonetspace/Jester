@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from . import spec
+from . import reasoning, spec
 
 LABELS = ("recommended", "fastest", "cheapest", "smartest", "free")
 BASE_URL = "https://openrouter.ai/api/v1"
@@ -171,7 +171,9 @@ def fetch_models(client: httpx.Client | None = None, timeout: float = 20.0) -> l
     try:
         r = c.get(f"{BASE_URL}/models", timeout=timeout)
         r.raise_for_status()
-        return list(r.json().get("data") or [])
+        models = list(r.json().get("data") or [])
+        reasoning.remember(models)
+        return models
     finally:
         if client is None:
             c.close()
@@ -203,6 +205,9 @@ def _time_one(key: str, mid: str, routing: dict[str, Any] | None, timeout: float
                             "messages": [{"role": "user", "content": "Reply with the single word OK."}]}
     if routing:
         body["provider"] = routing
+    want = reasoning.param(reasoning.model_meta(mid))  # time it the way Jester will call it
+    if want:
+        body["reasoning"] = want
     t0 = time.perf_counter()
     try:
         r = client.post(f"{BASE_URL}/chat/completions", json=body, timeout=timeout,

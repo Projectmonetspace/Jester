@@ -123,7 +123,8 @@ object Picks {
     fun fetchModels(client: OkHttpClient, baseUrl: String = BASE_URL): List<Map<String, Any?>> =
         client.newCall(Request.Builder().url("$baseUrl/models").build()).execute().use { r ->
             if (!r.isSuccessful) throw ProviderError("OpenRouter model list: HTTP ${r.code}", "openrouter", r.code)
-            Json.parse(r.body?.string() ?: "").asMap()?.list("data")?.mapNotNull { it.asMap() } ?: emptyList()
+            (Json.parse(r.body?.string() ?: "").asMap()?.list("data")?.mapNotNull { it.asMap() } ?: emptyList())
+                .also { Reasoning.remember(it) }
         }
 
     fun keyInfo(key: String, client: OkHttpClient, baseUrl: String = BASE_URL): KeyInfo = try {
@@ -146,6 +147,7 @@ object Picks {
         val body = linkedMapOf<String, Any?>("model" to id, "max_tokens" to 16L, "temperature" to 0L,
             "messages" to listOf(mapOf("role" to "user", "content" to "Reply with the single word OK.")))
         if (routing != null) body["provider"] = routing
+        Reasoning.param(Reasoning.modelMeta(id))?.let { body["reasoning"] = it }  // time it the way Jester calls it
         val req = Request.Builder().url("$baseUrl/chat/completions")
             .header("Authorization", "Bearer $key").header("X-Title", "Jester setup")
             .post(Json.write(body).toRequestBody(HttpProvider.JSON)).build()

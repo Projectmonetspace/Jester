@@ -3,13 +3,14 @@ GitHub Models, NVIDIA NIM, Cloudflare, Hugging Face, SambaNova, Together, OpenAI
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 from typing import Any, Generator
 
 import httpx
 
-from .base import Message, Provider, ProviderError, Request, Response, Usage, raise_for_status
+from .base import BadRequest, Message, Provider, ProviderError, Request, Response, Usage, raise_for_status
 
 
 def _content(m: Message, cache_control: bool = False) -> Any:
@@ -23,6 +24,16 @@ def _content(m: Message, cache_control: bool = False) -> Any:
     for im in m.images:
         parts.append({"type": "image_url", "image_url": {"url": f"data:{im.mime};base64,{im.data_b64}"}})
     return parts
+
+
+def _sent_reasoning(req: Request) -> bool:
+    return bool(req.extra_body and "reasoning" in req.extra_body)
+
+
+def _without_reasoning(req: Request) -> Request:
+    """The same request without OpenRouter's reasoning field, for a host that rejects it."""
+    extra = {k: v for k, v in (req.extra_body or {}).items() if k != "reasoning"}
+    return dataclasses.replace(req, extra_body=extra or None)
 
 
 def _served_by(data: dict[str, Any]) -> str | None:
@@ -71,6 +82,14 @@ class OpenAICompatProvider(Provider):
 
     def _complete(self, req: Request) -> Response:
         try:
+            return self._complete_once(req)
+        except BadRequest:
+            if not _sent_reasoning(req):
+                raise
+            return self._complete_once(_without_reasoning(req))
+
+    def _complete_once(self, req: Request) -> Response:
+        try:
             r = self._client_or_new().post(f"{self.base_url}/chat/completions", headers=self._headers(),
                                            json=self._body(req), timeout=req.timeout_s)
         except httpx.TimeoutException as e:
@@ -93,6 +112,15 @@ class OpenAICompatProvider(Provider):
 
     def stream(self, req: Request) -> Generator[str, None, Response]:
         """Yield text deltas as they arrive (server-sent events); return the final Response."""
+        started = [False]
+        try:
+            return (yield from self._stream_once(req, started))
+        except BadRequest:
+            if started[0] or not _sent_reasoning(req):
+                raise
+            return (yield from self._stream_once(_without_reasoning(req), started))
+
+    def _stream_once(self, req: Request, started: list[bool]) -> Generator[str, None, Response]:
         t0 = time.monotonic()
         text: list[str] = []
         usage = Usage()
@@ -129,6 +157,7 @@ class OpenAICompatProvider(Provider):
                             if ttft is None:
                                 ttft = (time.monotonic() - t0) * 1000
                             text.append(delta)
+                            started[0] = True
                             yield delta
         except httpx.TimeoutException as e:
             raise ProviderError(f"{self.id}: timed out", self.id) from e

@@ -14,7 +14,18 @@ def isolated_home(tmp_path, monkeypatch):
             monkeypatch.delenv(k, raising=False)
     import jester_core.secrets as s
     monkeypatch.setattr(s, "_known", set())
+    _offline_model_list(monkeypatch)
     yield tmp_path
+
+
+def _offline_model_list(monkeypatch):
+    """Tests never fetch OpenRouter's model list; reasoning settings fall back to the generic ones."""
+    import jester_core.reasoning as r
+
+    def offline():
+        raise OSError("no network in tests")
+    r.reset()
+    monkeypatch.setattr(r, "fetcher", offline)
 
 
 @pytest.fixture

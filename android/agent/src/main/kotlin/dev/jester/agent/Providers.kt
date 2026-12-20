@@ -194,7 +194,18 @@ class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, 
 
     private fun servedBy(d: Map<String, Any?>) = (d["provider"] as? String)?.ifEmpty { null }
 
-    override fun doComplete(req: ModelRequest): ModelResponse = post("$baseUrl/chat/completions", body(req), req) { r ->
+    private fun sentReasoning(req: ModelRequest) = req.extraBody?.containsKey("reasoning") == true
+
+    /** The same request without OpenRouter's reasoning field, for a host that rejects it. */
+    private fun withoutReasoning(req: ModelRequest) = ModelRequest(req.messages, req.model, req.maxTokens, req.temperature,
+        req.jsonMode, req.timeoutS, req.routing, req.cacheControl, req.extraBody?.filterKeys { it != "reasoning" }?.ifEmpty { null })
+
+    override fun doComplete(req: ModelRequest): ModelResponse = try { completeOnce(req) } catch (e: BadRequest) {
+        if (!sentReasoning(req)) throw e
+        completeOnce(withoutReasoning(req))
+    }
+
+    private fun completeOnce(req: ModelRequest): ModelResponse = post("$baseUrl/chat/completions", body(req), req) { r ->
         val data = Json.parseOrNull(r.body?.string() ?: "").asMap() ?: throw ProviderError("$id: unexpected response shape", id)
         val msg = data.list("choices").firstOrNull().asMap()?.get("message").asMap()
             ?: throw ProviderError("$id: unexpected response shape", id)
@@ -207,6 +218,15 @@ class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, 
     }
 
     override fun stream(req: ModelRequest, onDelta: (String) -> Unit): ModelResponse {
+        var started = false
+        val mark: (String) -> Unit = { started = true; onDelta(it) }
+        return try { streamOnce(req, mark) } catch (e: BadRequest) {
+            if (started || !sentReasoning(req)) throw e
+            streamOnce(withoutReasoning(req), mark)
+        }
+    }
+
+    private fun streamOnce(req: ModelRequest, onDelta: (String) -> Unit): ModelResponse {
         val t0 = System.nanoTime()
         val text = StringBuilder()
         var u = TokenUsage()

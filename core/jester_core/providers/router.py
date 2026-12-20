@@ -8,8 +8,9 @@ import queue
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Iterator
+from typing import Any, Callable, Iterator
 
+from .. import reasoning
 from ..config import Config, ModelInfo, expand_url
 from ..secrets import get_secret, redact
 from ..usage import UsageTracker
@@ -123,7 +124,17 @@ class Router:
             cache_control = False
         return Request(messages=msgs, model=info.model, max_tokens=max_tokens, temperature=temperature,
                        json_mode=json_mode and info.json_mode, timeout_s=provider.timeout_s,
-                       routing=info.routing, cache_control=cache_control, extra_body=info.extra_body)
+                       routing=info.routing, cache_control=cache_control, extra_body=self._extra(info))
+
+    def _extra(self, info: ModelInfo) -> dict[str, Any] | None:
+        """Catalogue extras, plus OpenRouter's `reasoning` field so models don't think at length by default."""
+        extra = dict(info.extra_body or {})
+        if info.provider == "openrouter" and "reasoning" not in extra:
+            setting = str((self.cfg.planner or {}).get("reasoning_effort", "off"))
+            want = reasoning.param(reasoning.model_meta(info.model), setting)
+            if want:
+                extra["reasoning"] = want
+        return extra or None
 
     def _failed(self, ref: str, pid: str, e: ProviderError, attempts: list[Attempt]) -> None:
         """Record a failed attempt; rate limits cool the model down, auth errors disable the provider."""

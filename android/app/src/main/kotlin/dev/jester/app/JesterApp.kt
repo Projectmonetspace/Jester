@@ -3,6 +3,10 @@ package dev.jester.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.jester.agent.Picks
+import dev.jester.agent.Reasoning
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class JesterApp : Application() {
     lateinit var keys: Keys; private set
@@ -13,6 +17,8 @@ class JesterApp : Application() {
         instance = this
         keys = Keys(this)
         prefs = Prefs(this)
+        // Which OpenRouter models can turn reasoning off: read once per run, on the first model call.
+        Reasoning.loader = { Picks.fetchModels(OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build()) }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_TASK, "Running task", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while Jester is working, with a Stop button."

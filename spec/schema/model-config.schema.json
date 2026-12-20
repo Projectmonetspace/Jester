@@ -244,9 +244,10 @@
           "enum": [
             "off",
             "low",
-            "high"
+            "high",
+            "default"
           ],
-          "description": "Sent to models that support it."
+          "description": "How long models may think before answering. off (default): no reasoning where the model allows it, else its lowest effort. default: send nothing and let the model decide."
         }
       }
     },
