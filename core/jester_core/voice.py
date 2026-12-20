@@ -4,7 +4,7 @@ Engines (``[voice] engine``):
 - ``auto`` (default): on this machine if faster-whisper is installed (``pip install 'jester[voice]'``);
   otherwise in the cloud with a key you already saved: OpenRouter, then Gemini, then Groq.
 - ``local``: push-to-talk → Silero VAD trims silence → faster-whisper (base, int8 on CPU). Audio stays here.
-- ``openrouter``: an audio-in model (Gemini Flash-Lite by default, about $0.0002 for ten seconds).
+- ``openrouter``: an audio-in model (Gemini Flash-Lite by default, about $0.0001 for ten seconds).
 - ``gemini``: Google's API with a Gemini key (free tier).
 - ``groq``: whisper-large-v3-turbo.
 The microphone, hotkey and HUD transcript are wired up by the desktop app; this module only turns 16 kHz mono
@@ -41,6 +41,33 @@ class Transcriber(Protocol):
 
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
         """pcm16: 16-bit little-endian mono samples at 16 kHz. partial() receives growing text when available."""
+
+
+def trim_silence(pcm16: bytes, rate: int = SAMPLE_RATE, pad_s: float = 0.25, frame_s: float = 0.02) -> bytes:
+    """Cut the quiet before and after you speak (less to upload, fewer audio tokens, a faster answer).
+
+    Returns b"" when there is no speech at all. The threshold follows the room: a few times the
+    quietest frames, never below a fixed floor.
+    """
+    import array
+
+    samples = array.array("h")
+    samples.frombytes(pcm16[: len(pcm16) - len(pcm16) % 2])
+    n = max(1, int(rate * frame_s))
+    if len(samples) < n:
+        return b""
+    energies = []
+    for i in range(0, len(samples) - n + 1, n):
+        chunk = samples[i:i + n]
+        energies.append((sum(x * x for x in chunk) / n) ** 0.5)
+    floor = sorted(energies)[len(energies) // 5]
+    threshold = max(350.0, floor * 3.0)
+    loud = [i for i, e in enumerate(energies) if e >= threshold]
+    if not loud:
+        return b""
+    pad = int(pad_s / frame_s)
+    first, last = max(0, loud[0] - pad), min(len(energies), loud[-1] + 1 + pad)
+    return samples[first * n:last * n].tobytes()
 
 
 def to_wav(pcm16: bytes, rate: int = SAMPLE_RATE) -> bytes:
@@ -93,6 +120,9 @@ class OpenAIAudioTranscriber:
         self.api_key, self.language = api_key, language
         self._client = client or httpx.Client(timeout=30)
 
+    def warm(self) -> None:
+        _warm_connection(self._client, self.base_url)
+
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
         data: dict[str, Any] = {"model": self.model, "response_format": "json", "temperature": "0"}
         if self.language:
@@ -128,6 +158,14 @@ def clean_transcript(text: str) -> str:
     return t
 
 
+def _warm_connection(client: httpx.Client, base_url: str) -> None:
+    """A tiny request so DNS, TCP and TLS are done before the audio is ready (the client keeps it open)."""
+    try:
+        client.head(base_url, timeout=4)
+    except httpx.HTTPError:
+        pass  # the real request will say what is wrong
+
+
 class ChatAudioTranscriber:
     """An audio-in chat model through OpenRouter. Tries each model in turn until one answers."""
 
@@ -137,6 +175,13 @@ class ChatAudioTranscriber:
         self.name = f"{provider_id}:{self.models[0]}"
         self.provider_id, self.base_url, self.api_key = provider_id, base_url.rstrip("/"), api_key
         self._client = client or httpx.Client(timeout=30)
+
+    def warm(self) -> None:
+        """Open the connection (and learn the model's reasoning switch) while you are still speaking."""
+        _warm_connection(self._client, self.base_url)
+        if self.provider_id == "openrouter":
+            from . import reasoning
+            reasoning.model_meta(self.models[0])
 
     def _body(self, model: str, audio: str) -> dict[str, Any]:
         body: dict[str, Any] = {"model": model, "temperature": 0, "max_tokens": 400, "messages": [
@@ -187,6 +232,9 @@ class GeminiAudioTranscriber:
         self.model, self.base_url, self.api_key = model, base_url.rstrip("/"), api_key
         self._client = client or httpx.Client(timeout=30)
 
+    def warm(self) -> None:
+        _warm_connection(self._client, self.base_url)
+
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
         audio = base64.b64encode(to_wav(pcm16)).decode()
         body = {"contents": [{"role": "user", "parts": [{"text": TRANSCRIBE_PROMPT},
@@ -208,7 +256,8 @@ class GeminiAudioTranscriber:
         return Transcript(text, self.name, "", len(pcm16) / 2 / SAMPLE_RATE)
 
 
-OPENROUTER_VOICE = ["google/gemini-3.1-flash-lite", "google/gemini-2.5-flash-lite", "mistralai/voxtral-small-24b-2507"]
+# 2.5 Flash-Lite first: no hidden reasoning (answers sooner) and ~40% cheaper audio than 3.1 Flash-Lite.
+OPENROUTER_VOICE = ["google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "mistralai/voxtral-small-24b-2507"]
 DEFAULT_MODELS = {"openrouter": OPENROUTER_VOICE, "gemini": ["@free-flash"], "groq": ["whisper-large-v3-turbo"]}
 NO_VOICE = ("Voice needs a model key: open Models and keys and paste an OpenRouter, Gemini or Groq key "
             "(or install local speech-to-text: pip install 'jester[voice]').")
@@ -271,7 +320,7 @@ def describe(cfg: Config) -> str:
     if engine == "local":
         return "Voice: on this computer (faster-whisper); audio never leaves it."
     if engine == "openrouter":
-        return "Voice: Gemini Flash-Lite through OpenRouter, about $0.0002 for ten seconds. Audio is sent to transcribe."
+        return "Voice: Gemini Flash-Lite through OpenRouter, about $0.0001 for ten seconds. Audio is sent to transcribe."
     if engine == "gemini":
         return "Voice: Gemini (free tier) with your Gemini key. Audio is sent to Google to transcribe."
     if engine == "groq":

@@ -104,3 +104,20 @@ def test_voice_defaults():
     v = config.load().voice
     assert (v["engine"], v["local_model"], v["compute_type"], v["device"], v["vad"]) == (
         "auto", "base", "int8", "cpu", "silero")
+
+
+def test_trim_silence_keeps_speech_and_a_little_padding():
+    from jester_core.voice import SAMPLE_RATE, trim_silence
+    import array
+    quiet = array.array("h", [20, -20] * (SAMPLE_RATE // 2)).tobytes()          # 1 s of room noise
+    speech = array.array("h", [6000, -6000] * (SAMPLE_RATE // 4)).tobytes()     # 0.5 s of speech
+    out = trim_silence(quiet + speech + quiet)
+    secs = len(out) / 2 / SAMPLE_RATE
+    assert 0.5 <= secs <= 1.1                                                   # speech + ~0.25 s each side
+    assert trim_silence(quiet * 2) == b""
+    assert trim_silence(b"") == b""
+
+
+def test_openrouter_voice_starts_with_the_cheaper_non_reasoning_model():
+    from jester_core.voice import OPENROUTER_VOICE
+    assert OPENROUTER_VOICE[0] == "google/gemini-2.5-flash-lite"

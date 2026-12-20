@@ -138,3 +138,26 @@ def test_speed_check_times_models_with_reasoning_off(monkeypatch):
         return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
     picks.measure("k", ["deepseek/x"], tries=1, transport=httpx.MockTransport(handle))
     assert bodies[0]["reasoning"] == {"effort": "none", "exclude": True}
+
+
+def test_stale_list_answers_now_and_refreshes_in_the_background(monkeypatch):
+    import threading
+    import time as _time
+    monkeypatch.setattr(reasoning, "fetcher", lambda: [{"id": "deepseek/x", "reasoning": DEEPSEEK}])
+    assert reasoning.model_meta("deepseek/x") == DEEPSEEK           # first ever: fetched (nothing to go on)
+    reasoning._fetched_at = _time.time() - reasoning.CACHE_S - 1     # days later: the list is stale
+    gate = threading.Event()
+
+    def slow():
+        gate.wait(2)
+        return [{"id": "deepseek/x", "reasoning": GEMINI}]
+    monkeypatch.setattr(reasoning, "fetcher", slow)
+    t = _time.monotonic()
+    assert reasoning.model_meta("deepseek/x") == DEEPSEEK           # no waiting on the network
+    assert _time.monotonic() - t < 0.5
+    gate.set()
+    for _ in range(100):
+        if reasoning.model_meta("deepseek/x") == GEMINI:
+            break
+        _time.sleep(0.01)
+    assert reasoning.model_meta("deepseek/x") == GEMINI

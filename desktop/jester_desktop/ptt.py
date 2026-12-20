@@ -18,7 +18,7 @@ from typing import Any
 
 from jester_core.config import Config
 from jester_core.providers.base import ProviderError
-from jester_core.voice import SAMPLE_RATE, Transcriber, engine_for, make_transcriber
+from jester_core.voice import SAMPLE_RATE, Transcriber, engine_for, make_transcriber, trim_silence
 
 log = logging.getLogger(__name__)
 
@@ -144,13 +144,16 @@ class PushToTalk:
         self._gen += 1
         gen = self._gen
         threading.Thread(target=self._monitor, args=(gen,), name="jester-ptt", daemon=True).start()
-        if self.local:  # warm the model while you speak
-            threading.Thread(target=self._warm, name="jester-ptt-load", daemon=True).start()
+        # While you speak: load the local model, or open the connection to the cloud one.
+        threading.Thread(target=self._warm, name="jester-ptt-load", daemon=True).start()
         return True
 
     def _warm(self) -> None:
         try:
-            self.transcriber()
+            t = self.transcriber()
+            warm = getattr(t, "warm", None)
+            if warm is not None:
+                warm()
         except Exception as e:
             log.debug("speech model failed to load: %s", e)
 
@@ -201,6 +204,11 @@ class PushToTalk:
         if len(pcm) / 2 / SAMPLE_RATE < MIN_SECONDS:
             self.on_error("Hold the talk key while you speak")
             return
+        if not self.local:  # the local engine has its own voice detector
+            pcm = trim_silence(pcm)
+            if not pcm:
+                self.on_error("I didn't catch that")  # nothing but quiet: no request, no cost
+                return
         try:
             text = self.transcriber().transcribe(pcm).text.strip()
         except VoiceUnavailable as e:

@@ -74,10 +74,10 @@ fetcher: Callable[[], list[dict[str, Any]]] = _fetch  # tests replace this
 
 def remember(models: list[dict[str, Any]]) -> None:
     """Keep the reasoning block of every model from a fresh list (setup calls this after fetching it)."""
-    global _meta, _fetched_at
+    global _meta, _fetched_at, _retry_at
     meta = {m["id"]: dict(m.get("reasoning") or {}) for m in models if m.get("id")}
     with _lock:
-        _meta, _fetched_at = meta, time.time()
+        _meta, _fetched_at, _retry_at = meta, time.time(), 0.0
     try:
         f = _cache_file()
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -100,15 +100,22 @@ def model_meta(model_id: str) -> dict[str, Any] | None:
         if now - _fetched_at < CACHE_S or now < _retry_at:
             return _meta.get(model_id)
         known = _meta.get(model_id)
+        _retry_at = now + 600  # one refresh at a time, and not on every step if it fails
+        stale = bool(_meta)
+    if stale:
+        # We know the models already: answer now, refresh in the background (never make you wait).
+        threading.Thread(target=_refresh, name="jester-model-list", daemon=True).start()
+        return known
+    _refresh()
+    with _lock:
+        return (_meta or {}).get(model_id)
+
+
+def _refresh() -> None:
     try:
         remember(fetcher())
     except Exception as e:  # noqa: BLE001 - offline or blocked: use what we had; the request retries without the field
         log.info("couldn't read OpenRouter's model list: %s", type(e).__name__)
-        with _lock:
-            _retry_at = now + 600  # not on every step
-        return known
-    with _lock:
-        return (_meta or {}).get(model_id)
 
 
 def reset() -> None:

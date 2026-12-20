@@ -379,7 +379,11 @@ def test_desktop_config_defaults():
 
 class _FakeRecorder:
     def __init__(self, seconds: float):
-        self.pcm_bytes = b"\x10\x00" * int(16000 * seconds)
+        # quiet, then "speech" (a loud square wave), then quiet: like a real press of the talk key
+        n = int(16000 * seconds)
+        q = n // 4
+        loud = (b"\x00\x20" + b"\x00\xe0") * ((n - 2 * q) // 2)
+        self.pcm_bytes = b"\x10\x00" * q + loud + b"\x10\x00" * (n - q - len(loud) // 2)
         self.level, self.full = 0.4, False
         self.started = self.stopped = 0
 
@@ -405,6 +409,7 @@ class _FakeTranscriber:
 
     def transcribe(self, pcm16, partial=None):
         self.calls += 1
+        self.last_pcm = pcm16
         return SimpleNamespace(text=self.text)
 
 
@@ -447,6 +452,16 @@ def test_ptt_cloud_engine_sends_one_request_on_release():
     p.stop()
     assert _first(out, "final") == "open the downloads folder"
     assert p._transcriber.calls == 1                     # no paid partial transcripts while you speak
+    sent = p._transcriber.last_pcm
+    assert 0 < len(sent) < len(p.recorder.pcm_bytes)    # the quiet before and after was cut
+
+
+def test_ptt_cloud_silence_costs_nothing():
+    p, out = _ptt(2.0, "x", engine="openrouter")
+    p.recorder.pcm_bytes = b"\x10\x00" * 32000
+    p.start()
+    p.stop()
+    assert "didn't catch" in _first(out, "error") and p._transcriber.calls == 0
 
 
 def test_ptt_tap_and_silence_are_errors():
