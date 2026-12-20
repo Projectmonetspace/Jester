@@ -1,0 +1,702 @@
+package dev.jester.agent
+
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/*
+ * The agent loop: observe → plan a batch → (ground) → gate → act → check, until done, stopped or out of budget.
+ * Port of jester_core/loop.py; the same speed rules apply:
+ *  - act straight from the accessibility tree; a screenshot goes to the planner only when the tree is not enough;
+ *  - the planner may return several actions per turn, each run as soon as it is parsed from the stream, with a
+ *    local re-read of the screen between them;
+ *  - a vision grounder is called only for {"describe": ...} targets the tree has no element for.
+ * The platform supplies a Device (screen + input) and an Interaction (HUD, approvals, questions).
+ */
+
+typealias Point = Pair<Int, Int>
+
+interface Device {
+    val platform: String
+
+    /** Current screen: size, accessibility elements (ids assigned by the device) and a screenshot if available. */
+    fun observe(): Observation
+
+    /** Run one normalised action. [points] holds screen pixels for "target", "from" and "to" when present. */
+    fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult
+}
+
+interface Interaction {
+    fun hud(state: Map<String, Any?>) {}
+
+    /** Physical confirmation only (a tap on the overlay). Default on timeout: false. */
+    fun approve(prompt: String, category: String, timeoutS: Double, control: AgentControl): Boolean = false
+
+    /** The user does a step themselves (credentials, takeover). True = resume, false = stop. */
+    fun handoff(prompt: String, control: AgentControl): Boolean = false
+
+    /** Ask the user a question. Null = no answer (stop). */
+    fun ask(question: String, control: AgentControl): String? = null
+
+    /** Show the user where to act (point mode). Returns when they continue; false = stop. */
+    fun point(point: Point, label: String, shape: String, control: AgentControl): Boolean = true
+}
+
+/** Headless default: denies approvals, stops on handoffs and questions. Safe for tests. */
+open class NullInteraction : Interaction {
+    val states = mutableListOf<Map<String, Any?>>()
+    override fun hud(state: Map<String, Any?>) { synchronized(states) { states += state } }
+}
+
+/** Thread-safe controls the UI uses while a task runs: stop, pause/resume, steering notes. */
+class AgentControl {
+    private val stopLatch = CountDownLatch(1)
+    @Volatile var paused = false; private set
+    @Volatile var pauseReason = ""; private set
+    private val steering = ConcurrentLinkedQueue<String>()
+
+    val stopped: Boolean get() = stopLatch.count == 0L
+
+    fun stop() { stopLatch.countDown(); paused = false }
+    fun pause(reason: String = "Paused") { pauseReason = reason; paused = true }
+
+    /** Called when the user touches the screen: the agent yields at once. */
+    fun userActivity() = pause("You took over")
+    fun resume() { paused = false }
+
+    fun steer(note: String) { if (note.isNotBlank()) steering += note.trim() }
+    fun takeSteering(): List<String> = generateSequence { steering.poll() }.toList()
+
+    /** Interruptible sleep. False if stopped. */
+    fun sleep(seconds: Double): Boolean = !stopLatch.await((seconds * 1000).toLong(), TimeUnit.MILLISECONDS)
+}
+
+class TaskResult(
+    val taskId: String,
+    val status: String, // done | failed | stopped | cancelled | limit | error
+    val summary: String,
+    val success: Boolean,
+    val steps: Int,
+    val usage: UsageTracker,
+    val logDir: String = "",
+    val history: List<Step> = emptyList(),
+    val timings: List<Map<String, Double>> = emptyList(),
+)
+
+private class Finish(val status: String, val summary: String, val success: Boolean)
+
+private object End   // stop the batch, plan again
+private object Next  // carry on with the batch
+
+private class LoopState(val log: StepLog, val limits: Limits, val mode: String) {
+    val history = mutableListOf<Step>()
+    var plan = ""
+    var steering = mutableListOf<String>()
+    var failures = 0
+    var step = 0
+    var turn = 0
+    var prevObs: Observation? = null
+    var pendingVerify: Pair<Int, Double>? = null // (step, time acted)
+    var forceImage = false
+    var look = false
+    var lastSentSig: Any? = null
+    var lastImageSize: Pair<Int, Int>? = null
+}
+
+class Agent(
+    val cfg: AgentConfig,
+    val device: Device,
+    interaction: Interaction? = null,
+    router: Router? = null,
+    val control: AgentControl = AgentControl(),
+    private val clock: () -> Double = ::monotonicSeconds,
+    private val settleS: Double = 0.4,
+    private val logDir: File? = null,
+    private val logScreenshots: Boolean = true,
+) {
+    val ui: Interaction = interaction ?: NullInteraction()
+    val router: Router = router ?: Router(cfg)
+    val usage: UsageTracker get() = router.usage
+    private val gate = RiskGate(cfg.safety.map("extra_risk_words").mapValues { it.value.asList().orEmpty().map(Any?::toString) })
+    private val frames = FrameGate((cfg.observation.num("change_threshold") ?: 6.0).toInt())
+    val platform = device.platform
+    private val maxBatch = maxOf(1, (cfg.planner.num("max_batch") ?: 5.0).toInt())
+    private var hudSteps = mutableListOf<MutableMap<String, String>>()
+    private var task = ""
+    private var model = ""
+    private var warning = ""
+    private val timing = sortedMapOf<Int, MutableMap<String, Double>>()
+    private val cancel: () -> Boolean = { control.stopped }
+
+    // ------------------------------------------------------------------ HUD
+
+    private fun hud(state: String, text: String = "", vararg extra: Pair<String, Any?>) {
+        val doc = linkedMapOf<String, Any?>("state" to state, "text" to text.take(200), "task" to task,
+            "steps" to hudSteps.takeLast(5).map { LinkedHashMap(it) }, "model" to model.take(80),
+            "tokens" to usage.tokens, "cost_usd" to pyRound(usage.costUsd, 6))
+        if (warning.isNotEmpty()) doc["warning"] = warning.take(80)
+        doc.putAll(extra)
+        if ("buttons" !in doc) doc["buttons"] = if (state !in setOf("done", "error", "hidden")) listOf("stop") else emptyList()
+        try { ui.hud(doc) } catch (e: Exception) { /* a broken HUD must never break the task */ }
+    }
+
+    private fun hudStep(text: String, status: String) {
+        hudSteps.lastOrNull()?.let { if (it["status"] == "running") it["status"] = if (status != "running") status else "done" }
+        if (status == "running") hudSteps.add(mutableMapOf("text" to text.take(60), "status" to "running"))
+        hudSteps = hudSteps.takeLast(5).toMutableList()
+    }
+
+    private fun checkCost() {
+        val warn = cfg.limits.num("cost_warn_usd") ?: 0.0
+        if (warn > 0 && warning.isEmpty() && usage.costUsd >= warn) {
+            val cap = cfg.limits.num("max_cost_usd") ?: 0.0
+            warning = "Cost $" + "%.3f".format(java.util.Locale.ROOT, usage.costUsd) +
+                if (cap > 0) " of $" + "%.2f".format(java.util.Locale.ROOT, cap) + " limit" else ""
+        }
+    }
+
+    private fun time(step: Int, key: String, ms: Double) {
+        val t = timing.getOrPut(step) { TIMING_KEYS.associateWith { 0.0 }.toMutableMap() }
+        t[key] = pyRound((t[key] ?: 0.0) + ms, 1)
+    }
+
+    private fun nowMs() = System.nanoTime() / 1e6
+
+    // ------------------------------------------------------------------ run
+
+    fun run(task: String, mode: String? = null, taskId: String? = null): TaskResult {
+        val m = mode ?: cfg.mode
+        val id = taskId ?: StepLog.newTaskId()
+        this.task = task
+        warning = ""
+        timing.clear()
+        hudSteps = mutableListOf()
+        val log = StepLog(id, logDir, logScreenshots, logDir != null)
+        val st = LoopState(log, Limits.from(cfg.limits, clock), m)
+        frames.reset()
+        log.write(0, "task_start", "message" to task, "action" to mapOf("mode" to m, "platform" to platform, "profile" to cfg.profile))
+        hud("thinking", "Starting…")
+
+        fun finish(f: Finish): TaskResult {
+            hudStep("", if (f.success) "done" else "failed")
+            for ((s, t) in timing) log.write(s, "verify", "timing" to t, "message" to "timing")
+            log.write(st.step, "task_end", "message" to f.summary, "result" to mapOf("ok" to f.success),
+                "action" to mapOf("status" to f.status, "usage" to usage.summary()))
+            log.close()
+            when {
+                f.status == "done" && f.success -> hud("done", f.summary.ifEmpty { "Done" }, "auto_hide_ms" to 3000L)
+                f.status == "stopped" -> hud("hidden", "Stopped")
+                else -> hud("error", f.summary, "buttons" to listOf("retry"))
+            }
+            val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
+            return TaskResult(id, f.status, f.summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings)
+        }
+
+        var queued = if (m == "act") Fastpath.match(task, platform) else null
+        try {
+            while (true) {
+                betweenSteps(st)?.let { return finish(it) }
+                st.turn++
+                st.steering.addAll(control.takeSteering())
+                val (obs, captureMs) = observe(st)
+                val out: Any? = if (queued != null) {
+                    val batch = queued
+                    queued = null
+                    model = "local fast path"
+                    log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to batch))
+                    runBatch(st, obs, captureMs, batch.map { it to false }.iterator(), null, trusted = true)
+                } else plannerTurn(st, obs, captureMs)
+                if (out is Finish) return finish(out)
+            }
+        } catch (e: Exception) {
+            log.write(st.step, "error", "message" to "${e.javaClass.simpleName}: ${e.message}")
+            return finish(Finish("error", "Internal error: ${e.message}", false))
+        }
+    }
+
+    // ------------------------------------------------------------------ per-turn pieces
+
+    private fun betweenSteps(st: LoopState): Finish? {
+        if (control.stopped) return Finish("stopped", "Stopped by you", false)
+        if (control.paused) {
+            hud("paused", control.pauseReason, "buttons" to listOf("resume", "stop"))
+            st.log.write(st.step, "user", "message" to "paused: ${control.pauseReason}")
+            while (control.paused && !control.stopped) control.sleep(0.1)
+            if (control.stopped) return Finish("stopped", "Stopped by you", false)
+            st.forceImage = true
+            st.history += Step(mapOf("action" to "wait", "reason" to "user took over"), "the user used the device; re-check the screen")
+        }
+        st.limits.exceeded(st.step, usage, st.failures)?.let { return Finish("limit", "Stopped: $it", false) }
+        return null
+    }
+
+    private fun observe(st: LoopState): Pair<Observation, Double> {
+        val t0 = nowMs()
+        val obs = device.observe()
+        val captureMs = nowMs() - t0
+        obs.image?.let { img ->
+            var (changed, h) = frames.check(img)
+            // Small changes can slip under the image hash; the tree catches them.
+            if (!changed && st.lastSentSig != null) changed = st.lastSentSig != (obs.app to sig(obs))
+            obs.frameHash = h
+            obs.changed = changed
+        }
+        val pv = st.pendingVerify
+        val prev = st.prevObs
+        if (pv != null && prev != null) {
+            val (vstep, actedAt) = pv
+            val t1 = nowMs()
+            val moved = changed(prev, obs, frames.threshold)
+            if (moved) st.failures = 0
+            else {
+                st.history.last().outcome = "no visible change"
+                st.failures++
+                st.forceImage = st.forceImage || obs.changed || st.lastSentSig == null
+            }
+            time(vstep, "verify_ms", (t0 - actedAt) + (nowMs() - t1))
+            st.log.write(vstep, "verify", "result" to mapOf("ok" to moved, "changed" to moved))
+            st.pendingVerify = null
+        }
+        for ((el, marker) in Injection.scan(obs)) st.log.write(st.step, "observe", "message" to "possible injection in [${el.id}]: ${pyRepr(marker)}")
+        val shot = st.log.screenshot(st.step + 1, obs.image)
+        st.log.write(st.step + 1, "observe", "screenshot" to shot, "message" to "${obs.elements.size} elements, app=${obs.app.ifEmpty { "?" }}")
+        st.prevObs = obs
+        return obs to captureMs
+    }
+
+    private fun wantImage(st: LoopState, obs: Observation, info: ModelInfo): Boolean {
+        if (!info.vision || obs.image == null) return false
+        return when (cfg.observation.str("send_image", "auto")) {
+            "never" -> false
+            "always" -> true
+            "on_change" -> st.forceImage || obs.changed || obs.elements.isEmpty()
+            else -> st.forceImage || st.look || !obs.a11yAvailable || actionable(obs) < 2
+        }
+    }
+
+    private fun encodeFor(info: ModelInfo, obs: Observation): EncodedImage {
+        val edge = info.maxImageEdge ?: (cfg.observation.num("max_edge") ?: 1280.0).toInt()
+        return obs.image!!.encode(edge, cfg.observation.str("format", "jpeg"), (cfg.observation.num("quality") ?: 70.0).toInt())
+    }
+
+    private fun plannerTurn(st: LoopState, obs: Observation, captureMs: Double): Finish? {
+        var info = router.firstAvailable("planner") ?: return Finish("error", "No model available. Add a key in Settings.", false)
+        val sendImage = wantImage(st, obs, info)
+        val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
+            (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch)
+        val images = mutableListOf<ModelImage>()
+        if (sendImage) {
+            val frame = encodeFor(info, obs)
+            images += ModelImage(frame.base64, frame.mime, frame.width, frame.height)
+            st.lastImageSize = frame.width to frame.height
+            frames.markSent(obs.frameHash)
+            st.lastSentSig = obs.app to sig(obs)
+        }
+        st.forceImage = false
+        st.look = false
+        val messages = messages(info.promptStyle, ctx, images)
+        model = info.ref
+        hud("thinking", "Thinking…")
+        val tReq = nowMs()
+        val stream = (cfg.planner["stream"] as? Boolean ?: true) && info.promptStyle == "json"
+        var routed: RoutedResponse? = null
+        var rs: RoutedStream? = null
+        try {
+            if (stream) {
+                rs = router.stream("planner", messages, maxTokens = 900, jsonMode = true, cancel = cancel)
+                info = rs.info
+            } else {
+                routed = router.complete("planner", messages, maxTokens = 900, jsonMode = info.promptStyle == "json", cancel = cancel)
+                info = routed.info
+            }
+        } catch (e: Cancelled) {
+            return null
+        } catch (e: AllProvidersFailed) {
+            st.log.write(st.step, "error", "message" to e.message)
+            return Finish("error", "All models failed: " + (e.message ?: "").take(150), false)
+        }
+        model = info.ref
+        val size = st.lastImageSize ?: (obs.width to obs.height)
+        if (st.steering.isNotEmpty()) st.steering = mutableListOf()
+
+        if (routed != null) {
+            val resp = routed.response
+            logModel(st, "planner", resp, routed.costUsd, null)
+            val items = parseComplete(st, resp.text, info, size) ?: return null
+            return runBatch(st, obs, captureMs, items.iterator(), mapOf("t_req" to tReq, "ttft" to resp.latencyMs)) as? Finish
+        }
+
+        val s = rs!!
+        val parser = BatchStreamParser()
+        var logged = false
+        val actions = iterator<Pair<Map<String, Any?>, Boolean>> {
+            try {
+                for (delta in s) for (raw in parser.feed(delta)) yield(raw to false)
+            } catch (e: Cancelled) {
+                return@iterator
+            } catch (e: ProviderError) {
+                st.log.write(st.step, "error", "message" to "stream: ${e.message}")
+                if (parser.emitted == 0) {
+                    st.failures++
+                    st.history += Step(mapOf("action" to "invalid"), "the model connection failed")
+                    return@iterator
+                }
+            }
+            s.response?.let { logModel(st, "planner", it, s.costUsd, s.ttftMs); logged = true }
+            val rest = try { parser.finish() } catch (e: ParseError) {
+                if (parser.emitted == 0) {
+                    st.failures++
+                    st.history += Step(mapOf("action" to "invalid"), "your reply was invalid: ${e.message}".take(300))
+                    st.log.write(st.step, "error", "message" to "parse: ${e.message}")
+                }
+                return@iterator
+            }
+            if (rest.plan.isNotEmpty()) st.plan = rest.plan.take(600)
+            for (raw in rest.actions) yield(raw to false)
+        }
+        try {
+            return runBatch(st, obs, captureMs, actions, mapOf("t_req" to tReq, "ttft" to s.ttftMs)) as? Finish
+        } finally {
+            s.close(abort = control.stopped)
+            if (!logged) s.response?.let { logModel(st, "planner", it, s.costUsd, s.ttftMs) }
+        }
+    }
+
+    private fun parseComplete(st: LoopState, text: String, info: ModelInfo, size: Pair<Int, Int>): List<Pair<Map<String, Any?>, Boolean>>? =
+        try {
+            if (info.promptStyle == "json") {
+                val b = Batches.parse(text)
+                if (b.plan.isNotEmpty()) st.plan = b.plan.take(600)
+                b.actions.map { it to false }
+            } else {
+                listOf(Parse.parseAction(text, platform, info.promptStyle, info.coords, size) to true)
+            }
+        } catch (e: ParseError) {
+            st.failures++
+            st.history += Step(mapOf("action" to "invalid"), "your reply was invalid: ${e.message}".take(300))
+            st.log.write(st.step, "error", "message" to "parse: ${e.message}")
+            null
+        }
+
+    private fun logModel(st: LoopState, role: String, resp: ModelResponse, cost: Double?, ttft: Double?) {
+        if (resp.servedBy != null) model = "${resp.provider}:${resp.model} via ${resp.servedBy}"
+        st.log.write(st.step + 1, "model", "model" to mapOf("provider" to resp.provider, "model" to resp.model, "role" to role,
+            "served_by" to resp.servedBy, "tokens_in" to resp.usage.tokensIn, "tokens_out" to resp.usage.tokensOut, "cost_usd" to cost,
+            "latency_ms" to pyRound(resp.latencyMs, 1), "ttft_ms" to ttft?.let { pyRound(it, 1) }),
+            "message" to resp.text.take(2000))
+        checkCost()
+    }
+
+    // ------------------------------------------------------------------ batches
+
+    private fun runBatch(st: LoopState, obs: Observation, captureMs0: Double, items: Iterator<Pair<Map<String, Any?>, Boolean>>,
+                         timing: Map<String, Double?>?, trusted: Boolean = false): Any? {
+        val batchObs = obs
+        var cur = obs
+        var captureMs = captureMs0
+        var tPrevEnd = timing?.get("t_req") ?: nowMs()
+        var first = true
+        var count = 0
+        while (items.hasNext()) {
+            var (raw, normalised) = items.next()
+            val tReady = nowMs()
+            if (timing != null && count >= maxBatch) {
+                st.log.write(st.step, "error", "message" to "batch longer than $maxBatch; rest dropped")
+                break
+            }
+            if (!first) {
+                betweenSteps(st)?.let { return it }
+                if (control.paused) break
+                val prevFailures = st.failures
+                val o = observe(st)
+                cur = o.first; captureMs = o.second
+                if (st.failures > prevFailures && !trusted) break
+                val ctl = raw["action"]?.toString()?.lowercase() in Batches.TERMINAL + "wait"
+                if (cur.app != batchObs.app && !trusted && !ctl && listOf("target", "from", "to", "element").none { it in raw }) {
+                    st.history += Step(mapOf("action" to "look"), "the app changed; looking again")
+                    break
+                }
+                val remapped = remap(raw, batchObs, cur)
+                if (remapped == null) {
+                    st.history += Step(mapOf("action" to "wait"), "the screen changed; the rest of the plan was skipped")
+                    break
+                }
+                raw = remapped
+            }
+            st.step++
+            count++
+            if (timing != null) {
+                time(st.step, "model_ms", maxOf(0.0, tReady - tPrevEnd))
+                if (first) timing["ttft"]?.let { time(st.step, "ttft_ms", it) }
+            }
+            time(st.step, "capture_ms", captureMs)
+            first = false
+            val out = execute(st, raw, normalised, cur)
+            tPrevEnd = nowMs()
+            if (out is Finish) return out
+            if (out === End) return null
+        }
+        return null
+    }
+
+    /** Point element targets planned on [old] at the same elements on [new]. Null if one is gone. */
+    private fun remap(raw: Map<String, Any?>, old: Observation, new: Observation): Map<String, Any?>? {
+        val out = LinkedHashMap(raw)
+        for (k in listOf("target", "from", "to", "element", "element_id")) {
+            val v = out[k]
+            val eid: Any? = when {
+                v is Map<*, *> && "element" in v -> v["element"]
+                k in setOf("element", "element_id") && v != null -> v
+                k == "target" && (v is Number || v is String) && pyStr(v).trim('[', '#', ']').let { it.isNotEmpty() && it.all(Char::isDigit) } -> v
+                else -> null
+            } ?: continue
+            val id = (if (eid is Number && eid !is Double) eid.toLong().toString() else pyStr(eid)).trim('[', '#', ']').toIntOrNull() ?: continue
+            val newId = rematch(id, old, new) ?: return null
+            out[k] = if (v is Map<*, *> || k == "target") linkedMapOf("element" to newId.toLong()) else newId.toLong()
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------------ one action
+
+    private fun execute(st: LoopState, raw: Map<String, Any?>, normalised: Boolean, obs: Observation): Any {
+        val log = st.log
+        val step = st.step
+        val action: MutableMap<String, Any?> = if (normalised) LinkedHashMap(raw) else try {
+            Parse.normalise(raw, platform)
+        } catch (e: ParseError) {
+            st.failures++
+            st.history += Step(mapOf("action" to pyStr(raw["action"] ?: "invalid").take(20)), "invalid: ${e.message}".take(300))
+            log.write(step, "error", "message" to "parse: ${e.message}")
+            return End
+        }
+        val name = action["action"] as String
+        val spec = Spec.actions().map(name)
+        val kind = spec.str("kind")
+        log.write(step, "action", "action" to action)
+
+        if (st.mode == "point" && kind == "act") {
+            st.failures++
+            st.history += Step(action, "not allowed in point mode: use point")
+            return End
+        }
+
+        when (name) {
+            "done" -> {
+                val ok = action["success"] as? Boolean ?: true
+                return Finish(if (ok) "done" else "failed", action.str("summary"), ok)
+            }
+            "look" -> {
+                st.look = true
+                st.history += Step(action, "screenshot attached next turn")
+                return End
+            }
+            "ask_user" -> {
+                val res = askUser(action, log, step) ?: return Finish("stopped", "Stopped: waiting for you", false)
+                st.history += Step(action, res)
+                st.forceImage = true
+                return End
+            }
+            "wait" -> {
+                hudStep(statusText(action), "running")
+                hud("acting", statusText(action))
+                control.sleep((action.num("ms") ?: 1000.0) / 1000)
+                st.history += Step(action, "waited")
+                return Next
+            }
+        }
+
+        // Ground described targets (vision model) before the gate sees the action.
+        for (k in listOf("target", "from", "to")) {
+            val t = action[k].asMap() ?: continue
+            if ("describe" !in t) continue
+            val t0 = nowMs()
+            try {
+                action[k] = ground(st, t.str("describe"), obs)
+            } catch (e: LookupException) {
+                time(step, "ground_ms", nowMs() - t0)
+                st.failures++
+                st.forceImage = true
+                st.history += Step(action, "failed: ${e.message}")
+                return End
+            }
+            time(step, "ground_ms", nowMs() - t0)
+        }
+        if (listOf("target", "from", "to").any { it in action }) log.write(step, "action", "action" to action, "message" to "grounded")
+
+        val decision = gate.evaluate(action, obs)
+        val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
+        when (decision.decision) {
+            "block" -> {
+                st.failures++
+                st.history += Step(action, "blocked: ${decision.reason}")
+                log.write(step, "gate", "gate" to mapOf("decision" to "block", "category" to decision.category, "reason" to decision.reason))
+                return End
+            }
+            "handoff" -> {
+                hud("paused", decision.prompt, "buttons" to listOf("resume", "stop"))
+                val ok = ui.handoff(decision.prompt, control)
+                log.write(step, "gate", "gate" to mapOf("decision" to "handoff", "category" to decision.category,
+                    "reason" to decision.reason, "approved" to ok))
+                if (!ok) return Finish("stopped", "Stopped: this step needs you", false)
+                st.history += Step(action, "the user did this step themselves")
+                st.forceImage = true
+                return End
+            }
+            "approve" -> {
+                val timeout = cfg.safety.num("approval_timeout_s") ?: 5.0
+                hud("approval", decision.prompt, "buttons" to listOf("approve", "cancel"),
+                    "approval" to mapOf("prompt" to decision.prompt, "category" to decision.category,
+                        "timeout_ms" to maxOf(1000L, (timeout * 1000).toLong())))
+                val approved = ui.approve(decision.prompt, decision.category, timeout, control)
+                log.write(step, "gate", "gate" to mapOf("decision" to "approve", "category" to decision.category,
+                    "reason" to decision.reason, "approved" to approved))
+                if (!approved) return Finish("cancelled", "Cancelled: you did not approve “${decision.prompt}”", false)
+            }
+        }
+
+        val points = try {
+            listOf("target", "from", "to").filter { it in action }.associateWith { resolve(action[it].asMap()!!, obs) }
+        } catch (e: LookupException) {
+            st.failures++
+            st.history += Step(action, "failed: ${e.message}")
+            return End
+        }
+        val text = statusText(action)
+        if (name == "point") {
+            val p = points.getValue("target")
+            val label = action.str("label")
+            val shape = action.str("shape", "circle")
+            hud("pointing", label.ifEmpty { text }, "point" to mapOf("x" to p.first.toLong(), "y" to p.second.toLong(), "label" to label, "shape" to shape))
+            if (!ui.point(p, label, shape, control)) return Finish("stopped", "Stopped", false)
+            st.history += Step(action, "shown to the user")
+            st.forceImage = true
+            return End
+        }
+
+        hudStep(text, "running")
+        val tp = points["target"]
+        if (tp != null) hud("acting", text, "cursor" to mapOf("x" to tp.first.toLong(), "y" to tp.second.toLong(), "click" to true))
+        else hud("acting", text)
+        if (control.stopped || control.paused) return End // never act after a stop/takeover that arrived meanwhile
+        val t0 = nowMs()
+        val result = try { device.perform(action, points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
+        val actionMs = nowMs() - t0
+        time(step, "action_ms", actionMs)
+        log.write(step, "action", "action" to action, "result" to mapOf("ok" to result.ok, "error" to result.error),
+            "duration_ms" to pyRound(actionMs, 1))
+        if (!result.ok) {
+            st.failures++
+            hudStep(text, "failed")
+            st.history += Step(action, "failed: ${result.error}")
+            st.forceImage = true
+            return End
+        }
+        st.history += Step(action, "ok")
+        if (spec["expects_change"] == true) st.pendingVerify = step to nowMs() else st.failures = 0
+        control.sleep(settleS)
+        return if (risky) End else Next
+    }
+
+    /** Ask the grounder chain where a described element is. Returns {"x", "y"} fractions. */
+    private fun ground(st: LoopState, description: String, obs: Observation): Map<String, Any?> {
+        if (obs.image == null) throw LookupException("no screenshot to find it on")
+        var chain = cfg.chain("grounder")
+        if (chain.isEmpty()) chain = cfg.chain("planner").filter { (p, m) -> cfg.modelInfo(p, m).let { it.vision && it.coords != "none" } }
+        if (chain.isEmpty()) throw LookupException("no grounder model is configured (roles.grounder)")
+        hud("thinking", "Looking for it…")
+        val errors = mutableListOf<String>()
+        for ((pid, m) in chain) {
+            val info = cfg.modelInfo(pid, m)
+            if (!info.vision) continue
+            val frame = encodeFor(info, obs)
+            val size = frame.width to frame.height
+            val prompt = Grounder.prompt(description, info, platform, size)
+            val msgs = listOf(Message("user", prompt, listOf(ModelImage(frame.base64, frame.mime, frame.width, frame.height))))
+            val routed = try {
+                router.complete("grounder", msgs, maxTokens = 200, jsonMode = info.promptStyle == "json", cancel = cancel, chain = listOf(pid to m))
+            } catch (e: AllProvidersFailed) {
+                errors += (e.message ?: "").take(120); continue
+            } catch (e: Cancelled) {
+                throw LookupException("stopped")
+            }
+            logModel(st, "grounder", routed.response, routed.costUsd, null)
+            val pt = try { Grounder.parsePoint(routed.response.text, routed.info.coords, size) } catch (e: ParseError) {
+                errors += "${info.ref}: ${e.message}"; continue
+            } catch (e: IllegalArgumentException) {
+                errors += "${info.ref}: ${e.message}"; continue
+            } ?: throw LookupException("could not find “${description.take(60)}” on screen")
+            return linkedMapOf("x" to pyRound(pt.first, 4), "y" to pyRound(pt.second, 4))
+        }
+        throw LookupException(if (errors.isNotEmpty()) ("grounding failed: " + errors.joinToString("; ")).take(200) else "no vision grounder available")
+    }
+
+    private fun messages(style: String, ctx: PromptContext, images: List<ModelImage>): List<Message> = when (style) {
+        "uitars" -> listOf(Message("system", Prompts.uitarsPrompt(ctx)),
+            Message("user", if (images.isNotEmpty()) "Current screenshot:" else "(screen unchanged)", images))
+        "autoglm" -> listOf(Message("user", Prompts.autoglmPrompt(ctx), images))
+        else -> listOf(Message("system", Prompts.systemPrompt(ctx), cache = true), Message("user", Prompts.actorPrompt(ctx), images))
+    }
+
+    private fun askUser(action: Map<String, Any?>, log: StepLog, step: Int): String? {
+        val kind = action.str("kind", "question")
+        val q = action.str("question")
+        if (kind == "credential" || kind == "takeover") {
+            val prompt = q.ifEmpty { "Please do this step yourself, then press Resume." }
+            hud("paused", prompt, "buttons" to listOf("resume", "stop"))
+            val ok = ui.handoff(prompt, control)
+            log.write(step, "user", "message" to "handoff ($kind): ${if (ok) "resumed" else "stopped"}")
+            return if (ok) "the user did this step themselves" else null
+        }
+        hud("paused", q, "buttons" to listOf("stop"))
+        val answer = ui.ask(q, control)
+        log.write(step, "user", "message" to "asked: $q")
+        return answer?.let { "the user answered: $it" }
+    }
+
+    companion object {
+        val TIMING_KEYS = listOf("capture_ms", "model_ms", "ttft_ms", "ground_ms", "action_ms", "verify_ms")
+
+        fun sig(obs: Observation): List<Any?> = obs.elements.map { e ->
+            listOf(e.role, e.label(), e.value, e.focused, e.checked, e.bounds.map { pyRound(it) })
+        }
+
+        fun changed(before: Observation, after: Observation, threshold: Int): Boolean {
+            if (before.frameHash.isNotEmpty() && after.frameHash.isNotEmpty() &&
+                FrameGate.hamming(before.frameHash, after.frameHash) > threshold) return true
+            return sig(before) != sig(after) || before.app != after.app
+        }
+
+        fun resolve(target: Map<String, Any?>, obs: Observation): Point {
+            if ("element" in target) {
+                val el = obs.element((target["element"] as Number).toInt())
+                    ?: throw LookupException("there is no element [${pyStr(target["element"])}] on screen")
+                val (cx, cy) = el.center
+                return pyRound(cx).toInt() to pyRound(cy).toInt()
+            }
+            if ("describe" in target) throw LookupException("a described target must be grounded first")
+            return Coords.toPixels(target.num("x")!!, target.num("y")!!, obs.width to obs.height)
+        }
+
+        /** Find element [eid] of an earlier observation on the new screen: same role and label, nearest position. */
+        fun rematch(eid: Int, old: Observation, new: Observation): Int? {
+            val el = old.element(eid) ?: return null
+            if (old === new) return eid
+            val same = new.elements.filter { it.role == el.role && it.label() == el.label() }
+            if (same.isEmpty()) return null
+            val (cx, cy) = el.center
+            return same.minBy { (it.center.first - cx).let { d -> d * d } + (it.center.second - cy).let { d -> d * d } }.id
+        }
+
+        private fun actionable(obs: Observation) = obs.elements.count { it.clickable || it.editable }
+
+        fun statusText(action: Map<String, Any?>): String {
+            val reason = action.str("reason").trim()
+            if (reason.isNotEmpty()) return reason.take(60)
+            return (action["action"] as String).replace("_", " ").replaceFirstChar { it.uppercase() }
+        }
+    }
+}
+
+class LookupException(message: String) : Exception(message)
