@@ -29,6 +29,10 @@ DEFAULTS: dict[str, Any] = {
     "voice": {"engine": "local", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "groq:whisper-large-v3-turbo"},
     "log": {"enabled": True, "dir": "", "screenshots": True},
+    "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
+                "takeover_deadband_px": 8,
+                "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
+                            "panel": "<ctrl>+<alt>+h"}},
     "mode": "act",
 }
 
@@ -115,6 +119,7 @@ class Config:
     profile: str = DEFAULT_PROFILE
     planner: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["planner"]))
     voice: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["voice"]))
+    desktop: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["desktop"])))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
@@ -289,7 +294,7 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
     return Config(providers=providers, roles=roles, limits=merged["limits"],
                   observation=merged["observation"], safety=merged["safety"], log=merged["log"],
                   mode=merged.get("mode", "act"), source=str(p) if p.is_file() else "", model_cache=cache,
-                  profile=name, planner=merged["planner"], voice=merged["voice"])
+                  profile=name, planner=merged["planner"], voice=merged["voice"], desktop=merged["desktop"])
 
 
 def expand_url(url: str) -> str:
@@ -327,6 +332,15 @@ send_image = "auto"    # auto: only when the element list is not enough
 [voice]
 engine = "local"       # local (faster-whisper + Silero VAD), groq, openrouter
 local_model = "base"   # base or small; int8 on CPU
+
+[desktop]
+monitor = "active"     # the monitor under the pointer when a task starts, or 1, 2, …
+theme = "auto"         # auto (follow the OS), light, dark
+# [desktop.hotkeys]
+# command_bar = "<ctrl>+<alt>+j"
+# talk = "<ctrl>+<alt>+v"   # hold to talk
+# stop = "<ctrl>+<alt>+x"   # Esc twice also stops
+# panel = "<ctrl>+<alt>+h"
 
 # Add or override a provider (any OpenAI-compatible server works):
 # [providers.myserver]

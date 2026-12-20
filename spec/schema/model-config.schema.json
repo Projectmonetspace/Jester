@@ -290,6 +290,68 @@
           "type": "string"
         }
       }
+    },
+    "desktop": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Desktop app (Phase 3).",
+      "properties": {
+        "monitor": {
+          "oneOf": [
+            {
+              "enum": [
+                "active"
+              ]
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ],
+          "description": "active = the monitor under the pointer when a task starts"
+        },
+        "accessibility": {
+          "type": "boolean",
+          "description": "Read the accessibility tree (AT-SPI, UI Automation, AX)."
+        },
+        "theme": {
+          "enum": [
+            "auto",
+            "light",
+            "dark"
+          ]
+        },
+        "reduce_motion": {
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ]
+        },
+        "takeover_deadband_px": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "hotkeys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "command_bar": {
+              "type": "string"
+            },
+            "talk": {
+              "type": "string"
+            },
+            "stop": {
+              "type": "string"
+            },
+            "panel": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
