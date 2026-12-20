@@ -8,6 +8,7 @@
   jester run --dry-run --stats "email Sam" fully offline (scripted fake model); --stats shows where time went
   jester --profile local-free run ...     pick a model profile: fast-cheap (default), local-free, max-quality
   jester doctor [--profile P] [--all]     test every key and model (never prints keys)
+  jester bench [--config fast-cheap,...]  benchmark: 20 simulated tasks, success rate, time, cost
   jester models [--refresh] [--vision] [--free] [--provider openrouter]
   jester keys set OPENROUTER_API_KEY      store a key in the OS keychain
   jester keys list                        show where each key comes from
@@ -30,7 +31,7 @@ from jester_core import doctor, models, stats
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.secrets import install_log_redaction, secret_source, set_secret
 
-COMMANDS = {"run", "app", "doctor", "models", "keys", "config", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "doctor", "models", "keys", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -421,6 +422,35 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_bench(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from jester_core import bench
+
+    names = [c.strip() for c in args.configs.split(",") if c.strip()]
+    unknown = [c for c in names if c not in bench.CONFIGS]
+    if unknown:
+        print(f"Unknown config {', '.join(unknown)}; choose from {', '.join(bench.CONFIGS)}")
+        return 2
+    tasks = bench.load_tasks(Path(args.tasks) if args.tasks else None)
+    if args.only:
+        want = {t.strip() for t in args.only.split(",")}
+        tasks = [t for t in tasks if t["id"] in want or t["id"].split("-")[0] in want or t["platform"] in want]
+    if args.dry_run:
+        names = names[:1]
+    out = Path(args.out) if args.out else None
+    print(f"Benchmark │ {len(tasks)} tasks × {args.repeat} on {', '.join(names)}"
+          + ("  (dry run: scripted model, checks the harness)" if args.dry_run else ""))
+    report = bench.run(names, tasks, repeat=args.repeat, out=out, base_config=getattr(args, "config", None),
+                       dry_run=args.dry_run)
+    print("\n" + bench.table(report))
+    if out:
+        print(f"\nWrote {out / 'report.md'} and {out / 'results.json'}")
+    if args.dry_run:  # every task must be solvable with its scripted replies
+        return 0 if all(r["success"] for r in report["runs"]) else 1
+    return 0
+
+
 def cmd_models(args: argparse.Namespace) -> int:
     cfg = _load(args)
     if args.refresh:
@@ -540,6 +570,16 @@ def build_parser() -> argparse.ArgumentParser:
     doc.add_argument("--all", action="store_true", help="also test providers not used by any profile")
     doc.add_argument("--no-vision", action="store_true", help="skip the image test")
     doc.set_defaults(func=cmd_doctor)
+
+    ben = sub.add_parser("bench", help="benchmark model configurations on simulated tasks", parents=[common])
+    ben.add_argument("--configs", "--config-set", dest="configs", default="fast-cheap,local-free,max-quality,gemini-free",
+                     help="comma-separated: fast-cheap, local-free, max-quality, gemini-free")
+    ben.add_argument("--only", help="task ids, prefixes (d01) or a platform (desktop, android), comma-separated")
+    ben.add_argument("--repeat", type=int, default=1, help="runs per task (models are not deterministic)")
+    ben.add_argument("--tasks", help="tasks file (default bench/tasks.json)")
+    ben.add_argument("--out", help="write report.md, results.json and step logs here")
+    ben.add_argument("--dry-run", action="store_true", help="scripted model, no keys: checks the harness")
+    ben.set_defaults(func=cmd_bench)
 
     mod = sub.add_parser("models", help="list models", parents=[common])
     mod.add_argument("--refresh", action="store_true")

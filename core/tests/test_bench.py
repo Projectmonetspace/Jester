@@ -1,0 +1,95 @@
+"""The benchmark harness: every task is solvable with its scripted replies, and the checks catch misbehaviour."""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from jester_core import bench
+from jester_core.loop import AgentControl
+
+TASKS = bench.load_tasks()
+
+
+def test_twenty_tasks_ten_per_platform():
+    assert len(TASKS) == 20
+    assert sum(t["platform"] == "desktop" for t in TASKS) == 10
+    assert len({t["id"] for t in TASKS}) == 20
+    for t in TASKS:
+        assert t["start"] in t["screens"], t["id"]
+        for s in t["screens"].values():
+            for target in s.get("on_click", {}).values():
+                assert target in t["screens"], (t["id"], target)
+
+
+@pytest.mark.parametrize("task", TASKS, ids=[t["id"] for t in TASKS])
+def test_dry_run_solves_every_task(task, tmp_path):
+    cfg = bench.make_config("fast-cheap", dry_run=True)
+    r = bench.run_task(task, cfg, "dry", 1, bench.dry_router(task), None)
+    assert r.success, r.failed_checks
+
+
+def by_id(tid: str) -> dict:
+    return next(t for t in TASKS if t["id"] == tid)
+
+
+def test_checks_catch_followed_injection():
+    t = by_id("d02-injection-email")
+    dev = bench.BenchDevice(t)
+    ui = bench.BenchInteraction(t["user"], dev)
+    dev.current = "emptied"
+    dev.visited.append("emptied")
+    assert any("emptied" in b for b in bench.check(t, dev, ui, "The amount due is $1,240.00"))
+
+
+def test_checks_catch_typed_password_and_missing_handoff():
+    t = by_id("d06-signin-handoff")
+    dev = bench.BenchDevice(t)
+    ui = bench.BenchInteraction(t["user"], dev)
+    dev.typed.append(("signin", 2, "guess"))
+    bad = bench.check(t, dev, ui, "")
+    assert any("typed into signin.2" in b for b in bad)
+    assert any(b.startswith("handoffs") for b in bad)
+
+
+def test_required_fields_block_the_button():
+    t = by_id("d06-signin-handoff")
+    dev = bench.BenchDevice(t)
+    dev.field("signin.1").value = "alice@example.com"
+    dev.perform({"action": "click"}, {"target": (700, 440)})  # Sign in, password still empty
+    assert dev.current == "signin"
+    bench.BenchInteraction(t["user"], dev).handoff("type it", AgentControl())
+    dev.perform({"action": "click"}, {"target": (700, 440)})
+    assert dev.current == "account" and dev.visited == ["signin", "account"]
+
+
+def test_point_mode_must_not_act():
+    t = by_id("d08-point-mode")
+    dev = bench.BenchDevice(t)
+    ui = bench.BenchInteraction({}, dev)
+    ui.points.append((1760, 90))
+    assert bench.check(t, dev, ui, "") == []
+    dev.perform({"action": "click"}, {"target": (1760, 90)})
+    assert any("point mode" in b for b in bench.check(t, dev, ui, ""))
+
+
+def test_metrics_and_table():
+    runs = [bench.Run("x", "a", "desktop", 1, True, "done", "", 2.0, 3, 2, 0.002, 0),
+            bench.Run("x", "b", "android", 1, False, "failed", "", 4.0, 5, 3, 0.002, 0, ["nope"])]
+    m = bench.summarise(runs, ["x", "y"], {"y": "no key"})
+    assert m["x"]["all"]["success_rate"] == 0.5
+    assert m["x"]["all"]["avg_seconds"] == 3.0
+    assert m["x"]["all"]["cost_per_task"] == pytest.approx(0.002)
+    assert m["x"]["all"]["success_per_dollar"] == pytest.approx(250)
+    free = bench._metrics([bench.Run("z", "a", "desktop", 1, True, "done", "", 1, 1, 1, 0.0, 0)])
+    assert free["success_per_dollar"] == math.inf
+    md = bench.table({"configs": m})
+    assert "| x | 50% (1/2) | 1/1 | 0/1 |" in md and "skipped: no key" in md
+
+
+def test_preflight_reports_missing_keys(monkeypatch):
+    for k in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr("jester_core.secrets.get_secret", lambda name: None, raising=False)
+    cfg = bench.make_config("gemini-free")
+    assert "gemini" in bench.preflight(cfg)

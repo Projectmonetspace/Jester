@@ -1,5 +1,5 @@
 # Python core and desktop: the unit and conformance tests (mocked models, simulated screens, fake adb),
-# No API keys are used.
+# plus the benchmark harness with a scripted model. No API keys are used.
 name: python
 
 on:
@@ -45,3 +45,6 @@ jobs:
         shell: bash
         # On Linux, a virtual X server so the input-guard tests run instead of skipping.
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run pytest -q
+
+      - name: Benchmark harness (offline, scripted model; every task must pass)
+        run: uv run jester bench --dry-run
