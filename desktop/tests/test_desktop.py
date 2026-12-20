@@ -138,6 +138,17 @@ def test_guard_deadband_and_disarmed():
     assert calls[-1] == ("takeover", "You clicked, so I paused")
 
 
+def test_guard_hotkeys_match_windows_style_keys():
+    kb = _pynput()
+    g, _log, calls = _guard()
+    g.load_hotkeys()
+    g.arm((0, 0))
+    g._on_press(kb.Key.ctrl_r)
+    g._on_press(kb.Key.alt_gr)
+    g._on_press(kb.KeyCode(vk=0x56, char="\x16"))  # Ctrl+V as Windows reports it
+    assert calls == [("talk", True)]
+
+
 def test_guard_double_esc_stops_and_hotkeys_fire():
     kb = _pynput()
     g, _log, calls = _guard()

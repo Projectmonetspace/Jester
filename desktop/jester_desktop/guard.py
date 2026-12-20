@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -156,7 +157,7 @@ class Guard:
 
     def _canon(self, key: Any) -> Any:
         kl = self._kb_listener
-        return kl.canonical(key) if kl is not None else key
+        return _norm_key(kl.canonical(key) if kl is not None else key)
 
     def _on_press(self, key: Any, injected: bool = False) -> None:
         if key is None or self._ours(injected):
@@ -200,6 +201,31 @@ class Guard:
                 self.callbacks.hotkey(name)
         except Exception:
             log.exception("hotkey %s failed", name)
+
+
+def _norm_key(key: Any) -> Any:
+    """One spelling per key, so hotkeys match on every OS with or without a live listener: left/right
+    modifiers become the generic one, and letters become their lowercase character (Windows and macOS report
+    Ctrl+V as a control character or a bare virtual-key code)."""
+    try:
+        from pynput.keyboard import Key, KeyCode
+    except Exception:
+        return key
+    generic = {Key.ctrl_l: Key.ctrl, Key.ctrl_r: Key.ctrl, Key.alt_l: Key.alt, Key.alt_r: Key.alt,
+               Key.alt_gr: Key.alt, Key.shift_l: Key.shift, Key.shift_r: Key.shift,
+               Key.cmd_l: Key.cmd, Key.cmd_r: Key.cmd}
+    if isinstance(key, Key):
+        return generic.get(key, key)
+    if isinstance(key, KeyCode):
+        ch = key.char
+        if ch and len(ch) == 1:
+            if "\x01" <= ch <= "\x1a":  # Ctrl+letter arrives as a control character
+                ch = chr(ord(ch) + 96)
+            return KeyCode.from_char(ch.lower())
+        vk = getattr(key, "vk", None)
+        if sys.platform == "win32" and vk is not None and (0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39):
+            return KeyCode.from_char(chr(vk).lower())
+    return key
 
 
 def _is_modifier(key: Any) -> bool:
