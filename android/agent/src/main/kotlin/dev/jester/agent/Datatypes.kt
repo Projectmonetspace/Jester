@@ -1,0 +1,80 @@
+package dev.jester.agent
+
+/** One accessibility element. Bounds are x, y, w, h in screen pixels. Same fields as jester_core.Element. */
+data class Element(
+    val id: Int,
+    val role: String,
+    val bounds: List<Double>,
+    val name: String = "",
+    val value: String = "",
+    val description: String = "",
+    val enabled: Boolean = true,
+    val focused: Boolean = false,
+    val editable: Boolean = false,
+    val clickable: Boolean = false,
+    val checked: Boolean? = null,
+    val password: Boolean = false,
+    val selected: Boolean = false,
+    val nativeId: String = "",
+) {
+    val center: Pair<Double, Double> get() = bounds[0] + bounds[2] / 2 to bounds[1] + bounds[3] / 2
+
+    fun label(): String = name.ifEmpty { description.ifEmpty { value } }.trim()
+
+    fun toMap(): Map<String, Any?> = buildMap {
+        put("id", id.toLong()); put("role", role); put("bounds", bounds)
+        if (name.isNotEmpty()) put("name", name)
+        if (value.isNotEmpty()) put("value", value)
+        if (description.isNotEmpty()) put("description", description)
+        if (nativeId.isNotEmpty()) put("native_id", nativeId)
+        put("enabled", enabled); put("focused", focused); put("editable", editable)
+        put("clickable", clickable); put("password", password); put("selected", selected)
+        if (checked != null) put("checked", checked)
+    }
+
+    companion object {
+        fun fromMap(d: Map<String, Any?>): Element = Element(
+            id = (d["id"] as Number).toInt(),
+            role = d.str("role", "other"),
+            bounds = d.list("bounds").map { (it as Number).toDouble() },
+            name = d.str("name"), value = d.str("value"), description = d.str("description"),
+            enabled = d.bool("enabled", true), focused = d.bool("focused"), editable = d.bool("editable"),
+            clickable = d.bool("clickable"), checked = d["checked"] as? Boolean, password = d.bool("password"),
+            selected = d.bool("selected"), nativeId = d.str("native_id"),
+        )
+    }
+}
+
+/** A screenshot the platform owns (an Android Bitmap, a test fake). The loop only asks these questions. */
+interface ScreenImage {
+    val width: Int
+    val height: Int
+
+    /** Downscale so the longest edge is at most [maxEdge], then compress. */
+    fun encode(maxEdge: Int, format: String, quality: Int): EncodedImage
+
+    /** 64-bit difference hash as 16 hex characters, for change detection. */
+    fun dhash(): String
+}
+
+class EncodedImage(val base64: String, val mime: String, val width: Int, val height: Int)
+
+class Observation(
+    val platform: String,
+    val width: Int,
+    val height: Int,
+    val elements: List<Element> = emptyList(),
+    val timestamp: Double = 0.0,
+    val app: String = "",
+    val windowTitle: String = "",
+    val a11yAvailable: Boolean = true,
+    val image: ScreenImage? = null,
+    var frameHash: String = "",
+    var changed: Boolean = true,
+    val scale: Double = 1.0,
+) {
+    fun element(id: Int): Element? = elements.firstOrNull { it.id == id }
+    fun focused(): Element? = elements.firstOrNull { it.focused }
+}
+
+data class ActionResult(val ok: Boolean, val error: String = "", val data: Map<String, Any?> = emptyMap())
