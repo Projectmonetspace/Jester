@@ -51,8 +51,15 @@ These are installed separately and are not included in this repository:
 | pytest, jsonschema (development only) | MIT |
 | PySide6-Essentials / Qt 6 (desktop HUD) | LGPL-3.0; used unmodified as dynamically linked libraries, replaceable by the user |
 | mss (desktop capture and HUD backdrop) | MIT |
+| pynput (desktop input, listeners and hotkeys) | LGPL-3.0; used unmodified, replaceable by the user |
+| python-xlib (pulled in by pynput on Linux) | LGPL-2.1+; used unmodified |
+| jeepney (AT-SPI over D-Bus, Linux) | MIT |
+| comtypes (UI Automation, Windows) | MIT |
+| pyobjc (AX, NSWorkspace, macOS; pulled in by pynput) | MIT |
+| sounddevice (push-to-talk, `voice` extra) | MIT; uses PortAudio (MIT-style) |
+| numpy (`voice` extra) | BSD-3-Clause |
 
-pynput (LGPL-3.0, unmodified dependency) arrives with the rest of Phase 3. The HUD's look (orb, juggling-ball
+The HUD's look (orb, juggling-ball
 mark, pill, panel, ghost cursor) is Jester's own and is drawn in code; no third-party artwork or fonts are bundled.
 
 ### Models

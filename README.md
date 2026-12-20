@@ -4,13 +4,16 @@ An open-source, lightweight assistant that sees your screen and operates it for 
 free or paid. It runs on Windows, macOS and Linux, and on Android as a native app. It can also drive an
 Android phone from your computer over ADB.
 
-> **Status: Phase 2 (the shared brain) is done, with the updated model setup. Phase 3 has started with the
-> HUD (`jester --demo-hud`).** Real screen capture and input, the command bar and push-to-talk come next,
-> then the Android app (Phase 4) and the ADB mode (Phase 5). Today you can run the agent against
-> simulated screens.
+> **Status: Phases 1–3 are done: the shared brain and the desktop app.** `jester "do X"` works on your real
+> desktop with the HUD; `jester app` stays resident with a command bar, hotkeys and push-to-talk.
+> Tested end to end on Linux/X11. The Windows and macOS code is written but not yet run on real machines.
+> Next: the Android app (Phase 4), then the ADB mode (Phase 5).
 
 ```bash
 uv sync --all-packages
+uv run jester "open the downloads folder"                    # do it on this desktop, with the HUD
+uv run jester "where is the export button" --point           # show me, don't click
+uv run jester app                                            # stay running: Ctrl+Alt+J, hold Ctrl+Alt+V to talk
 uv run jester run --dry-run --stats "email Sam about lunch"  # offline demo, then where the time went
 uv run jester doctor                                         # test every model in every profile (keys never shown)
 uv run jester run --sim "email Sam about lunch"              # your real model, simulated screens
@@ -18,6 +21,39 @@ uv run jester --profile local-free run --sim "..."           # Ollama only, $0
 uv run jester --demo-hud                                     # every HUD state, live on your screen
 uv run pytest                                                # test suite (no network)
 ```
+
+## On your desktop
+
+| Do this | To |
+|---|---|
+| `jester "task"` | run one task, then exit. The terminal shows each step; the HUD shows them on screen |
+| `jester app` | stay running (about 85 MB RAM idle, ready in 0.3 s). A tray icon appears where the desktop has one |
+| **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
+| hold **Ctrl+Alt+V** | talk; release to run what you said (or to steer a running task). In the command bar it dictates into the field |
+| **Esc Esc** or **Ctrl+Alt+X** | stop at once (held keys and buttons are released) |
+| move the mouse, click, type | Jester pauses. **Resume** on the HUD continues |
+| **Ctrl+Alt+H** | open or close the step panel |
+
+Hotkeys live in `[desktop.hotkeys]` in the config (`jester config init`). Jester reads the
+accessibility tree (UI Automation on Windows, AX on macOS, AT-SPI on Linux) so the model picks numbered
+elements instead of guessing pixels; the grounder is used only when the tree has nothing to offer.
+Approvals (send, delete, buy, submit, settings…) are answered only by a physical click on the HUD;
+nothing on the screen can approve for you. Password, PIN, OTP and card steps are handed to you.
+After typing, Jester checks the field really changed and tells the model if keyboard focus was elsewhere.
+
+**Permissions and limits**
+
+- **macOS:** allow your terminal (or the Jester app) under *Privacy & Security* → *Accessibility*, *Screen
+  Recording* and *Input Monitoring*. Not yet tested on a real Mac.
+- **Windows:** works without extra permissions; it can't control apps running as administrator unless Jester
+  is too. Not yet tested on a real PC.
+- **Linux/X11:** tested. Accessibility needs the AT-SPI bus (on by default in GNOME, KDE, Xfce). Apps
+  built with Electron/Chromium expose their tree only with `--force-renderer-accessibility`.
+- **Linux/Wayland:** limited. Wayland blocks global screen capture, input injection and hotkeys for normal
+  apps. Run an XWayland session (or log in to an X11 session) for now; portal support is planned.
+- **Voice:** `pip install 'jester[voice]'` (sounddevice, numpy, faster-whisper). The first press loads
+  the speech model (~150 MB RAM while loaded). With the local engine audio never leaves your machine and
+  the pill shows a live transcript; Groq and OpenRouter transcribe once, on release.
 
 ## The HUD
 
@@ -43,8 +79,9 @@ The HUD never takes focus (except while you type in the steering box). Clicks pa
 except the pill and the panel. It follows the OS light/dark setting and appears on the monitor you're
 using, and it honours the OS reduce-motion setting (`--reduce-motion` forces it). Windows and macOS hide
 it from screenshots and screen sharing, so Jester never sees its own HUD. On Linux/X11 that isn't
-possible: the capture layer blanks the HUD's rectangle instead, and the pill uses a denser tint because
-it can't blur what's behind it.
+possible: the HUD steps aside for the ~60 ms of each screenshot (if it can't in time, its rectangle is
+painted over with the surrounding colour), and the pill uses a denser tint because it can't blur
+what's behind it. If a click target sits under the pill, the HUD moves to the bottom of the screen.
 
 `jester --demo-hud` plays a scripted task. It sends no clicks or keys and calls no model. `--theme
 light|dark`, `--record demo.mp4` (needs ffmpeg) and `--shots DIR` render it offline.

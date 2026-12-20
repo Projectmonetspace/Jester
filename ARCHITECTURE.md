@@ -39,19 +39,22 @@ jester/
 │       ├── log.py                    # step log + screenshots (local), key redaction
 │       ├── config.py, secrets.py     # .env + OS keychain (keyring)
 │       └── doctor.py                 # `jester doctor`
-├── desktop/                      # Python package `jester` (CLI + desktop app)
+├── desktop/                      # Python package `jester` (CLI + desktop app)          
 │   └── jester_desktop/
-│       ├── backends/
-│       │   ├── base.py               # Device protocol: capture(), tree(), perform(action)
-│       │   ├── windows.py            # mss + UIA + pynput + SetWindowDisplayAffinity
-│       │   ├── macos.py              # mss/CGWindow + AX + pynput + sharingType
-│       │   ├── linux_x11.py          # mss + AT-SPI + pynput
-│       │   └── android_adb.py        # Phase 5: adbutils + uiautomator2 (+ scrcpy view)
+│       ├── capture.py                # mss; ScreenMap: screenshot px ↔ OS input coords (HiDPI, multi-monitor)
+│       ├── input.py                  # pynput driver; InjectionLog marks what Jester itself sent
+│       ├── guard.py                  # takeover pause, Esc×2, global hotkeys, push-to-talk key
+│       ├── a11y/                     # atspi.py (jeepney/D-Bus), uia.py (comtypes), ax.py (pyobjc) → elements
+│       ├── launcher.py               # open_app without a shell: wmctrl/.desktop, open -a, Start menu
+│       ├── device.py                 # DesktopDevice: observe() / perform() for the core loop
+│       ├── link.py                   # ScreenLink: device ↔ HUD (monitor, HUD rects, dodge, hide for capture)
+│       ├── runner.py                 # Session: agent on a worker thread; QtInteraction (physical-only answers)
 │       ├── hud/                      # PySide6 (QPainter, no QML): orb, pill, panel, ghost cursor, point overlay
-│       ├── commandbar/               # floating command bar (same stack)
-│       ├── input_guard.py            # physical-vs-synthetic input → pause; Esc×2; global hotkey
-│       ├── voice.py                  # push-to-talk; faster-whisper or Groq Whisper
-│       └── cli.py                    # `jester "do X"`, `--android`, `--demo-hud`, `doctor`
+│       ├── commandbar.py             # floating command bar (same glass)
+│       ├── ptt.py                    # push-to-talk: sounddevice → faster-whisper or Groq Whisper
+│       ├── app.py                    # run_once (`jester "do X"`) and run_resident (`jester app`, tray)
+│       └── cli.py                    # `jester "do X"`, `app`, `--demo-hud`, `doctor`, `models`, `keys`
+│       (Phase 5 adds android_adb.py: adbutils + uiautomator2, scrcpy view)
 ├── android/                      # Gradle project, Kotlin, minSdk 30
 │   ├── app/                          # onboarding, settings, notification, foreground svc when active
 │   ├── agent/                        # Kotlin port of the loop (same spec, same fixtures)
@@ -123,7 +126,9 @@ Each platform declares which actions it supports. Validation rejects an action t
 States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinking, acting, pointing, approval, paused, done, error`. Each carries its payload (text ≤ 40 characters, step list, model, tokens and cost, countdown).
 
 - **Desktop (PySide6, QPainter):** plain widgets painted in code rather than QML, to keep RAM and start-up low (the HUD is on screen 0.14 s after launch; about 87 MB RSS for the demo). One `HudView` and one `CursorView` paint onto any QPainter and are advanced by `tick(dt)`, so the live windows and the offline `--record`/`--shots` renders share every pixel. Frameless, translucent, always on top, `WindowDoesNotAcceptFocus` (focus is allowed only while you type in the steering box). Clicks pass through everywhere except the pill and panel: an X11 input-only shape region on Linux; on Windows and macOS, fully transparent pixels already pass clicks. Springs drive size, position and the orb; reduce-motion (OS setting or `--reduce-motion`) snaps them and stops pulses and orbiting. Frosted glass: on Windows and macOS, where the HUD is excluded from capture, `mss` grabs the pixels behind it about 3 times a second and the HUD blurs them itself. On Linux it uses a denser tint. Positioned at top-centre of the **screen you're using** (the one under the pointer when a task starts), below the menu bar or notch; draggable for the session. Theme follows the OS light/dark setting; if the OS doesn't say, it matches the brightness behind the pill.
-- **Capture exclusion:** Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`; macOS `sharingType = .none`; Linux has no equivalent, so the capture layer blanks the HUD's known rectangle (never hide-and-flicker).
+- **Capture exclusion:** Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`; macOS `sharingType = .none`. Linux has no equivalent: before each screenshot the device asks the HUD (through `ScreenLink`) to hide, waits up to 150 ms for it to confirm, grabs, and shows it again (about 60 ms off screen, at most once per step). If the HUD doesn't confirm in time, its known rectangles are painted over with the median colour of the pixels around them.
+- **Threads:** Qt owns the main thread. The agent loop runs on a worker (`runner.Session`); pynput listeners and push-to-talk on their own threads. Every hop to the GUI is a Qt signal. HUD buttons answer the loop through a queue, so approvals, hand-offs and questions can only be answered by a click on the HUD (or Stop), never by anything on the screen. The takeover guard is armed only while Jester is thinking or acting, so your click on Approve is not a takeover. A lone modifier key never counts as one, so holding Ctrl+Alt for a hotkey doesn't pause a task.
+- **Dodging:** the HUD publishes its click rectangles in OS input coordinates. If a target is under them, it moves to the bottom of the screen for the rest of the task.
 - **Ghost cursor:** a separate click-through window, also excluded from capture. Eased glide, then a ripple on click; a field highlight while typing.
 - **Android:** Compose in a `TYPE_ACCESSIBILITY_OVERLAY` window, placed below the status bar or cutout (`WindowInsets`). `RenderEffect.createBlurEffect` for the orb (API 31+; flat fallback on API 30). Ripple dot on taps and a trail on swipes. The overlay is hidden for the instant of `takeScreenshot`.
 - **`jester --demo-hud`** (and a "Demo HUD" button on Android) cycles through every state with fake data, so you can approve the look first.
@@ -154,7 +159,7 @@ States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinki
 
 ## 8. Decisions (approved 19 Dec 2026)
 
-1. **Desktop UI framework:** PySide6 (Essentials wheel, Qt Quick/QML).
+1. **Desktop UI framework:** PySide6 (Essentials wheel), painted with QPainter rather than QML to keep RAM and start-up low.
 2. **pynput (LGPL-3.0):** allowed as an unmodified dynamic dependency. No code copied.
 3. **Linux:** X11 fully supported in v1. Wayland documented as limited (portal support later).
 4. **Android signing:** plan for a free verified Android developer identity for the release key, and also document ADB install and the advanced flow.
