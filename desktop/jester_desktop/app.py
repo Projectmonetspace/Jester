@@ -1,7 +1,8 @@
 """The desktop app: HUD + Session + command bar + push-to-talk (+ tray icon when resident).
 
   jester "do X"     one task on the real desktop, then exit (run_once)
-  jester app        stay running: Ctrl+Alt+J opens the command bar, hold Ctrl+Alt+V to talk (run_resident)
+  jester app        stay running, hands-free: just talk ("Jester, …"); Ctrl+Alt+J opens the command bar,
+                    hold Ctrl+Alt+V to talk (run_resident)
 
 Qt owns the main thread. The agent runs on a worker thread (runner.Session), the pynput
 listeners and push-to-talk on their own threads; every hop back to the GUI goes through a
@@ -12,12 +13,13 @@ from __future__ import annotations
 import logging
 import signal
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
 from jester_core.config import Config
 from jester_core.loop import TaskResult
-from jester_core.voice import listening_text
+from jester_core.voice import engine_for, listening_text
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -26,6 +28,7 @@ from .commandbar import CommandBar, hotkey_label
 from .guard import DEFAULT_HOTKEYS
 from .hud.theme import BALLS
 from .hud.window import HudWindow
+from .listen import HandsFree
 from .ptt import PushToTalk
 from .runner import Session
 
@@ -43,6 +46,18 @@ class Bridge(QObject):
     voiceFinal = Signal(str)
     voiceError = Signal(str)
     voiceStatus = Signal(str)
+    hfCommand = Signal(str)
+    hfSpeech = Signal(bool)
+    hfLevel = Signal(float)
+    hfWake = Signal()
+    hfIgnored = Signal(str)
+    hfSleep = Signal()
+    hfDismiss = Signal()
+    hfError = Signal(str)
+
+
+def _on(value: Any) -> bool:
+    return str(value).lower() not in ("false", "0", "no", "off", "")
 
 
 def ensure_qapp() -> QApplication:
@@ -103,12 +118,30 @@ class DesktopApp:
         self._level = 0.0
         self._partial = ""
         self.tray: QSystemTrayIcon | None = None
+        self._hf_action: QAction | None = None
+        self._hf_shown = False      # the pill is showing hands-free "Listening…" (or "Transcribing…")
+        self._hf_prev = "hidden"
+        self._hf_level_at = 0.0
+        self._hf_user_off = False   # you said "stop listening" or unticked it: stays off until you turn it on
+        b.hfCommand.connect(self._hf_command)
+        b.hfSpeech.connect(self._hf_speech)
+        b.hfLevel.connect(self._hf_level)
+        b.hfWake.connect(self._hf_wake)
+        b.hfIgnored.connect(self._hf_ignored)
+        b.hfSleep.connect(self._hf_sleep)
+        b.hfDismiss.connect(self._hf_dismiss)
+        b.hfError.connect(self._hf_error)
+        self.handsfree = self._make_handsfree(cfg)
         on_button = self.hud.view.on_button
 
         def button(name: str, auto: bool) -> None:
             if name == "stop" and self.ptt.active:
                 self.ptt.cancel()
+                self.handsfree.muted = False
                 self._resume_after_voice()
+            if name in ("stop", "hide"):
+                self._hf_shown = False
+                self.handsfree.close_window()
             on_button(name, auto)
 
         self.hud.view.on_button = button
@@ -130,7 +163,9 @@ class DesktopApp:
     def _mic_button(self, on: bool) -> None:
         if on:
             self._voice_to = "bar"
+            self.handsfree.muted = True
             if not self.ptt.start():
+                self.handsfree.muted = False
                 self.bar.set_listening(False)
         else:
             self.ptt.stop()
@@ -139,6 +174,8 @@ class DesktopApp:
         if down:
             if self.ptt.active:
                 return
+            self.handsfree.muted = True
+            self._hf_shown = False
             self._voice_to = "bar" if self.bar.isVisible() else "hud"
             if self._voice_to == "bar":
                 self.bar.set_listening(True)
@@ -150,6 +187,7 @@ class DesktopApp:
                 self._partial = ""
                 self._post_listening()
             if not self.ptt.start():
+                self.handsfree.muted = False
                 self.bar.set_listening(False)
                 self._resume_after_voice()
         elif self.ptt.active:
@@ -176,6 +214,9 @@ class DesktopApp:
             self._post_listening()
 
     def _voice_final(self, text: str) -> None:
+        self.handsfree.muted = False
+        if text.strip():
+            self.handsfree.open_window()  # a follow-up needs no wake word
         if self._voice_to == "bar":
             self.bar.set_text(text, final=True)
             if text.strip() and self._auto_send():
@@ -188,9 +229,10 @@ class DesktopApp:
             self.hud.post({"state": "error", "text": "I didn't catch that", "buttons": [], "auto_hide_ms": 2200})
 
     def _auto_send(self) -> bool:
-        return str((self.cfg.voice or {}).get("auto_send", True)).lower() not in ("false", "0", "no", "off")
+        return _on((self.cfg.voice or {}).get("auto_send", True))
 
     def _voice_error(self, msg: str) -> None:
+        self.handsfree.muted = False
         if self._voice_to == "bar":
             self.bar.set_listening(False)
             self.bar.editor.setPlaceholderText(msg)
@@ -209,6 +251,162 @@ class DesktopApp:
             ctl.resume()
         self._paused_for_voice = False
 
+    # ------------------------------------------------------------ hands-free
+
+    def _make_handsfree(self, cfg: Config) -> HandsFree:
+        b = self.bridge
+        return HandsFree(cfg, on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
+                         on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
+                         on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, engaged=self._hf_engaged,
+                         busy=lambda: self.session.running)
+
+    def hands_free_wanted(self) -> bool:
+        return _on((self.cfg.voice or {}).get("hands_free", True)) and bool(engine_for(self.cfg))
+
+    def start_hands_free(self, greet: bool = False) -> bool:
+        """Open the microphone for hands-free use (jester app only). False if voice can't work yet."""
+        if not self.hands_free_wanted():
+            return False
+        v = self.cfg.voice or {}
+        try:
+            idle = float(v.get("ready_listen_s", 20))
+        except (TypeError, ValueError):
+            idle = 20.0
+        word = str(v.get("wake_word", "jester") or "").strip()
+        self.session.ready_idle_s = max(0.0, idle) if word else 0.0
+        self.session.ready_text = "Listening for your next task"
+        self.session.away_text = f"Say “{word.capitalize()}, …” for the next task" if word else ""
+        if not self.handsfree.start():
+            self.session.ready_text = "Ready for the next task"
+            self.session.ready_idle_s = 0.0
+            return False
+        self._sync_tray()
+        if greet and not self.session.running:
+            later = (f"When the pill asks for it, or it's tucked away, start with “{word.capitalize()}, …”. "
+                     if word else "")
+            self.session.show_ready()
+            self.hud.post({"_keep": True, "reply": "I'm listening. Just say what you want. "
+                           f"{later}Say “stop listening” to turn the microphone off."})
+        return True
+
+    def stop_hands_free(self) -> None:
+        self.handsfree.stop()
+        self.session.ready_text = "Ready for the next task"
+        self.session.away_text = ""
+        self.session.ready_idle_s = 0.0
+        self._hf_shown = False
+        self._sync_tray()
+
+    def toggle_hands_free(self) -> None:
+        if self.handsfree.active:
+            self._hf_user_off = True
+            self.stop_hands_free()
+            return
+        self._hf_user_off = False
+        if not self.start_hands_free(greet=True):
+            self.hud.post({"state": "error", "text": "Voice needs a key or a microphone", "buttons": [],
+                           "auto_hide_ms": 2600})
+
+    def _hf_engaged(self) -> bool:
+        """Jester is waiting on you: no wake word needed (called from the listener thread)."""
+        if self.session.ui.asking:
+            return True
+        if self.session.running:
+            return False
+        return self._hf_shown or (self.session.ready_open and self.hud.view.model.state == "ready")
+
+    def _hf_speech(self, on: bool) -> None:
+        if on:
+            if self.ptt.active or self.session.running or not self.handsfree.listening_freely():
+                return  # during a task, or before the wake word: listen quietly
+            if not self._hf_shown:
+                self._hf_prev = self.hud.view.model.state
+            self._hf_shown = True
+            self._level = 0.0
+            self.hud.post({"state": "listening", "text": "Listening…", "level": 0.0, "buttons": ["stop"]})
+        elif self._hf_shown and not self.session.running:
+            self.hud.post({"state": "thinking", "text": "Got it…"})
+
+    def _hf_level(self, level: float) -> None:
+        now = time.monotonic()
+        if not self._hf_shown or now - self._hf_level_at < 0.06 or self.hud.view.model.state != "listening":
+            return
+        self._hf_level_at = now
+        self.hud.post({"state": "listening", "text": "Listening…", "level": level, "buttons": ["stop"]})
+
+    def _hf_restore(self) -> None:
+        if not self._hf_shown:
+            return
+        self._hf_shown = False
+        if self.session.running:
+            return
+        if self._hf_prev in ("ready", "done", "listening", "thinking"):
+            self.session.show_ready()
+        else:
+            self.hud.post({"state": "hidden"})
+
+    def _hf_command(self, text: str) -> None:
+        self._hf_shown = False
+        if self.bar.isVisible():
+            self.bar.close_bar()
+        self.run_task(text)
+
+    def _hf_ignored(self, text: str) -> None:
+        if text:
+            log.debug("hands-free ignored (no wake word): %r", text[:60])
+        self._hf_restore()
+
+    def _hf_wake(self) -> None:
+        if self.session.running:
+            self.session._toast("I'm listening")
+            return
+        if not self._hf_shown:
+            self._hf_prev = self.hud.view.model.state
+        self._hf_shown = True
+        self.hud.post({"state": "listening", "text": "Yes? I'm listening", "level": 0.0, "buttons": ["stop"]})
+        follow = max(3.0, float(self.handsfree.follow_s or 0))
+        QTimer.singleShot(int(follow * 1000), lambda: self._hf_restore()
+                          if self._hf_shown and not self.handsfree.segmenter.speaking
+                          and self.hud.view.model.state == "listening" else None)
+
+    def _hf_sleep(self) -> None:
+        self._hf_shown = False
+        self._hf_user_off = True
+        self.session.ready_text = "Ready for the next task"
+        self.session.away_text = ""
+        self.session.ready_idle_s = 0.0
+        self._sync_tray()
+        talk = hotkey_label(self.hotkeys["talk"])
+        if self.session.running:
+            self.session._toast(f"Microphone off. Hold {talk} to talk")
+            return
+        self.hud.post({"state": "done", "text": "Microphone off", "buttons": [], "auto_hide_ms": 5000,
+                       "reply": f"I've stopped listening. Hold {talk} to talk, or turn hands-free back on "
+                                "from the tray icon."})
+
+    def _hf_dismiss(self) -> None:
+        self._hf_shown = False
+        self.session.hide()
+
+    def _hf_error(self, msg: str) -> None:
+        log.warning("hands-free: %s", msg)
+        if not self.handsfree.active:  # the microphone itself failed
+            self._sync_tray()
+            if not self.session.running:
+                self.hud.post({"state": "error", "text": msg[:120], "buttons": [], "auto_hide_ms": 4000})
+            return
+        shown = self._hf_shown
+        self._hf_restore()
+        if shown:
+            self.session._toast(msg[:120])
+
+    def _sync_tray(self) -> None:
+        on = self.handsfree.active
+        if self._hf_action is not None:
+            self._hf_action.setChecked(on)
+        if self.tray is not None:
+            self.tray.setToolTip("Jester · listening" if on else "Jester")
+
     # ------------------------------------------------------------ tray
 
     def add_tray(self) -> bool:
@@ -217,6 +415,12 @@ class DesktopApp:
         tray = QSystemTrayIcon(jester_icon(), self.qapp)
         tray.setToolTip("Jester")
         menu = QMenu()
+        hf = QAction("Hands-free listening", menu)
+        hf.setCheckable(True)
+        hf.setChecked(self.handsfree.active)
+        hf.triggered.connect(lambda _checked=False: self.toggle_hands_free())
+        menu.addAction(hf)
+        self._hf_action = hf
         for label, fn in ((f"New task…  ({hotkey_label(self.hotkeys['command_bar'])})", self.open_bar),
                           (f"Stop  (Esc Esc / {hotkey_label(self.hotkeys['stop'])})", self.session.stop),
                           ("Models and keys…", self.open_setup),
@@ -256,10 +460,18 @@ class DesktopApp:
             return
         self.cfg = cfg
         self.session.cfg = cfg
+        was = self.handsfree.active
+        self.handsfree.stop()
+        self.handsfree = self._make_handsfree(cfg)  # a new key means a new speech engine
+        if self.hands_free_wanted() and not self._hf_user_off:
+            self.start_hands_free(greet=not was)
+        else:
+            self.stop_hands_free()
 
     def quit(self) -> None:
         self.session.stop()
         self.ptt.cancel()
+        self.handsfree.stop()
         self.session.guard.stop_listening()
         self.qapp.quit()
 
@@ -330,6 +542,11 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
         say("No model is set up yet: the setup window is open. Paste an OpenRouter or Gemini key there.")
         QTimer.singleShot(100, app.open_setup)
     hk = app.hotkeys
+    hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
+    if hands_free:
+        word = str((cfg.voice or {}).get("wake_word", "jester") or "").strip()
+        say("Hands-free: just talk" + (f" (say “{word.capitalize()}, …” when the pill is away)" if word else "")
+            + ". “Stop listening” turns the microphone off.")
     if listening:
         say(f"Jester is ready.  {hotkey_label(hk['command_bar'])}: new task  ·  hold {hotkey_label(hk['talk'])}: talk"
             f"  ·  Esc Esc or {hotkey_label(hk['stop'])}: stop  ·  {hotkey_label(hk['panel'])}: details")

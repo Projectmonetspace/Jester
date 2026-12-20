@@ -90,6 +90,7 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 
 | Do this | And Jester |
 |---|---|
+| **just talk** | hands-free: the microphone stays open while Jester runs. When the pill is waiting for you, say the task; any other time start with "Jester, …" (or end with ", Jester"). No key, no click |
 | **Ctrl+Alt+J** | opens the command bar. Type a task, **Enter** runs it. **Tab** switches between *Do it* and *Show me* (it points instead of acting) |
 | hold **Ctrl+Alt+V**, speak, let go | runs what you said, straight away (also from the command bar's mic) |
 | type or say something **while it works** | Jester decides what you meant: a correction for the current task ("use the cheaper one"), a new task for after ("then email it to Sam": it waits its turn), or a stop ("stop", "don't do that", "no, open Spotify instead") |
@@ -97,8 +98,23 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 | **Hide** on the pill | puts the pill and Jester's notes away until the next task |
 | **Ctrl+Alt+H** | shows or hides the step panel |
 
+**Hands-free, like a conversation.** Start Jester and it says *I'm listening*. Speak a task and pause:
+about 0.7 s of quiet ends your sentence and Jester starts. No key to hold, no Enter, no click. After a
+task the pill says *Listening for your next task*, so just say the next one. After 20 s of quiet it
+switches to *Say "Jester, …"*, so a song or video it started can't be taken for a task. From then on,
+and while it works, start with the wake word: "Jester, open my email", "Hey Jester, play some music",
+or "open YouTube, Jester". "Jester" on its own makes it listen ("Yes? I'm listening"). For a few seconds
+after you speak to it, follow-ups need no wake word ("and search for flights to Goa"). A short "stop"
+always works. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
+turn it back on from the tray icon (**Hands-free listening**) or hold **Ctrl+Alt+V** to talk.
+Silence is never sent anywhere: a small detector on your computer finds your sentences, and only those
+are turned into text (about $0.00001 a second of speech with OpenRouter, so even an hour of talking
+costs a few cents). Approvals stay click-only on purpose: a voice from a video or a call must never
+approve a payment or a send. In `[voice]` you can set `wake_word = ""` (every sentence counts),
+`pause_s` (how long a pause ends a sentence) or `hands_free = false` (hold-to-talk only).
+
 **It stays with you.** After a task the pill doesn't close: Jester's answer appears on the screen under
-it, then the pill waits with *Ready for the next task*. Click it to type, or hold **Ctrl+Alt+V** to talk.
+it, then the pill waits for the next task. Speak, click it to type, or hold **Ctrl+Alt+V** to talk.
 "hi" gets a reply instead of a closed pill. Jester can also write notes on the screen while it works and
 circle or point at what it's talking about. A small gold number on the orb counts the tasks waiting.
 To close the pill after every task instead, set `stay_open = false` under `[desktop]`; to check what you
@@ -236,6 +252,8 @@ reasoning_effort = "low"   # off (default), low, high, or default (let the model
 | Setup says the account has no credits and picks the free model | Add credit at openrouter.ai/credits, then reopen setup. |
 | Voice says it needs a key | Paste an OpenRouter, Gemini or Groq key in setup. |
 | Voice: *microphone library is missing* (Linux) | `sudo apt install libportaudio2` |
+| Voice: *I didn't catch that* | Check Windows *Settings → System → Sound → Input*: the right microphone, and its level moves when you talk. Jester now keeps quiet speech instead of trimming it away, and asks a second speech model before giving up. |
+| Hands-free starts tasks from the TV or a call | Keep the wake word on (`wake_word = "jester"`, the default). To stop it right away, say "Jester, stop listening" or untick **Hands-free listening** in the tray. |
 | Jester pauses by itself | It paused because you used the mouse or keyboard while it was acting. Press **Resume**. |
 | Clicks land in the wrong place | Check that display scaling is the same on all monitors, or set `monitor = 1` under `[desktop]`. |
 | Android: *App blocked to protect your device* | Install with ADB ([Option A](#option-a-install-from-your-computer-over-usb-recommended)). |

@@ -38,7 +38,7 @@ class QtInteraction:
         self.watch = watch if watch is not None else WATCH_STATES
         self.answers: queue.Queue[tuple[str, str]] = queue.Queue()
         self.last_state = "hidden"
-        self.queued: Callable[[], list[str]] = lambda: []
+        self.queued: Callable[[], list[str]] = list
         self.asking = False
 
     # ---------------------------------------------------------------- loop → HUD
@@ -128,6 +128,11 @@ class Session:
         self._soft_stop = False     # the conductor stopped this task: carry on with the queue
         self._gen = 0               # bumps on every start, so a late "ready" never covers a new task
         self._router_cache: Any = None
+        self.ready_text = "Ready for the next task"
+        self.away_text = ""         # hands-free: what the pill says once it wants the wake word
+        self.ready_idle_s = 0.0     # >0 (hands-free): listen without the wake word only this long
+        self.ready_open = False     # the waiting pill is listening without the wake word
+        self._ready_seq = 0
         self.hud = hud
         self.router = router
         self.link = ScreenLink()
@@ -202,7 +207,7 @@ class Session:
             try:
                 from jester_core.providers.router import Router
                 self._router_cache = Router(self.cfg)
-            except Exception:  # noqa: BLE001 - no model: the local rule decides
+            except Exception:
                 log.exception("conductor router unavailable")
                 return None
         try:
@@ -290,6 +295,7 @@ class Session:
         return self._launch(task, mode)
 
     def _launch(self, task: str, mode: str | None) -> bool:
+        self.ready_open = False
         self.control = AgentControl()
         self._soft_stop = False
         self.ui._drain()
@@ -357,8 +363,32 @@ class Session:
         with self._lock:
             if gen != self._gen or self.running:
                 return
-        self.hud.post({"state": "ready", "text": "Ready for the next task", "buttons": ["hide"],
+            self._ready_seq += 1
+            seq = self._ready_seq
+            self.ready_open = True
+        self.hud.post({"state": "ready", "text": self.ready_text, "buttons": ["hide"],
                        "queue": [], "steps": []})
+        if self.ready_idle_s > 0:
+            timer = threading.Timer(self.ready_idle_s, self._idle, args=(gen, seq))
+            timer.daemon = True
+            timer.start()
+
+    def _idle(self, gen: int, seq: int) -> None:
+        """Nobody spoke to the waiting pill for a while: from now on it wants the wake word.
+
+        (A song or video Jester just started must not be taken for your next task.)
+        """
+        with self._lock:
+            if gen != self._gen or seq != self._ready_seq or self.running:
+                return
+            self.ready_open = False
+        if self.hud.view.model.state == "ready" and self.away_text:
+            self.hud.post({"state": "ready", "text": self.away_text, "buttons": ["hide"]})
+
+    def show_ready(self) -> None:
+        """Back to waiting for your next task (after hands-free heard nothing meant for it)."""
+        if not self.running:
+            self._ready(self._gen)
 
     def stop(self) -> None:
         """Esc Esc / the Stop key: stop now and drop the queue."""
@@ -380,6 +410,7 @@ class Session:
             return
         with self._lock:
             self._gen += 1
+            self.ready_open = False
         self.hud.post({"state": "hidden", "clear_notes": True})
 
     def wait(self, timeout: float | None = None) -> TaskResult | None:

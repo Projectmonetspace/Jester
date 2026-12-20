@@ -48,7 +48,7 @@ uv sync --all-packages
 uv run jester setup                                          # paste a key; --text for the terminal version
 uv run jester "open the downloads folder"                    # do it on this desktop, with the HUD
 uv run jester "where is the export button" --point           # show me, don't click
-uv run jester app                                            # stay running: Ctrl+Alt+J, hold Ctrl+Alt+V to talk
+uv run jester app                                            # stay running, hands-free: just talk ("Jester, …")
 uv run jester doctor                                         # checks every model in every profile (keys never shown)
 ```
 
@@ -72,6 +72,7 @@ uv run pytest                                                # test suite (no ne
 |---|---|
 | `jester "task"` | run one task, then exit. The terminal shows each step; the HUD shows them on screen |
 | `jester app` | stay running (about 85 MB RAM idle, ready in 0.3 s). A tray icon appears where the desktop has one |
+| just talk | hands-free (`jester app`): the mic stays open and each sentence you say becomes a task, a correction or "stop". When the pill waits for you, just say it; otherwise start with "Jester, …". A detector on your machine finds sentences, so silence is never sent. "Stop listening" turns the mic off; approvals stay click-only |
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
 | hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
 | give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine; anything else costs one short text-only call |

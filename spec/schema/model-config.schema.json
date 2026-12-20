@@ -305,6 +305,37 @@
           "type": "boolean",
           "default": true,
           "description": "Run what you said as soon as you let go of the talk key or mic, also in the command bar. false leaves the words in the box to edit."
+        },
+        "hands_free": {
+          "type": "boolean",
+          "default": true,
+          "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. Silence is never sent; only sentences are transcribed."
+        },
+        "wake_word": {
+          "type": "string",
+          "default": "jester",
+          "description": "Hands-free: say this first (\"Jester, open my email\") when the pill isn't waiting for you. Empty: every sentence counts."
+        },
+        "follow_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 12,
+          "description": "Hands-free: seconds after you spoke to Jester when a follow-up needs no wake word."
+        },
+        "pause_s": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 3,
+          "default": 0.7,
+          "description": "Hands-free: how long a pause ends a sentence. Shorter answers sooner; longer lets you think mid-sentence."
+        },
+        "ready_listen_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 20,
+          "description": "Hands-free: after a task, how long the waiting pill takes your next sentence without the wake word (so a song or video Jester started isn't taken for a task). Then it says \"Say Jester, …\". 0: until you hide it."
         }
       }
     },
