@@ -81,6 +81,136 @@
    "command": "book a table for two tonight",
    "platform": "desktop",
    "first": null
+  },
+  {
+   "command": "start the game by clicking Play",
+   "platform": "desktop",
+   "first": null
+  },
+  {
+   "command": "open Files by Google",
+   "platform": "android",
+   "first": null
+  },
+  {
+   "command": "YouTube kholo",
+   "platform": "android",
+   "first": {
+    "action": "open_app",
+    "name": "YouTube"
+   }
+  },
+  {
+   "command": "WhatsApp khol do",
+   "platform": "android",
+   "first": {
+    "action": "open_app",
+    "name": "WhatsApp"
+   }
+  },
+  {
+   "command": "zara camera kholo na",
+   "platform": "android",
+   "first": {
+    "action": "open_app",
+    "name": "camera"
+   }
+  },
+  {
+   "command": "settings app kholo",
+   "platform": "android",
+   "first": {
+    "action": "open_app",
+    "name": "settings"
+   }
+  },
+  {
+   "command": "यूट्यूब खोलो",
+   "platform": "android",
+   "first": {
+    "action": "open_app",
+    "name": "YouTube"
+   }
+  },
+  {
+   "command": "कैमरा चालू करो",
+   "platform": "android",
+   "first": {
+    "action": "open_app",
+    "name": "Camera"
+   }
+  },
+  {
+   "command": "फ़ोन खोलो",
+   "platform": "android",
+   "first": {
+    "action": "open_app",
+    "name": "Phone"
+   }
+  },
+  {
+   "command": "पेटीएम खोलो",
+   "platform": "android",
+   "first": null
+  },
+  {
+   "command": "Mom ka message kholo",
+   "platform": "android",
+   "first": null
+  },
+  {
+   "command": "Sam ko message bhejo",
+   "platform": "android",
+   "first": null
+  },
+  {
+   "command": "peeche jao",
+   "platform": "android",
+   "first": {
+    "action": "back"
+   }
+  },
+  {
+   "command": "वापस जाओ",
+   "platform": "desktop",
+   "first": {
+    "action": "hotkey",
+    "keys": [
+     "alt",
+     "left"
+    ]
+   }
+  },
+  {
+   "command": "home pe jao",
+   "platform": "android",
+   "first": {
+    "action": "home"
+   }
+  },
+  {
+   "command": "होम पर जाओ",
+   "platform": "android",
+   "first": {
+    "action": "home"
+   }
+  },
+  {
+   "command": "neeche scroll karo",
+   "platform": "android",
+   "first": {
+    "action": "swipe",
+    "direction": "up"
+   }
+  },
+  {
+   "command": "ऊपर स्क्रॉल करो",
+   "platform": "desktop",
+   "first": {
+    "action": "scroll",
+    "direction": "up",
+    "amount": 3
+   }
   }
  ]
 }

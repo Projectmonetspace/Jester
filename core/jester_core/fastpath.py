@@ -1,13 +1,15 @@
 """Local fast path: obvious one-step commands run without calling a model.
 
 "scroll down", "go back", "go home", "open Firefox", "click 12" / "tap 12" (after "show numbers"),
-"press ctrl+c". Anything else returns None and goes to the model. Ideas from Opensky's local fast path,
-reimplemented here.
+"press ctrl+c", and the same in Hindi or Hinglish ("YouTube kholo", "यूट्यूब खोलो", "peeche jao", "होम पर
+जाओ", "neeche scroll karo"). Anything else returns None and goes to the model. Ideas from Opensky's local fast
+path and Jiwa's Hindi commands, reimplemented here.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 _SCROLL = re.compile(r"^(?:please\s+)?scroll\s+(up|down|left|right)(?:\s+(\d{1,2}))?(?:\s+times)?\.?$", re.I)
@@ -17,6 +19,34 @@ _KEYS = re.compile(r"^(?:please\s+)?(?:press|hit)\s+((?:[a-z0-9]+\s*\+\s*)+[a-z0
 _BACK = re.compile(r"^(?:please\s+)?(?:go\s+)?back\.?$", re.I)
 _HOME = re.compile(r"^(?:please\s+)?(?:go\s+)?(?:to\s+(?:the\s+)?)?home(?:\s*screen)?\.?$", re.I)
 _RECENTS = re.compile(r"^(?:please\s+)?(?:show\s+)?(?:recent\s+apps|recents|app\s+switcher)\.?$", re.I)
+# Words that mean the command is more than "open X": "start the game by clicking Play" is not an app name.
+_JOINER = re.compile(r"\b(and|then|to|with|by|for|in|on|at|from|into|using|via|until|after|before|while)\b", re.I)
+
+# Hindi and Hinglish (Latin or Devanagari). Explicit character classes, not \w, so the Kotlin port matches
+# exactly. Text is NFC-normalised first, so either spelling of a nukta letter (फ़) matches.
+_PRE = r"(?:(?:please|plz|zara|kripya|ज़रा|जरा|कृपया)\s+)?"
+_POST = r"(?:\s+(?:na|please|plz|ji|ना|जी))?[.!।]?"
+_HI_OPEN = re.compile(
+    r"^" + _PRE + r"([A-Za-z0-9\u0900-\u097F .+'-]{1,30}?)(?:\s+(?:app|ऐप|एप))?\s+(?:ko\s+|को\s+)?"
+    r"(?:kholo|khol\s+do|kholiye|chalao|chala\s+do|chalu\s+karo|open\s+karo|open\s+kar\s+do|start\s+karo|"
+    r"खोलो|खोल\s+दो|खोलिए|खोलें|चलाओ|चला\s+दो|चालू\s+करो|ओपन\s+करो|ओपन\s+कर\s+दो|स्टार्ट\s+करो)" + _POST + "$", re.I)
+_HI_BACK = re.compile(r"^" + _PRE + r"(?:peeche|piche|wapas|vapas|back|पीछे|वापस)"
+                      r"(?:\s+(?:jao|jaao|chalo|जाओ|चलो))?" + _POST + "$", re.I)
+_HI_HOME = re.compile(r"^" + _PRE + r"(?:home|होम)(?:\s+(?:screen|स्क्रीन))?(?:\s+(?:pe|par|per|पे|पर))?"
+                      r"\s+(?:jao|jaao|chalo|जाओ|चलो)" + _POST + "$", re.I)
+_HI_SCROLL = re.compile(r"^" + _PRE + r"(neeche|niche|upar|oopar|नीचे|ऊपर)\s+(?:scroll|स्क्रॉल)"
+                        r"(?:\s+(?:karo|kar\s+do|करो|कर\s+दो))?" + _POST + "$", re.I)
+_HI_JOINER = re.compile(r"(?:^|\s)(?:aur|phir|fir|ko|ka|ki|ke|mein|se|par|और|फिर|को|का|की|के|में|से|पर)(?:\s|$)", re.I)
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+# Everyday app names written in Devanagari (or Hinglish) -> the name the launcher knows.
+_HI_APPS = {unicodedata.normalize("NFC", k): v for k, v in {
+    "यूट्यूब": "YouTube", "व्हाट्सएप": "WhatsApp", "व्हाट्सऐप": "WhatsApp", "कैमरा": "Camera",
+    "सेटिंग्स": "Settings", "सेटिंग": "Settings", "घड़ी": "Clock", "ghadi": "Clock", "कैलकुलेटर": "Calculator",
+    "क्रोम": "Chrome", "जीमेल": "Gmail", "मैप्स": "Maps", "नक्शा": "Maps", "फ़ोन": "Phone", "फोन": "Phone",
+    "मैसेज": "Messages", "संदेश": "Messages", "गैलरी": "Gallery", "संपर्क": "Contacts", "कॉन्टैक्ट्स": "Contacts",
+    "इंस्टाग्राम": "Instagram", "स्पॉटिफाई": "Spotify", "प्ले स्टोर": "Play Store", "फ़ोटो": "Photos",
+    "फोटो": "Photos", "कैलेंडर": "Calendar"}.items()}
+_HI_DIR = {"neeche": "down", "niche": "down", "नीचे": "down", "upar": "up", "oopar": "up", "ऊपर": "up"}
 
 
 def match(command: str, platform: str) -> list[dict[str, Any]] | None:
@@ -34,9 +64,12 @@ _PAST = {"Scrolling": "Scrolled", "Going": "Went", "Pressing": "Pressed", "Click
 
 
 def _match(command: str, platform: str) -> list[dict[str, Any]] | None:
-    c = " ".join(command.strip().split())
+    c = " ".join(unicodedata.normalize("NFC", command).strip().split())
     if not c or len(c) > 60:
         return None
+    hindi = _match_hindi(c, platform)
+    if hindi is not None:
+        return hindi
     if m := _SCROLL.match(c):
         direction, n = m.group(1).lower(), int(m.group(2) or 3)
         if platform == "android":
@@ -62,8 +95,41 @@ def _match(command: str, platform: str) -> list[dict[str, Any]] | None:
         return [{"action": "hotkey", "keys": keys, "reason": "Pressing " + "+".join(keys)}]
     if m := _OPEN.match(c):
         name = m.group(1).strip()
-        if len(name.split()) > 4 or re.search(r"\b(and|then|to|with)\b", name, re.I):
-            return None  # "open mail and send..." needs the model
-        return [{"action": "open_app", "name": name, "reason": f"Opening {name}"[:60]},
-                {"action": "done", "summary": f"Opened {name}", "success": True}]
+        if len(name.split()) > 4 or _JOINER.search(name):
+            return None  # "open mail and send...", "start the game by clicking Play" need the model
+        return _open(name)
+    return None
+
+
+def _open(name: str) -> list[dict[str, Any]]:
+    return [{"action": "open_app", "name": name, "reason": f"Opening {name}"[:60]},
+            {"action": "done", "summary": f"Opened {name}", "success": True}]
+
+
+def _scroll(direction: str, platform: str) -> list[dict[str, Any]]:
+    if platform == "android":
+        opposite = {"up": "down", "down": "up", "left": "right", "right": "left"}[direction]
+        return [{"action": "swipe", "direction": opposite, "reason": f"Scrolling {direction}"}]
+    return [{"action": "scroll", "direction": direction, "amount": 3, "reason": f"Scrolling {direction}"}]
+
+
+def _match_hindi(c: str, platform: str) -> list[dict[str, Any]] | None:
+    if m := _HI_SCROLL.match(c):
+        return _scroll(_HI_DIR[m.group(1).lower()], platform)
+    if _HI_BACK.match(c):
+        if platform == "android":
+            return [{"action": "back", "reason": "Going back"}]
+        return [{"action": "hotkey", "keys": ["alt", "left"], "reason": "Going back"}]
+    if _HI_HOME.match(c):
+        return [{"action": "home", "reason": "Going home"}] if platform == "android" else None
+    if m := _HI_OPEN.match(c):
+        name = m.group(1).strip()
+        if len(name.split()) > 3 or _HI_JOINER.search(name):
+            return None  # "Mom ka message kholo" is not an app
+        known = _HI_APPS.get(name) or _HI_APPS.get(name.lower())
+        if known:
+            return _open(known)
+        if _DEVANAGARI.search(name):
+            return None  # an app name we can't spell in Latin letters: let the model work it out
+        return _open(name)
     return None
