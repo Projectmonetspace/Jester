@@ -69,6 +69,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packaging
       - uses: actions/download-artifact@v4
         with:
           name: jester-apk
@@ -76,10 +79,8 @@ jobs:
       - name: Attach to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
-          NOTES="Install: download the APK on your phone and open it (allow installing from your browser or Files app), or run: adb install jester-*.apk. Then follow docs/ANDROID.md. Not on Google Play by design."
-          if [ "$SIGNED" != "true" ]; then NOTES="$NOTES Note: this build is signed with a debug key."; fi
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Jester $GITHUB_REF_NAME" --notes "$NOTES"
+          # The desktop workflow may create the release at the same moment: create it or reuse it.
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Jester $GITHUB_REF_NAME" \
+            --notes-file packaging/RELEASE_NOTES.md || gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null
           gh release upload "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --clobber

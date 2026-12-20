@@ -72,3 +72,12 @@ def test_config_init_and_show(capsys, tmp_path):
     assert main(["config", "show"]) == 0
     out = capsys.readouterr().out
     assert '"planner"' in out and '"profile": "fast-cheap"' in out
+
+
+def test_selftest_passes_from_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("JESTER_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    out = tmp_path / "selftest.txt"
+    assert main(["selftest", "--out", str(out)]) == 0
+    text = out.read_text()
+    assert text.rstrip().endswith("PASS") and "ok    offline task" in text

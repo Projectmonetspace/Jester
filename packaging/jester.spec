@@ -1,0 +1,44 @@
+# PyInstaller recipe for the desktop downloads (built by .github/workflows/desktop.yml on each OS).
+# Output: dist/Jester/ (Windows, Linux) or dist/Jester.app (macOS), each with two programs:
+#   Jester      the app: double-click it (no console window on Windows/macOS)
+#   jester-cli  the same `jester` command for a terminal
+import sys
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_submodules
+
+ROOT = Path(SPECPATH).parent
+SPEC = ROOT / "spec"
+ICONS = ROOT / "build" / "icons"
+
+# The shared /spec contract, where jester_core looks for it in a wheel (jester_core/_spec). No test fixtures.
+datas = [(str(p), str(Path("jester_core/_spec") / p.parent.relative_to(SPEC)))
+         for p in SPEC.rglob("*") if p.is_file() and "fixtures" not in p.relative_to(SPEC).parts]
+
+hidden = collect_submodules("jester_core") + collect_submodules("jester_desktop") + collect_submodules("keyring.backends")
+if sys.platform == "win32":
+    hidden += ["pynput.keyboard._win32", "pynput.mouse._win32", "comtypes.stream"]
+elif sys.platform == "darwin":
+    hidden += ["pynput.keyboard._darwin", "pynput.mouse._darwin"]
+else:
+    hidden += ["pynput.keyboard._xorg", "pynput.mouse._xorg", "keyring.backends.SecretService"]
+
+a = Analysis([str(ROOT / "packaging" / "jester_main.py")], datas=datas, hiddenimports=hidden,
+             excludes=["tkinter", "faster_whisper", "sounddevice", "numpy", "pytest", "jsonschema"])
+pyz = PYZ(a.pure)
+icon = str(ICONS / ("jester.ico" if sys.platform == "win32" else "jester.icns")) if sys.platform != "linux" else None
+
+app = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Jester", console=sys.platform == "linux", icon=icon,
+          disable_windowed_traceback=False)
+cli = EXE(pyz, a.scripts, [], exclude_binaries=True, name="jester-cli", console=True, icon=icon)
+coll = COLLECT(app, cli, a.binaries, a.datas, name="Jester")
+
+if sys.platform == "darwin":
+    BUNDLE(coll, name="Jester.app", icon=icon, bundle_identifier="dev.jester.desktop",
+           info_plist={
+               "CFBundleName": "Jester", "CFBundleDisplayName": "Jester",
+               "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "0.1.0",
+               "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
+               "NSMicrophoneUsageDescription": "Jester listens while you hold the talk hotkey.",
+               "NSAppleEventsUsageDescription": "Jester opens apps you ask it to.",
+           })

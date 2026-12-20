@@ -37,7 +37,7 @@ from jester_core.secrets import (
     set_secret,
 )
 
-COMMANDS = {"run", "app", "setup", "doctor", "models", "keys", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -462,6 +462,68 @@ def _setup_text(cfg: jconfig.Config) -> int:
     return 0
 
 
+def cmd_selftest(args: argparse.Namespace) -> int:
+    """Hidden: check that a packaged build has everything (CI runs it inside each download)."""
+    lines: list[str] = []
+    failed = 0
+
+    def check(name: str, fn: Any, critical: bool = True) -> None:
+        nonlocal failed
+        try:
+            lines.append(f"ok    {name}: {fn()}")
+        except Exception as e:  # noqa: BLE001  (report every failure, then fail)
+            lines.append(f"{'FAIL' if critical else 'warn'}  {name}: {type(e).__name__}: {e}")
+            failed += critical
+
+    from jester_core import onboard, picks, spec
+
+    check("spec", lambda: f"{len(spec.actions())} actions from {spec.spec_dir()}")
+    check("catalogue", lambda: f"{len(spec.catalog()['providers'])} providers, picks for {picks.rules()['profile']}")
+    check("config", lambda: f"profile {jconfig.load().profile}, setup needed: {onboard.needs_setup(jconfig.load())}")
+    check("keyring", lambda: type(__import__('keyring').get_keyring()).__name__, critical=False)
+    check("pynput", lambda: (__import__("pynput.keyboard"), __import__("pynput.mouse"), "keyboard + mouse")[-1])
+    check("mss", lambda: __import__("mss").__version__ if hasattr(__import__("mss"), "__version__") else "loaded")
+
+    def accessibility() -> str:
+        from . import a11y
+        return type(a11y.backend()).__name__
+    check("accessibility", accessibility, critical=False)
+
+    def windows() -> str:
+        from .app import ensure_qapp
+        from .commandbar import CommandBar
+        from .hud.window import HudWindow
+        from .setup_window import SetupWindow
+        app = ensure_qapp()
+        made = [HudWindow(True, True), CommandBar(True, True), SetupWindow()]
+        app.processEvents()
+        for w in made:
+            w.close()
+        return f"Qt {__import__('PySide6').__version__}: HUD, command bar, setup window"
+    check("windows", windows)
+
+    def offline_task() -> str:  # the real loop on simulated screens, with a scripted model
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            script = os.path.join(d, "script.json")
+            with open(script, "w", encoding="utf-8") as f:
+                json.dump([{"actions": [{"action": "scroll", "direction": "down", "reason": "look"}]},
+                           {"actions": [{"action": "done", "summary": "checked", "success": True}]}], f)
+            code = main(["run", "--sim", "-q", "--fake-script", script, "check the inbox"])
+        if code != 0:
+            raise RuntimeError(f"exit code {code}")
+        return "scripted task finished"
+    check("offline task", offline_task)
+
+    report = f"jester selftest ({sys.platform}, frozen={getattr(sys, 'frozen', False)})\n" + "\n".join(lines) + "\n"
+    print(report, end="")
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(report + ("PASS\n" if not failed else "FAIL\n"))
+    return 1 if failed else 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = _load(args)
     scope = f"profile {args.profile}" if args.profile else "every profile"
@@ -647,6 +709,10 @@ def build_parser() -> argparse.ArgumentParser:
     stp = sub.add_parser("setup", help="paste a key; Jester loads the models and picks one", parents=[common])
     stp.add_argument("--text", action="store_true", help="in the terminal instead of a window")
     stp.set_defaults(func=cmd_setup)
+
+    slf = sub.add_parser("selftest", parents=[common])  # hidden: checks a packaged build
+    slf.add_argument("--out", help="also write the report here")
+    slf.set_defaults(func=cmd_selftest)
 
     doc = sub.add_parser("doctor", help="test every key and model", parents=[common])
     doc.add_argument("--all", action="store_true", help="also test providers not used by any profile")

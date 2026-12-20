@@ -173,6 +173,9 @@ class SetupWindow(QDialog):
         elif get_secret("GEMINI_API_KEY"):
             self._set_status("A Gemini key is saved: Jester uses Gemini's free tier. Paste an OpenRouter key for "
                              "more models.", "ok")
+        else:
+            self._set_status("Paste your key above and press Save key. The models appear here, with the one "
+                             "Jester picks for you selected.", "info")
 
     # ------------------------------------------------------------ actions
 
