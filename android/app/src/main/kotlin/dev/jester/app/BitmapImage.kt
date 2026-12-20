@@ -30,6 +30,8 @@ class BitmapImage(val bitmap: Bitmap) : ScreenImage {
         return enc
     }
 
+    override fun crop(x: Int, y: Int, w: Int, h: Int): ScreenImage = BitmapImage(Bitmap.createBitmap(bitmap, x, y, w, h))
+
     /**
      * Same fingerprint as jester_core.observe.frames.dhash: a 16x16 difference hash (edges, layout) then an 8x8
      * average hash (brightness per region), as 80 hex characters.

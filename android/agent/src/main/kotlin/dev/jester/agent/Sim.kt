@@ -17,6 +17,8 @@ class SimImage(override val width: Int, override val height: Int, private val co
         return EncodedImage(PIXEL_PNG, "image/png", w, h)
     }
 
+    override fun crop(x: Int, y: Int, w: Int, h: Int): ScreenImage = SimImage(w, h, "$content@$x,$y,$w,$h")
+
     /** 320-bit fingerprint (like the real 16x16 dHash + 8x8 aHash): equal for equal screens. */
     override fun dhash(): String {
         val md = MessageDigest.getInstance("SHA-256")

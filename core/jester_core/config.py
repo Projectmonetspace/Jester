@@ -22,7 +22,7 @@ DEFAULTS: dict[str, Any] = {
     "limits": {"max_steps": 40, "max_cost_usd": 0.05, "cost_warn_usd": 0.03, "max_minutes": 15,
                "max_consecutive_failures": 4},
     "observation": {"max_edge": 1280, "format": "jpeg", "quality": 70, "change_threshold": 6,
-                    "max_elements": 150, "send_image": "auto"},
+                    "max_elements": 150, "send_image": "auto", "zoom": "auto"},
     "planner": {"max_batch": 5, "stream": True},
     "safety": {"approval_timeout_s": 5, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}},

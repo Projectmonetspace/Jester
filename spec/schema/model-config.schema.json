@@ -162,6 +162,14 @@
             "never"
           ],
           "description": "auto: only when the element list is not enough (no accessibility tree, a failed step, the planner asks to look). on_change: whenever the screen changed."
+        },
+        "zoom": {
+          "enum": [
+            "auto",
+            "always",
+            "off"
+          ],
+          "description": "Second, zoomed-in look when a target is found from pixels. auto: when the screenshot was shrunk to half size or less, or the planner asks for the same target again (the first try likely missed). Costs one more grounder call."
         }
       }
     },

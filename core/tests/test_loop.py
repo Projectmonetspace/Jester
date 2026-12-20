@@ -230,3 +230,73 @@ def test_android_platform_uses_tap():
     assert dev.performed[0][0]["action"] == "tap"
     system = fake.requests[0].messages[0].text
     assert "- tap:" in system and "- hotkey:" not in system
+
+
+# --------------------------------------------------------------------------- zoomed second look (pixel grounding)
+
+def test_zoom_box_is_smaller_inside_and_capped():
+    from jester_core.loop import zoom_box
+
+    x0, y0, x1, y1 = zoom_box((3840, 2160), (0.99, 0.01), 1280)
+    assert (x1 - x0, y1 - y0) == (1280, 720)          # 3840/2.5 = 1536 wide, capped to the 1280 edge
+    assert x1 == 3840 and y0 == 0                     # kept inside the screen
+    assert zoom_box((1080, 2400), (0.5, 0.5), 1280) == (324, 720, 756, 1680)  # 2.5x smaller each way
+    assert zoom_box((400, 300), (0.5, 0.5), 1280) is None                     # too small to zoom into
+
+
+def _canvas(size):
+    from jester_core.sim import SimScreen, _el
+
+    w, h = size
+    screens = {"menu": SimScreen("menu", "Game", [_el(1, "button", "Play", w // 2 - 100, h // 2 - 40, 200, 80)],
+                                 on_click={1: "playing"}),
+               "playing": SimScreen("playing", "Game", [_el(1, "text", "Level 1", 100, 100)])}
+    return SimDevice("desktop", screens, start="menu", size=size, a11y=False)
+
+
+CLICK_PLAY = {"actions": [{"action": "click", "target": {"describe": "the Play button"}, "reason": "Play"}]}
+DONE = {"actions": [{"action": "done", "summary": "ok", "success": True}]}
+
+
+def test_zoom_refines_a_point_on_a_4k_screen():
+    dev = _canvas((3840, 2160))
+    # the first look lands left of the button (x 1805, button 1820-2020); the crop around it (x 1165-2445)
+    # puts the button 59% across, which maps back to x 1920, the button's centre
+    a, fake, _ = agent([CLICK_PLAY, {"x": 0.47, "y": 0.5}, {"x": 0.59, "y": 0.5}, DONE], device=dev,
+                       roles={"planner": ["fake:demo"], "grounder": ["fake:demo"]})
+    res = a.run("start the game by clicking Play")
+    assert res.success and dev.current == "playing"
+    crop = fake.requests[2].messages[0].images[0]
+    assert (crop.width, crop.height) == (1280, 720)
+    (x, y) = dev.performed[0][1]["target"]
+    assert abs(x - 1920) <= 2 and abs(y - 1080) <= 2
+
+
+def test_no_zoom_on_a_1080p_screen_first_time():
+    dev = _canvas((1920, 1080))
+    a, fake, _ = agent([CLICK_PLAY, {"x": 0.5, "y": 0.5}, DONE], device=dev,
+                       roles={"planner": ["fake:demo"], "grounder": ["fake:demo"]})
+    assert a.run("start the game by clicking Play").success
+    assert len(fake.requests) == 3  # planner, one grounder call, planner
+
+
+def test_zoom_when_the_same_target_is_asked_for_again():
+    dev = _canvas((1920, 1080))
+    dev.screens["menu"].on_click = {}  # the first click "misses": nothing happens
+    a, fake, _ = agent([CLICK_PLAY, {"x": 0.5, "y": 0.5}, CLICK_PLAY, {"x": 0.5, "y": 0.5}, {"x": 0.5, "y": 0.5},
+                        DONE], device=dev, roles={"planner": ["fake:demo"], "grounder": ["fake:demo"]})
+    a.run("start the game by clicking Play")
+    sizes = [(r.messages[0].images[0].width, r.messages[0].images[0].height)
+             for r in fake.requests if r.messages[0].images and len(r.messages) == 1]
+    assert sizes == [(1280, 720), (1280, 720), (768, 432)]  # full frame, full frame, then the zoomed crop
+
+
+def test_zoom_not_found_keeps_the_first_point_and_off_disables_it():
+    dev = _canvas((3840, 2160))
+    a, fake, _ = agent([CLICK_PLAY, {"x": 0.5, "y": 0.5}, {"found": False}, DONE], device=dev,
+                       roles={"planner": ["fake:demo"], "grounder": ["fake:demo"]})
+    assert a.run("play").success and dev.current == "playing"
+    dev = _canvas((3840, 2160))
+    a, fake, _ = agent([CLICK_PLAY, {"x": 0.5, "y": 0.5}, DONE], device=dev,
+                       roles={"planner": ["fake:demo"], "grounder": ["fake:demo"]}, observation={"zoom": "off"})
+    assert a.run("play").success and len(fake.requests) == 3

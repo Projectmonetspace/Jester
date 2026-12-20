@@ -222,4 +222,44 @@ class LoopTest {
         assertEquals(1, s.dev.performed.size)
         assertTrue("rest of the plan was skipped" in s.fake.prompt(1))
     }
+
+    // ---- zoomed second look (port of the Python zoom tests)
+
+    @Test fun zoomBoxMatchesPython() {
+        assertEquals(listOf(2560, 0, 3840, 720), Agent.zoomBox(3840 to 2160, 0.99 to 0.01, 1280))
+        assertEquals(listOf(324, 720, 756, 1680), Agent.zoomBox(1080 to 2400, 0.5 to 0.5, 1280))
+        assertEquals(null, Agent.zoomBox(400 to 300, 0.5 to 0.5, 1280))
+    }
+
+    private fun canvas(w: Int, h: Int): SimDevice {
+        val play = Element(1, "button", listOf(w / 2 - 100.0, h / 2 - 40.0, 200.0, 80.0), name = "Play", clickable = true)
+        val screens = mapOf("menu" to SimScreen("menu", "Game", mutableListOf(play), onClick = mapOf(1 to "playing")),
+            "playing" to SimScreen("playing", "Game", mutableListOf(Element(1, "text", listOf(100.0, 100.0, 160.0, 40.0), name = "Level 1"))))
+        return SimDevice("desktop", screens, current = "menu", size = w to h, a11y = false)
+    }
+
+    private val clickPlay = mapOf("actions" to listOf(act("action" to "click", "target" to mapOf("describe" to "the Play button"), "reason" to "Play")))
+    private val grounders = mapOf("roles" to mapOf("planner" to listOf("fake:demo"), "grounder" to listOf("fake:demo")))
+
+    @Test fun zoomRefinesAPointOnA4kScreen() {
+        val dev = canvas(3840, 2160)
+        val s = agent(listOf(clickPlay, mapOf("x" to 0.47, "y" to 0.5), mapOf("x" to 0.59, "y" to 0.5), mapOf("actions" to listOf(done))),
+            device = dev, user = grounders)
+        assertTrue(s.agent.run("start the game by clicking Play").success)
+        assertEquals("playing", dev.current)
+        val crop = s.fake.requests[2].messages[0].images[0]
+        assertEquals(1280 to 720, crop.width to crop.height)
+        val (x, y) = dev.performed[0].second.getValue("target")
+        assertTrue(kotlin.math.abs(x - 1920) <= 2 && kotlin.math.abs(y - 1080) <= 2, "tapped at $x,$y")
+    }
+
+    @Test fun noZoomOn1080pFirstTimeAndOffDisablesIt() {
+        val s = agent(listOf(clickPlay, mapOf("x" to 0.5, "y" to 0.5), mapOf("actions" to listOf(done))), device = canvas(1920, 1080), user = grounders)
+        assertTrue(s.agent.run("play").success)
+        assertEquals(3, s.fake.requests.size)
+        val off = agent(listOf(clickPlay, mapOf("x" to 0.5, "y" to 0.5), mapOf("actions" to listOf(done))), device = canvas(3840, 2160),
+            user = grounders + mapOf("observation" to mapOf("zoom" to "off")))
+        assertTrue(off.agent.run("play").success)
+        assertEquals(3, off.fake.requests.size)
+    }
 }

@@ -55,6 +55,9 @@ interface ScreenImage {
 
     /** 64-bit difference hash as 16 hex characters, for change detection. */
     fun dhash(): String
+
+    /** The part of the screenshot at ([x], [y]) sized [w] x [h], for a zoomed second look; null if unsupported. */
+    fun crop(x: Int, y: Int, w: Int, h: Int): ScreenImage? = null
 }
 
 class EncodedImage(val base64: String, val mime: String, val width: Int, val height: Int)

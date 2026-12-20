@@ -102,6 +102,7 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var look = false
     var lastSentSig: Any? = null
     var lastImageSize: Pair<Int, Int>? = null
+    val grounded = mutableSetOf<String>() // descriptions already grounded in this task
 }
 
 class Agent(
@@ -622,14 +623,48 @@ class Agent(
                 throw LookupException("stopped")
             }
             logModel(st, "grounder", routed.response, routed.costUsd, null)
-            val pt = try { Grounder.parsePoint(routed.response.text, routed.info.coords, size) } catch (e: ParseError) {
+            var pt = try { Grounder.parsePoint(routed.response.text, routed.info.coords, size) } catch (e: ParseError) {
                 errors += "${info.ref}: ${e.message}"; continue
             } catch (e: IllegalArgumentException) {
                 errors += "${info.ref}: ${e.message}"; continue
             } ?: throw LookupException("could not find “${description.take(60)}” on screen")
+            val key = description.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            val again = !st.grounded.add(key)
+            val img = obs.image!!
+            if (shouldZoom(img.width to img.height, size, again)) {
+                val edge = info.maxImageEdge ?: (cfg.observation.num("max_edge") ?: 1280.0).toInt()
+                zoom(st, description, img, pt, pid to m, edge)?.let { pt = it }
+            }
             return linkedMapOf("x" to pyRound(pt.first, 4), "y" to pyRound(pt.second, 4))
         }
         throw LookupException(if (errors.isNotEmpty()) ("grounding failed: " + errors.joinToString("; ")).take(200) else "no vision grounder available")
+    }
+
+    /** A second, zoomed look costs one more grounder call: see Python's Agent._should_zoom. */
+    private fun shouldZoom(source: Pair<Int, Int>, sent: Pair<Int, Int>, again: Boolean): Boolean =
+        when (cfg.observation.str("zoom", "auto")) {
+            "off" -> false
+            "always" -> true
+            else -> maxOf(source.first, source.second).toDouble() / maxOf(1, maxOf(sent.first, sent.second)) >= ZOOM_MIN_SHRINK || again
+        }
+
+    /** Ask the same grounder again on a crop around its first answer; the refined point, or null to keep it. */
+    private fun zoom(st: LoopState, description: String, img: ScreenImage, pt: Pair<Double, Double>,
+                     ref: Pair<String, String>, edge: Int): Pair<Double, Double>? {
+        val (x0, y0, x1, y1) = zoomBox(img.width to img.height, pt, edge) ?: return null
+        val cropped = img.crop(x0, y0, x1 - x0, y1 - y0) ?: return null
+        val frame = cropped.encode(edge, cfg.observation.str("format", "jpeg"), (cfg.observation.num("quality") ?: 70.0).toInt())
+        val info = cfg.modelInfo(ref.first, ref.second)
+        val size = frame.width to frame.height
+        val msgs = listOf(Message("user", Grounder.prompt(description, info, platform, size),
+            listOf(ModelImage(frame.base64, frame.mime, frame.width, frame.height))))
+        val zp = try {
+            val routed = router.complete("grounder", msgs, maxTokens = 200, jsonMode = info.promptStyle == "json", cancel = cancel, chain = listOf(ref))
+            logModel(st, "grounder", routed.response, routed.costUsd, null)
+            Grounder.parsePoint(routed.response.text, routed.info.coords, size)
+        } catch (e: AllProvidersFailed) { null } catch (e: Cancelled) { null } catch (e: ParseError) { null } catch (e: IllegalArgumentException) { null }
+            ?: return null // not in the crop: the first answer was far off; keep it rather than guess
+        return (x0 + zp.first * (x1 - x0)) / img.width to (y0 + zp.second * (y1 - y0)) / img.height
     }
 
     private fun messages(style: String, ctx: PromptContext, images: List<ModelImage>): List<Message> = when (style) {
@@ -666,6 +701,24 @@ class Agent(
             if (before.frameHash.isNotEmpty() && after.frameHash.isNotEmpty() &&
                 FrameGate.hamming(before.frameHash, after.frameHash) > threshold) return true
             return sig(before) != sig(after) || before.app != after.app
+        }
+
+        const val ZOOM_MIN_SHRINK = 2.0 // auto zoom when the screenshot was sent at half size or less
+        const val ZOOM_FACTOR = 2.5 // the crop is this many times smaller than the screen in each direction
+
+        /** Crop box (x0, y0, x1, y1) around [pt] (fractions); same rule as Python's zoom_box. Null if too small. */
+        fun zoomBox(size: Pair<Int, Int>, pt: Pair<Double, Double>, maxEdge: Int): List<Int>? {
+            val (w, h) = size
+            var cw = minOf(w, maxOf(400, pyRound(w / ZOOM_FACTOR).toInt()))
+            var ch = minOf(h, maxOf(400, pyRound(h / ZOOM_FACTOR).toInt()))
+            val longSide = maxOf(cw, ch)
+            if (longSide > maxEdge) {
+                cw = pyRound(cw.toDouble() * maxEdge / longSide).toInt(); ch = pyRound(ch.toDouble() * maxEdge / longSide).toInt()
+            }
+            if (cw >= w && ch >= h) return null
+            val x0 = minOf(maxOf(0, pyRound(pt.first * w - cw / 2.0).toInt()), w - cw)
+            val y0 = minOf(maxOf(0, pyRound(pt.second * h - ch / 2.0).toInt()), h - ch)
+            return listOf(x0, y0, x0 + cw, y0 + ch)
         }
 
         fun resolve(target: Map<String, Any?>, obs: Observation): Point {

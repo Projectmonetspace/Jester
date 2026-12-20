@@ -169,6 +169,27 @@ def _changed(before: Observation, after: Observation, threshold: int) -> bool:
     return _sig(before) != _sig(after) or before.app != after.app
 
 
+ZOOM_MIN_SHRINK = 2.0  # auto zoom when the screenshot was sent at half size or less
+ZOOM_FACTOR = 2.5      # the crop is this many times smaller than the screen in each direction
+
+
+def zoom_box(size: tuple[int, int], pt: tuple[float, float], max_edge: int) -> tuple[int, int, int, int] | None:
+    """Crop (x0, y0, x1, y1) around pt (fractions), ZOOM_FACTOR times smaller than the screen but at least
+    400 px a side and at most max_edge on its long side, kept inside the screen. None if the screen is too
+    small for a crop to show more detail."""
+    w, h = size
+    cw = min(w, max(400, round(w / ZOOM_FACTOR)))
+    ch = min(h, max(400, round(h / ZOOM_FACTOR)))
+    long_side = max(cw, ch)
+    if long_side > max_edge:
+        cw, ch = round(cw * max_edge / long_side), round(ch * max_edge / long_side)
+    if cw >= w and ch >= h:
+        return None
+    x0 = min(max(0, round(pt[0] * w - cw / 2)), w - cw)
+    y0 = min(max(0, round(pt[1] * h - ch / 2)), h - ch)
+    return x0, y0, x0 + cw, y0 + ch
+
+
 def resolve(target: dict[str, Any], obs: Observation) -> Point:
     if "element" in target:
         el = obs.element(int(target["element"]))
@@ -223,6 +244,7 @@ class _State:
     turn: int = 0
     prev_obs: Observation | None = None
     pending_verify: tuple[int, dict[str, Any], float] | None = None  # (step, action, time acted)
+    grounded: set[str] = field(default_factory=set)  # descriptions already grounded in this task
     force_image: bool = False
     look: bool = False
     last_sent_sig: tuple | None = None
@@ -802,8 +824,53 @@ class Agent:
                 continue
             if pt is None:
                 raise LookupError(f"could not find “{description[:60]}” on screen")
+            key = " ".join(description.lower().split())
+            again = key in st.grounded
+            st.grounded.add(key)
+            if self._should_zoom(obs.image.size, size, again):
+                pt = self._zoom(st, description, obs, pt, (pid, model), edge) or pt
             return {"x": round(pt[0], 4), "y": round(pt[1], 4)}
         raise LookupError("grounding failed: " + "; ".join(errors)[:200] if errors else "no vision grounder available")
+
+    def _should_zoom(self, source: tuple[int, int], sent: tuple[int, int], again: bool) -> bool:
+        """A second, zoomed look costs one more grounder call: take it when the screenshot was shrunk to half
+        size or less (small targets on 1440p/4K screens), or when the planner asks for the same target again
+        (the first try probably missed)."""
+        mode = self.cfg.observation.get("zoom", "auto")
+        if mode == "off":
+            return False
+        if mode == "always":
+            return True
+        return max(source) / max(1, max(sent)) >= ZOOM_MIN_SHRINK or again
+
+    def _zoom(self, st: _State, description: str, obs: Observation, pt: tuple[float, float],
+              ref: tuple[str, str], edge: int) -> tuple[float, float] | None:
+        """Ask the same grounder again on a crop around its first answer, sent at (near) full resolution.
+        Returns the refined point in fractions of the whole screen, or None to keep the first one."""
+        img = obs.image
+        assert img is not None
+        box = zoom_box(img.size, pt, edge)
+        if box is None:
+            return None
+        x0, y0, x1, y1 = box
+        crop = encode(img.crop(box), edge, self.cfg.observation.get("format", "jpeg"),
+                      int(self.cfg.observation.get("quality", 70)))
+        info = self.cfg.model_info(*ref)
+        size = (crop.width, crop.height)
+        msgs = [Message("user", grounder_prompt(description, info, self.platform, size),
+                        [Image(crop.b64, crop.mime, crop.width, crop.height)])]
+        try:
+            routed = self.router.complete("grounder", msgs, max_tokens=200, json_mode=info.prompt_style == "json",
+                                          cancel=self.control.stop_event, chain=[ref])
+            self._log_model(st, "grounder", routed.response, routed.cost_usd, None)
+            zp = parse_point(routed.response.text, routed.info.coords, size)
+        except (AllProvidersFailed, Cancelled, ParseError, ValueError) as e:
+            log.debug("zoom skipped: %s", e)
+            return None
+        if zp is None:  # not in the crop: the first answer was far off; keep it rather than guess
+            return None
+        w, h = img.size
+        return ((x0 + zp[0] * (x1 - x0)) / w, (y0 + zp[1] * (y1 - y0)) / h)
 
     # ---------------------------------------------------------------- pieces
 
