@@ -1,0 +1,492 @@
+"""Desktop control: coordinate mapping, accessibility conversion, safety listeners, runner, voice, command bar.
+
+Nothing here moves the real mouse or types. Tests that need pynput (an X server on Linux)
+skip without one; run the suite under xvfb-run to include them.
+"""
+from __future__ import annotations
+
+import os
+import queue
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from jester_core.config import DEFAULTS, load
+from jester_core.loop import AgentControl
+from jester_desktop import a11y
+from jester_desktop.a11y import Node, Snapshot, to_elements
+from jester_desktop.capture import Monitor, ScreenMap, mask_rects
+from jester_desktop.guard import Guard, GuardCallbacks
+from jester_desktop.input import InjectionLog
+from jester_desktop.link import ScreenLink
+
+
+def _pynput():
+    try:
+        from pynput import keyboard
+    except Exception as e:  # no X server
+        pytest.skip(f"pynput needs a display: {e}")
+    return keyboard
+
+
+# --------------------------------------------------------------------------- capture mapping
+
+def test_screenmap_hidpi_and_offset_monitor():
+    # macOS Retina: input in points (1440x900), screenshot in pixels (2880x1800), second monitor at x=1920.
+    m = ScreenMap(Monitor(2, 1920, 0, 1440, 900), 2880, 1800)
+    assert m.sx == pytest.approx(2.0)
+    assert m.to_input(0, 0) == (1920, 0)
+    assert m.to_input(2880, 1800)[0] <= 1920 + 1440          # clamped onto the monitor
+    x, y = m.to_input(1000, 500)
+    assert (x, y) == pytest.approx((1920 + 500, 250))
+    assert m.from_input(x, y) == pytest.approx((1000, 500))
+    assert m.rect_from_input(1920 + 10, 20, 30, 40) == pytest.approx((20, 40, 60, 80))
+
+
+def test_screenmap_negative_origin():
+    m = ScreenMap(Monitor(1, -1280, -200, 1280, 1024), 1280, 1024)
+    assert m.to_input(640, 512) == pytest.approx((-640, 312))
+    assert m.to_input(-50, -50) == pytest.approx((-1280, -200))  # clamped
+
+
+def test_mask_rects_paints_over_with_surrounding_colour():
+    img = Image.new("RGB", (100, 60), (30, 120, 200))
+    img.paste((255, 0, 255), (40, 20, 60, 40))               # the "HUD"
+    out = mask_rects(img, [(40, 20, 20, 20)])
+    assert out.getpixel((50, 30)) == (30, 120, 200)
+    assert img.getpixel((50, 30)) == (255, 0, 255)            # original untouched
+
+
+# --------------------------------------------------------------------------- accessibility → elements
+
+def _snap(*nodes: Node) -> Snapshot:
+    return Snapshot(list(nodes), app="Mail", title="Inbox", ms=3.0)
+
+
+def test_to_elements_scales_clips_orders_and_hides_passwords():
+    smap = ScreenMap(Monitor(1, 0, 0, 1000, 500), 2000, 1000)   # HiDPI 2x
+    snap = _snap(
+        Node("button", (800, 400, 80, 30), name="Send"),
+        Node("text_field", (100, 100, 300, 30), name="To", value="sam@example.com", editable=True),
+        Node("text_field", (100, 150, 300, 30), name="Password", value="hunter2", password=True, editable=True),
+        Node("text", (100, 20, 200, 20), name="Inbox"),
+        Node("other", (0, 0, 1000, 500)),                          # window-sized container
+        Node("button", (1200, 100, 50, 20), name="Elsewhere"),     # on another monitor
+        Node("button", (10, 10, 1, 1), name="Tiny"),
+    )
+    els = to_elements(snap, smap)
+    names = [e.name for e in els]
+    assert names == ["Inbox", "To", "Password", "Send"]            # reading order
+    assert [e.id for e in els] == [1, 2, 3, 4]
+    send = els[-1]
+    assert send.bounds == pytest.approx((1600, 800, 160, 60))      # screenshot pixels
+    pw = els[2]
+    assert pw.password and pw.value == ""                          # never shown to the model
+
+
+def test_to_elements_limit_keeps_actionable():
+    smap = ScreenMap(Monitor(1, 0, 0, 1000, 1000), 1000, 1000)
+    nodes = [Node("text", (10, i * 10, 100, 8), name=f"label {i}") for i in range(50)]
+    nodes += [Node("button", (500, i * 10, 50, 8), name=f"b{i}") for i in range(10)]
+    els = to_elements(_snap(*nodes), smap, limit=20)
+    assert len(els) == 20
+    assert sum(e.role == "button" for e in els) == 10
+
+
+def test_backend_choice_is_per_platform():
+    assert a11y.backend() is not None
+    assert a11y.NoBackend().snapshot() is None
+
+
+# --------------------------------------------------------------------------- guard (takeover, Esc Esc, hotkeys)
+
+def _guard(**cb):
+    log = InjectionLog()
+    calls: list[tuple] = []
+    callbacks = GuardCallbacks(stop=lambda: calls.append(("stop",)),
+                               takeover=lambda r: calls.append(("takeover", r)),
+                               hotkey=lambda n: calls.append(("hotkey", n)),
+                               talk=lambda d: calls.append(("talk", d)))
+    return Guard(log, callbacks), log, calls
+
+
+def test_guard_ignores_own_moves_and_pauses_on_user_moves():
+    g, log, calls = _guard()
+    g.arm((100, 100))
+    g._on_move(300, 300, injected=True)          # pynput's injected flag
+    log.mark((500, 500), hold_s=1.0)
+    g._on_move(503, 501)                         # our glide, flag missing (some backends)
+    assert calls == []
+    g._on_move(503 + 40, 501)                    # within our busy window but far away: still ours? no → user
+    log.busy_until = 0
+    g._on_move(900, 900)
+    assert calls and calls[-1][0] == "takeover" and "mouse" in calls[-1][1]
+    assert not g.armed                           # one pause per takeover
+
+
+def test_guard_deadband_and_disarmed():
+    g, _log, calls = _guard()
+    g._on_move(10, 10)
+    assert calls == []                           # not armed: nothing to pause
+    g.arm((100, 100))
+    g._on_move(104, 103)                         # hand tremor
+    assert calls == []
+    g._on_click(104, 103, None, True)
+    assert calls[-1] == ("takeover", "You clicked, so I paused")
+
+
+def test_guard_double_esc_stops_and_hotkeys_fire():
+    kb = _pynput()
+    g, _log, calls = _guard()
+    g.load_hotkeys()
+    g.arm((0, 0))
+    g._on_press(kb.Key.esc)
+    g._on_release(kb.Key.esc)
+    assert calls[-1] == ("takeover", "Paused. Press Esc again to stop")
+    g._on_press(kb.Key.esc)
+    assert calls[-1] == ("stop",)
+    calls.clear()
+    g.arm((0, 0))
+    for k in (kb.Key.ctrl_l, kb.Key.alt_l):
+        g._on_press(k)                           # modifiers alone are not a takeover
+    assert calls == []
+    g._on_press(kb.KeyCode.from_char("v"))
+    assert calls == [("talk", True)]
+    g._on_release(kb.KeyCode.from_char("v"))
+    assert calls[-1] == ("talk", False)
+    g._on_press(kb.KeyCode.from_char("j"))
+    assert calls[-1] == ("hotkey", "command_bar")
+
+
+# --------------------------------------------------------------------------- screen link
+
+def test_link_blocks_and_hides_for_capture():
+    link = ScreenLink()
+    link.set_hud_rects([(100, 0, 200, 40)], [(86, -14, 228, 68)])
+    assert link.blocks(150, 20) and not link.blocks(150, 80)
+    with link.hidden_for_capture() as hidden:
+        assert hidden is False                    # no GUI hook: caller masks instead
+    seen = []
+
+    def hide(on, ev):
+        seen.append(on)
+        ev.set()
+    link.on_capture_hide = hide
+    with link.hidden_for_capture() as hidden:
+        assert hidden is True
+    assert seen == [True, False]
+    smap = ScreenMap(Monitor(1, 0, 0, 1000, 500), 2000, 1000)
+    assert link.mask_rects_px(smap)[0] == pytest.approx((172, -28, 456, 136))
+    maps = []
+    link.on_map = maps.append
+    link.publish_map(smap)
+    link.publish_map(ScreenMap(Monitor(1, 0, 0, 1000, 500), 2000, 1000))
+    assert len(maps) == 1                         # only changes are published
+
+
+# --------------------------------------------------------------------------- launcher
+
+def test_find_desktop_entry(tmp_path, monkeypatch):
+    apps = tmp_path / "applications"
+    apps.mkdir()
+    (apps / "org.mozilla.firefox.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Firefox Web Browser\nGenericName=Web Browser\n"
+        "Exec=firefox %u\n")
+    (apps / "hidden.desktop").write_text("[Desktop Entry]\nType=Application\nName=Firefox Helper\n"
+                                         "NoDisplay=true\nExec=helper\n")
+    (apps / "gedit.desktop").write_text("[Desktop Entry]\nType=Application\nName=Text Editor\nExec=gedit %F\n")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "none"))
+    from jester_desktop import launcher
+    monkeypatch.setattr(launcher.Path, "home", lambda: tmp_path / "nohome")
+    assert launcher.find_desktop_entry("firefox") == ("org.mozilla.firefox", ["firefox"])
+    assert launcher.find_desktop_entry("text editor") == ("gedit", ["gedit"])
+    assert launcher.find_desktop_entry("photoshop") is None
+
+
+# --------------------------------------------------------------------------- device: typing verification
+
+class _FakeA11y:
+    name = "fake"
+
+    def __init__(self, value: str, password: bool = False):
+        self.value, self.password = value, password
+
+    def snapshot(self):
+        return Snapshot([Node("text_field", (0, 0, 100, 20), value=self.value, focused=True,
+                              password=self.password, editable=True)])
+
+
+def _bare_device(backend, cfg=None):
+    from jester_desktop.device import DesktopDevice
+    d = DesktopDevice.__new__(DesktopDevice)
+    d.cfg, d.a11y = cfg or {}, backend
+    return d
+
+
+def test_typed_landed_detects_lost_focus():
+    assert _bare_device(_FakeA11y("hello")).typed_landed()
+    assert not _bare_device(_FakeA11y("")).typed_landed()
+    assert _bare_device(_FakeA11y("", password=True)).typed_landed()   # can't tell: don't guess
+    assert _bare_device(a11y.NoBackend()).typed_landed()
+    assert _bare_device(_FakeA11y(""), {"verify_typing": False}).typed_landed()
+
+
+# --------------------------------------------------------------------------- runner
+
+class _FakeHud:
+    def __init__(self):
+        self.docs: list[dict] = []
+        self.view = SimpleNamespace(on_button=None)
+        self.on_steer = None
+        self.docReceived = SimpleNamespace(emit=self.docs.append)
+
+    def post(self, doc):
+        self.docs.append(dict(doc))
+
+    def attach_link(self, link):
+        self.link = link
+
+
+class _FakeInput:
+    def __init__(self):
+        self.released = 0
+
+    def release_all(self):
+        self.released += 1
+
+
+class _FakeDevice:
+    platform = "desktop"
+
+    def __init__(self):
+        self.injected = InjectionLog()
+        self.input = _FakeInput()
+        self.link = None
+
+
+def test_interaction_approval_needs_a_click_and_times_out():
+    from jester_desktop.runner import QtInteraction
+    posted = []
+    ui = QtInteraction(posted.append, None)
+    ctl = AgentControl()
+    threading.Timer(0.15, lambda: ui.answers.put(("approve", ""))).start()
+    assert ui.approve("Send?", "send", 2.0, ctl) is True
+    t = time.monotonic()
+    assert ui.approve("Send?", "send", 0.2, ctl) is False          # silence means no
+    assert time.monotonic() - t < 2
+    ui.answers.put(("approve", ""))                                 # a stale click from before…
+    threading.Timer(0.1, lambda: ui.answers.put(("cancel", ""))).start()
+    assert ui.approve("Delete?", "delete", 2.0, ctl) is False       # …is not reused
+    threading.Timer(0.1, lambda: ui.answers.put(("answer", "the blue one"))).start()
+    assert ui.ask("Which one?", ctl) == "the blue one"
+    assert posted[-1]["ask"] is True
+
+
+def test_interaction_arms_guard_only_while_working():
+    from jester_desktop.runner import QtInteraction
+    g, _log, _calls = _guard()
+    ui = QtInteraction(lambda d: None, g)
+    ui.hud({"state": "acting", "text": "Clicking"})
+    assert g.armed
+    ui.hud({"state": "approval", "text": "Send?"})
+    assert not g.armed                                              # your click on Approve is not a takeover
+
+
+def test_session_buttons_steering_and_takeover(monkeypatch):
+    from jester_desktop import runner
+    monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))
+    cfg = load(None)
+    hud, dev = _FakeHud(), _FakeDevice()
+    s = runner.Session(cfg, hud, device=dev)
+    assert hud.view.on_button == s.on_button and hud.on_steer == s.on_steer
+    # Not running: steering text starts a task; stub the worker so nothing real runs.
+    started = []
+    monkeypatch.setattr(s, "start", lambda text, mode=None: started.append(text) or True)
+    s.on_steer("open the downloads folder")
+    assert started == ["open the downloads folder"]
+    # Running: takeover pauses and lets go of held keys; Resume re-arms.
+    s.control = AgentControl()
+    s.thread = threading.Thread(target=lambda: time.sleep(0.3))
+    s.thread.start()
+    s.on_takeover("You moved the mouse, so I paused")
+    assert s.control.paused and dev.input.released == 1
+    s.on_button("resume", False)
+    assert not s.control.paused and s.guard.armed
+    s.on_steer("use the cheaper one")
+    assert s.control.take_steering() == ["use the cheaper one"]
+    assert s.ui.answers.get_nowait() == ("resume", "")             # wakes a hand-off wait
+    s.on_button("approve", False)
+    assert s.ui.answers.get_nowait() == ("approve", "")
+    s.on_hotkey("panel")
+    assert hud.docs[-1] == {"_toggle_panel": True}
+    s.stop()
+    assert s.control.stopped and dev.input.released == 2
+    s.thread.join()
+
+
+def test_desktop_config_defaults():
+    cfg = load(None)
+    d = cfg.desktop
+    assert d["monitor"] == "active" and d["accessibility"] is True and d["verify_typing"] is True
+    assert set(d["hotkeys"]) == {"command_bar", "talk", "stop", "panel"}
+    assert DEFAULTS["desktop"]["hotkeys"]["talk"] == "<ctrl>+<alt>+v"
+
+
+# --------------------------------------------------------------------------- push-to-talk
+
+class _FakeRecorder:
+    def __init__(self, seconds: float):
+        self.pcm_bytes = b"\x10\x00" * int(16000 * seconds)
+        self.level, self.full = 0.4, False
+        self.started = self.stopped = 0
+
+    def start(self):
+        self.started += 1
+
+    def pcm(self):
+        return self.pcm_bytes
+
+    @property
+    def seconds(self):
+        return len(self.pcm_bytes) / 32000
+
+    def stop(self):
+        self.stopped += 1
+        self.level = 0.0
+        return self.pcm_bytes
+
+
+class _FakeTranscriber:
+    def __init__(self, text: str):
+        self.text, self.calls = text, 0
+
+    def transcribe(self, pcm16, partial=None):
+        self.calls += 1
+        return SimpleNamespace(text=self.text)
+
+
+def _ptt(seconds: float, text: str, **kw):
+    from jester_desktop.ptt import PushToTalk
+    out: queue.Queue = queue.Queue()
+    cfg = load(None)
+    p = PushToTalk(cfg, on_level=lambda lv: out.put(("level", lv)), on_partial=lambda t: out.put(("partial", t)),
+                   on_final=lambda t: out.put(("final", t)), on_error=lambda m: out.put(("error", m)),
+                   recorder=_FakeRecorder(seconds), transcriber=_FakeTranscriber(text), **kw)
+    return p, out
+
+
+def _first(out: queue.Queue, kind: str, timeout: float = 3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            k, v = out.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        if k == kind:
+            return v
+    raise AssertionError(f"no {kind}")
+
+
+def test_ptt_partials_then_final():
+    p, out = _ptt(2.0, "open the downloads folder", partial_every_s=0.05)
+    assert p.start() and not p.start()
+    assert _first(out, "partial") == "open the downloads folder"
+    p.stop()
+    assert _first(out, "final") == "open the downloads folder"
+    assert p.recorder.stopped == 1
+
+
+def test_ptt_tap_and_silence_are_errors():
+    p, out = _ptt(0.1, "x")
+    p.start()
+    p.stop()
+    assert "Hold" in _first(out, "error")
+    p, out = _ptt(1.5, "")
+    p.start()
+    p.stop()
+    assert _first(out, "error") == "I didn't catch that"
+
+
+def test_ptt_cancel_drops_the_result():
+    p, out = _ptt(1.5, "delete everything")
+    p.start()
+    p.cancel()
+    p.stop()                                    # no-op after cancel
+    time.sleep(0.2)
+    kinds = [k for k, _ in list(out.queue)]
+    assert "final" not in kinds
+
+
+def test_rms_level():
+    from jester_desktop.ptt import rms_level
+    assert rms_level(b"") == 0.0
+    assert rms_level(b"\x00\x00" * 800) == 0.0
+    loud = (20000).to_bytes(2, "little", signed=True) * 800
+    assert 0.9 <= rms_level(loud) <= 1.0
+
+
+def test_ptt_reports_missing_voice_extra(monkeypatch):
+    from jester_desktop import ptt
+    monkeypatch.setitem(__import__("sys").modules, "sounddevice", None)
+    errors = []
+    p = ptt.PushToTalk(load(None), on_level=lambda lv: None, on_partial=lambda t: None, on_final=lambda t: None,
+                       on_error=errors.append)
+    assert p.start() is False
+    assert "pip install" in errors[0]
+
+
+# --------------------------------------------------------------------------- command bar (offscreen Qt)
+
+@pytest.fixture(scope="module")
+def qapp():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets", reason="PySide6 / Qt system libraries not available")
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def test_command_bar_submit_mode_and_history(qapp, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from jester_desktop import commandbar
+    monkeypatch.setattr(commandbar, "_load_history", lambda: ["first task", "second task"])
+    monkeypatch.setattr(commandbar, "_save_history", lambda items: None)
+    bar = commandbar.CommandBar(dark=True, reduce_motion=True, talk_hint="Ctrl+Alt+V")
+    got = []
+    bar.submitted.connect(lambda t, m: got.append((t, m)))
+    bar.open()
+
+    def key(k):
+        bar.eventFilter(bar.editor, QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+
+    key(Qt.Key.Key_Up)
+    assert bar.editor.text() == "second task"
+    key(Qt.Key.Key_Up)
+    assert bar.editor.text() == "first task"
+    key(Qt.Key.Key_Down)
+    key(Qt.Key.Key_Down)
+    assert bar.editor.text() == ""                    # back to the draft
+    bar.editor.setText("where is the export button")
+    key(Qt.Key.Key_Tab)
+    assert bar.mode == "point"
+    bar._submit()
+    assert got == [("where is the export button", "point")]
+    assert not bar.isVisible() and bar.history[-1] == "where is the export button"
+    bar.open()
+    bar.set_text("partial words")
+    qapp.processEvents()
+    assert bar.editor.text() == "partial words"
+    key(Qt.Key.Key_Escape)
+    assert not bar.isVisible()
+    img = bar.grab().toImage()
+    assert img.width() >= commandbar.W
+
+
+def test_hotkey_label():
+    from jester_desktop.commandbar import hotkey_label
+    assert hotkey_label("<ctrl>+<alt>+v") == "Ctrl+Alt+V"
+    assert hotkey_label("<cmd>+<shift>+space") == "⌘+Shift+Space"

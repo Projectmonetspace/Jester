@@ -25,9 +25,29 @@ def test_bare_task_is_run_shorthand(capsys):
     assert "Scrolled down" in capsys.readouterr().out
 
 
-def test_real_desktop_not_yet(capsys):
-    assert main(["open firefox"]) == 2
-    assert "Phase 3" in capsys.readouterr().out
+def test_bare_task_runs_on_the_desktop(capsys, monkeypatch):
+    from jester_desktop import cli
+    seen = {}
+
+    def fake_run(args, cfg, task, router):
+        seen.update(task=task, mode=args.mode, router=router)
+        return 0
+    monkeypatch.setattr(cli, "_run_desktop", fake_run)
+    assert main(["open firefox"]) == 0
+    assert seen == {"task": "open firefox", "mode": None, "router": None}
+    assert main(["run", "--point", "where", "is", "export"]) == 0
+    assert seen["task"] == "where is export" and seen["mode"] == "point"
+
+
+def test_fake_script_router(tmp_path, monkeypatch):
+    from jester_desktop import cli
+    script = tmp_path / "s.json"
+    script.write_text('[{"actions": [{"action": "done", "summary": "ok", "success": true}]}]')
+    seen = {}
+    monkeypatch.setattr(cli, "_run_desktop", lambda args, cfg, task, router: seen.update(r=router, cfg=cfg) or 0)
+    assert main(["run", "--fake-script", str(script), "anything"]) == 0
+    assert seen["r"] is not None and seen["cfg"].roles["planner"] == ["fake:script"]
+    seen["r"].close()
 
 
 def test_doctor_never_prints_keys(capsys, monkeypatch, tmp_path):
