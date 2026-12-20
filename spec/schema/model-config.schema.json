@@ -364,6 +364,15 @@
               "type": "string"
             }
           }
+        },
+        "pointer": {
+          "enum": [
+            "share",
+            "stay",
+            "strict"
+          ],
+          "default": "share",
+          "description": "share: you can use the mouse while Jester thinks; before it clicks or types it waits until you let go, then puts your pointer back. stay: the same, but the pointer stays where Jester clicked. strict: any input of yours while Jester works pauses it."
         }
       }
     }

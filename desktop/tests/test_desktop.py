@@ -307,6 +307,28 @@ def test_interaction_arms_guard_only_while_working():
     assert not g.armed                                              # your click on Approve is not a takeover
 
 
+def test_share_mode_lets_you_use_the_mouse_while_jester_thinks():
+    from jester_desktop.runner import SHARE_WATCH_STATES, QtInteraction
+    g, log, calls = _guard()
+    ui = QtInteraction(lambda d: None, g, SHARE_WATCH_STATES)
+    ui.hud({"state": "thinking", "text": "Thinking…"})
+    assert not g.armed
+    g._on_move(400, 400)
+    g._on_click(400, 400, None, True)
+    assert calls == [] and log.user_idle_s() < 1        # noted, so Jester waits for you before it acts
+    ui.hud({"state": "acting", "text": "Clicking"})
+    assert g.armed                                      # but touching it mid-action still pauses
+    g._on_click(400, 400, None, True)
+    assert calls[-1][0] == "takeover"
+
+
+def test_guard_does_not_count_jesters_own_input_as_yours():
+    g, log, _calls = _guard()
+    g._on_move(10, 10, injected=True)
+    g._on_press("a", injected=True)
+    assert log.user_at == 0.0
+
+
 def test_session_buttons_steering_and_takeover(monkeypatch):
     from jester_desktop import runner
     monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))

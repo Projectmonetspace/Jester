@@ -30,7 +30,7 @@ DEFAULTS: dict[str, Any] = {
               "language": "", "hotkey": "", "cloud_model": "groq:whisper-large-v3-turbo"},
     "log": {"enabled": True, "dir": "", "screenshots": True},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
-                "takeover_deadband_px": 8, "verify_typing": True,
+                "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share",
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
                             "panel": "<ctrl>+<alt>+h"}},
     "mode": "act",
@@ -336,6 +336,8 @@ local_model = "base"   # base or small; int8 on CPU
 [desktop]
 monitor = "active"     # the monitor under the pointer when a task starts, or 1, 2, …
 theme = "auto"         # auto (follow the OS), light, dark
+pointer = "share"      # share: use your mouse while Jester thinks; it waits for you, then puts the pointer back
+                       # stay: same, pointer stays where Jester clicked; strict: any input of yours pauses it
 # [desktop.hotkeys]
 # command_bar = "<ctrl>+<alt>+j"
 # talk = "<ctrl>+<alt>+v"   # hold to talk

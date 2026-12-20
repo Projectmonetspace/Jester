@@ -2,7 +2,8 @@
 
 - Esc twice within 1 s stops the task; the stop hotkey stops it too.
 - While Jester acts, any mouse movement beyond a small deadband, click, scroll or key press of
-  yours pauses it at once. Jester's own injected events are ignored (pynput's ``injected`` flag,
+  yours pauses it at once. With ``desktop.pointer = "share"`` (the default) "acts" means only the
+  moment it uses the mouse or keyboard: you can keep working while it thinks. Jester's own injected events are ignored (pynput's ``injected`` flag,
   backed by the injection log's time window and position).
 - Hotkeys: open the command bar, hold to talk, toggle the step panel.
 Wayland: global listeners only see X11/XWayland apps, so use X11 for full safety (documented).
@@ -128,6 +129,7 @@ class Guard:
             with self._lock:
                 self._anchor = (x, y)
             return
+        self.injected.user_input()
         with self._lock:
             if not self.armed:
                 return
@@ -139,11 +141,17 @@ class Guard:
             self._takeover("You moved the mouse, so I paused")
 
     def _on_click(self, x: float, y: float, button: Any, pressed: bool, injected: bool = False) -> None:
-        if pressed and not self._ours(injected, (x, y)) and self.armed:
+        if self._ours(injected, (x, y)):
+            return
+        self.injected.user_input()
+        if pressed and self.armed:
             self._takeover("You clicked, so I paused")
 
     def _on_scroll(self, x: float, y: float, dx: int, dy: int, injected: bool = False) -> None:
-        if not self._ours(injected, (x, y)) and self.armed:
+        if self._ours(injected, (x, y)):
+            return
+        self.injected.user_input()
+        if self.armed:
             self._takeover("You scrolled, so I paused")
 
     def _takeover(self, reason: str) -> None:
@@ -162,6 +170,7 @@ class Guard:
     def _on_press(self, key: Any, injected: bool = False) -> None:
         if key is None or self._ours(injected):
             return
+        self.injected.user_input()
         from pynput.keyboard import Key
         k = self._canon(key)
         self._pressed.add(k)

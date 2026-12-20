@@ -50,6 +50,13 @@ class InjectionLog:
     busy_until: float = 0.0
     keys_down: set[Any] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    user_at: float = 0.0  # when you last moved, clicked, scrolled or typed (monotonic seconds)
+
+    def user_input(self) -> None:
+        self.user_at = time.monotonic()
+
+    def user_idle_s(self) -> float:
+        return time.monotonic() - self.user_at
 
     def mark(self, pos: tuple[float, float] | None = None, hold_s: float = 0.25) -> None:
         with self.lock:
@@ -153,6 +160,14 @@ class InputDriver:
             self.kb.type(chunk)
         if submit:
             self.hotkey(["enter"])
+
+    def position(self) -> tuple[float, float]:
+        x, y = self.mouse.position
+        return float(x), float(y)
+
+    def put_back(self, pos: tuple[float, float]) -> None:
+        """Return the pointer to where you left it, in one jump (marked as ours, so it never pauses Jester)."""
+        self.move(*pos, glide=False)
 
     def release_all(self) -> None:
         """Let go of anything held (called on Stop, so no key or button stays down)."""

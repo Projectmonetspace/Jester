@@ -15,6 +15,11 @@ from .link import ScreenLink
 
 log = logging.getLogger(__name__)
 
+USER_IDLE_S = 0.5        # how long your mouse and keyboard must be still before Jester uses them
+WAIT_FOR_YOU_S = 20.0    # then the step fails and the planner looks again
+POINTER_ACTIONS = {"click", "drag", "scroll", "type"}
+INPUT_ACTIONS = POINTER_ACTIONS | {"hotkey", "open_app"}
+
 
 class DesktopDevice:
     platform = "desktop"
@@ -31,6 +36,10 @@ class DesktopDevice:
         self.max_elements = max_elements
         self.map: ScreenMap | None = None
         self.timings: dict[str, float] = {}
+        # share (default): wait until you let go of the mouse and keyboard, act, then put your pointer back.
+        # stay: wait, but leave the pointer where Jester clicked. strict: no waiting (any input pauses Jester).
+        self.pointer = str(cfg.get("pointer", "share"))
+        self.on_wait: Any = None  # set by the runner: shows "waiting for you" text on the HUD
 
     # ---------------------------------------------------------------- task lifecycle
 
@@ -97,7 +106,42 @@ class DesktopDevice:
         focused = [n for n in snap.nodes if n.focused and n.role == "text_field" and not n.password]
         return not focused or any(n.value.strip() for n in focused)
 
+    # ---------------------------------------------------------------- sharing the mouse and keyboard
+
+    def _wait_for_you(self) -> bool:
+        """Wait until you've left the mouse and keyboard alone for a moment. False if you never did."""
+        if self.pointer == "strict" or self.injected.user_idle_s() >= USER_IDLE_S:
+            return True
+        if self.on_wait is not None:
+            self.on_wait("Waiting for you to let go of the mouse")
+        deadline = time.monotonic() + WAIT_FOR_YOU_S
+        while time.monotonic() < deadline:
+            if self.injected.user_idle_s() >= USER_IDLE_S:
+                return True
+            time.sleep(0.05)
+        return False
+
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+        name = action["action"]
+        if name in INPUT_ACTIONS and not self._wait_for_you():
+            return ActionResult(False, "the user kept using the mouse or keyboard, so nothing was done; "
+                                       "look again and retry")
+        home = None
+        if self.pointer == "share" and points and name in POINTER_ACTIONS:
+            try:
+                home = self.input.position()
+            except Exception:
+                home = None
+        try:
+            return self._perform(action, points)
+        finally:
+            if home is not None:
+                try:
+                    self.input.put_back(home)
+                except Exception:
+                    log.debug("couldn't put the pointer back", exc_info=True)
+
+    def _perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name = action["action"]
         try:
             if name == "click":

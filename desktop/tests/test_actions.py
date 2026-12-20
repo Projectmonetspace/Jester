@@ -11,6 +11,7 @@ from jester_desktop import a11y
 from jester_desktop.android.adb import Adb
 from jester_desktop.android.device import AdbDevice
 from jester_desktop.capture import Monitor, ScreenMap
+from jester_desktop.input import InjectionLog
 
 ACTIONS = spec.actions()
 # "wait" is carried out by the loop itself; point, look, ask_user and done never reach a device.
@@ -39,9 +40,12 @@ class RecordingInput:
         self.calls: list[tuple] = []
 
     def __getattr__(self, name):
-        if name in ("click", "drag", "scroll", "hotkey", "type_text", "move", "release_all"):
+        if name in ("click", "drag", "scroll", "hotkey", "type_text", "move", "release_all", "put_back"):
             return lambda *a, **k: self.calls.append((name, a, k))
         raise AttributeError(name)
+
+    def position(self):
+        return (5.0, 7.0)
 
 
 def desktop(monkeypatch):
@@ -52,6 +56,7 @@ def desktop(monkeypatch):
     d = dmod.DesktopDevice.__new__(dmod.DesktopDevice)
     d.cfg, d.a11y, d.link = {}, a11y.NoBackend(), None
     d.input = RecordingInput()
+    d.injected, d.pointer, d.on_wait = InjectionLog(), "share", None
     d.map = ScreenMap(Monitor(1, 0, 0, 1920, 1080), 1920, 1080)
     return d
 
@@ -66,6 +71,46 @@ def test_desktop(name, monkeypatch):
             assert d.input.calls, f"{name} sent no input"
     else:
         assert not res.ok and not d.input.calls
+
+
+def test_desktop_puts_your_pointer_back_after_clicking(monkeypatch):
+    d = desktop(monkeypatch)
+    assert d.perform({"action": "click", "target": {"element": 1}}, POINTS).ok
+    assert [c[0] for c in d.input.calls] == ["click", "put_back"]
+    assert d.input.calls[-1][1] == ((5.0, 7.0),)
+    d.input.calls.clear()
+    d.pointer = "stay"
+    assert d.perform({"action": "click", "target": {"element": 1}}, POINTS).ok
+    assert [c[0] for c in d.input.calls] == ["click"]
+
+
+def test_desktop_waits_until_you_let_go(monkeypatch):
+    d = desktop(monkeypatch)
+    from jester_desktop import device as dmod
+    shown = []
+    d.on_wait = shown.append
+    clock = [100.0]
+    monkeypatch.setattr(dmod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(d.injected, "user_idle_s", lambda: 0.1 if clock[0] < 101 else 2.0)
+
+    def sleep(s):
+        clock[0] += 0.5
+    monkeypatch.setattr(dmod.time, "sleep", sleep)
+    assert d.perform({"action": "click", "target": {"element": 1}}, POINTS).ok
+    assert shown == ["Waiting for you to let go of the mouse"] and clock[0] >= 101
+
+
+def test_desktop_gives_up_if_you_never_let_go(monkeypatch):
+    d = desktop(monkeypatch)
+    from jester_desktop import device as dmod
+    clock = [0.0]
+    monkeypatch.setattr(dmod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(dmod.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + 1))
+    monkeypatch.setattr(d.injected, "user_idle_s", lambda: 0.0)
+    res = d.perform({"action": "type", "text": "hi"}, {})
+    assert not res.ok and "user" in res.error and d.input.calls == []
+    d.pointer = "strict"                       # strict never waits: your input pauses the task instead
+    assert d.perform({"action": "type", "text": "hi"}, {}).ok
 
 
 # --------------------------------------------------------------------------- Android over ADB

@@ -73,7 +73,8 @@ uv run pytest                                                # test suite (no ne
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
 | hold **Ctrl+Alt+V** | talk; release to run what you said (or to steer a running task). In the command bar it dictates into the field |
 | **Esc Esc** or **Ctrl+Alt+X** | stop at once (held keys and buttons are released) |
-| move the mouse, click, type | Jester pauses. **Resume** on the HUD continues |
+| use the mouse while it thinks | fine: before it clicks or types, Jester waits until you let go, then puts your pointer back where you left it |
+| move the mouse, click or type while it acts | Jester pauses. **Resume** on the HUD continues |
 | **Ctrl+Alt+H** | open or close the step panel |
 
 Hotkeys live in `[desktop.hotkeys]` in the config (`jester config init`). Jester reads the
@@ -101,7 +102,11 @@ After typing, Jester checks the field really changed and tells the model if keyb
 
 - **Stop:** Esc twice within a second, Ctrl+Alt+X, Stop on the HUD; on Android, Stop on the pill or in the
   notification, or Volume-down twice. Held keys and buttons are released at once.
-- **You come first:** any mouse, keyboard or touch input of yours pauses Jester. Only you can resume it.
+- **You come first:** on the desktop you can keep using your mouse while Jester thinks. Before it clicks or
+  types, it waits until you've let go for half a second, then puts your pointer back where you left it. Any
+  input of yours while it is acting pauses it, and only you can resume it. For the stricter rule (any input
+  pauses it, even while it thinks), set `pointer = "strict"` under `[desktop]` in the config. On Android, any
+  touch pauses it.
 - **Approval** before anything that sends, calls, deletes, buys, submits or changes settings. Only a real
   click or tap on the HUD approves it. Silence means Cancel.
 - **Secrets are yours:** Jester never types passwords, PINs, OTPs or card details. It hands those steps to

@@ -22,13 +22,16 @@ from .link import ScreenLink
 
 log = logging.getLogger(__name__)
 
-WATCH_STATES = {"thinking", "acting"}  # takeover is watched only while Jester itself is working
+WATCH_STATES = {"thinking", "acting"}  # strict: any input of yours while Jester works pauses it
+SHARE_WATCH_STATES = {"acting"}        # share (default): only while it is using the mouse or keyboard
 
 
 class QtInteraction:
-    def __init__(self, post: Callable[[dict[str, Any]], None], guard: Guard | None) -> None:
+    def __init__(self, post: Callable[[dict[str, Any]], None], guard: Guard | None,
+                 watch: set[str] | None = None) -> None:
         self.post = post
         self.guard = guard
+        self.watch = watch if watch is not None else WATCH_STATES
         self.answers: queue.Queue[tuple[str, str]] = queue.Queue()
         self.last_state = "hidden"
 
@@ -37,7 +40,7 @@ class QtInteraction:
     def hud(self, state: dict[str, Any]) -> None:
         self.last_state = state.get("state", "hidden")
         if self.guard is not None:
-            if self.last_state in WATCH_STATES:
+            if self.last_state in self.watch:
                 if not self.guard.armed:
                     self.guard.arm(_pointer())
             else:
@@ -108,7 +111,9 @@ class Session:
         self.device.link = self.link
         self.guard = Guard(self.device.injected, hotkeys={**DEFAULT_HOTKEYS, **dict(desk.get("hotkeys") or {})},
                            deadband_px=float(desk.get("takeover_deadband_px", 8)))
-        self.ui = QtInteraction(hud.post, self.guard)
+        strict = str(desk.get("pointer", "share")) == "strict"
+        self.ui = QtInteraction(hud.post, self.guard, WATCH_STATES if strict else SHARE_WATCH_STATES)
+        self.device.on_wait = lambda text: hud.post({"state": "acting", "text": text})
         self.control: AgentControl | None = None
         self.thread: threading.Thread | None = None
         self.on_finished = on_finished or (lambda res: None)
