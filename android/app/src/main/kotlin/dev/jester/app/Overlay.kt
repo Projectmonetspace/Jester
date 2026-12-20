@@ -1,0 +1,148 @@
+package dev.jester.app
+
+import android.annotation.SuppressLint
+import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.WindowManager.LayoutParams as LP
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.jester.agent.AgentControl
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The on-screen parts, all TYPE_ACCESSIBILITY_OVERLAY windows (no "draw over other apps" permission needed):
+ *  - the HUD pill at the top (state, steps, Stop / Approve / Resume),
+ *  - a full-screen, untouchable layer for the tap ripple and point-mode markers,
+ *  - a 1-pixel touch watcher: any touch the user makes while a task runs pauses the agent (takeover).
+ */
+class Overlay(private val service: JesterService) {
+    private val wm = service.getSystemService(WindowManager::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private val owner = OverlayOwner()
+    private var hud: ComposeView? = null
+    private var pointer: ComposeView? = null
+    private var watcher: View? = null
+    @Volatile private var control: AgentControl? = null
+
+    private fun dark() = (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun compose(content: @androidx.compose.runtime.Composable () -> Unit) = ComposeView(service).apply {
+        setViewTreeLifecycleOwner(owner)
+        setViewTreeSavedStateRegistryOwner(owner)
+        setContent(content)
+    }
+
+    fun taskStarted(ctl: AgentControl) = main.post {
+        control = ctl
+        owner.start()
+        if (hud == null) {
+            hud = compose {
+                val state by TaskRunner.hud.collectAsState()
+                val pending by TaskRunner.pending.collectAsState()
+                JesterTheme(dark()) { HudPill(state, pending, dark()) }
+            }.also { wm.addView(it, params(LP.WRAP_CONTENT, LP.WRAP_CONTENT, touchable = true).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = (service.resources.displayMetrics.density * 8).toInt()
+            }) }
+        }
+        if (pointer == null) {
+            pointer = compose {
+                val state by TaskRunner.hud.collectAsState()
+                val pending by TaskRunner.pending.collectAsState()
+                PointerLayer(state, pending)
+            }.also { wm.addView(it, params(LP.MATCH_PARENT, LP.MATCH_PARENT, touchable = false)) }
+        }
+        if (watcher == null) addWatcher()
+    }
+
+    fun taskEnded() = main.postDelayed({
+        control = null
+        // Leave the final "done" / error pill up briefly, then remove everything.
+        if (!TaskRunner.isRunning) {
+            listOfNotNull(pointer, watcher).forEach { runCatching { wm.removeView(it) } }
+            pointer = null; watcher = null
+            main.postDelayed({ if (!TaskRunner.isRunning) { hud?.let { runCatching { wm.removeView(it) } }; hud = null; owner.stop() } }, 3500)
+        }
+    }, 50)
+
+    fun destroy() = main.post {
+        listOfNotNull(hud, pointer, watcher).forEach { runCatching { wm.removeView(it) } }
+        hud = null; pointer = null; watcher = null
+        owner.stop()
+    }
+
+    /** Screen rects of our own drawings, so screenshots can be masked (the model must not read the HUD). */
+    fun captureRects(): List<Rect> {
+        val out = mutableListOf<Rect>()
+        val latch = CountDownLatch(1)
+        main.post {
+            hud?.takeIf { it.isAttachedToWindow && it.width > 0 }?.let { v ->
+                val loc = IntArray(2); v.getLocationOnScreen(loc)
+                out += Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+            }
+            out += PointerMarks.rects()
+            latch.countDown()
+        }
+        latch.await(300, TimeUnit.MILLISECONDS)
+        return out
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addWatcher() {
+        val v = View(service)
+        v.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) onOutsideTouch()
+            false
+        }
+        val p = params(1, 1, touchable = true).apply {
+            gravity = Gravity.TOP or Gravity.START
+            flags = flags or LP.FLAG_WATCH_OUTSIDE_TOUCH
+        }
+        wm.addView(v, p)
+        watcher = v
+    }
+
+    /** A touch anywhere outside our windows. Our own injected gestures also arrive here: those are ignored. */
+    private fun onOutsideTouch() {
+        val ctl = control ?: return
+        if (SystemClock.uptimeMillis() < service.injectingUntil) return
+        if (TaskRunner.pending.value != null || ctl.paused || ctl.stopped) return // the user is meant to be using it now
+        ctl.userActivity()
+    }
+
+    private fun params(w: Int, h: Int, touchable: Boolean) = LP(w, h, LP.TYPE_ACCESSIBILITY_OVERLAY,
+        LP.FLAG_NOT_FOCUSABLE or LP.FLAG_NOT_TOUCH_MODAL or LP.FLAG_LAYOUT_IN_SCREEN or LP.FLAG_LAYOUT_NO_LIMITS or
+            (if (touchable) 0 else LP.FLAG_NOT_TOUCHABLE), PixelFormat.TRANSLUCENT).apply {
+        layoutInDisplayCutoutMode = LP.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        title = "Jester overlay"
+    }
+
+    /** Compose needs a lifecycle and saved-state owner; a service window has neither, so we provide one. */
+    private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {
+        private val registry = LifecycleRegistry(this)
+        private val saved = SavedStateRegistryController.create(this).apply { performRestore(null) }
+        override val lifecycle: Lifecycle get() = registry
+        override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
+        fun start() { if (registry.currentState < Lifecycle.State.RESUMED) registry.currentState = Lifecycle.State.RESUMED }
+        fun stop() { if (registry.currentState > Lifecycle.State.CREATED) registry.currentState = Lifecycle.State.CREATED }
+        init { registry.currentState = Lifecycle.State.CREATED }
+    }
+}
