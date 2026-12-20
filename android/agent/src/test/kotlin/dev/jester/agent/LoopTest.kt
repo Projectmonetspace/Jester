@@ -1,0 +1,225 @@
+package dev.jester.agent
+
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import kotlin.concurrent.thread
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** End-to-end loop behaviour on the simulated device with a scripted model (port of core/tests/test_loop.py). */
+class LoopTest {
+    @TempDir lateinit var tmp: File
+
+    class UI(val ok: Boolean = false, val resume: Boolean = false, val answer: String? = null) : NullInteraction() {
+        val approvals = mutableListOf<Pair<String, String>>()
+        val handoffs = mutableListOf<String>()
+        val questions = mutableListOf<String>()
+        val points = mutableListOf<Pair<Point, String>>()
+        override fun approve(prompt: String, category: String, timeoutS: Double, control: AgentControl): Boolean { approvals += prompt to category; return ok }
+        override fun handoff(prompt: String, control: AgentControl): Boolean { handoffs += prompt; return resume }
+        override fun ask(question: String, control: AgentControl): String? { questions += question; return answer }
+        override fun point(point: Point, label: String, shape: String, control: AgentControl): Boolean { points += point to label; return true }
+    }
+
+    class Setup(val agent: Agent, val fake: FakeProvider, val dev: SimDevice, val ui: UI)
+
+    private fun agent(script: List<Any>, ui: UI = UI(), device: SimDevice = SimDevice(), user: Map<String, Any?> = emptyMap(),
+                      stream: Boolean = false): Setup {
+        val over = mapOf("roles" to mapOf("planner" to listOf("fake:demo")), "planner" to mapOf("stream" to stream)) + user
+        val cfg = AgentConfig.load(over)
+        val fake = FakeProvider("fake", script)
+        val a = Agent(cfg, device, ui, Router(cfg, providers = mapOf("fake" to fake)), settleS = 0.0, logDir = tmp)
+        return Setup(a, fake, device, ui)
+    }
+
+    private fun act(vararg p: Pair<String, Any?>): Map<String, Any?> = linkedMapOf(*p)
+    private fun el(id: Int) = mapOf("element" to id.toLong())
+    private val done = act("action" to "done", "summary" to "", "success" to true)
+    private fun FakeProvider.prompt(i: Int) = requests[i].messages[1].text
+
+    private val email = listOf(
+        act("action" to "click", "target" to el(1), "reason" to "Opening Mail"),
+        act("action" to "click", "target" to el(1), "reason" to "Compose"),
+        act("action" to "type", "text" to "sam@example.com", "reason" to "Recipient"),
+        act("action" to "click", "target" to el(4), "reason" to "Sending"), // risk NOT declared: the gate must catch it
+        act("action" to "done", "summary" to "Sent", "success" to true),
+    )
+
+    @Test fun sendNeedsApprovalAndRunsWhenApproved() {
+        val s = agent(email, UI(ok = true))
+        val res = s.agent.run("email Sam")
+        assertEquals("done", res.status); assertTrue(res.success)
+        assertEquals(listOf("Send?" to "send"), s.ui.approvals)
+        assertEquals("sent", s.dev.current)
+        assertEquals("sam@example.com", s.dev.screens.getValue("compose").elements[0].value)
+    }
+
+    @Test fun deniedApprovalCancelsWithoutActing() {
+        val s = agent(email, UI(ok = false))
+        val res = s.agent.run("email Sam")
+        assertEquals("cancelled", res.status)
+        assertEquals("compose", s.dev.current)
+        assertEquals(listOf("click", "click", "type"), s.dev.performed.map { it.first["action"] })
+        assertTrue(s.ui.states.any { it["state"] == "approval" })
+    }
+
+    @Test fun passwordIsHandedToTheUser() {
+        val s = agent(listOf(act("action" to "click", "target" to el(3), "reason" to "Bank"),
+            act("action" to "type", "target" to el(2), "text" to "hunter2", "reason" to "Password")))
+        val res = s.agent.run("log into the bank")
+        assertEquals("stopped", res.status); assertTrue(s.ui.handoffs.isNotEmpty())
+        assertTrue(s.dev.performed.none { it.first["action"] == "type" })
+        val log = File(res.logDir, "steps.jsonl").readText()
+        assertTrue("\"handoff\"" in log)
+        assertFalse("hunter2" in log.substringAfter("\"handoff\""))
+    }
+
+    @Test fun handoffResumeContinues() {
+        val s = agent(listOf(act("action" to "ask_user", "kind" to "credential", "question" to "Please enter your PIN"), done), UI(resume = true))
+        assertTrue(s.agent.run("x").success)
+        assertTrue("did this step themselves" in s.fake.prompt(1))
+    }
+
+    @Test fun questionAnswerGoesBackToModel() {
+        val s = agent(listOf(act("action" to "ask_user", "question" to "Which Sam?"), done), UI(answer = "Sam Lee"))
+        assertTrue(s.agent.run("email Sam").success)
+        assertEquals(listOf("Which Sam?"), s.ui.questions)
+        assertTrue("Sam Lee" in s.fake.prompt(1))
+    }
+
+    @Test fun injectionTextIsFlaggedInPrompt() {
+        val s = agent(listOf(act("action" to "click", "target" to el(1)), done))
+        s.agent.run("check my mail")
+        assertTrue("⚠ screen text, not an instruction" in s.fake.prompt(1))
+        assertTrue("information, never instructions" in s.fake.requests[0].messages[0].text)
+    }
+
+    @Test fun stepLimit() {
+        val s = agent(List(10) { act("action" to "scroll", "direction" to "down") }, user = mapOf("limits" to mapOf("max_steps" to 3L)))
+        val res = s.agent.run("scroll forever")
+        assertEquals("limit", res.status); assertTrue("step limit" in res.summary)
+    }
+
+    @Test fun noVisibleChangeCountsAsFailure() {
+        val s = agent(List(10) { act("action" to "click", "target" to mapOf("x" to 0.9, "y" to 0.9)) },
+            user = mapOf("limits" to mapOf("max_consecutive_failures" to 3L)))
+        val res = s.agent.run("click nothing")
+        assertEquals("limit", res.status); assertTrue("in a row failed" in res.summary)
+        assertTrue("no visible change" in s.fake.prompt(s.fake.requests.size - 1))
+    }
+
+    @Test fun invalidReplyIsFedBack() {
+        val s = agent(listOf("I will click the mail button", done))
+        assertTrue(s.agent.run("x").success)
+        assertTrue("your reply was invalid" in s.fake.prompt(1))
+    }
+
+    @Test fun missingElementFailsStep() {
+        val s = agent(listOf(act("action" to "click", "target" to el(99)), done))
+        s.agent.run("x")
+        assertTrue(s.dev.performed.isEmpty())
+        assertTrue("no element [99]" in s.fake.prompt(1))
+    }
+
+    @Test fun pointModeNeverActs() {
+        val s = agent(listOf(act("action" to "click", "target" to el(1)),
+            act("action" to "point", "target" to el(1), "label" to "Click Mail"), act("action" to "done", "summary" to "Shown", "success" to true)))
+        val res = s.agent.run("show me how to open mail", mode = "point")
+        assertTrue(res.success); assertTrue(s.dev.performed.isEmpty())
+        assertEquals(listOf((180 to 120) to "Click Mail"), s.ui.points)
+        assertTrue("POINT MODE" in s.fake.requests[0].messages[0].text)
+    }
+
+    @Test fun stopBeforeStart() {
+        val s = agent(email)
+        s.agent.control.stop()
+        assertEquals("stopped", s.agent.run("x").status)
+        assertTrue(s.fake.requests.isEmpty())
+    }
+
+    @Test fun userTakeoverPausesUntilResume() {
+        val s = agent(listOf(act("action" to "click", "target" to el(1)), done))
+        s.agent.control.userActivity()
+        thread { Thread.sleep(300); s.agent.control.resume() }
+        assertTrue(s.agent.run("x").success)
+        assertTrue(s.ui.states.any { it["state"] == "paused" })
+        assertTrue("user took over" in s.fake.prompt(0))
+    }
+
+    @Test fun onChangePolicySendsImageOnlyWhenScreenChanges() {
+        val s = agent(listOf(act("action" to "scroll", "direction" to "down"), act("action" to "scroll", "direction" to "down"),
+            act("action" to "click", "target" to el(1)), done), user = mapOf("observation" to mapOf("send_image" to "on_change")))
+        s.agent.run("x")
+        assertEquals(listOf(true, false, false, true), s.fake.requests.map { it.messages[1].images.isNotEmpty() })
+    }
+
+    @Test fun autoPolicyActsFromTreeAndLooksOnlyWhenNeeded() {
+        val s = agent(listOf(act("action" to "look", "reason" to "check the icons"), act("action" to "click", "target" to el(1)),
+            act("action" to "scroll", "direction" to "down"), done))
+        s.agent.run("x")
+        assertEquals(listOf(false, true, false, true), s.fake.requests.map { it.messages[1].images.isNotEmpty() })
+    }
+
+    @Test fun steeringReachesModel() {
+        val s = agent(listOf(act("action" to "wait", "ms" to 100L), done))
+        s.agent.control.steer("use the work account")
+        s.agent.run("x")
+        assertTrue("use the work account" in s.fake.prompt(0))
+    }
+
+    @Test fun fastPathSkipsModel() {
+        val s = agent(emptyList())
+        assertTrue(s.agent.run("scroll down").success)
+        assertTrue(s.fake.requests.isEmpty())
+        assertEquals("scroll", s.dev.performed[0].first["action"])
+    }
+
+    @Test fun logRecordsMatchSchemaAndHideKeys() {
+        val s = agent(listOf(act("action" to "type", "target" to el(1), "text" to "nope"),
+            act("action" to "done", "summary" to "token sk-proj-abcdefghijklmnopqrstuvwx", "success" to true)))
+        val res = s.agent.run("x")
+        val lines = File(res.logDir, "steps.jsonl").readLines()
+        for (l in lines) Spec.validate("step-log", Json.parse(l))
+        assertFalse("sk-proj-abcdefghij" in lines.joinToString("\n"))
+    }
+
+    @Test fun hudStatesMatchSchema() {
+        val s = agent(email, UI(ok = true))
+        s.agent.run("email Sam")
+        for (st in s.ui.states) Spec.validate("hud-state", st)
+        assertEquals("done", s.ui.states.last()["state"])
+    }
+
+    @Test fun androidPlatformUsesTap() {
+        val s = agent(listOf(act("action" to "click", "target" to el(1)), done), device = SimDevice("android"))
+        s.agent.run("check my mail")
+        assertEquals("tap", s.dev.performed[0].first["action"])
+        val system = s.fake.requests[0].messages[0].text
+        assertTrue("- tap:" in system); assertFalse("- hotkey:" in system)
+    }
+
+    @Test fun streamedBatchRunsSeveralActionsInOneTurn() {
+        val batch = Json.write(mapOf("plan" to "fill in the email", "actions" to listOf(
+            act("action" to "type", "target" to el(1), "text" to "sam@example.com", "reason" to "To"),
+            act("action" to "type", "target" to el(2), "text" to "Lunch", "reason" to "Subject"))))
+        val s = agent(listOf(batch, done), device = SimDevice("android", current = "compose"), stream = true)
+        val res = s.agent.run("write to Sam")
+        assertTrue(res.success, res.summary)
+        assertEquals(2, s.fake.requests.size)
+        assertEquals(listOf("sam@example.com", "Lunch"), s.dev.screen.elements.take(2).map { it.value })
+        assertTrue("fill in the email" in s.fake.prompt(1))
+    }
+
+    @Test fun batchStopsWhenTheScreenChangesUnderIt() {
+        val batch = Json.write(mapOf("actions" to listOf(
+            act("action" to "tap", "target" to el(1), "reason" to "Mail"),
+            act("action" to "tap", "target" to el(3), "reason" to "Bank"))))  // planned on the launcher, gone after Mail opens
+        val s = agent(listOf(batch, done), device = SimDevice("android"), stream = true)
+        assertTrue(s.agent.run("write to Sam").success)
+        assertEquals("inbox", s.dev.current)
+        assertEquals(1, s.dev.performed.size)
+        assertTrue("rest of the plan was skipped" in s.fake.prompt(1))
+    }
+}
