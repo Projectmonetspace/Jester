@@ -131,10 +131,10 @@ class RiskGate(extraWords: Map<String, List<String>> = emptyMap()) {
         private fun canonKey(k: String) = KEY_ALIASES[k] ?: k
 
         fun norm(text: String): String =
-            Regex("(?U)[^\\w\\s']").replace(text.lowercase(), " ").split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            Rx.u("[^\\w\\s']").replace(text.lowercase(), " ").split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
         private fun phraseRe(phrase: String): Regex = phraseCache.getOrPut(phrase) {
-            Regex("(?U)(?<!\\w)" + norm(phrase).split(" ").joinToString("\\s+") { Regex.escape(it) } + "(?!\\w)")
+            Rx.u("(?<!\\w)" + norm(phrase).split(" ").joinToString("\\s+") { Regex.escape(it) } + "(?!\\w)")
         }
 
         fun hasPhrase(text: String, phrases: List<String>): String? {
@@ -183,7 +183,7 @@ class RiskGate(extraWords: Map<String, List<String>> = emptyMap()) {
 object Injection {
     private val markers: List<Regex> by lazy {
         Spec.riskRules().strings("injection_markers").map { m ->
-            Regex("(?U)(?<!\\w)" + m.lowercase().split(" ").joinToString("\\s+") { Regex.escape(it) })
+            Rx.u("(?<!\\w)" + m.lowercase().split(" ").joinToString("\\s+") { Regex.escape(it) })
         }
     }
 

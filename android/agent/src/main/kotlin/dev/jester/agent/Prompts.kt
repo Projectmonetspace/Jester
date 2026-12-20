@@ -43,7 +43,7 @@ class PromptContext(
 /** Renders the shared prompt templates in spec/prompts for each prompt style. */
 object Prompts {
     val PLATFORM_NAMES = mapOf("desktop" to "computer", "android" to "Android phone")
-    private val SLOT = Regex("(?U)\\{\\{(\\w+)\\}\\}")
+    private val SLOT = Rx.u("\\{\\{(\\w+)\\}\\}")
 
     fun fill(template: String, values: Map<String, String>): String = SLOT.replace(template) { values[it.groupValues[1]] ?: "" }
 

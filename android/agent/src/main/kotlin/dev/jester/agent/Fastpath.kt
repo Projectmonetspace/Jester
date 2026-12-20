@@ -13,7 +13,7 @@ object Fastpath {
     private val BACK = Regex("$I^(?:please\\s+)?(?:go\\s+)?back\\.?$")
     private val HOME = Regex("$I^(?:please\\s+)?(?:go\\s+)?(?:to\\s+(?:the\\s+)?)?home(?:\\s*screen)?\\.?$")
     private val RECENTS = Regex("$I^(?:please\\s+)?(?:show\\s+)?(?:recent\\s+apps|recents|app\\s+switcher)\\.?$")
-    private val JOINER = Regex("(?iU)\\b(and|then|to|with)\\b")
+    private val JOINER = Rx.u(ignoreCase = true, pattern = "\\b(and|then|to|with)\\b")
     private val PAST = mapOf("Scrolling" to "Scrolled", "Going" to "Went", "Pressing" to "Pressed", "Click" to "Clicked",
         "Tap" to "Tapped", "Recent" to "Showed recent")
 
@@ -33,7 +33,7 @@ object Fastpath {
 
     private fun matchRaw(command: String, platform: String): List<Map<String, Any?>>? {
         // Python's str.split() with no argument splits on Unicode whitespace.
-        val c = command.trim().split(Regex("(?U)\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        val c = command.trim().split(Rx.u("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
         if (c.isEmpty() || c.length > 60) return null
         SCROLL.matchEntire(c)?.let { m ->
             val direction = m.groupValues[1].lowercase()
