@@ -327,7 +327,8 @@ def _run_android(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
     viewer = _scrcpy(path, serial) if args.view else None
     model = next((d.model for d in devices if d.serial == serial), "") or serial
     print(f"Jester │ {task}  (Android: {model}, profile {cfg.profile}, mode {args.mode or cfg.mode})")
-    print("        " + ("touching the phone pauses · Volume-down twice stops · " if watching else "")
+    print("        " + ("touching the phone pauses · Volume-down twice stops · " if watching else
+                        "can't watch the phone's touchscreen, so touching it won't pause me · ")
           + "Ctrl+C stops · approvals happen here")
     try:
         res = agent.run(task, mode=args.mode)

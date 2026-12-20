@@ -95,6 +95,10 @@ class PhoneWatch:
         except OSError as e:
             log.warning("can't watch the phone's touchscreen: %s", e)
             return False
+        time.sleep(0.5)
+        if self.proc.poll() is not None:  # getevent refused (a locked-down build): no touch takeover
+            log.warning("getevent exited at once; touch takeover and Volume-down stop are off")
+            return False
         self.thread = threading.Thread(target=self._pump, name="getevent", daemon=True)
         self.thread.start()
         return True

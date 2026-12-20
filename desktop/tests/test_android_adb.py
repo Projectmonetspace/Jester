@@ -406,3 +406,16 @@ def test_takeover_prompt_resumes_and_stops(monkeypatch):
     ui.control = c2
     monkeypatch.setattr("jester_desktop.cli._timed_input", lambda *a, **k: pytest.fail("prompted"))
     ui.hud({"state": "paused", "text": "Enter your PIN yourself"})
+
+
+def test_phone_watch_reports_a_refused_getevent():
+    from jester_desktop.android.watch import PhoneWatch
+
+    class Proc:
+        stdout = iter(())
+
+        def poll(self):
+            return 1
+
+    adb = SimpleNamespace(popen=lambda *a: Proc())
+    assert PhoneWatch(adb, AgentControl(), lambda: False).start() is False
