@@ -61,6 +61,9 @@ class CursorOverlay(QWidget):
 
 class HudWindow(QWidget):
     docReceived = Signal(dict)  # thread-safe entry point for the agent loop
+    _mapReceived = Signal(object)
+    _dodgeRequested = Signal()
+    _captureHide = Signal(bool, object)
 
     def __init__(self, dark: bool | None = None, reduce_motion: bool | None = None) -> None:
         super().__init__(None, _flags())
@@ -106,6 +109,14 @@ class HudWindow(QWidget):
         self._backdrop_timer.timeout.connect(self._refresh_backdrop)
         self._focus_mode = False
         self.docReceived.connect(self.show_state)
+        self._mapReceived.connect(self.set_screen_map)
+        self._dodgeRequested.connect(self.dodge)
+        self._captureHide.connect(self._capture_hide)
+        self._smap: Any = None                     # capture.ScreenMap of the monitor Jester works on
+        self._qscreen: Any = None
+        self._dodged = False
+        self._link: Any = None
+        self._capturing = False
         if self._theme_auto:
             try:
                 self.app.styleHints().colorSchemeChanged.connect(lambda *_: self._follow_theme())
@@ -120,12 +131,18 @@ class HudWindow(QWidget):
         self.docReceived.emit(dict(doc))
 
     def show_state(self, doc: dict[str, Any]) -> None:
+        if doc.get("_toggle_panel"):
+            if self.view.model.state != "hidden":
+                self.view.toggle_panel()
+                self._wake()
+            return
         if doc.get("state") != "hidden" and self.view.model.state == "hidden":
             self.place()  # a new task appears on the monitor you're working on
         self.view.update(doc)
-        dpr = self.screen().devicePixelRatio() if self.screen() else 1.0
-        self.cursor_view.update(doc, lambda x, y: (x / dpr, y / dpr))
-        if doc.get("state") != "hidden" and not self.isVisible():
+        if doc.get("ask"):
+            self.view.expanded = True  # the answer goes in the steering box
+        self.cursor_view.update(doc, self._to_local)
+        if doc.get("state") != "hidden" and not self.isVisible() and not self._capturing:
             self.show()
         self._wake()
 
@@ -144,10 +161,98 @@ class HudWindow(QWidget):
         scr = self._active_screen()
         avail = scr.availableGeometry()
         self.overlay.place(scr.geometry())
+        self._dodged = False
         if self._user_offset is not None:
             self.move(avail.topLeft() + self._user_offset)
         else:
             self.move(avail.center().x() - self.width() // 2, avail.top() + TOP_GAP - 20)
+
+    # ------------------------------------------------------------ link to the device
+
+    def attach_link(self, link: Any) -> None:
+        """Connect to a ScreenLink; every callback hops to the GUI thread."""
+        self._link = link
+        link.on_map = self._mapReceived.emit
+        link.on_dodge = self._dodgeRequested.emit
+        if not plat.capture_exclusion_supported():
+            link.on_capture_hide = lambda hide, ev: self._captureHide.emit(hide, ev)
+
+    def _match_screen(self, mon: Any) -> Any:
+        best, score = None, None
+        for scr in QGuiApplication.screens():
+            g, d = scr.geometry(), scr.devicePixelRatio()
+            # mss uses points on macOS and physical pixels elsewhere; Qt keeps the native origin
+            cands = [(g.x(), g.y(), g.width(), g.height()), (g.x() * d, g.y() * d, g.width() * d, g.height() * d),
+                     (g.x(), g.y(), g.width() * d, g.height() * d)]
+            for c in cands:
+                sc = abs(c[0] - mon.left) + abs(c[1] - mon.top) + abs(c[2] - mon.width) + abs(c[3] - mon.height)
+                if score is None or sc < score:
+                    best, score = scr, sc
+        return best or QGuiApplication.primaryScreen()
+
+    def set_screen_map(self, smap: Any) -> None:
+        moved = self._smap is None or self._smap.monitor != smap.monitor
+        self._smap = smap
+        self._qscreen = self._match_screen(smap.monitor)
+        if moved:
+            g, avail = self._qscreen.geometry(), self._qscreen.availableGeometry()
+            self.overlay.place(g)
+            if self._user_offset is None and not self._dodged:
+                self.move(avail.center().x() - self.width() // 2, avail.top() + TOP_GAP - 20)
+
+    def _to_local(self, x: float, y: float) -> tuple[float, float]:
+        """Screenshot pixels → overlay coordinates."""
+        if self._smap is None or self._qscreen is None:
+            dpr = self.screen().devicePixelRatio() if self.screen() else 1.0
+            return x / dpr, y / dpr
+        g = self._qscreen.geometry()
+        return x * g.width() / self._smap.img_w, y * g.height() / self._smap.img_h
+
+    def _to_input(self, gx: float, gy: float, gw: float, gh: float) -> tuple[float, float, float, float]:
+        """Qt global logical rect → OS input coordinates of the monitor Jester works on."""
+        if self._smap is None or self._qscreen is None:
+            return gx, gy, gw, gh
+        g, mon = self._qscreen.geometry(), self._smap.monitor
+        kx, ky = mon.width / g.width(), mon.height / g.height()
+        return mon.left + (gx - g.x()) * kx, mon.top + (gy - g.y()) * ky, gw * kx, gh * ky
+
+    def _publish_rects(self) -> None:
+        if self._link is None:
+            return
+        o = self.geometry().topLeft()
+        clicks = [self._to_input(o.x() + r.x(), o.y() + r.y(), r.width(), r.height()) for r in self.view.input_rects()]
+        paint = [self._to_input(o.x() + r.x() - 14, o.y() + r.y() - 14, r.width() + 28, r.height() + 28)
+                 for r in self.view.input_rects()]
+        if self.cursor_view.alpha.value > 0.01:
+            cx, cy = self.cursor_view.pos.value
+            og = self.overlay.geometry()
+            paint.append(self._to_input(og.x() + cx - 6, og.y() + cy - 6, 90, 56))
+        self._link.set_hud_rects(clicks, paint)
+
+    def dodge(self) -> None:
+        """A target is under the pill: move to the bottom of the screen for the rest of the task."""
+        scr = self._qscreen or self._active_screen()
+        avail = scr.availableGeometry()
+        y = avail.bottom() - int(self.view.size()[1]) + 40 if not self._dodged else avail.top() + TOP_GAP - 20
+        self._dodged = not self._dodged
+        self.move(avail.center().x() - self.width() // 2, y)
+        self._publish_rects()
+
+    def _capture_hide(self, hide: bool, ev: Any) -> None:
+        self._capturing = hide
+        if hide:
+            self._was_visible = (self.isVisible(), self.overlay.isVisible())
+            self.hide()
+            self.overlay.hide()
+            QApplication.processEvents()
+            QTimer.singleShot(60, ev.set)  # let the windows below repaint the exposed area
+        else:
+            vis, ovis = getattr(self, "_was_visible", (False, False))
+            if vis:
+                self.show()
+            if ovis:
+                self.overlay.show()
+                self.raise_()
 
     # ------------------------------------------------------------ Qt
 
@@ -173,6 +278,7 @@ class HudWindow(QWidget):
         p.end()
         self._sync_input_region()
         self._sync_editor()
+        self._publish_rects()
 
     def mouseMoveEvent(self, e: Any) -> None:  # noqa: N802
         pos = e.position()
@@ -247,10 +353,12 @@ class HudWindow(QWidget):
             self.view.tick(dt)
             self.cursor_view.tick(dt)
         self.update()
-        self.overlay.sync()
+        if not self._capturing:
+            self.overlay.sync()
         if not self._driver and not self.view.animating and not self.cursor_view.visible:
             self._timer.stop()  # idle: no CPU between updates
-        if self.view.model.state == "hidden" and self.view.appear.value < 0.01 and not self._driver:
+        if self.view.model.state == "hidden" and self.view.appear.value < 0.01 and not self._driver \
+                and not self._capturing:
             self.hide()
 
     def _sync_input_region(self) -> None:
