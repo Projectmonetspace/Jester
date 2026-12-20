@@ -1,0 +1,214 @@
+"""Push-to-talk: record while the talk hotkey (or the mic button) is held, then transcribe.
+
+Audio stays on this machine with the default local engine (faster-whisper + Silero VAD).
+With the local engine the HUD gets a live partial transcript about every 0.8 s; cloud
+engines (Groq, OpenRouter) transcribe once on release, so partials never cost money.
+
+Needs the voice extra:  pip install 'jester-desktop[voice]'  (sounddevice, numpy, faster-whisper).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+
+from jester_core.config import Config
+from jester_core.voice import SAMPLE_RATE, Transcriber, make_transcriber
+
+log = logging.getLogger(__name__)
+
+MAX_SECONDS = 30
+MIN_SECONDS = 0.35   # shorter than this is a tap, not speech
+INSTALL_HINT = "Voice needs: pip install 'jester-desktop[voice]'"
+
+
+class VoiceUnavailable(RuntimeError):
+    pass
+
+
+class Recorder:
+    """16 kHz mono int16 from the default microphone (sounddevice / PortAudio)."""
+
+    def __init__(self, rate: int = SAMPLE_RATE, max_s: float = MAX_SECONDS) -> None:
+        self.rate = rate
+        self.max_bytes = int(rate * max_s) * 2
+        self._chunks: list[bytes] = []
+        self._size = 0
+        self._lock = threading.Lock()
+        self._stream: Any = None
+        self.level = 0.0
+
+    def start(self) -> None:
+        try:
+            import sounddevice as sd  # type: ignore[import-not-found]
+        except (ImportError, OSError) as e:  # OSError: PortAudio library missing
+            raise VoiceUnavailable(INSTALL_HINT) from e
+        self._chunks, self._size, self.level = [], 0, 0.0
+
+        def cb(indata: Any, frames: int, t: Any, status: Any) -> None:
+            data = bytes(indata)
+            with self._lock:
+                if self._size < self.max_bytes:
+                    self._chunks.append(data)
+                    self._size += len(data)
+            self.level = rms_level(data)
+
+        try:
+            self._stream = sd.RawInputStream(samplerate=self.rate, channels=1, dtype="int16",
+                                             blocksize=int(self.rate * 0.05), callback=cb)
+            self._stream.start()
+        except Exception as e:
+            self._stream = None
+            raise VoiceUnavailable(f"No microphone: {e}") from e
+
+    def pcm(self) -> bytes:
+        with self._lock:
+            return b"".join(self._chunks)
+
+    @property
+    def seconds(self) -> float:
+        return self._size / 2 / self.rate
+
+    @property
+    def full(self) -> bool:
+        return self._size >= self.max_bytes
+
+    def stop(self) -> bytes:
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                log.debug("closing the mic failed", exc_info=True)
+            self._stream = None
+        self.level = 0.0
+        return self.pcm()
+
+
+def rms_level(pcm16: bytes) -> float:
+    """0..1 loudness for the HUD's level ring (square-root shaped so quiet speech still shows)."""
+    n = len(pcm16) // 2
+    if n == 0:
+        return 0.0
+    import array
+    a = array.array("h")
+    a.frombytes(pcm16[: n * 2])
+    mean_sq = sum(x * x for x in a[::4]) / max(1, len(a[::4]))
+    return min(1.0, (mean_sq ** 0.5 / 6000.0) ** 0.5)
+
+
+class PushToTalk:
+    """Start on press, stop on release. Callbacks run on a worker thread: post to the GUI, don't touch it."""
+
+    def __init__(self, cfg: Config, *, on_level: Callable[[float], None], on_partial: Callable[[str], None],
+                 on_final: Callable[[str], None], on_error: Callable[[str], None],
+                 on_status: Callable[[str], None] | None = None, recorder: Recorder | None = None,
+                 transcriber: Transcriber | None = None, partial_every_s: float = 0.8) -> None:
+        self.cfg = cfg
+        self.on_level, self.on_partial, self.on_final, self.on_error = on_level, on_partial, on_final, on_error
+        self.on_status = on_status or (lambda s: None)
+        self.recorder = recorder or Recorder()
+        self._transcriber = transcriber
+        self.partial_every_s = partial_every_s
+        self.local = (cfg.voice or {}).get("engine", "local") == "local"
+        self.active = False
+        self._gen = 0
+        self._tx_lock = threading.Lock()
+
+    def transcriber(self) -> Transcriber:
+        with self._tx_lock:
+            if self._transcriber is None:
+                if self.local:
+                    self.on_status("Loading the speech model…")
+                try:
+                    self._transcriber = make_transcriber(self.cfg)
+                except RuntimeError as e:
+                    raise VoiceUnavailable(str(e) if "faster-whisper" not in str(e) else INSTALL_HINT) from e
+            return self._transcriber
+
+    def start(self) -> bool:
+        if self.active:
+            return False
+        try:
+            self.recorder.start()
+        except VoiceUnavailable as e:
+            self.on_error(str(e))
+            return False
+        self.active = True
+        self._gen += 1
+        gen = self._gen
+        threading.Thread(target=self._monitor, args=(gen,), name="jester-ptt", daemon=True).start()
+        if self.local:  # warm the model while you speak
+            threading.Thread(target=self._warm, name="jester-ptt-load", daemon=True).start()
+        return True
+
+    def _warm(self) -> None:
+        try:
+            self.transcriber()
+        except Exception as e:
+            log.debug("speech model failed to load: %s", e)
+
+    def _monitor(self, gen: int) -> None:
+        last_partial = time.monotonic()
+        busy = threading.Event()
+        while self.active and gen == self._gen:
+            self.on_level(self.recorder.level)
+            if self.recorder.full:
+                self.on_status("That's 30 seconds: transcribing")
+                self.stop()
+                return
+            now = time.monotonic()
+            if (self.local and not busy.is_set() and now - last_partial >= self.partial_every_s
+                    and self.recorder.seconds >= MIN_SECONDS and self._transcriber is not None):
+                last_partial = now
+                busy.set()
+                threading.Thread(target=self._partial, args=(gen, self.recorder.pcm(), busy), daemon=True).start()
+            time.sleep(0.05)
+
+    def _partial(self, gen: int, pcm: bytes, busy: threading.Event) -> None:
+        try:
+            text = self.transcriber().transcribe(pcm).text.strip()
+            if text and self.active and gen == self._gen:
+                self.on_partial(text)
+        except Exception:
+            log.debug("partial transcript failed", exc_info=True)
+        finally:
+            busy.clear()
+
+    def stop(self) -> None:
+        """Release: transcribe what was said and hand it to on_final (empty text → on_error)."""
+        if not self.active:
+            return
+        self.active = False
+        gen = self._gen
+        pcm = self.recorder.stop()
+        self.on_level(0.0)
+        threading.Thread(target=self._final, args=(gen, pcm), name="jester-ptt-final", daemon=True).start()
+
+    def cancel(self) -> None:
+        self.active = False
+        self._gen += 1
+        self.recorder.stop()
+        self.on_level(0.0)
+
+    def _final(self, gen: int, pcm: bytes) -> None:
+        if len(pcm) / 2 / SAMPLE_RATE < MIN_SECONDS:
+            self.on_error("Hold the talk key while you speak")
+            return
+        try:
+            text = self.transcriber().transcribe(pcm).text.strip()
+        except VoiceUnavailable as e:
+            self.on_error(str(e))
+            return
+        except Exception as e:
+            log.warning("transcription failed: %s", e)
+            self.on_error(f"Couldn't transcribe: {e}"[:120])
+            return
+        if gen != self._gen:
+            return
+        if text:
+            self.on_final(text)
+        else:
+            self.on_error("I didn't catch that")
