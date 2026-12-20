@@ -73,8 +73,10 @@ uv run pytest                                                # test suite (no ne
 | `jester "task"` | run one task, then exit. The terminal shows each step; the HUD shows them on screen |
 | `jester app` | stay running (about 85 MB RAM idle, ready in 0.3 s). A tray icon appears where the desktop has one |
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
-| hold **Ctrl+Alt+V** | talk; release to run what you said (or to steer a running task). In the command bar it dictates into the field |
-| **Esc Esc** or **Ctrl+Alt+X** | stop at once (held keys and buttons are released) |
+| hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
+| give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine; anything else costs one short text-only call |
+| after a task | the answer stays on screen under the pill, which waits for the next task (**Hide** puts it away; `[desktop] stay_open = false` closes it after every task) |
+| **Esc Esc** or **Ctrl+Alt+X** | stop at once and drop the queue (held keys and buttons are released) |
 | use the mouse while it thinks | fine: before it clicks or types, Jester waits until you let go, then puts your pointer back where you left it |
 | move the mouse, click or type while it acts | Jester pauses. **Resume** on the HUD continues |
 | **Ctrl+Alt+H** | open or close the step panel |
@@ -143,7 +145,10 @@ for the trivial ones.
 ![HUD states, dark](docs/hud/hud-states-dark.png)
 
 A small orb and a frosted pill sit at the top centre of the screen. The pill shows what Jester is doing
-in at most 40 characters, plus a Stop button. Click the pill to open the step panel: the task, the
+in at most 40 characters, plus a Stop button. Anything longer is written on the screen instead: Jester's
+answer hangs under the pill, wrapped, until the next task; notes it writes while working sit next to the
+thing they're about, with a hand-drawn circle, arrow, box or underline; short confirmations ("Next up: …")
+fade by themselves. Click the pill to open the step panel: the task, the
 last 5 steps, the model and the host that served it, tokens and cost against the limit, and a box for
 steering Jester mid-task. Drag the pill to move it. The orb has one colour and glyph per state:
 
@@ -155,7 +160,8 @@ steering Jester mid-task. Drag the pill to move it. The orb has one colour and g
 | pointing | rose, a marker with a label on the thing you asked about (point mode) |
 | approval | amber, Approve / Cancel and a 5-second ring; silence means Cancel |
 | paused | grey, Resume / Stop (shown when you take over or a step is yours, like card details) |
-| done | green check, hides after 3 s |
+| done | green check; the reply appears under the pill |
+| ready | cyan, the three balls at rest, Hide; click it to type the next task (a gold number counts queued tasks) |
 | error | red, Retry |
 
 The HUD never takes focus (except while you type in the steering box). Clicks pass through everywhere
@@ -168,7 +174,8 @@ what's behind it. If a click target sits under the pill, the HUD moves to the bo
 
 `jester --demo-hud` plays a scripted task. It sends no clicks or keys and calls no model. `--theme
 light|dark`, `--record demo.mp4` (needs ffmpeg) and `--shots DIR` render it offline.
-See also [the panel](docs/hud/hud-acting-panel-dark.png), [light theme](docs/hud/hud-states-light.png),
+See also [the reply and ready pill](docs/hud/hud-ready-dark.png), [a note on the screen](docs/hud/hud-note-dark.png),
+[the panel](docs/hud/hud-acting-panel-dark.png), [light theme](docs/hud/hud-states-light.png),
 [point mode](docs/hud/hud-pointing-light.png) and [the demo video](docs/hud/jester-hud-demo-dark.mp4).
 
 ## On Android

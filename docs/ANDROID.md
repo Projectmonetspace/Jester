@@ -26,8 +26,8 @@ with Play Protect* while you install and back on afterwards.
 
 **From a computer (ADB):**
 ```bash
-adb install jester-0.1.0.apk             # first install
-adb install -r jester-0.1.1.apk          # update, keeping settings and keys (needs a release key)
+adb install jester-0.2.0.apk             # first install
+adb install -r jester-0.2.1.apk          # update, keeping settings and keys (needs a release key)
 ```
 
 **Build it yourself:**

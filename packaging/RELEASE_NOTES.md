@@ -1,16 +1,25 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
-## What's new in 0.1.1
+## What's new in 0.2.0
 
-- **Much faster steps.** Models such as DeepSeek V4.1 Flash and Qwen4 were "thinking" at length before every
+- **Jester stays with you.** After a task the pill no longer closes: the answer appears on the screen and
+  the pill waits for the next task. Click it to type, or hold Ctrl+Alt+V and speak. "hi" gets a reply.
+- **Give it more while it works.** New tasks wait their turn in a queue and start by themselves.
+  Corrections steer the current task, and "stop", "don't do that" or "no, open Spotify instead" stop or
+  replace it. Jester decides which: clear words on your computer, anything else in one short call.
+- **It writes on your screen.** Answers are wrapped under the pill instead of cut off at 40 characters.
+  While it works, Jester can circle, point at, box or underline something and leave a note beside it.
+- **Voice runs straight away**, also from the command bar's mic, no Enter needed. It's faster too: the
+  connection opens while you talk, silence is trimmed, and a quicker, cheaper speech model goes first.
+- **Faster steps.** Models such as DeepSeek V4.1 Flash and Qwen4 were "thinking" at length before every
   answer; Jester now asks them not to (`[planner] reasoning_effort` changes it).
-- **Share the mouse.** You can keep using your computer while Jester thinks. Before it clicks or types it
-  waits until you let go, then puts your pointer back where you left it. Input during an action still
-  pauses it.
-- **Voice works in the downloads** with the key you pasted (OpenRouter, Gemini or Groq). No install needed.
-- **Android:** if Play Protect blocks the install ("App blocked to protect your device"), install over USB
-  with `adb install`; step-by-step in the setup guide.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.1.1/docs/SETUP.md).
+- **Share the mouse.** Keep using your computer while Jester thinks. Before it clicks or types it waits
+  until you let go, then puts your pointer back.
+- **Voice works in the downloads** with the key you pasted (OpenRouter, Gemini or Groq).
+- **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
+- **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
+  in full on the pill.
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.2.0/docs/SETUP.md).
 
 ## Downloads
 

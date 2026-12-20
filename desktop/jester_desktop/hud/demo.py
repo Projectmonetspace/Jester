@@ -422,7 +422,7 @@ SHOTS = [  # (name, time in the timeline, crop: 'hud' or 'full')
     ("paused", 20.6, "hud"),
     ("pointing", 23.4, "full"),
     ("error", 28.2, "hud"),
-    ("done", 30.4, "full"),
+    ("done", 30.4, "hud"),
     ("ready", 32.0, "full"),
 ]
 

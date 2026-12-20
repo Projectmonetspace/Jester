@@ -663,7 +663,7 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jester", description="Jester: sees your screen and does what you ask.")
-    ap.add_argument("--version", action="version", version="jester 0.1.0")
+    ap.add_argument("--version", action="version", version="jester 0.2.0")
     ap.add_argument("--config", help="path to config.toml")
     ap.add_argument("--profile", help="model profile: fast-cheap (default), local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")

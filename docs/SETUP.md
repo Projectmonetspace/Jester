@@ -91,9 +91,18 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 | Do this | And Jester |
 |---|---|
 | **Ctrl+Alt+J** | opens the command bar. Type a task, **Enter** runs it. **Tab** switches between *Do it* and *Show me* (it points instead of acting) |
-| hold **Ctrl+Alt+V**, speak, let go | runs what you said. Inside the command bar it types what you say into the box |
-| **Esc Esc** (twice within a second) or **Ctrl+Alt+X** | stops at once |
+| hold **Ctrl+Alt+V**, speak, let go | runs what you said, straight away (also from the command bar's mic) |
+| type or say something **while it works** | Jester decides what you meant: a correction for the current task ("use the cheaper one"), a new task for after ("then email it to Sam": it waits its turn), or a stop ("stop", "don't do that", "no, open Spotify instead") |
+| **Esc Esc** (twice within a second) or **Ctrl+Alt+X** | stops at once and drops anything queued |
+| **Hide** on the pill | puts the pill and Jester's notes away until the next task |
 | **Ctrl+Alt+H** | shows or hides the step panel |
+
+**It stays with you.** After a task the pill doesn't close: Jester's answer appears on the screen under
+it, then the pill waits with *Ready for the next task*. Click it to type, or hold **Ctrl+Alt+V** to talk.
+"hi" gets a reply instead of a closed pill. Jester can also write notes on the screen while it works and
+circle or point at what it's talking about. A small gold number on the orb counts the tasks waiting.
+To close the pill after every task instead, set `stay_open = false` under `[desktop]`; to check what you
+said before it runs, set `auto_send = false` under `[voice]`.
 
 **Sharing the mouse.** While Jester is thinking you can keep using your computer. When it needs to click or
 type, it waits until you've let go of the mouse and keyboard for half a second ("Waiting for you to let go
@@ -112,8 +121,8 @@ and asks. Only a click on **Approve** continues; if you do nothing, it cancels.
 **Passwords and codes.** Jester never types passwords, PINs, one-time codes or card details. It stops and
 asks you to do that step, then carries on when you press **Resume**.
 
-**Voice** uses the key you pasted: Gemini Flash-Lite through OpenRouter (about $0.0002 for ten seconds of
-speech; English, Hindi and Hinglish all work), or Gemini or Groq if that's the key you saved. The setup
+**Voice** uses the key you pasted: Gemini Flash-Lite through OpenRouter (about $0.0001 for ten seconds of
+speech; the quiet before and after you talk is cut off first; English, Hindi and Hinglish all work), or Gemini or Groq if that's the key you saved. The setup
 window shows which one. The audio is sent to that service to be turned into text. To keep audio on your
 computer, install Jester from source with local speech-to-text: `pip install 'jester[voice]'`.
 

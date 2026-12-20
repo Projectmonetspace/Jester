@@ -38,7 +38,7 @@ if sys.platform == "darwin":
     BUNDLE(coll, name="Jester.app", icon=icon, bundle_identifier="dev.jester.desktop",
            info_plist={
                "CFBundleName": "Jester", "CFBundleDisplayName": "Jester",
-               "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "0.1.0",
+               "CFBundleShortVersionString": "0.2.0", "CFBundleVersion": "0.2.0",
                "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
                "NSMicrophoneUsageDescription": "Jester listens while you hold the talk hotkey.",
                "NSAppleEventsUsageDescription": "Jester opens apps you ask it to.",

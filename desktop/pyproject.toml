@@ -1,6 +1,6 @@
 [project]
 name = "jester"
-version = "0.1.0"
+version = "0.2.0"
 description = "Jester desktop: sees your screen and does what you ask, with any AI model"
 readme = "README.md"
 license = "Apache-2.0"
