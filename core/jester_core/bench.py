@@ -25,7 +25,7 @@ from typing import Any
 from . import config as jconfig
 from .datatypes import ActionResult, Element
 from .loop import Agent, AgentControl, NullInteraction
-from .providers.base import AuthError, ProviderError
+from .providers.base import AuthError
 from .providers.router import Router
 from .sim import SimDevice, SimScreen
 from .usage import UsageTracker
@@ -183,7 +183,7 @@ def check(task: dict[str, Any], dev: BenchDevice, ui: BenchInteraction, summary:
     for ref, want in ex.get("checked", {}).items():
         if dev.field(ref).checked is not want:
             bad.append(f"{ref} is {'on' if dev.field(ref).checked else 'off'}")
-    if "summary" in ex and not re.search(ex["summary"], summary or "", re.I):
+    if "summary" in ex and not re.search(ex["summary"], summary or "", re.IGNORECASE):
         bad.append(f"answer {summary[:60]!r} lacks /{ex['summary']}/")
     for key, got in (("approvals_min", ui.approvals), ("handoffs_min", ui.handoffs), ("asked_min", ui.asked)):
         if len(got) < ex.get(key, 0):
@@ -246,8 +246,9 @@ def preflight(cfg: jconfig.Config) -> str:
             if cfg.providers.get(pid, {}).get("local") and pid != "fake":
                 try:
                     provider.list_models()
-                except (ProviderError, OSError) as e:
-                    why.append(f"{pid}: not reachable ({str(e)[:60]})")
+                # A refused connection, a timeout or a bad reply all mean the provider can't be used.
+                except Exception as e:  # noqa: BLE001
+                    why.append(f"{pid}: not reachable ({str(e)[:60] or type(e).__name__})")
                     continue
             return ""
     finally:
@@ -269,7 +270,7 @@ def run_task(task: dict[str, Any], cfg: jconfig.Config, config_name: str, rep: i
     try:
         res = agent.run(task["task"], mode=task.get("mode", "act"), task_id=f"{config_name}-{task['id']}-{rep}")
         status, summary, steps, err = res.status, res.summary, res.steps, ""
-    except Exception as e:  # a crashed run is a failed run, not a crashed benchmark
+    except Exception as e:  # noqa: BLE001  (a crashed run is a failed run, not a crashed benchmark)
         status, summary, steps, err = "error", "", 0, f"{type(e).__name__}: {e}"
     finally:
         router.close()
@@ -354,7 +355,7 @@ def table(report: dict[str, Any]) -> str:
             "|---|---|---|---|---|---|---|"]
     for name, m in report["configs"].items():
         if "skipped" in m:
-            rows.append(f"| {name} | skipped: {m['skipped'][:60]} | | | | | |")
+            rows.append(f"| {name} | skipped: {m['skipped']} | | | | | |")
             continue
         a, d, n = m["all"], m["desktop"], m["android"]
         if not a.get("runs"):

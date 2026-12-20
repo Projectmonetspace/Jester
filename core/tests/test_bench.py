@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 
 import pytest
-
 from jester_core import bench
 from jester_core.loop import AgentControl
 
@@ -93,3 +92,12 @@ def test_preflight_reports_missing_keys(monkeypatch):
     monkeypatch.setattr("jester_core.secrets.get_secret", lambda name: None, raising=False)
     cfg = bench.make_config("gemini-free")
     assert "gemini" in bench.preflight(cfg)
+
+
+def test_preflight_reports_ollama_not_running(monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:9")  # nothing listens on the discard port
+    cfg = bench.make_config("local-free")
+    for p in cfg.providers.values():
+        if p.get("local"):
+            p["base_url"] = "http://127.0.0.1:9/v1"
+    assert "not reachable" in bench.preflight(cfg)
