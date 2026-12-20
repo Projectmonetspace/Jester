@@ -4,10 +4,11 @@ An open-source, lightweight assistant that sees your screen and operates it for 
 free or paid. It runs on Windows, macOS and Linux, and on Android as a native app. It can also drive an
 Android phone from your computer over ADB.
 
-> **Status: Phases 1–3 are done: the shared brain and the desktop app.** `jester "do X"` works on your real
-> desktop with the HUD; `jester app` stays resident with a command bar, hotkeys and push-to-talk.
-> Tested end to end on Linux/X11. The Windows and macOS code is written but not yet run on real machines.
-> Next: the Android app (Phase 4), then the ADB mode (Phase 5).
+> **Status: Phases 1–4 are done: the shared brain, the desktop app and the Android app.** `jester "do X"`
+> works on your real desktop with the HUD; `jester app` stays resident with a command bar, hotkeys and
+> push-to-talk. Tested end to end on Linux/X11. The Windows and macOS code is written but not yet run on
+> real machines. The Android app (2.6 MB APK) is built and tested on an emulator, not yet on real phones.
+> Next: the ADB mode (Phase 5), then the benchmark (Phase 6).
 
 ```bash
 uv sync --all-packages
@@ -88,6 +89,23 @@ light|dark`, `--record demo.mp4` (needs ffmpeg) and `--shots DIR` render it offl
 See also [the panel](docs/hud/hud-acting-panel-dark.png), [light theme](docs/hud/hud-states-light.png),
 [point mode](docs/hud/hud-pointing-light.png) and [the demo video](docs/hud/jester-hud-demo-dark.mp4).
 
+## On Android
+
+Download the APK from **Releases** (not on Google Play, which restricts Accessibility apps;
+[why](docs/ANDROID.md#why-not-google-play)), install it, and follow the in-app setup: turn on Jester in
+Accessibility (on Android 13+ first allow *restricted settings* in App info), allow notifications, add a key.
+
+| Do this | To |
+|---|---|
+| type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a glass pill at the top shows each step |
+| **Show me** | markers on screen instead of taps |
+| touch the screen | Jester pauses; **Resume** on the pill continues |
+| **Stop** on the pill or in the notification, or **volume-down twice** | stop at once |
+
+Keys are encrypted with the Android Keystore. Build it yourself with `cd android && ./gradlew :agent:test
+:app:assembleRelease` (the agent tests need only a JDK; the app needs the Android SDK). Full guide:
+[docs/ANDROID.md](docs/ANDROID.md).
+
 ## Models
 
 | Profile | Planner (plans, picks numbered elements) | Grounder (pixels, only when the tree has no target) | Cost |
@@ -106,6 +124,7 @@ max-quality, or none at all with Ollama. Store them with `jester keys set NAME` 
 
 - [RESEARCH.md](RESEARCH.md): survey of OpenAI Skydive and the open-source agents.
 - [ARCHITECTURE.md](ARCHITECTURE.md): design, safety model and phase plan.
+- [docs/ANDROID.md](docs/ANDROID.md): the Android app: install, setup, safety, limits, Play Store policy.
 - [NOTICE.md](NOTICE.md): credits and licences.
 
 Licensed under Apache-2.0.

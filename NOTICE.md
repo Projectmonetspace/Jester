@@ -59,6 +59,17 @@ These are installed separately and are not included in this repository:
 | sounddevice (push-to-talk, `voice` extra) | MIT; uses PortAudio (MIT-style) |
 | numpy (`voice` extra) | BSD-3-Clause |
 
+#### Android app (bundled into the APK, minified by R8)
+
+| Package | Licence |
+|---|---|
+| Kotlin standard library; kotlinx-coroutines (pulled in by Compose and lifecycle) | Apache-2.0 |
+| OkHttp, Okio (Square) | Apache-2.0 |
+| AndroidX: core, activity, lifecycle, savedstate, Compose (UI, foundation, Material 3) | Apache-2.0 |
+| AndroidX security-crypto, with Google Tink | Apache-2.0 |
+| MockWebServer (tests only, not in the APK) | Apache-2.0 |
+| JUnit 5 (tests only, not in the APK) | EPL-2.0 |
+
 The HUD's look (orb, juggling-ball
 mark, pill, panel, ghost cursor) is Jester's own and is drawn in code; no third-party artwork or fonts are bundled.
 

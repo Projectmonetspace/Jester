@@ -1,0 +1,145 @@
+# Jester on Android
+
+Jester for Android is a native Kotlin app (Android 11 / API 30 and later). You type or say a task, and it
+reads the screen through Android's Accessibility API, then taps, types and swipes until the task is done. It
+uses the same brain as the desktop app (the same prompts, safety rules and action schema from `/spec`), ported
+to Kotlin and checked against the same test fixtures.
+
+The APK is about **2.6 MB**. It is distributed through **GitHub Releases only**, not Google Play (see
+[why](#why-not-google-play)).
+
+## Install
+
+**On the phone:**
+1. Open the repository's **Releases** page in the phone's browser and download `jester-<version>.apk`.
+2. Open it. Android asks you to allow installs from your browser (or Files app) once: allow it, then install.
+3. Play Protect may warn that the app is unknown. That's expected for apps outside Google Play. Check the
+   SHA-256 against `SHA256SUMS.txt` on the release if you want to be sure it's ours.
+
+**From a computer (ADB):**
+```bash
+adb install jester-0.4.0.apk             # first install
+adb install -r jester-0.4.1.apk          # update, keeping settings and keys
+```
+
+**Build it yourself:**
+```bash
+cd android
+./gradlew :agent:test                    # pure Kotlin, any JDK 17+, no Android SDK needed
+./gradlew :app:assembleRelease           # needs the Android SDK (ANDROID_HOME or local.properties)
+# → app/build/outputs/apk/release/app-release.apk
+```
+Without signing secrets, release builds are signed with the debug key so they install. To sign with your own
+key, set `JESTER_KEYSTORE`, `JESTER_KEYSTORE_PASSWORD`, `JESTER_KEY_ALIAS` and `JESTER_KEY_PASSWORD`. In CI,
+add the four `ANDROID_*` secrets that `.github/workflows/android.yml` lists. Keep the same key forever:
+Android refuses an update signed with a different key, so users would have to uninstall first (which
+deletes their saved keys).
+
+## Set up (the app walks you through it)
+
+1. **Turn on Accessibility:** Settings → Accessibility → *Installed apps* (or *Downloaded apps*) →
+   **Jester** → On.
+   - **"Restricted setting"** (Android 13+): Android greys out Accessibility for sideloaded apps until you
+     allow it. Open *App info* for Jester, tap **⋮** (top right) → **Allow restricted settings**, then turn
+     Jester on again. Some phones (Samsung, Xiaomi) word or place this differently.
+   - Battery savers on some phones (Xiaomi, Huawei, Oppo) kill accessibility services. If Jester keeps
+     turning off, set its battery use to *Unrestricted*.
+2. **Allow notifications:** the running-task notification carries the Stop button.
+3. **Add a model key.** Keys are encrypted with a key held in the Android Keystore (`EncryptedSharedPreferences`),
+   excluded from cloud backup and device transfer, and redacted from every log line.
+   - **OpenRouter** (default profile *fast-cheap*): about $0.006–0.009 for a 20-step task.
+   - **Gemini** (free tier): pick the *max-quality* profile, or put `gemini:@free-flash` first in the custom
+     planner chain.
+   - **Local, $0:** run Ollama or LM Studio on your computer, enter its address in Settings → *Local model
+     server* (e.g. `http://192.168.1.20:11434/v1`), and choose *local-free*.
+4. Optional: make Jester the **digital assistant** (Settings → Apps → Default apps → Digital assistant app).
+   The assistant gesture (long-press home, or swipe from a bottom corner) then opens Jester's quick sheet
+   over any app.
+
+**Try the demo first:** *Try the demo* on the home screen runs a task on a pretend phone inside the app.
+Nothing real is touched. Without a key it replays a scripted model, so you can see the approval step.
+
+## Using it
+
+| Do this | To |
+|---|---|
+| Type a task in the app, or in the quick sheet, and tap **Go** | Jester steps aside and works on the app you were in |
+| **Do it / Show me** | *Show me* never taps: it puts a marker on the screen with an instruction, and you tap **Done** |
+| 🎙 | talk instead of typing. *System* uses the phone's recogniser (on-device when the phone offers it); *Groq* uses Whisper (needs `GROQ_API_KEY`) |
+| Open the quick sheet while a task runs | tell it something new ("use my work account"); it reaches the model on its next step |
+| **Touch the screen** | Jester pauses at once. **Resume** on the overlay continues |
+| **Stop** on the overlay, **Stop** in the notification, or **volume-down twice** within a second | stop at once |
+
+The overlay pill shows what Jester is doing and its last steps. Before it sends, calls, deletes, buys,
+submits or changes a setting, the pill asks **Approve / Cancel**. Only a tap on the pill can approve, and
+it cancels by itself after 15 seconds. Password, PIN, one-time-code and card steps are **never typed**: the
+pill says *"This step needs your password, code or payment details. Please do it yourself, then press
+Resume."*
+
+Every step is logged on the phone (`files/logs/<task>/steps.jsonl` plus screenshots, with keys redacted).
+Settings → *Step log* turns this off or deletes the logs.
+
+## How it works
+
+| Piece | Code |
+|---|---|
+| Agent loop, parsing, safety gate, prompts, providers, fallback router | `android/agent` (pure Kotlin, same contract as `core/`; 101 tests, including all 69 shared `/spec/fixtures` cases) |
+| Screen reading: the tree of every app and system window, ids in reading order | `A11yTree.kt` |
+| Screenshots: `takeScreenshot()`, downscaled to a 1280-px long edge; the HUD is painted over before the model sees it | `JesterService.kt`, `BitmapImage.kt` |
+| Acting: `dispatchGesture` (tap, long-press, swipe, drag), `ACTION_SET_TEXT` + `ACTION_IME_ENTER`, global Back/Home/Recents, launching apps by name | `JesterService.kt` |
+| Overlay: Compose in `TYPE_ACCESSIBILITY_OVERLAY` windows (no "draw over apps" permission). The glass is a RenderEffect blur of the brand colours under a tinted surface (Android 12+; flat tint on 11). A separate untouchable layer draws tap ripples and *Show me* markers | `Overlay.kt`, `HudUi.kt` |
+| Takeover: a 1-pixel overlay with `FLAG_WATCH_OUTSIDE_TOUCH` sees every touch; touches during Jester's own gestures are ignored | `Overlay.kt` |
+| Stops: overlay button, notification action, volume-down twice (`onKeyEvent`) | `HudUi.kt`, `TaskRunner.kt`, `JesterService.kt` |
+| Keys | `Keys.kt` (EncryptedSharedPreferences, AES-256-GCM, Keystore master key) |
+
+The phone's own screen-reader data usually has the target, so most steps send only the element list and no
+screenshot, like the desktop app. A screenshot goes to the model only when the tree is sparse, after a failed
+step or a takeover, or when the model asks to look.
+
+## Limits
+
+- **Apps that hide from Accessibility:** banking apps and some games mark windows secure or expose no tree.
+  Screenshots of secure windows come back black, and Jester can't help there. Games and custom-drawn UIs
+  (Flutter without semantics, Unity) need the vision grounder, which is slower.
+- **Typing** uses `ACTION_SET_TEXT`, which replaces the field's text. Fields that only react to key presses
+  (some PIN pads, terminal emulators) won't see it. Jester never types into PIN or password fields anyway.
+- **One display:** Jester sees and acts on the main display only.
+- **Voice:** the system recogniser may send audio to Google unless the phone offers on-device recognition
+  (Android 12+ on many phones). Groq sends audio to Groq. whisper.cpp on-device is not bundled yet (it
+  would add 40–80 MB).
+- **Tested:** the Kotlin core runs on the JVM in CI (103 tests). The release APK has been run on an
+  Android 11 emulator: onboarding, the Keystore (keys stored encrypted), the demo with approve and
+  time-out, a real `open_app` through the service, touch takeover, volume-down twice and the notification's
+  Stop. It has not yet been run on real phones (Samsung, Pixel, Xiaomi), and no real model has been called
+  from a phone yet (the emulator had no route to the model APIs).
+
+## Testing on an emulator
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell settings put secure enabled_accessibility_services dev.jester.app/.JesterService
+adb shell settings put secure accessibility_enabled 1
+```
+- `uiautomator dump` (and anything else built on UiAutomation) pauses all accessibility services while it
+  runs, so Jester reads as off. Drive the emulator with screenshots and `input tap` instead.
+- `adb shell input keyevent` doesn't pass through the accessibility key filter, so it can't test
+  volume-down twice. A hardware key event can: as root, write two KEY_VOLUMEDOWN presses to the input
+  device that has the volume keys (`getevent -pl` lists it).
+- Touches are ignored on purpose while an approval, hand-off or question is waiting, and during Jester's
+  own gestures. Test takeover while Jester is thinking or acting.
+
+## Why not Google Play
+
+Google Play's policy on the Accessibility API allows it only for apps whose core purpose is helping people
+with disabilities, or for narrowly declared use cases. Every such app must pass a review and show a prominent
+disclosure. A general-purpose agent that reads the screen and acts across all apps falls outside what Play
+permits, and declaring `isAccessibilityTool` would be untrue for Jester. Play also restricts apps that
+automate other apps' UIs or that send screen content to remote AI services without that review.
+
+So Jester targets **sideloading** through GitHub Releases instead:
+- The source is public, and so is the workflow that builds each APK; each release lists SHA-256 checksums.
+- Android will apply stricter rules to sideloaded apps over time, such as developer verification, being
+  rolled out from 2026. The plan is to register a free verified developer identity for the release key, so
+  the APK keeps installing normally on certified phones. ADB install (`adb install`) stays available for
+  developers either way.
+- F-Droid is a possible later channel. It builds from source, so it would need reproducible builds.
