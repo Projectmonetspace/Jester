@@ -1,6 +1,8 @@
 """The `jester` command.
 
-  jester "open the downloads folder"      run a task (desktop control arrives in Phase 3; use --sim now)
+  jester "open the downloads folder"      run a task on this desktop, with the HUD
+  jester app                              stay running: Ctrl+Alt+J new task, hold Ctrl+Alt+V to talk
+  jester "find X" --point                 show me where, don't click
   jester run --sim "email Sam"            run against the simulated screens with your configured model
   jester run --dry-run --stats "email Sam" fully offline (scripted fake model); --stats shows where time went
   jester --profile local-free run ...     pick a model profile: fast-cheap (default), local-free, max-quality
@@ -27,7 +29,7 @@ from jester_core import doctor, models, stats
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.secrets import install_log_redaction, secret_source, set_secret
 
-COMMANDS = {"run", "doctor", "models", "keys", "config", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "doctor", "models", "keys", "config", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -150,10 +152,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         cfg.roles["planner"] = ["fake:demo"]
         cfg.roles["grounder"] = []
         router = Router(cfg, providers={"fake": FakeProvider(script=DRY_RUN_SCRIPT)})
+    router = _fake_router(args, cfg) or router
     if not (args.sim or args.dry_run):
-        print("Desktop control (screen capture + input) arrives in Phase 3.\n"
-              "For now:  jester run --sim \"...\"  (your model, simulated screens)  or  --dry-run  (offline).")
-        return 2
+        return _run_desktop(args, cfg, task, router)
     from jester_core.sim import SimDevice
 
     device = SimDevice("android" if args.platform == "android" else "desktop")
@@ -175,6 +176,78 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.stats:
         print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
     return 0 if res.success else 1
+
+
+def _fake_router(args: argparse.Namespace, cfg: jconfig.Config) -> Any:
+    """--fake-script FILE.json: replay scripted planner replies (end-to-end tests without a model)."""
+    if not getattr(args, "fake_script", None):
+        return None
+    from jester_core.providers.fake import FakeProvider
+    from jester_core.providers.router import Router
+
+    with open(args.fake_script, encoding="utf-8") as fh:
+        script = json.load(fh)
+    cfg.roles["planner"] = ["fake:script"]
+    cfg.roles["grounder"] = []
+    return Router(cfg, providers={"fake": FakeProvider(script=script)})
+
+
+def _hud_printer(quiet: bool) -> Any:
+    """Echo HUD states to the terminal while the HUD runs (approvals are answered on the HUD only)."""
+    last: list[tuple[str, str]] = [("", "")]
+
+    def tee(state: dict[str, Any]) -> None:
+        st, text = state.get("state", ""), state.get("text", "")
+        if quiet or (st, text) == last[0] or st in ("hidden", "listening"):
+            return
+        last[0] = (st, text)
+        if st == "approval":
+            text = f"{(state.get('approval') or {}).get('prompt') or text}  (approve or cancel on the HUD)"
+        print(f"  {st:>9} │ {text}", flush=True)
+
+    return tee
+
+
+def _gui_args(args: argparse.Namespace) -> dict[str, Any]:
+    return {"theme": getattr(args, "theme", None), "reduce_motion": getattr(args, "reduce_motion", None)}
+
+
+def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, router: Any) -> int:
+    try:
+        from .app import run_once
+    except ImportError as e:
+        print(f"Desktop control needs the desktop extras: pip install jester-desktop ({e})", file=sys.stderr)
+        return 1
+    mode = args.mode or None
+    print(f"Jester │ {task}  (this desktop, profile {cfg.profile}, mode {mode or cfg.mode})")
+    print("        Esc twice stops · moving the mouse pauses · approvals happen on the HUD")
+    res = run_once(cfg, task, mode, router=router, tee=_hud_printer(args.quiet), **_gui_args(args))
+    if router is not None:
+        router.close()
+    if res is None:
+        print("\nStopped.")
+        return 130
+    print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    if res.log_dir:
+        print(f"Log:    {res.log_dir}")
+    if args.stats:
+        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+    return 0 if res.success else 1
+
+
+def cmd_app(args: argparse.Namespace) -> int:
+    try:
+        from .app import run_resident
+    except ImportError as e:
+        print(f"The desktop app needs PySide6: pip install jester-desktop ({e})", file=sys.stderr)
+        return 1
+    cfg = _load(args)
+    router = _fake_router(args, cfg)
+    try:
+        return run_resident(cfg, open_bar=args.open, router=router, tee=_hud_printer(args.quiet), **_gui_args(args))
+    finally:
+        if router is not None:
+            router.close()
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
@@ -309,7 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--dry-run", action="store_true", help="simulated screens and a scripted fake model (offline)")
     run.add_argument("--point", dest="mode", action="store_const", const="point", help="show me, don't do it")
     run.add_argument("--android", action="store_true", help="drive an Android phone over ADB (Phase 5)")
-    run.add_argument("--platform", choices=["desktop", "android"], default="desktop", help="simulated platform")
+    run.add_argument("--platform", choices=["desktop", "android"], default="desktop",
+                     help="with --sim/--dry-run: which simulated platform")
     run.add_argument("--model", "--planner", dest="model", action="append",
                      help="planner model provider:model (repeat for a fallback chain)")
     run.add_argument("--grounder", action="append", help="grounder model provider:model (repeatable)")
@@ -317,7 +391,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--max-steps", type=int)
     run.add_argument("--max-cost", type=float)
     run.add_argument("-q", "--quiet", action="store_true")
+    run.add_argument("--fake-script", metavar="FILE.json", help=argparse.SUPPRESS)  # replay a scripted model (tests)
     run.set_defaults(func=cmd_run, mode=None)
+
+    appp = sub.add_parser("app", help="stay running with hotkeys, the command bar and push-to-talk", parents=[common])
+    appp.add_argument("--open", action="store_true", help="open the command bar right away")
+    appp.add_argument("-q", "--quiet", action="store_true")
+    appp.add_argument("--fake-script", metavar="FILE.json", help=argparse.SUPPRESS)
+    appp.set_defaults(func=cmd_app)
 
     doc = sub.add_parser("doctor", help="test every key and model", parents=[common])
     doc.add_argument("--all", action="store_true", help="also test providers not used by any profile")
