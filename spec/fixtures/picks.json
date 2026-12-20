@@ -1,0 +1,767 @@
+{
+ "$comment": "Model suggestions from a trimmed copy of OpenRouter's /api/v1/models (2026-12-20) plus four synthetic models that must never be suggested. `drop` lists models removed for that case. Python (jester_core.picks) and Kotlin (Picks.kt) must both match. Costs are USD per 20-step task, rounded to 8 places.",
+ "today": "2026-12-20",
+ "models": [
+  {
+   "id": "deepseek/deepseek-v4.1-flash-1214",
+   "name": "DeepSeek: DeepSeek V4.1 Flash 1214",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000000034",
+    "completion": "0.0000006"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "deepseek/deepseek-v4.1-flash-1017",
+   "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000000098",
+    "completion": "0.000000294"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "qwen/qwen4-35b-a3b",
+   "name": "Qwen: Qwen4 35B A3B",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "video"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000002",
+    "completion": "0.00000015"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "google/gemini-3.8-flash",
+   "name": "Google: Gemini 3.8 Flash",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "video",
+     "file",
+     "audio"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000000825",
+    "completion": "0.000004125"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": true
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "google/gemma-4-31b-it:free",
+   "name": "Google: Gemma 4 31B (free)",
+   "context_length": 262144,
+   "architecture": {
+    "input_modalities": [
+     "image",
+     "text",
+     "video"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "nvidia/nemotron-3.5-super-vl:free",
+   "name": "NVIDIA: Nemotron 3.5 Super VL (free)",
+   "context_length": 1000000,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "video"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "z-ai/glm-5.3-flash:batch",
+   "name": "Z.ai: GLM 5.3 Flash (batch)",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "video"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000000023",
+    "completion": "0.000000068"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": true
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "mistralai/mistral-5-nano",
+   "name": "Mistral: Mistral 5 Nano",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0.00000012"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": true
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "~z-ai/glm-flash-latest",
+   "name": "Z.ai: GLM Flash Latest",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "video"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0.000000184"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": true
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "openrouter/free",
+   "name": "Free Models Router",
+   "context_length": 200000,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "google/gemma-3-4b-it",
+   "name": "Google: Gemma 3 4B",
+   "context_length": 131072,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000005",
+    "completion": "0.0000001"
+   },
+   "supported_parameters": [
+    "response_format",
+    "structured_outputs"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "thinkingmachines/inkling-2-mini",
+   "name": "Thinking Machines: Inkling 2 Mini",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000002475",
+    "completion": "0.000000099"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "prime-intellect/intellect-4",
+   "name": "Prime Intellect: INTELLECT-4",
+   "context_length": 1048576,
+   "architecture": {
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.0000001",
+    "completion": "0.0000004"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "structured_outputs",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": true
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+   "name": "NVIDIA: Nemotron 3 Nano Omni (free)",
+   "context_length": 256000,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "audio",
+     "image",
+     "video"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "qwen/qwen3.7-flash",
+   "name": "Qwen: Qwen3.7 Flash",
+   "context_length": 1000000,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "video"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000003",
+    "completion": "0.00000013"
+   },
+   "supported_parameters": [
+    "reasoning",
+    "response_format",
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "test/expired-vision",
+   "name": "Test: expired",
+   "context_length": 131072,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000001",
+    "completion": "0.00000001"
+   },
+   "supported_parameters": [
+    "response_format"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": "2026-12-01"
+  },
+  {
+   "id": "test/short-context",
+   "name": "Test: short context",
+   "context_length": 32768,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000001",
+    "completion": "0.00000001"
+   },
+   "supported_parameters": [
+    "response_format"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "test/no-json",
+   "name": "Test: no JSON",
+   "context_length": 131072,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000001",
+    "completion": "0.00000001"
+   },
+   "supported_parameters": [
+    "tools"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  },
+  {
+   "id": "test/text-only",
+   "name": "Test: text only",
+   "context_length": 131072,
+   "architecture": {
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000000001",
+    "completion": "0.000000001"
+   },
+   "supported_parameters": [
+    "response_format"
+   ],
+   "reasoning": {
+    "mandatory": false
+   },
+   "expiration_date": null
+  }
+ ],
+ "cases": [
+  {
+   "name": "live list, before timing",
+   "drop": [],
+   "latency": null,
+   "has_credits": true,
+   "expect": [
+    {
+     "id": "deepseek/deepseek-v4.1-flash-1214",
+     "labels": [
+      "recommended"
+     ],
+     "cost_task": 0.00444,
+     "free": false
+    },
+    {
+     "id": "qwen/qwen4-35b-a3b",
+     "labels": [
+      "cheapest"
+     ],
+     "cost_task": 0.0018,
+     "free": false
+    },
+    {
+     "id": "google/gemini-3.8-flash",
+     "labels": [
+      "smartest"
+     ],
+     "cost_task": 0.066,
+     "free": false
+    },
+    {
+     "id": "google/gemma-4-31b-it:free",
+     "labels": [
+      "free"
+     ],
+     "cost_task": 0.0,
+     "free": true
+    }
+   ],
+   "candidates": [
+    "deepseek/deepseek-v4.1-flash-1214",
+    "qwen/qwen4-35b-a3b",
+    "google/gemini-3.8-flash",
+    "google/gemma-4-31b-it:free",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   "choice": "deepseek/deepseek-v4.1-flash-1214",
+   "roles": {
+    "planner": [
+     "openrouter:deepseek/deepseek-v4.1-flash-1214",
+     "openrouter:deepseek/deepseek-v4.1-flash-1017",
+     "openrouter:qwen/qwen4-35b-a3b",
+     "gemini:@free-flash"
+    ]
+   }
+  },
+  {
+   "name": "timed: the older DeepSeek snapshot replies fastest",
+   "drop": [],
+   "latency": {
+    "deepseek/deepseek-v4.1-flash-1214": 0.62,
+    "deepseek/deepseek-v4.1-flash-1017": 0.48,
+    "qwen/qwen4-35b-a3b": 0.81,
+    "google/gemini-3.8-flash": 1.9,
+    "google/gemma-4-31b-it:free": null
+   },
+   "has_credits": true,
+   "expect": [
+    {
+     "id": "deepseek/deepseek-v4.1-flash-1214",
+     "labels": [
+      "recommended"
+     ],
+     "cost_task": 0.00444,
+     "free": false
+    },
+    {
+     "id": "deepseek/deepseek-v4.1-flash-1017",
+     "labels": [
+      "fastest"
+     ],
+     "cost_task": 0.007056,
+     "free": false
+    },
+    {
+     "id": "qwen/qwen4-35b-a3b",
+     "labels": [
+      "cheapest"
+     ],
+     "cost_task": 0.0018,
+     "free": false
+    },
+    {
+     "id": "google/gemini-3.8-flash",
+     "labels": [
+      "smartest"
+     ],
+     "cost_task": 0.066,
+     "free": false
+    },
+    {
+     "id": "google/gemma-4-31b-it:free",
+     "labels": [
+      "free"
+     ],
+     "cost_task": 0.0,
+     "free": true
+    }
+   ],
+   "candidates": [
+    "deepseek/deepseek-v4.1-flash-1214",
+    "deepseek/deepseek-v4.1-flash-1017",
+    "qwen/qwen4-35b-a3b",
+    "google/gemini-3.8-flash",
+    "google/gemma-4-31b-it:free"
+   ],
+   "choice": "deepseek/deepseek-v4.1-flash-1214",
+   "roles": {
+    "planner": [
+     "openrouter:deepseek/deepseek-v4.1-flash-1214",
+     "openrouter:deepseek/deepseek-v4.1-flash-1017",
+     "openrouter:qwen/qwen4-35b-a3b",
+     "gemini:@free-flash"
+    ]
+   }
+  },
+  {
+   "name": "no credits: the free model is chosen and also grounds",
+   "drop": [],
+   "latency": null,
+   "has_credits": false,
+   "expect": [
+    {
+     "id": "deepseek/deepseek-v4.1-flash-1214",
+     "labels": [
+      "recommended"
+     ],
+     "cost_task": 0.00444,
+     "free": false
+    },
+    {
+     "id": "qwen/qwen4-35b-a3b",
+     "labels": [
+      "cheapest"
+     ],
+     "cost_task": 0.0018,
+     "free": false
+    },
+    {
+     "id": "google/gemini-3.8-flash",
+     "labels": [
+      "smartest"
+     ],
+     "cost_task": 0.066,
+     "free": false
+    },
+    {
+     "id": "google/gemma-4-31b-it:free",
+     "labels": [
+      "free"
+     ],
+     "cost_task": 0.0,
+     "free": true
+    }
+   ],
+   "candidates": [
+    "deepseek/deepseek-v4.1-flash-1214",
+    "qwen/qwen4-35b-a3b",
+    "google/gemini-3.8-flash",
+    "google/gemma-4-31b-it:free",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   "choice": "google/gemma-4-31b-it:free",
+   "roles": {
+    "planner": [
+     "openrouter:google/gemma-4-31b-it:free",
+     "openrouter:deepseek/deepseek-v4.1-flash-1214",
+     "openrouter:deepseek/deepseek-v4.1-flash-1017",
+     "openrouter:qwen/qwen4-35b-a3b",
+     "gemini:@free-flash"
+    ],
+    "grounder": [
+     "openrouter:google/gemma-4-31b-it:free"
+    ]
+   }
+  },
+  {
+   "name": "default model and curated free models gone",
+   "drop": [
+    "deepseek/deepseek-v4.1-flash-1214",
+    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3.5-super-vl:free"
+   ],
+   "latency": null,
+   "has_credits": true,
+   "expect": [
+    {
+     "id": "deepseek/deepseek-v4.1-flash-1017",
+     "labels": [
+      "recommended"
+     ],
+     "cost_task": 0.007056,
+     "free": false
+    },
+    {
+     "id": "qwen/qwen4-35b-a3b",
+     "labels": [
+      "cheapest"
+     ],
+     "cost_task": 0.0018,
+     "free": false
+    },
+    {
+     "id": "google/gemini-3.8-flash",
+     "labels": [
+      "smartest"
+     ],
+     "cost_task": 0.066,
+     "free": false
+    }
+   ],
+   "candidates": [
+    "deepseek/deepseek-v4.1-flash-1017",
+    "qwen/qwen4-35b-a3b",
+    "google/gemini-3.8-flash"
+   ],
+   "choice": "deepseek/deepseek-v4.1-flash-1017",
+   "roles": {
+    "planner": [
+     "openrouter:deepseek/deepseek-v4.1-flash-1017",
+     "openrouter:deepseek/deepseek-v4.1-flash-1214",
+     "openrouter:qwen/qwen4-35b-a3b",
+     "gemini:@free-flash"
+    ]
+   }
+  }
+ ]
+}

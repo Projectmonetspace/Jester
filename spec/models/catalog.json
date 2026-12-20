@@ -433,6 +433,24 @@
       }
     }
   },
+  "openrouter_picks": {
+    "$comment": "How the setup screens (desktop `jester setup`, the Android key screen) suggest OpenRouter models from the live list at openrouter.ai/api/v1/models. recommended: the first live OpenRouter model in `profile`'s planner chain. cheapest: the lowest cost per task among eligible models. smartest: the first live model in `smartest` (hand-picked: OpenRouter publishes no quality score). free: the first live model in `free`, else the cheapest eligible :free model. fastest: measured, never guessed: each suggestion gets one tiny request on the user's key and the quickest reply wins. Eligible = takes images, replies in text only, supports JSON output, at least `min_context` tokens, no mandatory reasoning, not a :variant or a router alias. Cost per task = task_steps x (step_tokens.in x prompt price + step_tokens.out x completion price), at OpenRouter's listed (lowest) price.",
+    "profile": "fast-cheap",
+    "step_tokens": {
+      "in": 3000,
+      "out": 200
+    },
+    "task_steps": 20,
+    "min_context": 65536,
+    "smartest": [
+      "google/gemini-3.8-flash"
+    ],
+    "free": [
+      "google/gemma-4-31b-it:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+      "google/gemma-4-26b-a4b-it:free"
+    ]
+  },
   "watchlist": [
     {
       "name": "Qwen-UI-Agent",
