@@ -1,0 +1,145 @@
+"""Screen capture with mss, and the mapping between screenshot pixels and OS input coordinates.
+
+The screenshot is always in physical pixels (what the model sees, before core downscales it).
+mss reports each monitor in the coordinate space the OS uses for input: points on macOS,
+physical pixels on Windows (Jester and Qt are per-monitor DPI aware) and pixels on X11.
+So one ratio per axis maps a screenshot pixel to an input coordinate on every OS.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from PIL import Image, ImageStat
+
+
+@dataclass(frozen=True)
+class Monitor:
+    index: int          # mss index (1 = first real monitor)
+    left: int
+    top: int
+    width: int
+    height: int
+
+    def contains(self, x: float, y: float) -> bool:
+        return self.left <= x < self.left + self.width and self.top <= y < self.top + self.height
+
+
+@dataclass(frozen=True)
+class ScreenMap:
+    """Screenshot pixels ↔ OS input coordinates for one monitor."""
+    monitor: Monitor
+    img_w: int
+    img_h: int
+
+    @property
+    def sx(self) -> float:
+        return self.img_w / self.monitor.width
+
+    @property
+    def sy(self) -> float:
+        return self.img_h / self.monitor.height
+
+    def to_input(self, x: float, y: float) -> tuple[float, float]:
+        x = min(max(x, 0), self.img_w - 1)
+        y = min(max(y, 0), self.img_h - 1)
+        return self.monitor.left + x / self.sx, self.monitor.top + y / self.sy
+
+    def from_input(self, x: float, y: float) -> tuple[float, float]:
+        return (x - self.monitor.left) * self.sx, (y - self.monitor.top) * self.sy
+
+    def rect_from_input(self, x: float, y: float, w: float, h: float) -> tuple[float, float, float, float]:
+        ix, iy = self.from_input(x, y)
+        return ix, iy, w * self.sx, h * self.sy
+
+
+@dataclass
+class Frame:
+    image: Image.Image
+    map: ScreenMap
+    timestamp: float
+
+
+def list_monitors(sct: Any) -> list[Monitor]:
+    return [Monitor(i, m["left"], m["top"], m["width"], m["height"])
+            for i, m in enumerate(sct.monitors) if i > 0]
+
+
+def pointer_position() -> tuple[float, float] | None:
+    try:
+        from pynput.mouse import Controller
+        return tuple(Controller().position)  # type: ignore[return-value]
+    except Exception:
+        return None
+
+
+def mask_rects(img: Image.Image, rects: list[tuple[float, float, float, float]]) -> Image.Image:
+    """Paint over regions (Jester's own HUD where the OS can't hide it) with the colour around them."""
+    if not rects:
+        return img
+    from PIL import ImageDraw
+    out = img.copy()
+    draw = ImageDraw.Draw(out)
+    W, H = out.size
+    for x, y, w, h in rects:
+        x0, y0 = max(0, int(x)), max(0, int(y))
+        x1, y1 = min(W, int(x + w)), min(H, int(y + h))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        ring = out.crop((max(0, x0 - 4), max(0, y0 - 4), min(W, x1 + 4), min(H, y1 + 4)))
+        fill = tuple(int(v) for v in ImageStat.Stat(ring).median[:3])
+        draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=fill)
+    return out
+
+
+class Capturer:
+    """Grabs one monitor. 'active' picks the monitor under the pointer when a task starts and keeps it."""
+
+    def __init__(self, monitor: str | int = "active") -> None:
+        self.choice = monitor
+        self._local = threading.local()
+        self._locked: Monitor | None = None
+
+    def _sct(self) -> Any:
+        sct = getattr(self._local, "sct", None)
+        if sct is None:  # mss handles are per thread
+            import mss
+            sct = self._local.sct = mss.mss()
+        return sct
+
+    def monitors(self) -> list[Monitor]:
+        return list_monitors(self._sct())
+
+    def pick(self) -> Monitor:
+        mons = self.monitors()
+        if not mons:
+            raise RuntimeError("no monitor found")
+        if isinstance(self.choice, int) or (isinstance(self.choice, str) and self.choice.isdigit()):
+            i = int(self.choice)
+            return next((m for m in mons if m.index == i), mons[0])
+        pos = pointer_position()
+        if pos:
+            for m in mons:
+                if m.contains(*pos):
+                    return m
+        return mons[0]
+
+    def lock(self) -> Monitor:
+        """Fix the monitor for the rest of the task."""
+        self._locked = self.pick()
+        return self._locked
+
+    def unlock(self) -> None:
+        self._locked = None
+
+    @property
+    def monitor(self) -> Monitor:
+        return self._locked or self.pick()
+
+    def grab(self) -> Frame:
+        mon = self.monitor
+        shot = self._sct().grab({"left": mon.left, "top": mon.top, "width": mon.width, "height": mon.height})
+        img = Image.frombytes("RGB", shot.size, shot.rgb)
+        return Frame(img, ScreenMap(mon, img.width, img.height), time.time())
