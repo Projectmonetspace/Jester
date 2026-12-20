@@ -294,7 +294,8 @@ def test_interaction_approval_needs_a_click_and_times_out():
     assert ui.approve("Delete?", "delete", 2.0, ctl) is False       # …is not reused
     threading.Timer(0.1, lambda: ui.answers.put(("answer", "the blue one"))).start()
     assert ui.ask("Which one?", ctl) == "the blue one"
-    assert posted[-1]["ask"] is True
+    assert posted[-2]["ask"] is True and posted[-2]["reply"] == "Which one?"
+    assert posted[-1] == {"_keep": True, "reply": ""}               # the question card goes once answered
 
 
 def test_interaction_arms_guard_only_while_working():
@@ -349,8 +350,13 @@ def test_session_buttons_steering_and_takeover(monkeypatch):
     assert s.control.paused and dev.input.released == 1
     s.on_button("resume", False)
     assert not s.control.paused and s.guard.armed
-    s.on_steer("use the cheaper one")
-    assert s.control.take_steering() == ["use the cheaper one"]
+    s.on_steer("use the cheaper one")              # the conductor decides off the GUI thread
+    for _ in range(200):
+        notes = s.control.take_steering()
+        if notes:
+            break
+        time.sleep(0.01)
+    assert notes == ["use the cheaper one"]
     assert s.ui.answers.get_nowait() == ("resume", "")             # wakes a hand-off wait
     s.on_button("approve", False)
     assert s.ui.answers.get_nowait() == ("approve", "")
@@ -533,3 +539,103 @@ def test_hotkey_label():
     from jester_desktop.commandbar import hotkey_label
     assert hotkey_label("<ctrl>+<alt>+v") == "Ctrl+Alt+V"
     assert hotkey_label("<cmd>+<shift>+space") == "⌘+Shift+Space"
+
+
+def _idle_session(monkeypatch, resident=True):
+    from jester_desktop import runner
+    monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))
+    hud, dev = _FakeHud(), _FakeDevice()
+    s = runner.Session(load(None), hud, device=dev, resident=resident)
+    launched = []
+
+    def fake_launch(task, mode):
+        launched.append(task)
+        s.current = task
+        return True
+
+    monkeypatch.setattr(s, "_launch", fake_launch)
+    return s, hud, launched
+
+
+def _busy(s):
+    s.control = AgentControl()
+    s.thread = threading.Thread(target=lambda: time.sleep(0.5))
+    s.thread.start()
+
+
+def test_session_queues_new_tasks_while_one_runs(monkeypatch):
+    from jester_core.conductor import Route
+    s, hud, launched = _idle_session(monkeypatch)
+    assert s.submit("open the downloads folder") == "start" and launched == ["open the downloads folder"]
+    _busy(s)
+    s.apply(Route("queue", "then email it to Sam"))
+    s.apply(Route("queue", "play some music"))
+    assert s.queued_texts() == ["then email it to Sam", "play some music"]
+    assert hud.docs[-1]["queue"] == s.queued_texts() and hud.docs[-1]["_keep"]
+    s.apply(Route("cancel", index=0))
+    assert s.queued_texts() == ["play some music"]
+    s.apply(Route("steer", "the newest file"))
+    assert s.control.take_steering() == ["the newest file"]
+    s.apply(Route("stop"))                               # stops this task, keeps the queue
+    assert s.control.stopped and s._soft_stop and s.queued_texts() == ["play some music"]
+    s.thread.join()
+    s._after(None, s._gen)                               # the task ended: the next one starts
+    assert launched[-1] == "play some music" and s.queued_texts() == []
+
+
+def test_session_replace_and_clear(monkeypatch):
+    from jester_core.conductor import Route
+    s, _hud, launched = _idle_session(monkeypatch)
+    _busy(s)
+    s.apply(Route("queue", "b"))
+    s.apply(Route("replace", "open Spotify"))
+    assert s.queued_texts() == ["open Spotify", "b"] and s.control.stopped
+    s.thread.join()
+    _busy(s)
+    s.apply(Route("clear"))
+    assert s.queued_texts() == [] and s.control.stopped
+    s.thread.join()
+
+
+def test_session_waits_in_ready_state_after_a_task(monkeypatch):
+    from jester_core.loop import TaskResult
+    from jester_core.usage import UsageTracker
+    from jester_desktop import runner
+    monkeypatch.setattr(runner, "READY_AFTER_S", 0.0)
+    s, hud, _launched = _idle_session(monkeypatch)
+    res = TaskResult("t", "done", "Hi! What can I do for you?", True, 1, UsageTracker(), "", [], [])
+    s._after(res, s._gen)
+    for _ in range(100):
+        if hud.docs and hud.docs[-1].get("state") == "ready":
+            break
+        time.sleep(0.01)
+    assert hud.docs[-1]["state"] == "ready" and hud.docs[-1]["buttons"] == ["hide"]
+    s.on_button("hide", False)
+    assert hud.docs[-1] == {"state": "hidden", "clear_notes": True}
+    # Esc Esc after a task: no ready pill comes back
+    hud.docs.clear()
+    stopped = TaskResult("t", "stopped", "Stopped by you", False, 1, UsageTracker(), "", [], [])
+    s._after(stopped, s._gen)
+    time.sleep(0.05)
+    assert not any(d.get("state") == "ready" for d in hud.docs)
+
+
+def test_one_shot_runs_do_not_wait(monkeypatch):
+    from jester_core.loop import TaskResult
+    from jester_core.usage import UsageTracker
+    s, hud, _launched = _idle_session(monkeypatch, resident=False)
+    done = []
+    s.on_finished = done.append
+    res = TaskResult("t", "done", "Done", True, 1, UsageTracker(), "", [], [])
+    s._after(res, s._gen)
+    time.sleep(0.05)
+    assert done == [res] and not any(d.get("state") == "ready" for d in hud.docs)
+
+
+def test_answer_goes_to_a_pending_question(monkeypatch):
+    s, _hud, _launched = _idle_session(monkeypatch)
+    _busy(s)
+    s.ui.last_state, s.ui.asking = "paused", True
+    assert s.submit("the blue one") == "answer"
+    assert s.ui.answers.get_nowait() == ("answer", "the blue one")
+    s.thread.join()

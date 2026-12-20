@@ -120,8 +120,14 @@ class CommandBar(QWidget):
         self._levelReceived.emit(float(level))
 
     def set_text(self, text: str, final: bool = False) -> None:
-        """Dictation: live partial transcripts replace the field; the final one is left for you to edit or run."""
+        """Dictation: live partial transcripts replace the field (the app runs the final one unless voice.auto_send is off)."""
         self._textReceived.emit(text, final)
+
+    def submit_now(self, text: str | None = None) -> None:
+        """Run what is in the field (or ``text``) as if you pressed Enter: spoken tasks run at once."""
+        if text is not None:
+            self.editor.setText(text)
+        self._submit()
 
     # ------------------------------------------------------------ internals
 

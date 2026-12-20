@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from jester_core import conductor
 from jester_core.config import Config
 from jester_core.loop import Agent, AgentControl, TaskResult
 
@@ -24,6 +25,9 @@ log = logging.getLogger(__name__)
 
 WATCH_STATES = {"thinking", "acting"}  # strict: any input of yours while Jester works pauses it
 SHARE_WATCH_STATES = {"acting"}        # share (default): only while it is using the mouse or keyboard
+READY_AFTER_S = 1.6                    # the done tick shows this long before the pill waits for the next task
+TOAST_MS = 2600
+MAX_QUEUE = 20
 
 
 class QtInteraction:
@@ -34,6 +38,8 @@ class QtInteraction:
         self.watch = watch if watch is not None else WATCH_STATES
         self.answers: queue.Queue[tuple[str, str]] = queue.Queue()
         self.last_state = "hidden"
+        self.queued: Callable[[], list[str]] = lambda: []
+        self.asking = False
 
     # ---------------------------------------------------------------- loop → HUD
 
@@ -45,6 +51,7 @@ class QtInteraction:
                     self.guard.arm(_pointer())
             else:
                 self.guard.disarm()
+        state.setdefault("queue", self.queued())
         self.post(state)
 
     def _drain(self) -> None:
@@ -81,8 +88,14 @@ class QtInteraction:
 
     def ask(self, question: str, control: AgentControl) -> str | None:
         self._drain()
-        self.post({"state": "paused", "text": question[:200], "buttons": ["stop"], "ask": True})
-        kind, text = self._wait(control, {"answer"})
+        self.asking = True
+        try:
+            self.post({"state": "paused", "text": question[:200], "buttons": ["stop"], "ask": True,
+                       "reply": question[:600]})
+            kind, text = self._wait(control, {"answer"})
+        finally:
+            self.asking = False
+            self.post({"_keep": True, "reply": ""})
         return text if kind == "answer" else None
 
     def point(self, point: tuple[int, int], label: str, shape: str, control: AgentControl) -> bool:
@@ -97,11 +110,24 @@ def _pointer() -> tuple[float, float] | None:
 
 
 class Session:
-    """One desktop session: HUD + device + guard, running one task at a time."""
+    """One desktop session: HUD + device + guard, running one task at a time.
+
+    Everything you say or type goes through submit(). While a task runs, the conductor decides
+    whether a new message steers it, waits in the queue, replaces it or stops it. When a task
+    ends, the next queued one starts; with nothing queued, a resident session waits in the
+    "ready" state with its reply on the screen instead of closing.
+    """
 
     def __init__(self, cfg: Config, hud: Any, *, router: Any = None, device: DesktopDevice | None = None,
-                 on_finished: Callable[[TaskResult], None] | None = None) -> None:
+                 on_finished: Callable[[TaskResult], None] | None = None, resident: bool = False) -> None:
         self.cfg = cfg
+        self.resident = resident
+        self.queue: list[tuple[str, str | None]] = []
+        self.current = ""
+        self._lock = threading.RLock()
+        self._soft_stop = False     # the conductor stopped this task: carry on with the queue
+        self._gen = 0               # bumps on every start, so a late "ready" never covers a new task
+        self._router_cache: Any = None
         self.hud = hud
         self.router = router
         self.link = ScreenLink()
@@ -113,6 +139,7 @@ class Session:
                            deadband_px=float(desk.get("takeover_deadband_px", 8)))
         strict = str(desk.get("pointer", "share")) == "strict"
         self.ui = QtInteraction(hud.post, self.guard, WATCH_STATES if strict else SHARE_WATCH_STATES)
+        self.ui.queued = self.queued_texts
         self.device.on_wait = lambda text: hud.post({"state": "acting", "text": text})
         self.control: AgentControl | None = None
         self.thread: threading.Thread | None = None
@@ -121,6 +148,8 @@ class Session:
         hud.attach_link(self.link)
         hud.view.on_button = self.on_button
         hud.on_steer = self.on_steer
+        if hasattr(hud, "on_pill"):
+            hud.on_pill = self.on_pill
         cb = self.guard.callbacks
         cb.stop = self.stop
         cb.takeover = self.on_takeover
@@ -138,17 +167,142 @@ class Session:
 
     # ---------------------------------------------------------------- tasks
 
+    def queued_texts(self) -> list[str]:
+        with self._lock:
+            return [t for t, _ in self.queue]
+
+    def submit(self, text: str, mode: str | None = None) -> str:
+        """The one way in for tasks and remarks (command bar, voice, the pill's box).
+
+        Returns what happened: "start", "answer", or "routing" (the conductor is deciding).
+        """
+        text = " ".join(text.split())
+        if not text:
+            return ""
+        if self.running and self.ui.last_state == "paused" and self._asking:
+            self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
+            return "answer"
+        if not self.running:
+            with self._lock:
+                if not self.queue:
+                    self.start(text, mode)
+                    return "start"
+        self._toast(f"Got it: {text}")
+        threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
+        return "routing"
+
+    @property
+    def _asking(self) -> bool:
+        return self.ui.asking
+
+    def _conductor_router(self) -> Any:
+        if self.router is not None:
+            return self.router
+        if self._router_cache is None or self._router_cache.cfg is not self.cfg:
+            try:
+                from jester_core.providers.router import Router
+                self._router_cache = Router(self.cfg)
+            except Exception:  # noqa: BLE001 - no model: the local rule decides
+                log.exception("conductor router unavailable")
+                return None
+        try:
+            if self._router_cache.first_available("planner") is None:
+                return None  # no key yet: don't wait on a call that can't work
+        except Exception:  # noqa: BLE001
+            return None
+        return self._router_cache
+
+    def _route(self, text: str, mode: str | None) -> None:
+        with self._lock:
+            current, waiting = self.current, [t for t, _ in self.queue]
+        r = conductor.route(text, current, waiting, self._conductor_router(), running=self.running)
+        log.info("conductor: %s (%s) %r", r.intent, r.source, r.text[:60])
+        self.apply(r, mode)
+
+    def apply(self, r: conductor.Route, mode: str | None = None) -> None:
+        """Carry out a conductor decision."""
+        with self._lock:
+            running = self.running
+            if r.intent == "steer" and running:
+                self.control.steer(r.text)  # type: ignore[union-attr]
+                self._toast(f"Noted: {r.text}")
+                return
+            if r.intent in ("steer", "queue"):
+                if len(self.queue) >= MAX_QUEUE:
+                    self._toast("The list is full; say “clear the list” to start over")
+                    return
+                self.queue.append((r.text, mode))
+                if running:
+                    self._toast(f"Next up: {r.text}" if len(self.queue) == 1 else f"Queued ({len(self.queue)}): {r.text}")
+                    self._refresh()
+                else:
+                    self._start_next()
+                return
+            if r.intent == "replace":
+                self.queue.insert(0, (r.text, mode))
+                self._toast(f"Switching to: {r.text}")
+                self._stop_current() if running else self._start_next()
+                return
+            if r.intent == "stop":
+                self._toast("Stopped that" + (f"; {len(self.queue)} still queued" if self.queue else ""))
+                self._stop_current()
+                return
+            if r.intent == "cancel" and r.index is not None and 0 <= r.index < len(self.queue):
+                gone, _ = self.queue.pop(r.index)
+                self._toast(f"Dropped: {gone}")
+                self._refresh()
+                return
+            if r.intent == "clear":
+                self.queue.clear()
+                self._toast("Stopped, and cleared the list")
+                self._stop_current()
+                return
+            if running:  # anything else is extra detail for the task at hand
+                self.control.steer(r.text)  # type: ignore[union-attr]
+
+    def _stop_current(self) -> None:
+        if self.control is not None and self.running:
+            self._soft_stop = True
+            self.control.stop()
+            self.device.input.release_all()
+            self.ui.answers.put(("stop", ""))
+
+    def _toast(self, text: str) -> None:
+        self.hud.post({"_keep": True, "note": {"text": text[:120], "ttl_ms": TOAST_MS}, "queue": self.queued_texts()})
+
+    def _refresh(self) -> None:
+        self.hud.post({"_keep": True, "queue": self.queued_texts()})
+
     def start(self, task: str, mode: str | None = None) -> bool:
         task = task.strip()
         if not task:
             return False
-        if self.running:
-            self.control.steer(task)  # type: ignore[union-attr]
+        if self.running and threading.current_thread() is not self.thread:
+            self.submit(task, mode)
             return False
+        return self._launch(task, mode)
+
+    def _start_next(self) -> bool:
+        with self._lock:
+            if not self.queue:
+                return False
+            task, mode = self.queue.pop(0)
+        return self._launch(task, mode)
+
+    def _launch(self, task: str, mode: str | None) -> bool:
         self.control = AgentControl()
+        self._soft_stop = False
         self.ui._drain()
         agent = Agent(self.cfg, self.device, self.ui, self.router, control=self.control,
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
+        if self.resident:
+            agent.done_hide_ms = 0
+        with self._lock:
+            self.current = task
+            self._gen += 1
+            gen = self._gen
+        self.hud.post({"state": "thinking", "text": "Starting…", "task": task, "clear_notes": True,
+                       "queue": self.queued_texts()})
 
         def work() -> None:
             res = None
@@ -164,15 +318,54 @@ class Session:
                 if self.router is None:
                     agent.router.close()
                 self.result = res
-                if res is not None:
-                    self.on_finished(res)
+                self._after(res, gen)
 
         self._last = (task, mode)
         self.thread = threading.Thread(target=work, name="jester-task", daemon=True)
         self.thread.start()
         return True
 
+    def _after(self, res: TaskResult | None, gen: int) -> None:
+        """A task ended: start the next one, or wait for you."""
+        soft = self._soft_stop
+        with self._lock:
+            self.current = ""
+            more = bool(self.queue)
+        if more and (res is None or res.status != "stopped" or soft):
+            if res is not None and not res.success and res.status not in ("stopped",):
+                self._toast(f"Didn't finish: {res.summary}"[:120])
+            self._launch(*self._pop())
+            return
+        if res is not None:
+            self.on_finished(res)
+        if not self.resident:
+            return
+        if res is not None and res.status == "stopped" and not soft:
+            return  # Esc Esc / Stop: the pill went away, as you asked
+        if res is not None and res.status not in ("done", "stopped"):
+            return  # an error stays up with Retry; Hide or a new task moves on
+        delay = READY_AFTER_S if res is not None and res.status == "done" else 0.0
+        timer = threading.Timer(delay, self._ready, args=(gen,))
+        timer.daemon = True
+        timer.start()
+
+    def _pop(self) -> tuple[str, str | None]:
+        with self._lock:
+            return self.queue.pop(0)
+
+    def _ready(self, gen: int) -> None:
+        with self._lock:
+            if gen != self._gen or self.running:
+                return
+        self.hud.post({"state": "ready", "text": "Ready for the next task", "buttons": ["hide"],
+                       "queue": [], "steps": []})
+
     def stop(self) -> None:
+        """Esc Esc / the Stop key: stop now and drop the queue."""
+        with self._lock:
+            self.queue.clear()
+            self._gen += 1
+        self._soft_stop = False
         if self.control is not None:
             self.control.stop()
         self.guard.disarm()
@@ -181,16 +374,33 @@ class Session:
         if not self.running:
             self.hud.post({"state": "hidden"})
 
+    def hide(self) -> None:
+        """Put the pill and Jester's notes away (it comes back with the next task)."""
+        if self.running:
+            return
+        with self._lock:
+            self._gen += 1
+        self.hud.post({"state": "hidden", "clear_notes": True})
+
     def wait(self, timeout: float | None = None) -> TaskResult | None:
-        if self.thread is not None:
-            self.thread.join(timeout)
-        return self.result
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            t = self.thread
+            if t is None:
+                return self.result
+            t.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
+            if t is self.thread or (deadline is not None and time.monotonic() >= deadline):
+                return self.result
 
     # ---------------------------------------------------------------- events (GUI or listener threads)
 
     def on_button(self, name: str, auto: bool) -> None:
         if name == "stop":
             self.stop()
+        elif name == "hide":
+            self.hide()
+        elif name == "clear":
+            self.hud.post({"_keep": True, "clear_notes": True})
         elif name == "resume":
             if self.control is not None and self.control.paused:
                 self.control.resume()
@@ -202,12 +412,14 @@ class Session:
             self.start(*self._last)
 
     def on_steer(self, text: str) -> None:
-        if self.ui.last_state == "paused" and self.running:
-            self.ui.answers.put(("answer", text))  # answers ask_user
-        if self.running:
-            self.control.steer(text)  # type: ignore[union-attr]
-        else:
-            self.start(text)
+        self.submit(text)
+
+    def on_pill(self) -> bool:
+        """A click on the waiting pill opens the command bar."""
+        if self.hud.view.model.state == "ready":
+            self.on_command_bar()
+            return True
+        return False
 
     def on_takeover(self, reason: str) -> None:
         if self.control is not None and self.running and not self.control.paused:

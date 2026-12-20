@@ -68,13 +68,16 @@ def _motion_choice(cfg: Config, override: bool | None) -> bool | None:
 
 class DesktopApp:
     def __init__(self, cfg: Config, *, router: Any = None, theme: str | None = None,
-                 reduce_motion: bool | None = None, tee: Callable[[dict[str, Any]], None] | None = None) -> None:
+                 reduce_motion: bool | None = None, tee: Callable[[dict[str, Any]], None] | None = None,
+                 resident: bool = False) -> None:
         self.cfg = cfg
         self.qapp = ensure_qapp()
         dark, rm = _theme_choice(cfg, theme), _motion_choice(cfg, reduce_motion)
         self.bridge = Bridge()
         self.hud = HudWindow(dark, rm)
-        self.session = Session(cfg, self.hud, router=router, on_finished=self.bridge.finished.emit)
+        stay = str((cfg.desktop or {}).get("stay_open", True)).lower() not in ("false", "0", "no", "off")
+        self.session = Session(cfg, self.hud, router=router, on_finished=self.bridge.finished.emit,
+                               resident=resident and stay)
         if tee is not None:
             post = self.session.ui.post
             self.session.ui.post = lambda d: (tee(d), post(d))  # type: ignore[method-assign]
@@ -113,7 +116,8 @@ class DesktopApp:
     # ------------------------------------------------------------ tasks
 
     def run_task(self, text: str, mode: str = "do") -> None:
-        self.session.start(text, None if mode == "do" else mode)
+        """Every task you type or say lands here; the session queues or steers it if one is running."""
+        self.session.submit(text, None if mode == "do" else mode)
 
     def open_bar(self) -> None:
         if self.bar.isVisible():
@@ -174,13 +178,17 @@ class DesktopApp:
     def _voice_final(self, text: str) -> None:
         if self._voice_to == "bar":
             self.bar.set_text(text, final=True)
+            if text.strip() and self._auto_send():
+                self.bar.submit_now(text)  # you said it: do it, no Enter needed
             return
-        if self.session.running:
-            self.session.control.steer(text)  # type: ignore[union-attr]
-            self.hud.post({"state": "thinking", "text": f"Got it: {text}"[:40]})
-            self._resume_after_voice()
-        else:
+        self._resume_after_voice()
+        if text.strip():
             self.run_task(text)
+        elif not self.session.running:
+            self.hud.post({"state": "error", "text": "I didn't catch that", "buttons": [], "auto_hide_ms": 2200})
+
+    def _auto_send(self) -> bool:
+        return str((self.cfg.voice or {}).get("auto_send", True)).lower() not in ("false", "0", "no", "off")
 
     def _voice_error(self, msg: str) -> None:
         if self._voice_to == "bar":
@@ -313,7 +321,7 @@ def run_once(cfg: Config, task: str, mode: str | None = None, *, router: Any = N
 def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, reduce_motion: bool | None = None,
                  open_bar: bool = False, tee: Callable[[dict[str, Any]], None] | None = None,
                  say: Callable[[str], None] = print) -> int:
-    app = DesktopApp(cfg, router=router, theme=theme, reduce_motion=reduce_motion, tee=tee)
+    app = DesktopApp(cfg, router=router, theme=theme, reduce_motion=reduce_motion, tee=tee, resident=True)
     listening = app.session.start_listening()
     tray = app.add_tray()
     from jester_core import onboard
