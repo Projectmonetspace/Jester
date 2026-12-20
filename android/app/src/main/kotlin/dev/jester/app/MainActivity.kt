@@ -218,6 +218,8 @@ private fun Home(onSettings: () -> Unit) {
         CommandBox { text, mode -> error = activity.run(text, mode); history = prefs.history }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(12.dp))
+        CrashCard()
+        Spacer(Modifier.height(12.dp))
         HandsFreeCard()
 
         // A task running on the pretend phone (or seen from here) shows its HUD inline; the buttons work here too.
@@ -248,6 +250,25 @@ private fun Home(onSettings: () -> Unit) {
                 Text(h, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { error = activity.run(h, if (prefs.showMode) "point" else "act") }
                     .padding(vertical = 10.dp, horizontal = 4.dp), fontSize = 15.sp)
             }
+        }
+    }
+}
+
+/** Shown after a crash: Android itself only says the service is "malfunctioning". */
+@Composable
+private fun CrashCard() {
+    val prefs = JesterApp.instance.prefs
+    var crash by remember { mutableStateOf(prefs.lastCrash) }
+    if (crash.isEmpty()) return
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    Card {
+        Text("Jester stopped unexpectedly last time", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+        Text("If Accessibility says Jester is malfunctioning, turn it off and on again. Copy this and send it to the developer:",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(crash, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        Row {
+            TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(crash)) }) { Text("Copy") }
+            TextButton(onClick = { prefs.lastCrash = ""; crash = "" }) { Text("Dismiss") }
         }
     }
 }

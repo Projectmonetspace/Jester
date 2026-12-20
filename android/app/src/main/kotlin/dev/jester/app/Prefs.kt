@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         set(v) = p.edit().putString("voice_engine", v).apply()
 
     /** Hands-free: the microphone stays open while Jester runs, and each sentence you say is a task. */
+    /** The last crash, so the home screen can show it (Android only says "malfunctioning"). Never holds keys. */
+    var lastCrash: String
+        get() = p.getString("last_crash", "")!!
+        set(v) { p.edit().putString("last_crash", v).commit() }
+
     var handsFree: Boolean
         get() = p.getBoolean("hands_free", true)
         set(v) = p.edit().putBoolean("hands_free", v).apply()

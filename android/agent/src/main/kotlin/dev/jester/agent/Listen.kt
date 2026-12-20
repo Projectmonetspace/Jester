@@ -133,7 +133,9 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
     }
 
     fun feed(block: ByteArray, size: Int = block.size): ByteArray? {
-        val b = if (size == block.size) block else block.copyOf(size)
+        // Always a copy: the caller reads the microphone into the same buffer again and again, and a kept
+        // reference would turn every sentence into its last 30 ms repeated.
+        val b = block.copyOf(size)
         val s = secs(b)
         if (s <= 0) return null
         val r = rms(b)

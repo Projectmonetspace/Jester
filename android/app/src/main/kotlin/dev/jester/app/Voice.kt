@@ -12,7 +12,9 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import dev.jester.agent.CloudSpeech
 import dev.jester.agent.Json
+import dev.jester.agent.Segmenter
 import dev.jester.agent.Redact
 import dev.jester.agent.Spec
 import dev.jester.agent.asMap
@@ -40,24 +42,51 @@ interface Voice {
     companion object {
         fun create(context: Context): Voice {
             val app = JesterApp.instance
-            return if (app.prefs.voiceEngine == "groq" && app.keys.has("GROQ_API_KEY")) GroqVoice(context) else SystemVoice(context)
+            if (app.prefs.voiceEngine == "groq" && app.keys.has("GROQ_API_KEY")) return GroqVoice(context)
+            // Phones without a working recogniser for your language (Xiaomi: "failed (12)") fall back to the
+            // cloud speech model your key already pays for, the same one hands-free uses.
+            val cloud = runCatching { CloudSpeech(app.prefs.agentConfig(app.keys)) }.getOrNull()?.takeIf { it.engine != null }
+            return SystemVoice(context, cloud?.let { { CloudVoice(it) } })
         }
     }
 }
 
 /** Android's SpeechRecognizer; on-device when the phone offers it (Android 12+), so audio stays on the phone. */
-class SystemVoice(private val context: Context) : Voice {
+class SystemVoice(private val context: Context, private val fallback: (() -> Voice)? = null) : Voice {
     private var rec: SpeechRecognizer? = null
+    private var other: Voice? = null
+    private var heard = false
 
-    override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) { onError("No speech recogniser on this phone. Try Groq in Settings."); return }
-        val r = if (android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
+    override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) =
+        start(onPartial, onFinal, onError, onDevice = true)
+
+    private fun useFallback(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit): Boolean {
+        val v = fallback?.invoke() ?: return false
+        other = v
+        v.start(onPartial, onFinal, onError)
+        return true
+    }
+
+    private fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit, onDevice: Boolean) {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            if (!useFallback(onPartial, onFinal, onError)) onError("No speech recogniser on this phone. Try Groq in Settings.")
+            return
+        }
+        val local = onDevice && android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        val r = if (local) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
         rec = r
+        heard = false
         r.setRecognitionListener(object : RecognitionListener {
             override fun onPartialResults(b: Bundle?) { best(b)?.let(onPartial) }
             override fun onResults(b: Bundle?) { onFinal(best(b) ?: ""); destroy() }
             override fun onError(error: Int) {
+                // The recogniser can't do this language or is broken here: try the next one before you've spoken.
+                val broken = error in setOf(SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 12, 13, 14)
+                if (broken && !heard) {
+                    destroy()
+                    if (local) { start(onPartial, onFinal, onError, onDevice = false); return }
+                    if (useFallback(onPartial, onFinal, onError)) return
+                }
                 onError(when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that"
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Jester needs the microphone permission"
@@ -67,7 +96,7 @@ class SystemVoice(private val context: Context) : Voice {
                 destroy()
             }
             override fun onReadyForSpeech(p: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { heard = true }
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}
             override fun onEndOfSpeech() {}
@@ -80,9 +109,58 @@ class SystemVoice(private val context: Context) : Voice {
     }
 
     private fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.ifEmpty { null }
-    override fun stop() { rec?.stopListening() }
-    override fun cancel() { rec?.cancel(); destroy() }
+    override fun stop() { other?.stop() ?: rec?.stopListening() }
+    override fun cancel() { other?.cancel(); rec?.cancel(); destroy() }
     private fun destroy() { rec?.destroy(); rec = null }
+}
+
+/**
+ * Records until you pause, then turns it into text with your OpenRouter, Gemini or Groq key (the same model
+ * hands-free uses). For phones whose own recogniser doesn't work.
+ */
+class CloudVoice(private val speech: CloudSpeech) : Voice {
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var recording = false
+    @Volatile private var cancelled = false
+
+    @SuppressLint("MissingPermission") // the caller checks RECORD_AUDIO first
+    override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
+        val rate = 16000
+        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, rate)) }
+            catch (e: Exception) { onError("Could not open the microphone"); return }
+        recording = true; cancelled = false
+        onPartial("Listening…")
+        thread(name = "jester-cloud-voice") {
+            val seg = Segmenter(pauseS = 1.0)
+            val all = ByteArrayOutputStream()
+            val buf = ByteArray(960)
+            var sentence: ByteArray? = null
+            try {
+                rec.startRecording()
+                val t0 = System.currentTimeMillis()
+                while (recording && sentence == null && System.currentTimeMillis() - t0 < 30_000) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n <= 0) { Thread.sleep(20); continue }
+                    all.write(buf, 0, n)
+                    sentence = seg.feed(buf, n)
+                }
+            } finally { runCatching { rec.stop() }; rec.release() }
+            if (cancelled) return@thread
+            val pcm = sentence ?: all.toByteArray()   // tapped to stop: everything so far
+            if (pcm.size < rate * 2 * 0.35) { main.post { onError("Didn't catch that") }; return@thread }
+            main.post { onPartial("Transcribing…") }
+            try {
+                val text = speech.transcribe(pcm)
+                main.post { if (text.isEmpty()) onError("Didn't catch that") else onFinal(text) }
+            } catch (e: Exception) {
+                main.post { onError(Redact.apply("Transcription failed: ${e.message}").take(120)) }
+            }
+        }
+    }
+
+    override fun stop() { recording = false }
+    override fun cancel() { cancelled = true; recording = false }
 }
 
 /** Records 16 kHz mono audio and sends it to Groq's Whisper endpoint (the key comes from the Keystore). */

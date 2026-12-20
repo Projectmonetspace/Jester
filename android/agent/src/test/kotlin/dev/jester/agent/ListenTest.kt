@@ -54,6 +54,19 @@ class ListenTest {
         assertEquals(1, blocks(speech(1.2, 9000) + Segmenter.tone(1.0, 1500)).mapNotNull { seg.feed(it) }.size)
     }
 
+    @Test fun keepsEveryBlockEvenWhenTheCallerReusesOneBuffer() {
+        // The phone reads the microphone into one buffer over and over: the sentence must hold each block, not the last one.
+        val seg = Segmenter()
+        val pcm = Segmenter.tone(0.6, 40) + speech(1.0, 4000) + Segmenter.tone(1.0, 40)
+        for (i in 0 until pcm.size / 960) { pcm[i * 960] = (i and 0xFF).toByte(); pcm[i * 960 + 1] = 0 } // tell blocks apart
+        val buf = ByteArray(960)
+        var got: ByteArray? = null
+        for (block in blocks(pcm)) { block.copyInto(buf); seg.feed(buf, block.size)?.let { got = it } }
+        val out = got!!
+        val distinct = out.toList().chunked(960).map { it.hashCode() }.toSet().size
+        assertTrue(distinct > out.size / 960 / 2, "only $distinct different blocks in ${out.size / 960}")
+    }
+
     @Test fun feedHonoursAPartlyFilledBuffer() {
         val seg = Segmenter()
         val buf = ByteArray(1920)

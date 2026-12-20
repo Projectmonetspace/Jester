@@ -116,6 +116,10 @@ class ListenService : Service() {
         while (running) {
             val outcome = try { listenOnce() } catch (e: Exception) { "failed (${e.javaClass.simpleName})" }
             if (!running) break
+            if (outcome == "paused") { // push-to-talk has the microphone: some phones give it to one recorder only
+                while (running && muted) Thread.sleep(100)
+                continue
+            }
             event("Microphone $outcome; opening it again")
             Thread.sleep(backoff)
             backoff = if (outcome == "reopened") 300L else minOf(backoff * 2, 5000L)
@@ -156,10 +160,7 @@ class ListenService : Service() {
                     if (++zeros == SILENT_BLOCKS) setSilenced(true)
                     if (zeros >= SILENT_BLOCKS * 3) return "gave only silence"
                 } else if (zeros > 0) { zeros = 0; setSilenced(false) }
-                if (muted) {
-                    if (was) { seg.reset(); was = false; main.post { TaskRunner.onSpeech(false) } }
-                    continue
-                }
+                if (muted) return "paused"
                 val sentence = seg.feed(buf, n)
                 val speaking = seg.speaking
                 if (speaking != was) {
