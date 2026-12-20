@@ -19,3 +19,5 @@ android/app/build/
 android/local.properties
 *.apk
 *.keystore
+android/.kotlin/
+*.jks
