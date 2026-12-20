@@ -278,6 +278,19 @@ private fun HandsFreeCard() {
             Switch(active, { on -> if (on) turnOn() else { prefs.handsFree = false; ListenService.stop(context); problem = null } })
         }
         problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+        val blocked by ListenService.blocked.collectAsState()
+        if (active && blocked) Text("Jester can't hear you right now: another app has the microphone, or Android paused it. " +
+            "It comes back by itself when the microphone is free.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+        // What hands-free heard and did, so you can see why it did (or didn't) react. Kept in memory on the phone.
+        val log by ListenService.log.collectAsState()
+        var showLog by remember { mutableStateOf(false) }
+        if (log.isNotEmpty()) {
+            TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide what Jester heard" else "What Jester heard") }
+            if (showLog) Column {
+                log.take(12).forEach { Text(it, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
     }
 }
 

@@ -133,8 +133,12 @@ object TaskRunner {
     private fun afterTask(res: TaskResult?) {
         lastReply = if (res != null && res.status == "done") res.summary else ""
         if (!ListenService.active.value) return
+        ListenService.instance?.reopenMic()                 // whatever the task did to the microphone, start clean
         if (res != null && res.status == "stopped") return  // you stopped it: the pill goes away, as asked
-        if (res != null && res.status != "done") return     // an error stays up with Retry
+        if (res != null && res.status != "done") {          // an error stays up with Retry; say the next thing freely
+            ListenService.instance?.openWindow(READY_MS / 1000.0)
+            return
+        }
         main.postDelayed({ showReady() }, READY_AFTER_MS)
     }
 
@@ -142,9 +146,19 @@ object TaskRunner {
         if (isRunning || !ListenService.active.value) return
         readyOpen = true
         val seq = ++readySeq
-        publish(mapOf("state" to "ready", "text" to "Listening for your next task", "reply" to lastReply, "buttons" to listOf("hide")))
+        publish(mapOf("state" to "ready", "text" to readyText(), "reply" to lastReply, "buttons" to listOf("hide")))
         overlay()?.showIdle()
         main.postDelayed({ if (seq == readySeq && !isRunning && !shown) hideReady() }, READY_MS)
+    }
+
+    private fun readyText(): String {
+        val word = JesterApp.instance.prefs.wakeWord.trim().replaceFirstChar { it.uppercase() }
+        val audio = JesterApp.instance.getSystemService(android.media.AudioManager::class.java)
+        return when {
+            ListenService.blocked.value -> "Jester can't hear you: another app has the microphone"
+            audio?.isMusicActive == true && word.isNotEmpty() -> "Say “$word, …” for the next task"
+            else -> "Listening for your next task"
+        }
     }
 
     /** Put the pill away (Hide, "thanks", or nobody spoke for a while). The wake word still works. */
@@ -195,7 +209,7 @@ object TaskRunner {
         if (!shown) return
         shown = false
         if (isRunning) return
-        if (readyOpen) publish(mapOf("state" to "ready", "text" to "Listening for your next task", "reply" to lastReply, "buttons" to listOf("hide")))
+        if (readyOpen) publish(mapOf("state" to "ready", "text" to readyText(), "reply" to lastReply, "buttons" to listOf("hide")))
         else { publish(mapOf("state" to "hidden")); overlay()?.hideIdle() }
     }
 

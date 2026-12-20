@@ -130,6 +130,12 @@ class ListenTest {
         assertEquals("ignored", rules(busy = false).hear("no no wait").kind)
     }
 
+    @Test fun wakeWordAfterOtherSoundCounts() {
+        assertEquals("pause the video", Wake.strip("la la la. Hey Jester, pause the video"))
+        assertNull(Wake.strip("so what are we having for dinner"))
+        assertEquals("open notepad", Wake.strip("Hey Jester open notepad"))
+    }
+
     @Test fun madeUpTranscriptsAreDropped() {
         val r = rules(engaged = true)
         assertEquals("suspicious", r.hear("Thanks for watching!", 2.0).kind)

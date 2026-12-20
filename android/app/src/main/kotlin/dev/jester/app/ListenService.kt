@@ -11,8 +11,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -24,6 +29,9 @@ import dev.jester.agent.Redact
 import dev.jester.agent.Segmenter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -47,6 +55,10 @@ class ListenService : Service() {
     @Volatile private var holding = false   // a task is waiting for you to finish speaking
     private var idleHolds = 0               // holds that weren't for Jester (a TV, people talking)
     @Volatile private var noHoldUntil = 0L
+    @Volatile private var reopen = false     // open the microphone afresh (after a task, or when it went quiet)
+    @Volatile private var silenced = false   // Android is giving us silence (another app has the microphone)
+    private var audio: AudioManager? = null
+    private var recordingCallback: AudioManager.AudioRecordingCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,7 +72,11 @@ class ListenService : Service() {
         if (speech.engine == null || ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf(); return START_NOT_STICKY
         }
-        rules = HandsFreeRules(app.prefs.wakeWord, FOLLOW_S, engaged = { TaskRunner.engaged }, busy = { TaskRunner.isRunning })
+        audio = getSystemService(AudioManager::class.java)
+        // While a video or music plays, the waiting pill doesn't take any sentence: the wake word is needed,
+        // so lyrics or a video's voice can't become a task.
+        rules = HandsFreeRules(app.prefs.wakeWord, FOLLOW_S, engaged = { TaskRunner.engaged && audio?.isMusicActive != true },
+            busy = { TaskRunner.isRunning })
         try {
             startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: Exception) { // Android refuses a microphone service started from the background
@@ -70,7 +86,8 @@ class ListenService : Service() {
         running = true
         instance = this
         _active.value = true
-        worker = thread(name = "jester-listen") { listen() }
+        worker = thread(name = "jester-listen") { listenForever() }
+        event("Listening started")
         return START_NOT_STICKY  // Android can't give a restarted background service the microphone
     }
 
@@ -78,6 +95,8 @@ class ListenService : Service() {
         running = false
         instance = null
         _active.value = false
+        recordingCallback?.let { audio?.unregisterAudioRecordingCallback(it) }
+        event("Listening stopped")
         worker?.join(500)
         stt.shutdownNow()
         main.post { TaskRunner.onListeningStopped() }
@@ -86,22 +105,57 @@ class ListenService : Service() {
 
     // ------------------------------------------------------------------ microphone → sentences
 
+    /**
+     * Keep a microphone open for as long as hands-free is on. Android can take it away without telling us (a call,
+     * another app recording, a headset plugged in, or it simply feeds silence to an app that isn't on screen), so
+     * the recorder is opened afresh when it fails, when it has only given digital silence for a few seconds, and
+     * after every task.
+     */
+    private fun listenForever() {
+        var backoff = 300L
+        while (running) {
+            val outcome = try { listenOnce() } catch (e: Exception) { "failed (${e.javaClass.simpleName})" }
+            if (!running) break
+            event("Microphone $outcome; opening it again")
+            Thread.sleep(backoff)
+            backoff = if (outcome == "reopened") 300L else minOf(backoff * 2, 5000L)
+        }
+    }
+
+    /** One recorder's life. Returns why it ended. */
     @SuppressLint("MissingPermission") // checked in onStartCommand
-    private fun listen() {
+    private fun listenOnce(): String {
         val rate = 16000
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = try {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, rate))
-        } catch (e: Exception) { main.post { stopSelf() }; return }
+        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, rate))
+        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return "unavailable" }
+        // Take the phone's own sound (a video Jester started) out of what the microphone hears, where the phone can.
+        val effects = listOfNotNull(
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } else null,
+            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } else null)
+        watchSilencing(rec.audioSessionId)
         val seg = Segmenter(pauseS = PAUSE_S)
         val buf = ByteArray(960) // 30 ms
         var was = false
+        var zeros = 0            // blocks in a row of pure digital silence (a real room is never exactly 0)
+        var errors = 0
+        reopen = false
         try {
             rec.startRecording()
+            if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) return "busy (another app has it)"
             while (running) {
+                if (reopen) return "reopened"
                 val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) { Thread.sleep(20); continue }
+                if (n <= 0) {
+                    if (++errors >= 10) return "stopped answering (error $n)"
+                    Thread.sleep(20); continue
+                }
+                errors = 0
+                if (isDigitalSilence(buf, n)) {
+                    if (++zeros == SILENT_BLOCKS) setSilenced(true)
+                    if (zeros >= SILENT_BLOCKS * 3) return "gave only silence"
+                } else if (zeros > 0) { zeros = 0; setSilenced(false) }
                 if (muted) {
                     if (was) { seg.reset(); was = false; main.post { TaskRunner.onSpeech(false) } }
                     continue
@@ -122,13 +176,47 @@ class ListenService : Service() {
                         main.post { TaskRunner.onHeard("ignored", "") }
                     }
                 }
-                if (sentence != null) stt.execute { transcribe(sentence) }
+                if (sentence != null) { event("Heard speech (${"%.1f".format(sentence.size / 32000.0)} s)"); stt.execute { transcribe(sentence) } }
             }
+            return "closed"
         } finally {
+            if (was) main.post { TaskRunner.onSpeech(false) }
             runCatching { rec.stop() }
+            effects.forEach { runCatching { it.release() } }
             rec.release()
         }
     }
+
+    private fun isDigitalSilence(b: ByteArray, n: Int): Boolean {
+        for (i in 0 until n) if (b[i].toInt() != 0) return false
+        return true
+    }
+
+    private fun setSilenced(on: Boolean) {
+        if (silenced == on) return
+        silenced = on
+        _blocked.value = on
+        event(if (on) "Android is giving Jester silence (another app may have the microphone)" else "Microphone back")
+        main.post { runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification()) } }
+    }
+
+    /** Android 10+ says when it silences our recording for another app. */
+    private fun watchSilencing(session: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val am = audio ?: return
+        recordingCallback?.let { am.unregisterAudioRecordingCallback(it) }
+        val cb = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+                val mine = configs.firstOrNull { it.clientAudioSessionId == session } ?: return
+                setSilenced(mine.isClientSilenced)
+            }
+        }
+        recordingCallback = cb
+        am.registerAudioRecordingCallback(cb, main)
+    }
+
+    /** Open the microphone afresh (after each task: whatever happened to it meanwhile, it starts clean). */
+    fun reopenMic() { reopen = true }
 
     private fun warm() {
         val now = System.currentTimeMillis()
@@ -146,6 +234,12 @@ class ListenService : Service() {
         }
         if (!running) return
         val heard = rules.hear(text, pcm.size / 2.0 / 16000)
+        event(when (heard.kind) {
+            "empty" -> "Heard nothing clear"
+            "suspicious" -> "Ignored a made-up transcript: “${text.take(50)}”"
+            "ignored" -> "Ignored (no “${rules.wakeWord}” at the start): “${text.take(50)}”"
+            else -> "${heard.kind}: “${(heard.text.ifEmpty { text }).take(50)}”"
+        })
         if (heard.kind == "stop") { holding = false; idleHolds = 0 } // stay held: the stop is on its way
         else release(heard.kind == "command" || heard.kind == "wake")
         main.post {
@@ -181,8 +275,12 @@ class ListenService : Service() {
         val word = JesterApp.instance.prefs.wakeWord.trim()
         return Notification.Builder(this, JesterApp.CHANNEL_LISTEN)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Jester is listening")
-            .setContentText(if (word.isEmpty()) "Just say what you want" else "Say “${word.replaceFirstChar { it.uppercase() }}, …” and what you want")
+            .setContentTitle(if (silenced) "Jester can't hear you" else "Jester is listening")
+            .setContentText(when {
+                silenced -> "Another app has the microphone, or Android paused it. Tap to open Jester."
+                word.isEmpty() -> "Just say what you want"
+                else -> "Say “${word.replaceFirstChar { it.uppercase() }}, …” and what you want"
+            })
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop task", stopTask).build())
@@ -197,6 +295,20 @@ class ListenService : Service() {
         private const val ACTION_STOP_TASK = "dev.jester.app.STOP_TASK"
         const val FOLLOW_S = 20.0
         const val PAUSE_S = 0.7
+        private const val SILENT_BLOCKS = 100  // 3 s of exact zeros
+
+        private val _blocked = MutableStateFlow(false)
+        /** Android is feeding silence: the microphone is with another app, or paused. */
+        val blocked: StateFlow<Boolean> = _blocked
+
+        private val _log = MutableStateFlow<List<String>>(emptyList())
+        /** What hands-free heard and did, newest first (kept on the phone, in memory only). */
+        val log: StateFlow<List<String>> = _log
+        private val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
+        fun event(text: String) {
+            val line = "${synchronized(clock) { clock.format(Date()) }}  $text"
+            _log.value = (listOf(line) + _log.value).take(30)
+        }
 
         @Volatile var instance: ListenService? = null; private set
         private val _active = MutableStateFlow(false)

@@ -197,3 +197,10 @@ def test_made_up_transcripts_and_halts():
     assert not suspicious("Jester open Notepad and type hello world", 2.5)
     assert is_halt("Jester stop") and is_halt("no no wait") and is_halt("रुको")
     assert not is_halt("open notepad") and not is_halt("stop the video and open my email please")
+
+
+def test_wake_word_after_other_sound_counts():
+    from jester_core.voice import strip_wake
+    assert strip_wake("la la la. Hey Jester, pause the video") == "pause the video"
+    assert strip_wake("so what are we having for dinner") is None
+    assert strip_wake("open chrome, Jester") == "open chrome"

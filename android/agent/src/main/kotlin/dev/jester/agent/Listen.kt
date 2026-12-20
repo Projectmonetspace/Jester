@@ -86,6 +86,12 @@ object Wake {
         Regex("[\\s,]+(?:$alt)[\\s.!?]*$", RegexOption.IGNORE_CASE).find(t)?.let {
             if (it.range.first > 0) return t.substring(0, it.range.first).trim(' ', ',')
         }
+        // In the middle, after other sound (a video behind you): "…la la. Hey Jester, pause the video".
+        // Only when it sounds addressed: a greeting first ("hey Jester") or a new sentence and a comma ("…. Jester, ").
+        Regex("(?:[\\s,.!?]+(?:hey|hi|hello|ok|okay|oye|arre)[\\s,]+(?:$alt)[\\s,.:;!?-]+|[.!?]\\s+(?:$alt)\\s*[,:]\\s*)(?=[\\p{L}\\p{N}])",
+            RegexOption.IGNORE_CASE).find(t)?.let {
+            return t.substring(it.range.last + 1).trim()
+        }
         return null
     }
 

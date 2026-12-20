@@ -416,6 +416,12 @@ def strip_wake(text: str, word: str = "jester") -> str | None:
     m = re.search(rf"[\s,]+(?:{alt})[\s.!?]*$", t, re.IGNORECASE)
     if m and m.start() > 0:
         return t[:m.start()].strip(" ,")
+    # In the middle, after other sound (a video behind you): "…la la. Hey Jester, pause the video".
+    # Only when it sounds addressed: a greeting first ("hey Jester") or a new sentence and a comma ("…. Jester, ").
+    m = re.search(rf"(?:[\s,.!?]+(?:hey|hi|hello|ok|okay|oye|arre)[\s,]+(?:{alt})[\s,.:;!?-]+|[.!?]\s+(?:{alt})\s*[,:]\s*)(?=\w)",
+                  t, re.IGNORECASE)
+    if m:
+        return t[m.end():].strip()
     return None
 
 
