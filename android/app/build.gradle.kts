@@ -1,0 +1,67 @@
+// Jester for Android: an AccessibilityService that reads the screen and acts, plus an overlay HUD.
+// Distributed as an APK through GitHub Releases, not the Play Store (see docs/ANDROID.md).
+plugins {
+    id("com.android.application")
+    kotlin("android")
+    kotlin("plugin.compose")
+}
+
+android {
+    namespace = "dev.jester.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "dev.jester.app"
+        minSdk = 30          // takeScreenshot() and the accessibility overlay APIs we rely on
+        targetSdk = 35
+        versionCode = (System.getenv("JESTER_VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("JESTER_VERSION_NAME") ?: "0.4.0"
+    }
+
+    // Release signing comes from CI secrets. Without them, release builds use the debug key so they still
+    // install (fine for trying it out; an update signed with a different key needs an uninstall first).
+    val ks = System.getenv("JESTER_KEYSTORE")
+    signingConfigs {
+        if (ks != null) create("release") {
+            storeFile = file(ks)
+            storePassword = System.getenv("JESTER_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("JESTER_KEY_ALIAS")
+            keyPassword = System.getenv("JESTER_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (ks != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+    }
+
+    // One APK for all ABIs is fine: there is no native code.
+    packaging {
+        resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "DebugProbesKt.bin", "kotlin/**")
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true; buildConfig = true }
+    lint { abortOnError = false }
+}
+
+dependencies {
+    implementation(project(":agent"))
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.savedstate:savedstate-ktx:1.2.1")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+}
