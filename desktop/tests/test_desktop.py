@@ -402,10 +402,11 @@ class _FakeTranscriber:
         return SimpleNamespace(text=self.text)
 
 
-def _ptt(seconds: float, text: str, **kw):
+def _ptt(seconds: float, text: str, engine: str = "local", **kw):
     from jester_desktop.ptt import PushToTalk
     out: queue.Queue = queue.Queue()
     cfg = load(None)
+    cfg.voice = {**cfg.voice, "engine": engine}
     p = PushToTalk(cfg, on_level=lambda lv: out.put(("level", lv)), on_partial=lambda t: out.put(("partial", t)),
                    on_final=lambda t: out.put(("final", t)), on_error=lambda m: out.put(("error", m)),
                    recorder=_FakeRecorder(seconds), transcriber=_FakeTranscriber(text), **kw)
@@ -431,6 +432,15 @@ def test_ptt_partials_then_final():
     p.stop()
     assert _first(out, "final") == "open the downloads folder"
     assert p.recorder.stopped == 1
+
+
+def test_ptt_cloud_engine_sends_one_request_on_release():
+    p, out = _ptt(2.0, "open the downloads folder", engine="openrouter", partial_every_s=0.05)
+    assert p.start()
+    time.sleep(0.3)
+    p.stop()
+    assert _first(out, "final") == "open the downloads folder"
+    assert p._transcriber.calls == 1                     # no paid partial transcripts while you speak
 
 
 def test_ptt_tap_and_silence_are_errors():
