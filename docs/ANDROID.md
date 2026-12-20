@@ -20,8 +20,8 @@ To drive a phone from your computer instead, with nothing installed on it, see [
 
 **From a computer (ADB):**
 ```bash
-adb install jester-0.4.0.apk             # first install
-adb install -r jester-0.4.1.apk          # update, keeping settings and keys
+adb install jester-0.1.0.apk             # first install
+adb install -r jester-0.1.1.apk          # update, keeping settings and keys
 ```
 
 **Build it yourself:**

@@ -38,7 +38,7 @@ jobs:
 
       - name: Build APK
         env:
-          JESTER_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.4.0-dev' }}
+          JESTER_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.1.0-dev' }}
           JESTER_VERSION_CODE: ${{ github.run_number }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           JESTER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
