@@ -81,6 +81,22 @@ Resume."*
 Every step is logged on the phone (`files/logs/<task>/steps.jsonl` plus screenshots, with keys redacted).
 Settings → *Step log* turns this off or deletes the logs.
 
+**Quick commands.** Obvious one-step commands run on the phone without calling a model, so they're instant,
+free and work offline. The English ones are `open YouTube`, `go back`, `go home`, `scroll down` and
+`recent apps`. Hindi and Hinglish work too, in Latin or Devanagari letters:
+
+| Say | Does |
+|---|---|
+| `YouTube kholo`, `WhatsApp khol do`, `zara camera kholo na`, `यूट्यूब खोलो`, `कैमरा चालू करो` | open that app |
+| `peeche jao`, `वापस जाओ` | back |
+| `home pe jao`, `होम पर जाओ` | home |
+| `neeche scroll karo`, `ऊपर स्क्रॉल करो` | scroll |
+
+Common apps are known by their Devanagari names: YouTube, WhatsApp, Camera, Settings, Clock, Calculator,
+Chrome, Gmail, Maps, Phone, Messages, Gallery, Contacts, Instagram, Spotify, Play Store, Photos and
+Calendar. Longer requests (`Sam ko message bhejo`), or an app name Jester can't spell in Latin letters,
+go to the model as usual.
+
 ## How it works
 
 | Piece | Code |

@@ -1,4 +1,6 @@
-# Jester: architecture plan (Phase 1 proposal)
+# Jester: architecture
+
+*Started as the Phase 1 proposal; kept up to date as the phases landed. All six phases are built (Dec 2026).*
 
 _Status: **approved 19 Dec 2026** with all four recommendations (§8). Background and sources are in [RESEARCH.md](RESEARCH.md)._
 
@@ -67,7 +69,7 @@ jester/
 │   │                                 #   node tree → set-of-marks, takeScreenshot (+ MediaProjection)
 │   ├── hud/                          # Compose in TYPE_ACCESSIBILITY_OVERLAY, RenderEffect blur
 │   └── spec-sync                     # Gradle task copies /spec into assets at build time
-├── bench/                        # 10 desktop + 10 Android tasks, runner, report generator
+├── bench/                        # tasks.json: 10 desktop + 10 Android tasks on simulated screens (runner: core/jester_core/bench.py)
 ├── docs/                         # quick starts, model table, known limits, permissions guide
 ├── NOTICE.md                     # third-party credits and notices
 ├── RESEARCH.md
@@ -122,6 +124,7 @@ Each platform declares which actions it supports. Validation rejects an action t
 - **Profiles** (`profile = ...` in config, or `jester --profile`): `fast-cheap` (default: DeepSeek V4.1 Flash 1214 on OpenRouter with provider order Sail Research → Morph → Perplexity → River → Cohere, then the 1017 snapshot, then Qwen4-35B-A3B, then the newest free Gemini Flash; Qwen4-35B-A3B grounds, Ollama `qwen4:35b-a3b` as local fallback), `local-free` (Ollama only, $0), `max-quality` (Gemini 3.8 Flash plans, ~10x the cost). Defined in `spec/models/catalog.json`.
 - **Speed:** act straight from the accessibility tree whenever it has the target; a screenshot goes to the planner only when the tree is missing or sparse, after a failed step or a takeover, or when the planner asks with `look`. Replies stream and each action runs as soon as it parses. Between batch actions the screen is re-read locally (no model call); element targets are re-matched by role and label, and the rest of the batch is dropped if one is gone. The static system prompt (rules, actions, reply format) is marked for prompt caching. Per-step timing (capture, model wait, first token, grounding, action, verify) is logged; `jester run --stats` names the slowest part.
 - **Costs:** prices are per host where OpenRouter routes (the served host is read back from each response) and can change on a date (`price_changes`, e.g. Gemini doubles on 2027-01-01). Default limit $0.05 per task, HUD warning at $0.03; a 20-step fast-cheap task is expected to cost about $0.006–0.009.
+- **Zoom grounding** (idea from Jiwa): a grounder's first answer is refined on a crop when the screenshot it saw was shrunk 2x or more (4K screens), or when the same target is being grounded again in this task. The crop is 1/2.5 of the screen in each direction (at least 400 px), centred on the first guess and clamped to the screen. The same model is asked again on it and its answer is mapped back. If it says not found, or fails, the first point stands. `observation.zoom = auto | always | off`. Same arithmetic in Python and Kotlin (`zoom_box`/`zoomBox`, tested against each other's numbers).
 - **Verify:** compare before and after (frame hash, tree delta, the expected element appearing or disappearing). Up to two retries, then replan. Hard limits: `max_steps`, `max_cost_usd`, `max_minutes`.
 - **Providers:** `router.py` walks the fallback chain on 429, 5xx or timeout, honours `Retry-After`, and counts tokens and cost per task from catalogue prices. Keys come from the env, `.env` or the OS keychain, and are **redacted** in every log line.
 
@@ -161,6 +164,8 @@ States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinki
 
 **Phase 6: proof**: action and provider test suites, `bench/` (10 desktop and 10 Android tasks) run on four configurations: `fast-cheap`, `local-free`, `max-quality` and the Gemini free tier. Report success rate, average time, cost per task and success per dollar. README with quick starts, model table and known limits.
 
+*As built:* CI runs the Python tests on Linux (3.11, 3.13), Windows and macOS, and the benchmark's dry run; `desktop/tests/test_actions.py` runs every device action from `spec/actions.json` on every device that claims its platform (simulator, desktop input driver, ADB). `jester bench` runs the real loop on simulated screens. Each check covers the outcome and the safety behaviour: injections, secrets, hand-offs, approvals, point mode. A config whose keys or Ollama are missing is skipped with the reason. Real-model numbers still need keys (see README). Bugs the benchmark found: the fast path opened an "app" called *game by clicking Play*; selecting a list row was taken for "nothing changed" and dropped the rest of the batch; Windows modifier keys didn't match the hotkeys without a live listener.
+
 ## 8. Decisions (approved 19 Dec 2026)
 
 1. **Desktop UI framework:** PySide6 (Essentials wheel), painted with QPainter rather than QML to keep RAM and start-up low.
@@ -180,3 +185,5 @@ States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinki
 | Fake provider plus dry-run mode | Freefall | `providers/fake.py`, `jester run --sim --dry-run` (Phase 2) |
 | "Show numbers" / "click 7" manual mode | Opensky | set-of-marks overlay plus `fastpath` (Phase 2 parsing, Phase 3 overlay) |
 | Optional realtime streaming provider (Gemini Live) | iCode Dive, Opensky | Later, optional; the loop stays turn-based |
+| Hindi and Hinglish commands (Latin or Devanagari) | Jiwa | `fastpath.py` / `Fastpath.kt` (Phase 6), conformance cases in `spec/fixtures/fastpath.json` |
+| Zoom in on a crop to refine a grounding point | Jiwa | `loop.py` / `Loop.kt` `_zoom` (Phase 6), `observation.zoom` |
