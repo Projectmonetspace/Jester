@@ -1,0 +1,86 @@
+package dev.jester.agent
+
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.DynamicTest.dynamicTest
+import org.junit.jupiter.api.TestFactory
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Runs the shared /spec/fixtures cases, exactly like core/tests/test_conformance.py does for Python. */
+class ConformanceTest {
+    private fun cases(name: String): List<Map<String, Any?>> = Spec.loadJson("fixtures/$name.json").list("cases").map { it.asMap()!! }
+
+    private fun approx(a: Any?, b: Any?): Boolean = when {
+        a is Map<*, *> && b is Map<*, *> -> a.keys == b.keys && a.keys.all { approx(a[it], b[it]) }
+        a is List<*> && b is List<*> -> a.size == b.size && a.indices.all { approx(a[it], b[it]) }
+        a is Double || b is Double -> a is Number && b is Number && Math.abs(a.toDouble() - b.toDouble()) <= 1e-4
+        a is Number && b is Number -> a.toLong() == b.toLong()
+        else -> a == b
+    }
+
+    private fun size(v: Any?): Pair<Int, Int>? = v.asList()?.let { (it[0] as Number).toInt() to (it[1] as Number).toInt() }
+
+    @TestFactory
+    fun smartResize(): List<DynamicTest> = Spec.loadJson("fixtures/coords.json").list("smart_resize").map { c0 ->
+        val c = c0.asMap()!!
+        val inp = c.list("in").map { (it as Number).toInt() }
+        dynamicTest("smart_resize $inp") {
+            val (h, w) = Coords.smartResize(inp[0], inp[1])
+            assertEquals(c.list("out").map { (it as Number).toInt() }, listOf(h, w))
+        }
+    }
+
+    @TestFactory
+    fun toFraction(): List<DynamicTest> = Spec.loadJson("fixtures/coords.json").list("to_fraction").map { c0 ->
+        val c = c0.asMap()!!
+        dynamicTest("to_fraction ${c["convention"]} ${c["values"]}") {
+            val got = Coords.toFraction(c.list("values").map { (it as Number).toDouble() }, c.str("convention"), size(c["image_size"]))
+            val exp = c.list("out").map { (it as Number).toDouble() }
+            assertTrue(Math.abs(got.first - exp[0]) <= 1e-4 && Math.abs(got.second - exp[1]) <= 1e-4, "$got != $exp")
+        }
+    }
+
+    @TestFactory
+    fun parse(): List<DynamicTest> = cases("parse").map { c ->
+        dynamicTest(c.str("name")) {
+            val i = c.map("in")
+            val call = { Parse.parseAction(i["text"] as String?, i.str("platform"), i.str("prompt_style"), i.str("convention"), size(i["image_size"])) }
+            if ("error" in c) {
+                val e = assertFailsWith<ParseError> { call() }
+                assertTrue(c.str("error").lowercase() in (e.message ?: "").lowercase(), "'${c["error"]}' not in '${e.message}'")
+            } else {
+                val got = call()
+                assertTrue(approx(got, c["out"]), "got $got\nwant ${c["out"]}")
+                Spec.validate("action", got)
+            }
+        }
+    }
+
+    @TestFactory
+    fun risk(): List<DynamicTest> = cases("risk").map { c ->
+        dynamicTest(c.str("name")) {
+            val o = c.map("obs")
+            Spec.validate("observation", mapOf("platform" to o["platform"], "timestamp" to 0L,
+                "screen" to mapOf("width" to o["width"], "height" to o["height"]), "elements" to o["elements"]))
+            val obs = Observation(o.str("platform"), (o["width"] as Number).toInt(), (o["height"] as Number).toInt(),
+                o.list("elements").map { Element.fromMap(it.asMap()!!) }, app = o.str("app"))
+            val d = RiskGate().evaluate(c.map("action"), obs)
+            assertEquals(c["decision"], d.decision, d.reason)
+            if ("category" in c) assertEquals(c["category"], d.category)
+            if (d.decision == "approve") assertTrue(d.prompt.endsWith("?"), d.prompt)
+        }
+    }
+
+    @TestFactory
+    fun fastpath(): List<DynamicTest> = cases("fastpath").map { c ->
+        dynamicTest("${c["platform"]}:${c["command"]}") {
+            val got = Fastpath.match(c.str("command"), c.str("platform"))
+            if (c["first"] == null) { assertNull(got); return@dynamicTest }
+            assertTrue(got != null)
+            assertTrue(approx(got[0].filterKeys { it != "reason" }, c["first"]), "${got[0]} vs ${c["first"]}")
+            assertEquals("done", got.last()["action"])
+        }
+    }
+}
