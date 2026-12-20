@@ -1,0 +1,354 @@
+package dev.jester.agent
+
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+// Provider-neutral request/response types and errors. Port of jester_core/providers.
+
+class ModelImage(val base64: String, val mime: String = "image/jpeg", val width: Int = 0, val height: Int = 0)
+
+class Message(val role: String, val text: String = "", val images: List<ModelImage> = emptyList(), val cache: Boolean = false)
+
+class ModelRequest(
+    val messages: List<Message>,
+    val model: String,
+    val maxTokens: Int = 600,
+    val temperature: Double = 0.2,
+    val jsonMode: Boolean = false,
+    val timeoutS: Double = 60.0,
+    val routing: Map<String, Any?>? = null,
+    val cacheControl: Boolean = false,
+    val extraBody: Map<String, Any?>? = null,
+)
+
+class TokenUsage(val tokensIn: Long = 0, val tokensOut: Long = 0, val costUsd: Double? = null)
+
+class ModelResponse(
+    val text: String,
+    val provider: String,
+    val model: String,
+    val usage: TokenUsage = TokenUsage(),
+    var latencyMs: Double = 0.0,
+    val servedBy: String? = null,
+    var ttftMs: Double? = null,
+)
+
+/** A provider call failed; the router tries the next model in the chain. */
+open class ProviderError(message: String, val provider: String = "", val status: Int? = null) : Exception(message)
+class RateLimited(message: String, provider: String = "", val retryAfter: Double? = null) : ProviderError(message, provider, 429)
+class AuthError(message: String, provider: String = "", status: Int? = null) : ProviderError(message, provider, status)
+class BadRequest(message: String, provider: String = "", status: Int? = null) : ProviderError(message, provider, status)
+
+/** Replaces known keys, and anything shaped like a key, with ***. Every log line goes through this. */
+object Redact {
+    private val known = ConcurrentHashMap.newKeySet<String>()
+    private val PATTERNS = listOf(
+        Regex("\\b(?:sk|pk|rk|gsk|xai|csk|nvapi|hf|ghp|github_pat|sk-or-v1|sk-ant-api\\d\\d)[-_][A-Za-z0-9_\\-]{12,}") to false,
+        Regex("\\bAIza[0-9A-Za-z_\\-]{30,}") to false,
+        Regex("(?i)(bearer\\s+)[A-Za-z0-9._\\-]{8,}") to true,
+        Regex("(?i)((?:api[_-]?key|x-api-key|x-goog-api-key|token|key)[\"']?\\s*[:=]\\s*[\"']?)[A-Za-z0-9._\\-]{8,}") to true,
+    )
+
+    fun remember(secret: String?) { if (secret != null && secret.length >= 8) known += secret }
+
+    fun apply(text: String): String {
+        if (text.isEmpty()) return text
+        var t = text
+        for (v in known.sortedByDescending { it.length }) t = t.replace(v, "***")
+        for ((re, keep) in PATTERNS) t = re.replace(t) { if (keep) it.groupValues[1] + "***" else "***" }
+        return t
+    }
+}
+
+fun parseRetryAfter(v: String?): Double? = v?.trim()?.toDoubleOrNull()?.coerceAtLeast(0.0)
+
+/** Map HTTP status codes onto the error types the router understands. */
+fun raiseForStatus(status: Int, body: String, provider: String, retryAfter: String? = null) {
+    if (status < 400) return
+    val snippet = body.take(300)
+    when (status) {
+        429 -> throw RateLimited("$provider: rate limited (429) $snippet", provider, parseRetryAfter(retryAfter))
+        401, 403 -> throw AuthError("$provider: authentication failed ($status)", provider, status)
+        400, 404, 413, 415, 422 -> throw BadRequest("$provider: request rejected ($status) $snippet", provider, status)
+        else -> throw ProviderError("$provider: server error ($status) $snippet", provider, status)
+    }
+}
+
+abstract class Provider(val id: String, baseUrl: String = "", val apiKey: String? = null,
+                        val headers: Map<String, String> = emptyMap(), val timeoutS: Double = 60.0) {
+    val baseUrl = baseUrl.trimEnd('/')
+
+    init { Redact.remember(apiKey) }
+
+    fun complete(req: ModelRequest): ModelResponse {
+        val t0 = System.nanoTime()
+        val resp = doComplete(req)
+        resp.latencyMs = (System.nanoTime() - t0) / 1e6
+        return resp
+    }
+
+    /** Deliver text deltas to [onDelta] as they arrive and return the final response. Default: one chunk. */
+    open fun stream(req: ModelRequest, onDelta: (String) -> Unit): ModelResponse {
+        val resp = complete(req)
+        resp.ttftMs = resp.latencyMs
+        if (resp.text.isNotEmpty()) onDelta(resp.text)
+        return resp
+    }
+
+    /** Abort any call in flight (Stop pressed). */
+    open fun cancel() {}
+
+    protected abstract fun doComplete(req: ModelRequest): ModelResponse
+}
+
+/** Shared OkHttp plumbing for the HTTP providers. */
+abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, headers: Map<String, String>, timeoutS: Double,
+                            client: OkHttpClient?) : Provider(id, baseUrl, apiKey, headers, timeoutS) {
+    protected val http: OkHttpClient = client ?: OkHttpClient.Builder()
+        .callTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+    private val calls = ConcurrentHashMap.newKeySet<Call>()
+
+    protected abstract fun requestHeaders(): Map<String, String>
+
+    protected fun post(url: String, body: Map<String, Any?>, req: ModelRequest, block: (Response) -> ModelResponse): ModelResponse {
+        val builder = Request.Builder().url(url).post(Json.write(body).toRequestBody(JSON))
+        requestHeaders().forEach { (k, v) -> builder.header(k, v) }
+        val call = http.newBuilder().callTimeout((req.timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build().newCall(builder.build())
+        calls += call
+        try {
+            return call.execute().use { r ->
+                if (r.code >= 400) raiseForStatus(r.code, r.body?.string() ?: "", id, r.header("retry-after"))
+                block(r)
+            }
+        } catch (e: InterruptedIOException) {
+            throw ProviderError("$id: timed out", id)
+        } catch (e: IOException) {
+            throw ProviderError("$id: connection failed (${e.javaClass.simpleName})", id)
+        } finally {
+            calls -= call
+        }
+    }
+
+    /** Read server-sent events, calling [onData] with each `data:` payload until it returns false. */
+    protected fun sse(r: Response, onData: (String) -> Boolean) {
+        val src = r.body?.source() ?: return
+        while (true) {
+            val line = src.readUtf8Line() ?: break
+            if (!line.startsWith("data:")) continue
+            if (!onData(line.substring(5).trim())) break
+        }
+    }
+
+    override fun cancel() { calls.forEach { it.cancel() } }
+
+    companion object { val JSON = "application/json".toMediaType() }
+}
+
+/** OpenAI Chat Completions wire format: OpenRouter, Groq, Ollama, LM Studio, Cerebras, Mistral, OpenAI, … */
+class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, headers: Map<String, String> = emptyMap(),
+                           timeoutS: Double = 60.0, client: OkHttpClient? = null) :
+    HttpProvider(id, baseUrl, apiKey, headers, timeoutS, client) {
+
+    override fun requestHeaders(): Map<String, String> = buildMap {
+        put("Content-Type", "application/json"); putAll(headers)
+        if (!apiKey.isNullOrEmpty()) put("Authorization", "Bearer $apiKey")
+    }
+
+    private fun content(m: Message, cacheControl: Boolean): Any {
+        if (m.images.isEmpty() && !(cacheControl && m.cache && m.text.isNotEmpty())) return m.text
+        val parts = mutableListOf<MutableMap<String, Any?>>()
+        if (m.text.isNotEmpty()) parts += linkedMapOf("type" to "text", "text" to m.text)
+        if (cacheControl && m.cache && parts.isNotEmpty()) parts.last()["cache_control"] = mapOf("type" to "ephemeral")
+        for (im in m.images) parts += linkedMapOf("type" to "image_url", "image_url" to mapOf("url" to "data:${im.mime};base64,${im.base64}"))
+        return parts
+    }
+
+    fun body(req: ModelRequest, stream: Boolean = false): Map<String, Any?> {
+        val body = linkedMapOf<String, Any?>(
+            "model" to req.model,
+            "messages" to req.messages.map { mapOf("role" to it.role, "content" to content(it, req.cacheControl)) },
+            "max_tokens" to req.maxTokens.toLong(),
+            "temperature" to req.temperature,
+        )
+        if (req.jsonMode) body["response_format"] = mapOf("type" to "json_object")
+        if (stream) { body["stream"] = true; body["stream_options"] = mapOf("include_usage" to true) }
+        if (id == "openrouter") {
+            body["usage"] = mapOf("include" to true)
+            if (req.routing != null) body["provider"] = req.routing
+        }
+        req.extraBody?.forEach { (k, v) -> body.putIfAbsent(k, v) }
+        return body
+    }
+
+    private fun usage(u: Map<String, Any?>) = TokenUsage((u.num("prompt_tokens") ?: 0.0).toLong(),
+        (u.num("completion_tokens") ?: 0.0).toLong(), (u["cost"] as? Number)?.takeIf { it !is Boolean }?.toDouble())
+
+    private fun servedBy(d: Map<String, Any?>) = (d["provider"] as? String)?.ifEmpty { null }
+
+    override fun doComplete(req: ModelRequest): ModelResponse = post("$baseUrl/chat/completions", body(req), req) { r ->
+        val data = Json.parseOrNull(r.body?.string() ?: "").asMap() ?: throw ProviderError("$id: unexpected response shape", id)
+        val msg = data.list("choices").firstOrNull().asMap()?.get("message").asMap()
+            ?: throw ProviderError("$id: unexpected response shape", id)
+        val text = when (val c = msg["content"]) {
+            is String -> c
+            is List<*> -> c.joinToString("") { (it.asMap()?.get("text") as? String) ?: "" }
+            else -> ""
+        }
+        ModelResponse(text, id, data.str("model").ifEmpty { req.model }, usage(data.map("usage")), servedBy = servedBy(data))
+    }
+
+    override fun stream(req: ModelRequest, onDelta: (String) -> Unit): ModelResponse {
+        val t0 = System.nanoTime()
+        val text = StringBuilder()
+        var u = TokenUsage()
+        var model = req.model
+        var served: String? = null
+        var ttft: Double? = null
+        post("$baseUrl/chat/completions", body(req, stream = true), req) { r ->
+            sse(r) { payload ->
+                if (payload == "[DONE]") return@sse false
+                val chunk = Json.parseOrNull(payload).asMap() ?: return@sse true
+                chunk["error"]?.let { if (truthy(it)) throw ProviderError("$id: stream error ${pyStr(it).take(200)}", id) }
+                model = chunk.str("model").ifEmpty { model }
+                served = servedBy(chunk) ?: served
+                chunk["usage"].asMap()?.let { u = usage(it) }
+                for (ch in chunk.list("choices")) {
+                    val delta = ch.asMap()?.map("delta")?.get("content") as? String
+                    if (!delta.isNullOrEmpty()) {
+                        if (ttft == null) ttft = (System.nanoTime() - t0) / 1e6
+                        text.append(delta)
+                        onDelta(delta)
+                    }
+                }
+                true
+            }
+            ModelResponse("", id, model)
+        }
+        return ModelResponse(text.toString(), id, model, u, (System.nanoTime() - t0) / 1e6, served, ttft)
+    }
+}
+
+/** Google Gemini generateContent (native API). The key goes in a header, never the URL. */
+class GeminiProvider(id: String, baseUrl: String, apiKey: String? = null, headers: Map<String, String> = emptyMap(),
+                     timeoutS: Double = 60.0, client: OkHttpClient? = null) :
+    HttpProvider(id, baseUrl, apiKey, headers, timeoutS, client) {
+
+    override fun requestHeaders(): Map<String, String> =
+        mapOf("x-goog-api-key" to (apiKey ?: ""), "content-type" to "application/json") + headers
+
+    fun body(req: ModelRequest): Map<String, Any?> {
+        val system = req.messages.filter { it.role == "system" }.joinToString("\n\n") { it.text }
+        val contents = req.messages.filter { it.role != "system" }.map { m ->
+            val parts = m.images.map<ModelImage, Map<String, Any?>> { mapOf("inline_data" to mapOf("mime_type" to it.mime, "data" to it.base64)) }.toMutableList()
+            if (m.text.isNotEmpty()) parts += mapOf("text" to m.text)
+            mapOf("role" to if (m.role == "assistant") "model" else "user", "parts" to parts)
+        }
+        val gen = linkedMapOf<String, Any?>("maxOutputTokens" to req.maxTokens.toLong(), "temperature" to req.temperature)
+        if (req.jsonMode) gen["responseMimeType"] = "application/json"
+        val body = linkedMapOf<String, Any?>("contents" to contents, "generationConfig" to gen)
+        if (system.isNotEmpty()) body["systemInstruction"] = mapOf("parts" to listOf(mapOf("text" to system)))
+        return body
+    }
+
+    private fun usage(u: Map<String, Any?>) = TokenUsage((u.num("promptTokenCount") ?: 0.0).toLong(),
+        ((u.num("candidatesTokenCount") ?: 0.0) + (u.num("thoughtsTokenCount") ?: 0.0)).toLong())
+
+    private fun modelPath(m: String) = if (m.startsWith("models/")) m else "models/$m"
+
+    private fun texts(cand: Any?): List<String> = cand.asMap()?.map("content")?.list("parts").orEmpty()
+        .mapNotNull { p -> p.asMap()?.takeIf { !truthy(it["thought"]) }?.get("text") as? String }
+
+    override fun doComplete(req: ModelRequest): ModelResponse = post("$baseUrl/${modelPath(req.model)}:generateContent", body(req), req) { r ->
+        val data = Json.parseOrNull(r.body?.string() ?: "").asMap() ?: throw ProviderError("$id: unexpected response shape", id)
+        val cands = data.list("candidates")
+        if (cands.isEmpty()) {
+            val reason = data.map("promptFeedback").str("blockReason", "no candidates")
+            throw ProviderError("$id: empty response ($reason)", id)
+        }
+        ModelResponse(texts(cands[0]).joinToString(""), id, req.model, usage(data.map("usageMetadata")))
+    }
+
+    override fun stream(req: ModelRequest, onDelta: (String) -> Unit): ModelResponse {
+        val t0 = System.nanoTime()
+        val text = StringBuilder()
+        var u = TokenUsage()
+        var ttft: Double? = null
+        post("$baseUrl/${modelPath(req.model)}:streamGenerateContent?alt=sse", body(req), req) { r ->
+            sse(r) { payload ->
+                val chunk = Json.parseOrNull(payload).asMap() ?: return@sse true
+                chunk["usageMetadata"].asMap()?.let { if (it.isNotEmpty()) u = usage(it) }
+                for (cand in chunk.list("candidates")) for (t in texts(cand)) {
+                    if (t.isEmpty()) continue
+                    if (ttft == null) ttft = (System.nanoTime() - t0) / 1e6
+                    text.append(t)
+                    onDelta(t)
+                }
+                true
+            }
+            ModelResponse("", id, req.model)
+        }
+        return ModelResponse(text.toString(), id, req.model, u, (System.nanoTime() - t0) / 1e6, null, ttft)
+    }
+}
+
+/** Anthropic Messages API. */
+class AnthropicProvider(id: String, baseUrl: String, apiKey: String? = null, headers: Map<String, String> = emptyMap(),
+                        timeoutS: Double = 60.0, client: OkHttpClient? = null) :
+    HttpProvider(id, baseUrl, apiKey, headers, timeoutS, client) {
+
+    override fun requestHeaders(): Map<String, String> = mapOf("x-api-key" to (apiKey ?: ""),
+        "anthropic-version" to "2023-06-01", "content-type" to "application/json") + headers
+
+    override fun doComplete(req: ModelRequest): ModelResponse {
+        val system = req.messages.filter { it.role == "system" }.joinToString("\n\n") { it.text }
+        val messages = req.messages.filter { it.role != "system" }.map { m ->
+            val content = m.images.map<ModelImage, Map<String, Any?>> {
+                mapOf("type" to "image", "source" to mapOf("type" to "base64", "media_type" to it.mime, "data" to it.base64))
+            }.toMutableList()
+            if (m.text.isNotEmpty()) content += mapOf("type" to "text", "text" to m.text)
+            mapOf("role" to m.role, "content" to content)
+        }
+        val body = linkedMapOf<String, Any?>("model" to req.model, "max_tokens" to req.maxTokens.toLong(),
+            "temperature" to req.temperature, "messages" to messages)
+        if (system.isNotEmpty()) {
+            val cached = req.cacheControl && req.messages.any { it.role == "system" && it.cache }
+            body["system"] = if (cached) listOf(mapOf("type" to "text", "text" to system, "cache_control" to mapOf("type" to "ephemeral"))) else system
+        }
+        return post("$baseUrl/v1/messages", body, req) { r ->
+            val data = Json.parseOrNull(r.body?.string() ?: "").asMap() ?: throw ProviderError("$id: unexpected response shape", id)
+            val text = data.list("content").mapNotNull { p -> p.asMap()?.takeIf { it["type"] == "text" }?.get("text") as? String }.joinToString("")
+            val u = data.map("usage")
+            ModelResponse(text, id, data.str("model").ifEmpty { req.model },
+                TokenUsage((u.num("input_tokens") ?: 0.0).toLong(), (u.num("output_tokens") ?: 0.0).toLong()))
+        }
+    }
+}
+
+/** Offline provider for tests and demos: replays a script of replies (strings, maps or exceptions). */
+class FakeProvider(id: String = "fake", script: List<Any> = emptyList(), val responder: ((ModelRequest) -> String)? = null) : Provider(id) {
+    val script = ArrayDeque(script)
+    val requests = mutableListOf<ModelRequest>()
+
+    override fun doComplete(req: ModelRequest): ModelResponse {
+        synchronized(this) { requests += req }
+        val item = synchronized(this) { script.removeFirstOrNull() }
+        val text = when {
+            item is Exception -> throw item
+            item is Map<*, *> -> Json.write(item)
+            item != null -> item.toString()
+            responder != null -> responder.invoke(req)
+            else -> Json.write(mapOf("action" to "done", "summary" to "Demo finished", "success" to true))
+        }
+        val tokensIn = req.messages.sumOf { it.text.length / 4 + 500 * it.images.size }.toLong()
+        return ModelResponse(text, id, req.model, TokenUsage(tokensIn, maxOf(1, text.length / 4).toLong(), 0.0))
+    }
+}

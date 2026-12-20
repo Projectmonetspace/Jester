@@ -1,0 +1,255 @@
+package dev.jester.agent
+
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/** The user stopped the task while a model call was in flight. */
+class Cancelled : Exception("cancelled")
+
+class AllProvidersFailed(message: String) : ProviderError(message)
+
+data class Attempt(val ref: String, val outcome: String)
+
+class RoutedResponse(val response: ModelResponse, val info: ModelInfo, val costUsd: Double?,
+                     val attempts: List<Attempt>, val sentImages: Boolean)
+
+/** Fallback router: walks a role's chain, handles 429 cooldowns, missing keys and cancellation. */
+class Router(
+    val cfg: AgentConfig,
+    val usage: UsageTracker = UsageTracker(),
+    providers: Map<String, Provider> = emptyMap(),
+    private val clock: () -> Double = ::monotonicSeconds,
+    private val client: okhttp3.OkHttpClient? = null,
+) {
+    private val providers = HashMap(providers)
+    private val cooldown = HashMap<String, Double>()
+    private val disabled = HashMap<String, String>()
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "jester-model").apply { isDaemon = true } }
+
+    @Synchronized
+    fun provider(id: String): Provider = providers.getOrPut(id) { cfg.buildProvider(id, client) }
+
+    @Synchronized
+    fun firstAvailable(role: String, chain: List<Pair<String, String>>? = null): ModelInfo? {
+        for ((pid, model) in chain ?: cfg.chain(role)) {
+            if (pid in disabled || (cooldown["$pid:$model"] ?: 0.0) > clock()) continue
+            if (!keyPresent(pid)) continue
+            return cfg.modelInfo(pid, model)
+        }
+        return null
+    }
+
+    private fun keyPresent(pid: String): Boolean {
+        if (pid in providers) return true
+        val env = cfg.providers[pid]?.get("key_env") as? String ?: return true
+        return !cfg.keys(env).isNullOrEmpty()
+    }
+
+    private fun candidates(role: String, chain: List<Pair<String, String>>?, attempts: MutableList<Attempt>) = sequence {
+        val c = chain ?: cfg.chain(role)
+        if (c.isEmpty()) throw AllProvidersFailed("no models configured for role '$role'")
+        for ((pid, model) in c) {
+            val ref = "$pid:$model"
+            val off = synchronized(this@Router) { disabled[pid] }
+            if (off != null) { attempts += Attempt(ref, "skipped: $off"); continue }
+            val wait = synchronized(this@Router) { cooldown[ref] ?: 0.0 } - clock()
+            if (wait > 0) { attempts += Attempt(ref, "cooling down ${Math.rint(wait).toLong()}s after rate limit"); continue }
+            val info = cfg.modelInfo(pid, model)
+            val provider = try { provider(pid) } catch (e: AuthError) {
+                val why = (e.message ?: "").substringAfter(": ")
+                synchronized(this@Router) { disabled[pid] = why }
+                attempts += Attempt(ref, "skipped: $why")
+                continue
+            }
+            yield(Triple(ref, info, provider))
+        }
+    }
+
+    private fun request(info: ModelInfo, provider: Provider, messages: List<Message>, maxTokens: Int, jsonMode: Boolean,
+                        temperature: Double): ModelRequest {
+        val msgs = if (info.vision) messages else stripImages(messages)
+        val p = cfg.providers[info.provider] ?: emptyMap()
+        var cacheControl = info.cache == "explicit" || p["kind"] == "anthropic"
+        if (!((p["prompt_cache"] as? Boolean) ?: (p["kind"] == "anthropic"))) cacheControl = false
+        return ModelRequest(msgs, info.model, maxTokens, temperature, jsonMode && info.jsonMode, provider.timeoutS,
+            info.routing, cacheControl, info.extraBody)
+    }
+
+    private fun failed(ref: String, pid: String, e: ProviderError, attempts: MutableList<Attempt>) = synchronized(this) {
+        when (e) {
+            is RateLimited -> {
+                val cool = e.retryAfter ?: 30.0
+                cooldown[ref] = clock() + minOf(cool, 3600.0)
+                attempts += Attempt(ref, "rate limited; cooling down ${Math.rint(cool).toLong()}s")
+            }
+            is AuthError -> { disabled[pid] = "authentication failed"; attempts += Attempt(ref, Redact.apply(e.message ?: "")) }
+            else -> attempts += Attempt(ref, Redact.apply(e.message ?: ""))
+        }
+    }
+
+    internal fun cost(resp: ModelResponse, info: ModelInfo): Double? = synchronized(usage) {
+        val (pin, pout) = info.priceFor(resp.servedBy)
+        usage.add(resp, pin, pout)
+    }
+
+    private fun allFailed(role: String, attempts: List<Attempt>) =
+        AllProvidersFailed("all models for '$role' failed (" + attempts.joinToString("; ") { "${it.ref}: ${it.outcome}" } + ")")
+
+    fun complete(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,
+                 cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedResponse {
+        val attempts = mutableListOf<Attempt>()
+        for ((ref, info, provider) in candidates(role, chain, attempts)) {
+            val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
+            val resp = try { call(provider, req, cancel) } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
+            val c = cost(resp, info)
+            attempts += Attempt(ref, "ok")
+            return RoutedResponse(resp, info, c, attempts, info.vision && messages.any { it.images.isNotEmpty() })
+        }
+        throw allFailed(role, attempts)
+    }
+
+    /** Start a streamed call. Falls back to the next model on any error before the first token. */
+    fun stream(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,
+               cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedStream {
+        val attempts = mutableListOf<Attempt>()
+        for ((ref, info, provider) in candidates(role, chain, attempts)) {
+            val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
+            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() })
+            try { st.start() } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
+            attempts += Attempt(ref, "ok")
+            return st
+        }
+        throw allFailed(role, attempts)
+    }
+
+    private fun call(provider: Provider, req: ModelRequest, cancel: (() -> Boolean)?): ModelResponse {
+        if (cancel == null) return provider.complete(req)
+        val fut = pool.submit<ModelResponse> { provider.complete(req) }
+        while (true) {
+            try {
+                return fut.get(100, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                if (cancel()) { provider.cancel(); fut.cancel(true); throw Cancelled() }
+            } catch (e: ExecutionException) {
+                val c = e.cause
+                if (c is ProviderError) throw c
+                throw ProviderError("${provider.id}: ${c?.javaClass?.simpleName}: ${c?.message}", provider.id)
+            }
+        }
+    }
+
+    internal fun startThread(name: String, body: () -> Unit) { pool.submit(body) }
+
+    fun close() { pool.shutdownNow() }
+
+    companion object {
+        fun stripImages(messages: List<Message>): List<Message> = messages.map { m ->
+            if (m.images.isEmpty()) m
+            else Message(m.role, m.text + "\n(Screenshot omitted: this model cannot see images. Use the element list.)")
+        }
+    }
+}
+
+/** Iterate to get text deltas. After the iteration ends, [response] and [costUsd] are set. */
+class RoutedStream internal constructor(
+    private val router: Router, val provider: Provider, val req: ModelRequest, val info: ModelInfo,
+    val attempts: MutableList<Attempt>, private val cancel: (() -> Boolean)?, val sentImages: Boolean,
+) : Iterable<String> {
+    @Volatile var response: ModelResponse? = null; private set
+    var costUsd: Double? = null; private set
+    var ttftMs: Double? = null; private set
+    private val q = LinkedBlockingQueue<Pair<String, Any?>>()
+    @Volatile private var closed = false
+    @Volatile private var detached = false
+    private val lock = Object()
+    private var first: String? = null
+    private var t0 = 0L
+    private val done = java.util.concurrent.CountDownLatch(1)
+
+    private fun produce() {
+        try {
+            val resp = provider.stream(req) { delta ->
+                if (closed) throw Cancelled()
+                if (!detached) q.put("delta" to delta)
+            }
+            synchronized(lock) {
+                if (detached && response == null) finish(resp) else q.put("done" to resp)
+            }
+        } catch (e: Cancelled) {
+            synchronized(lock) {
+                if (response == null) {
+                    // Cut off mid-reply: tokens may still be billed, so count it as a call with an unknown price.
+                    val r = ModelResponse("", provider.id, req.model)
+                    synchronized(router.usage) { router.usage.add(r, null, null) }
+                    response = r
+                }
+            }
+        } catch (e: Throwable) {
+            q.put("error" to e)
+        } finally {
+            done.countDown()
+        }
+    }
+
+    private fun take(): Pair<String, Any?> {
+        while (true) {
+            if (cancel?.invoke() == true) { close(abort = true); throw Cancelled() }
+            q.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
+        }
+    }
+
+    private fun raise(v: Any?): Nothing {
+        if (v is ProviderError) throw v
+        val t = v as Throwable
+        throw ProviderError("${provider.id}: ${t.javaClass.simpleName}: ${t.message}", provider.id)
+    }
+
+    internal fun start() {
+        t0 = System.nanoTime()
+        router.startThread("jester-stream") { produce() }
+        val (kind, v) = take()
+        if (kind == "error") raise(v)
+        ttftMs = (System.nanoTime() - t0) / 1e6
+        if (kind == "done") synchronized(lock) { finish(v as ModelResponse) } else first = v as String
+    }
+
+    override fun iterator(): Iterator<String> = iterator {
+        first?.let { first = null; yield(it) }
+        while (response == null && !closed) {
+            val (kind, v) = take()
+            when (kind) {
+                "delta" -> yield(v as String)
+                "done" -> synchronized(lock) { if (response == null) finish(v as ModelResponse) }
+                else -> raise(v)
+            }
+        }
+    }
+
+    private fun finish(resp: ModelResponse) {
+        if (resp.latencyMs == 0.0) resp.latencyMs = (System.nanoTime() - t0) / 1e6
+        if (resp.ttftMs == null) resp.ttftMs = ttftMs
+        response = resp
+        costUsd = router.cost(resp, info)
+    }
+
+    /**
+     * The caller has what it needs. abort=false lets the rest of the reply arrive in the background (up to
+     * [waitS]) so its tokens and cost are counted; abort=true (Stop pressed) stops reading at once.
+     */
+    fun close(abort: Boolean = false, waitS: Double = 1.0) {
+        if (abort) { closed = true; provider.cancel(); return }
+        synchronized(lock) {
+            if (response != null) return
+            detached = true
+            while (true) {
+                val (kind, v) = q.poll() ?: break
+                if (kind == "done") { finish(v as ModelResponse); return }
+            }
+        }
+        done.await((waitS * 1000).toLong(), TimeUnit.MILLISECONDS)
+        if (response == null) { closed = true; provider.cancel() }
+    }
+}

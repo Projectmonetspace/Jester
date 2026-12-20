@@ -1,0 +1,38 @@
+package dev.jester.agent
+
+/** Token and cost accounting per task. */
+class UsageTracker {
+    var tokensIn = 0L; private set
+    var tokensOut = 0L; private set
+    var costUsd = 0.0; private set
+    var unknownCostCalls = 0; private set
+    var calls = 0; private set
+    val byModel = LinkedHashMap<String, MutableMap<String, Double>>()
+
+    /** Record one call. Returns its cost, or null when neither the provider nor the catalogue knows it. */
+    fun add(resp: ModelResponse, priceIn: Double?, priceOut: Double?): Double? {
+        val u = resp.usage
+        var cost = u.costUsd
+        if (cost == null && priceIn != null && priceOut != null) cost = (u.tokensIn * priceIn + u.tokensOut * priceOut) / 1_000_000
+        calls++
+        tokensIn += u.tokensIn
+        tokensOut += u.tokensOut
+        if (cost == null) unknownCostCalls++ else costUsd += cost
+        val m = byModel.getOrPut("${resp.provider}:${resp.model}") {
+            mutableMapOf("calls" to 0.0, "tokens_in" to 0.0, "tokens_out" to 0.0, "cost_usd" to 0.0)
+        }
+        m["calls"] = m.getValue("calls") + 1
+        m["tokens_in"] = m.getValue("tokens_in") + u.tokensIn
+        m["tokens_out"] = m.getValue("tokens_out") + u.tokensOut
+        m["cost_usd"] = m.getValue("cost_usd") + (cost ?: 0.0)
+        return cost
+    }
+
+    val tokens: Long get() = tokensIn + tokensOut
+
+    fun summary(): String {
+        var cost = "$" + "%.4f".format(java.util.Locale.ROOT, costUsd)
+        if (unknownCostCalls > 0) cost += " (+$unknownCostCalls call(s) with unknown price)"
+        return "$calls model call(s), $tokensIn in / $tokensOut out tokens, $cost"
+    }
+}
