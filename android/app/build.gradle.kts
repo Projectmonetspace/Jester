@@ -16,6 +16,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("JESTER_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("JESTER_VERSION_NAME") ?: "0.2.0"
+        buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")
     }
 
     // Release signing comes from CI secrets. Without them, release builds use the debug key so they still

@@ -8,6 +8,7 @@ import dev.jester.agent.asList
 /** Plain settings (no secrets): profile, limits, voice, task history. */
 class Prefs(context: Context) {
     private val p = context.getSharedPreferences("jester_settings", Context.MODE_PRIVATE)
+    private val ctx = context.applicationContext
 
     var onboarded: Boolean
         get() = p.getBoolean("onboarded", false)
@@ -49,6 +50,16 @@ class Prefs(context: Context) {
     var voiceEngine: String
         get() = p.getString("voice_engine", "system")!!
         set(v) = p.edit().putString("voice_engine", v).apply()
+
+    /**
+     * How hands-free turns speech into text. phone: Android's own speech recogniser, restarted after every phrase
+     * (how Google's Voice Access listens; free, no key, on-device where the phone can). cloud: our own sentence
+     * detector, then the OpenRouter, Gemini or Groq key.
+     */
+    var handsFreeEngine: String
+        get() = p.getString("hands_free_engine", "")!!.ifEmpty {
+            if (android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) "phone" else "cloud" }
+        set(v) = p.edit().putString("hands_free_engine", v).apply()
 
     /** Hands-free: the microphone stays open while Jester runs, and each sentence you say is a task. */
     /** The last crash, so the home screen can show it (Android only says "malfunctioning"). Never holds keys. */

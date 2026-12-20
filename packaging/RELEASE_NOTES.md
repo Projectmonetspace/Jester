@@ -8,7 +8,8 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
   microphone off (back on from the tray). Silence is never sent: only your sentences are transcribed, a
   few cents for an hour of talking. Approvals still need a click, so a video or a call can't approve
   anything. On Android, turn on **Hands-free voice** on the home screen: the same rules, while you use any
-  app.
+  app. It listens with the phone's own speech recognition, like Google's Voice Access (free, no key), or with
+  your cloud key if you prefer.
 - **Interrupt it by talking.** When you start speaking while Jester works, it holds its next click or tap
   until it knows what you said. "Stop", "wait", "no no" or "ruko" anywhere in a short sentence stops it.
   On Android the notification has **Stop task** too.

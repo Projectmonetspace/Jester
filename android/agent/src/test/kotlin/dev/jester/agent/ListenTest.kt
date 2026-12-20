@@ -67,6 +67,14 @@ class ListenTest {
         assertTrue(distinct > out.size / 960 / 2, "only $distinct different blocks in ${out.size / 960}")
     }
 
+    @Test fun aQuietRecordingIsMadeLouderBeforeItIsSent() {
+        val quiet = Segmenter.tone(0.5, 800)
+        val out = CloudSpeech.normalize(quiet)
+        assertTrue(Segmenter.rms(out) > Segmenter.rms(quiet) * 7)
+        val loud = Segmenter.tone(0.5, 20000)
+        assertTrue(CloudSpeech.normalize(loud).contentEquals(loud))   // already loud: untouched
+    }
+
     @Test fun feedHonoursAPartlyFilledBuffer() {
         val seg = Segmenter()
         val buf = ByteArray(1920)

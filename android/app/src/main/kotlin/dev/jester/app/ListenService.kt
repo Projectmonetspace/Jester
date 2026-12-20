@@ -15,9 +15,12 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.NoiseSuppressor
+import android.media.AudioTrack
 import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -58,6 +61,8 @@ class ListenService : Service() {
     @Volatile private var reopen = false     // open the microphone afresh (after a task, or when it went quiet)
     @Volatile private var silenced = false   // Android is giving us silence (another app has the microphone)
     private var audio: AudioManager? = null
+    @Volatile private var phone = false   // Android's own recogniser instead of our detector + cloud model
+    private val ears = PhoneEars()
     private var recordingCallback: AudioManager.AudioRecordingCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -69,7 +74,9 @@ class ListenService : Service() {
         val app = JesterApp.instance
         val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
         speech = CloudSpeech(cfg)
-        if (speech.engine == null || ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        phone = app.prefs.handsFreeEngine == "phone" && SpeechRecognizer.isRecognitionAvailable(this)
+        if ((!phone && speech.engine == null) ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf(); return START_NOT_STICKY
         }
         audio = getSystemService(AudioManager::class.java)
@@ -86,8 +93,8 @@ class ListenService : Service() {
         running = true
         instance = this
         _active.value = true
-        worker = thread(name = "jester-listen") { listenForever() }
-        event("Listening started")
+        if (phone) ears.open() else worker = thread(name = "jester-listen") { listenForever() }
+        event("Listening started (${if (phone) "phone speech recognition" else "cloud: ${speech.engine}"}, build ${BuildConfig.GIT_SHA})")
         return START_NOT_STICKY  // Android can't give a restarted background service the microphone
     }
 
@@ -96,6 +103,7 @@ class ListenService : Service() {
         instance = null
         _active.value = false
         recordingCallback?.let { audio?.unregisterAudioRecordingCallback(it) }
+        ears.close()
         event("Listening stopped")
         worker?.join(500)
         stt.shutdownNow()
@@ -134,10 +142,6 @@ class ListenService : Service() {
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, rate))
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return "unavailable" }
-        // Take the phone's own sound (a video Jester started) out of what the microphone hears, where the phone can.
-        val effects = listOfNotNull(
-            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } else null,
-            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } else null)
         watchSilencing(rec.audioSessionId)
         val seg = Segmenter(pauseS = PAUSE_S)
         val buf = ByteArray(960) // 30 ms
@@ -177,13 +181,16 @@ class ListenService : Service() {
                         main.post { TaskRunner.onHeard("ignored", "") }
                     }
                 }
-                if (sentence != null) { event("Heard speech (${"%.1f".format(sentence.size / 32000.0)} s)"); stt.execute { transcribe(sentence) } }
+                if (sentence != null) {
+                    lastSentence = sentence
+                    event("Heard speech (${"%.1f".format(sentence.size / 32000.0)} s, loudness ${loudness(sentence)}%)")
+                    stt.execute { transcribe(sentence) }
+                }
             }
             return "closed"
         } finally {
             if (was) main.post { TaskRunner.onSpeech(false) }
             runCatching { rec.stop() }
-            effects.forEach { runCatching { it.release() } }
             rec.release()
         }
     }
@@ -217,7 +224,103 @@ class ListenService : Service() {
     }
 
     /** Open the microphone afresh (after each task: whatever happened to it meanwhile, it starts clean). */
-    fun reopenMic() { reopen = true }
+    fun reopenMic() { reopen = true; if (phone) ears.restart(150) }
+
+    /** How loud a sentence was, 0-100 (speech close to the phone is usually 20-60). */
+    private fun loudness(pcm: ByteArray): Int = (minOf(1.0, Math.sqrt(Segmenter.rms(pcm) / 6000.0)) * 100).toInt()
+
+    /**
+     * Hands-free with Android's own speech recogniser, the way Google's Voice Access listens: start it, take the
+     * phrase it hears, start it again. Free, no key, on the phone where the phone can. Runs on the main thread.
+     */
+    private inner class PhoneEars {
+        private var rec: SpeechRecognizer? = null
+        private var onDevice = true
+        private var closed = false
+        private var speaking = false
+        private var startedAt = 0L
+        private var failures = 0
+        private val watch = object : Runnable {   // push-to-talk needs the recogniser: step aside while it talks
+            override fun run() {
+                if (closed) return
+                if (muted && rec != null) { destroy(); paused = true }
+                else if (!muted && paused) { paused = false; open() }
+                main.postDelayed(this, 300)
+            }
+        }
+        private var paused = false
+
+        fun open(): Boolean = main.post {
+            if (closed || !running) return@post
+            if (watchStarted.compareAndSet(false, true)) main.post(watch)
+            if (muted) { paused = true; return@post }
+            destroy()
+            val local = onDevice && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this@ListenService)
+            val r = try {
+                if (local) SpeechRecognizer.createOnDeviceSpeechRecognizer(this@ListenService)
+                else SpeechRecognizer.createSpeechRecognizer(this@ListenService)
+            } catch (e: Exception) { event("Phone speech recognition unavailable (${e.javaClass.simpleName})"); restart(2000); return@post }
+            rec = r
+            speaking = false
+            r.setRecognitionListener(listener(local))
+            startedAt = System.currentTimeMillis()
+            try {
+                r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, (PAUSE_S * 1000).toLong())
+                    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (PAUSE_S * 1000).toLong()))
+            } catch (e: Exception) { event("Phone speech recognition failed to start (${e.javaClass.simpleName})"); restart(1000) }
+        }
+
+        private fun listener(local: Boolean) = object : RecognitionListener {
+            override fun onBeginningOfSpeech() {
+                speaking = true
+                if (TaskRunner.isRunning && !holding && System.currentTimeMillis() >= noHoldUntil) { holding = true; TaskRunner.hold(true) }
+                val free = rules.listeningFreely()
+                TaskRunner.onSpeech(true, free)
+            }
+            override fun onEndOfSpeech() { if (speaking) TaskRunner.onSpeech(false) }
+            override fun onResults(b: Bundle?) {
+                failures = 0
+                val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
+                if (text.isEmpty()) { release(false); if (speaking) TaskRunner.onHeard("ignored", "") }
+                else stt.execute { handle(text, 0.0) }   // seconds 0: this recogniser doesn't invent words
+                restart(0)
+            }
+            override fun onError(error: Int) {
+                if (speaking) { speaking = false; TaskRunner.onSpeech(false) }
+                when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        release(false); restart(0) }                       // nobody spoke, or nothing it knew: listen again
+                    12, 13, 14 -> {                                          // this language isn't on the phone: use Google's online one
+                        if (local) { onDevice = false; event("On-phone recogniser can't do this language; using the online one") }
+                        restart(200) }
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { event("Phone speech recognition needs the microphone permission"); stopSelf() }
+                    else -> {
+                        release(false)
+                        failures++
+                        if (failures == 1 || failures % 10 == 0) event("Phone speech recognition error $error; trying again")
+                        restart(minOf(300L * failures, 5000L))
+                    }
+                }
+            }
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onRmsChanged(v: Float) {}
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onPartialResults(b: Bundle?) {}
+            override fun onEvent(t: Int, p: Bundle?) {}
+        }
+
+        fun restart(delayMs: Long) { main.postDelayed({ open(); Unit }, delayMs) }
+
+        private fun destroy() { rec?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }; rec = null }
+
+        fun close() { closed = true; main.post { main.removeCallbacks(watch); destroy() } }
+    }
+    private val watchStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun warm() {
         val now = System.currentTimeMillis()
@@ -234,9 +337,15 @@ class ListenService : Service() {
             return
         }
         if (!running) return
-        val heard = rules.hear(text, pcm.size / 2.0 / 16000)
+        handle(text, pcm.size / 2.0 / 16000, "the speech model replied “${speech.lastRaw.take(40)}”")
+    }
+
+    /** One phrase turned into text, by either engine: decide what it means and act on it. */
+    private fun handle(text: String, seconds: Double, why: String = "") {
+        if (!running) return
+        val heard = rules.hear(text, seconds)
         event(when (heard.kind) {
-            "empty" -> "Heard nothing clear"
+            "empty" -> "Heard nothing clear" + if (why.isNotEmpty()) " ($why)" else ""
             "suspicious" -> "Ignored a made-up transcript: “${text.take(50)}”"
             "ignored" -> "Ignored (no “${rules.wakeWord}” at the start): “${text.take(50)}”"
             else -> "${heard.kind}: “${(heard.text.ifEmpty { text }).take(50)}”"
@@ -302,6 +411,25 @@ class ListenService : Service() {
         /** Android is feeding silence: the microphone is with another app, or paused. */
         val blocked: StateFlow<Boolean> = _blocked
 
+        /** The last sentence sent to the cloud speech model, to play back and check what it heard. */
+        @Volatile var lastSentence: ByteArray? = null; private set
+
+        /** Play [lastSentence] through the speaker. */
+        fun playLast(): Boolean {
+            val pcm = lastSentence ?: return false
+            thread(name = "jester-playback") {
+                val t = AudioTrack.Builder()
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size).build()
+                try {
+                    t.write(pcm, 0, pcm.size); t.play()
+                    Thread.sleep(pcm.size / 32L + 300)
+                } finally { runCatching { t.stop() }; t.release() }
+            }
+            return true
+        }
+
         private val _log = MutableStateFlow<List<String>>(emptyList())
         /** What hands-free heard and did, newest first (kept on the phone, in memory only). */
         val log: StateFlow<List<String>> = _log
@@ -323,6 +451,7 @@ class ListenService : Service() {
             val app = JesterApp.instance
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
                 return "Hands-free needs the microphone permission"
+            if (app.prefs.handsFreeEngine == "phone" && SpeechRecognizer.isRecognitionAvailable(context)) return null
             val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { return "Settings problem: ${e.message}" }
             if (CloudSpeech(cfg).engine == null) return "Hands-free needs an OpenRouter, Gemini or Groq key (Settings)"
             return null

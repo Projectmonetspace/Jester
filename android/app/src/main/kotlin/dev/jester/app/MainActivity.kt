@@ -308,6 +308,8 @@ private fun HandsFreeCard() {
         if (log.isNotEmpty()) {
             TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide what Jester heard" else "What Jester heard") }
             if (showLog) Column {
+                if (ListenService.lastSentence != null)
+                    TextButton(onClick = { ListenService.playLast() }) { Text("▶ Play the last sentence Jester sent") }
                 log.take(12).forEach { Text(it, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -405,10 +407,19 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 if (ListenService.active.value) { ListenService.stop(context); ListenService.start(context) }
             })
         }
-        Note("After a task the pill takes your next sentence for 20 seconds without the wake word. A short “stop” always " +
-            "works, “thanks” puts the pill away, and “stop listening” turns the microphone off. Only your sentences are " +
-            "sent to be turned into text (OpenRouter, Gemini or Groq, whichever key you saved): silence never leaves the phone. " +
-            "Approvals still need a tap, so a video or a call can't approve anything.")
+        var phoneEars by remember { mutableStateOf(prefs.handsFreeEngine == "phone") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Use the phone's own speech recognition (free, like Voice Access; recommended)", Modifier.weight(1f), fontSize = 14.sp)
+            Switch(phoneEars, { on ->
+                phoneEars = on; prefs.handsFreeEngine = if (on) "phone" else "cloud"
+                if (ListenService.active.value) { ListenService.stop(context); ListenService.start(context) }
+            })
+        }
+        Note("After a task the pill takes your next sentence for 30 seconds without the wake word. A short “stop” always " +
+            "works, “thanks” puts the pill away, and “stop listening” turns the microphone off. With the phone's speech " +
+            "recognition, Android turns speech into text (on the phone where it can, otherwise Google's service). Turned off, " +
+            "Jester finds your sentences itself and sends only those to your OpenRouter, Gemini or Groq key: silence never " +
+            "leaves the phone. Approvals still need a tap, so a video or a call can't approve anything.")
 
         Section("Step log")
         var logs by remember { mutableStateOf(prefs.keepLogs) }

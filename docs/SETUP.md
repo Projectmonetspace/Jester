@@ -212,7 +212,9 @@ say the next one. Any other time start with "Jester, …". Talking while it work
 "stop", "wait", "ruko" anywhere in a short sentence stops it, and so does **Stop task** in the notification; "thanks" puts the
 pill away, and "stop listening" (or **Stop listening** in the notification) turns the microphone off.
 Approvals still need a tap.
-Hands-free uses your OpenRouter, Gemini or Groq key to turn sentences into text. Silence never leaves
+Hands-free uses the phone's own speech recognition, the way Google's Voice Access listens: free and with no
+key (on the phone where it can, otherwise Google's speech service). In *Settings → Hands-free* you can switch
+to your OpenRouter, Gemini or Groq key instead: then Jester finds your sentences itself, silence never leaves
 the phone, and an hour of talking costs a few cents. Android only lets an app open the microphone while it
 is on screen, so after a restart, or if Android closed Jester, open Jester once and it starts listening
 again. For the same reason, set *App info → Battery → Unrestricted* (step 5 above).
