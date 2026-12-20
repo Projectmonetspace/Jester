@@ -1,0 +1,77 @@
+package dev.jester.app
+
+import android.content.Context
+import dev.jester.agent.AgentConfig
+import dev.jester.agent.Json
+import dev.jester.agent.asList
+
+/** Plain settings (no secrets): profile, limits, voice, task history. */
+class Prefs(context: Context) {
+    private val p = context.getSharedPreferences("jester_settings", Context.MODE_PRIVATE)
+
+    var onboarded: Boolean
+        get() = p.getBoolean("onboarded", false)
+        set(v) = p.edit().putBoolean("onboarded", v).apply()
+
+    var profile: String
+        get() = p.getString("profile", AgentConfig.DEFAULT_PROFILE)!!
+        set(v) = p.edit().putString("profile", v).apply()
+
+    /** Comma-separated provider:model refs that replace the profile's planner chain; empty = use the profile. */
+    var plannerChain: String
+        get() = p.getString("planner_chain", "")!!
+        set(v) = p.edit().putString("planner_chain", v.trim()).apply()
+
+    /** Base URL of an Ollama / LM Studio server on the local network, e.g. http://192.168.1.20:11434/v1 */
+    var localServer: String
+        get() = p.getString("local_server", "")!!
+        set(v) = p.edit().putString("local_server", v.trim()).apply()
+
+    var maxSteps: Int
+        get() = p.getInt("max_steps", 40)
+        set(v) = p.edit().putInt("max_steps", v.coerceIn(1, 500)).apply()
+
+    var maxCostUsd: Float
+        get() = p.getFloat("max_cost_usd", 0.05f)
+        set(v) = p.edit().putFloat("max_cost_usd", v.coerceAtLeast(0f)).apply()
+
+    /** auto | always | on_change | never */
+    var sendImage: String
+        get() = p.getString("send_image", "auto")!!
+        set(v) = p.edit().putString("send_image", v).apply()
+
+    /** system (Android SpeechRecognizer, on-device when available) | groq (Whisper, needs GROQ_API_KEY) */
+    var voiceEngine: String
+        get() = p.getString("voice_engine", "system")!!
+        set(v) = p.edit().putString("voice_engine", v).apply()
+
+    var showMode: Boolean
+        get() = p.getBoolean("show_mode", false)
+        set(v) = p.edit().putBoolean("show_mode", v).apply()
+
+    var keepLogs: Boolean
+        get() = p.getBoolean("keep_logs", true)
+        set(v) = p.edit().putBoolean("keep_logs", v).apply()
+
+    val history: List<String>
+        get() = Json.parseOrNull(p.getString("history", "[]")!!).asList()?.map { it.toString() } ?: emptyList()
+
+    fun remember(task: String) {
+        val t = task.trim()
+        if (t.isEmpty()) return
+        p.edit().putString("history", Json.write((listOf(t) + history.filter { it != t }).take(20))).apply()
+    }
+
+    /** The agent configuration: catalogue + profile + these settings. Keys come only from the Keystore. */
+    fun agentConfig(keys: Keys): AgentConfig {
+        val user = linkedMapOf<String, Any?>(
+            "limits" to mapOf("max_steps" to maxSteps.toLong(), "max_cost_usd" to maxCostUsd.toDouble(),
+                "cost_warn_usd" to (maxCostUsd * 0.6).toDouble()),
+            "observation" to mapOf("send_image" to sendImage),
+        )
+        val chain = plannerChain.split(",").map { it.trim() }.filter { ":" in it }
+        if (chain.isNotEmpty()) user["roles"] = mapOf("planner" to chain)
+        if (localServer.isNotEmpty()) user["providers"] = mapOf("ollama" to mapOf("base_url" to localServer))
+        return AgentConfig.load(user, profile, keys = keys::get)
+    }
+}
