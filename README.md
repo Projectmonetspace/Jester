@@ -4,17 +4,18 @@ An open-source, lightweight assistant that sees your screen and operates it for 
 free or paid. It runs on Windows, macOS and Linux, and on Android as a native app. It can also drive an
 Android phone from your computer over ADB.
 
-> **Status: Phases 1–4 are done: the shared brain, the desktop app and the Android app.** `jester "do X"`
-> works on your real desktop with the HUD; `jester app` stays resident with a command bar, hotkeys and
-> push-to-talk. Tested end to end on Linux/X11. The Windows and macOS code is written but not yet run on
-> real machines. The Android app (2.6 MB APK) is built and tested on an emulator, not yet on real phones.
-> Next: the ADB mode (Phase 5), then the benchmark (Phase 6).
+> **Status: Phases 1–5 are done: the shared brain, the desktop app, the Android app and ADB mode.**
+> `jester "do X"` works on your real desktop with the HUD; `jester app` stays resident with a command bar,
+> hotkeys and push-to-talk. Tested end to end on Linux/X11. The Windows and macOS code is written but not
+> yet run on real machines. The Android app (2.6 MB APK) and `jester --android` are tested on an emulator,
+> not yet on real phones. Next: the benchmark (Phase 6).
 
 ```bash
 uv sync --all-packages
 uv run jester "open the downloads folder"                    # do it on this desktop, with the HUD
 uv run jester "where is the export button" --point           # show me, don't click
 uv run jester app                                            # stay running: Ctrl+Alt+J, hold Ctrl+Alt+V to talk
+uv run jester --android "open the clock"                     # drive a USB-connected phone over ADB
 uv run jester run --dry-run --stats "email Sam about lunch"  # offline demo, then where the time went
 uv run jester doctor                                         # test every model in every profile (keys never shown)
 uv run jester run --sim "email Sam about lunch"              # your real model, simulated screens
@@ -106,6 +107,13 @@ Keys are encrypted with the Android Keystore. Build it yourself with `cd android
 :app:assembleRelease` (the agent tests need only a JDK; the app needs the Android SDK). Full guide:
 [docs/ANDROID.md](docs/ANDROID.md).
 
+### From your computer, over ADB
+
+With USB debugging on and the phone plugged in, `jester --android "do X"` drives it from the computer
+with nothing installed on the phone. Touch the phone to pause, press Volume-down twice or Ctrl+C to stop;
+approvals happen at the terminal. `--serial` picks a device, `--view` mirrors it with scrcpy. Typing is
+ASCII only. Guide: [docs/ADB.md](docs/ADB.md).
+
 ## Models
 
 | Profile | Planner (plans, picks numbered elements) | Grounder (pixels, only when the tree has no target) | Cost |
@@ -125,6 +133,7 @@ max-quality, or none at all with Ollama. Store them with `jester keys set NAME` 
 - [RESEARCH.md](RESEARCH.md): survey of OpenAI Skydive and the open-source agents.
 - [ARCHITECTURE.md](ARCHITECTURE.md): design, safety model and phase plan.
 - [docs/ANDROID.md](docs/ANDROID.md): the Android app: install, setup, safety, limits, Play Store policy.
+- [docs/ADB.md](docs/ADB.md): driving a phone from your computer over ADB.
 - [NOTICE.md](NOTICE.md): credits and licences.
 
 Licensed under Apache-2.0.

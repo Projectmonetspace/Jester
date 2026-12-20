@@ -58,6 +58,13 @@ These are installed separately and are not included in this repository:
 | comtypes (UI Automation, Windows) | MIT |
 | pyobjc (AX, NSWorkspace, macOS; pulled in by pynput) | MIT |
 | sounddevice (push-to-talk, `voice` extra) | MIT; uses PortAudio (MIT-style) |
+
+External programs that ADB mode runs if you install them (not bundled, no code copied):
+
+| Program | Licence |
+|---|---|
+| adb (Android SDK platform-tools) | Apache-2.0 source (AOSP); Google's binaries come under the Android SDK licence |
+| scrcpy (optional `--view` mirror) | Apache-2.0 |
 | numpy (`voice` extra) | BSD-3-Clause |
 
 #### Android app (bundled into the APK, minified by R8)

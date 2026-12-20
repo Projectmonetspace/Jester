@@ -8,6 +8,8 @@ to Kotlin and checked against the same test fixtures.
 The APK is about **2.6 MB**. It is distributed through **GitHub Releases only**, not Google Play (see
 [why](#why-not-google-play)).
 
+To drive a phone from your computer instead, with nothing installed on it, see [ADB mode](ADB.md).
+
 ## Install
 
 **On the phone:**

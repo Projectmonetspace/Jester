@@ -53,8 +53,12 @@ jester/
 │       ├── commandbar.py             # floating command bar (same glass)
 │       ├── ptt.py                    # push-to-talk: sounddevice → faster-whisper or Groq Whisper
 │       ├── app.py                    # run_once (`jester "do X"`) and run_resident (`jester app`, tray)
-│       └── cli.py                    # `jester "do X"`, `app`, `--demo-hud`, `doctor`, `models`, `keys`
-│       (Phase 5 adds android_adb.py: adbutils + uiautomator2, scrcpy view)
+│       ├── android/                  # ADB mode (`jester --android`): nothing installed on the phone
+│       │   ├── adb.py                    # the adb CLI: quoted shell lines, screencap, uiautomator dump, devices
+│       │   ├── tree.py                   # uiautomator XML → the same elements as the phone app
+│       │   ├── device.py                 # AdbDevice: observe() / perform() with `input`, `monkey`
+│       │   └── watch.py                  # getevent: a real touch pauses, Volume-down ×2 stops
+│       └── cli.py                    # `jester "do X"`, `--android`, `app`, `--demo-hud`, `doctor`, `models`, `keys`
 ├── android/                      # Gradle project, Kotlin, minSdk 30
 │   ├── app/                          # onboarding, settings, notification, foreground svc when active
 │   ├── agent/                        # Kotlin port of the loop (same spec, same fixtures)
@@ -153,7 +157,7 @@ States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinki
 
 **Phase 4: Android**: project skeleton plus onboarding → accessibility service (tree, gestures, text, global actions, screenshots) → **touch-takeover prototype** (riskiest item) → HUD demo → Kotlin loop passing `/spec/fixtures` → providers plus Keystore-encrypted keys → voice → APK size check → GitHub Release workflow.
 
-**Phase 5: ADB mode**: `android_adb` backend (adbutils plus uiautomator2), scrcpy live view, `jester --android "do X"`; reuses the Python loop unchanged.
+**Phase 5: ADB mode**: `jester_desktop/android` backend over the plain `adb` command (adbutils and uiautomator2 turned out unnecessary; uiautomator2 would also run its own server on the phone), optional scrcpy view-only mirror, `jester --android "do X"`; reuses the Python loop unchanged.
 
 **Phase 6: proof**: action and provider test suites, `bench/` (10 desktop and 10 Android tasks) run on four configurations: `fast-cheap`, `local-free`, `max-quality` and the Gemini free tier. Report success rate, average time, cost per task and success per dollar. README with quick starts, model table and known limits.
 
