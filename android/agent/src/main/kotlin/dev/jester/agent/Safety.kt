@@ -1,0 +1,233 @@
+package dev.jester.agent
+
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Risk gate: whether an action runs, needs approval, or must be handed to the user. Every check uses
+ * spec/risk-rules.json, so desktop and Android behave the same. A declared risk always counts; an
+ * undeclared one is still caught by labels, keys and text. Port of jester_core/safety/gate.py.
+ */
+data class GateDecision(
+    val decision: String,           // allow | approve | handoff | block
+    val category: String = "none",
+    val reason: String = "",
+    val prompt: String = "",
+    val element: Element? = null,
+)
+
+class RiskGate(extraWords: Map<String, List<String>> = emptyMap()) {
+    private val rules = Spec.riskRules()
+    private val labels: Map<String, List<String>> = LinkedHashMap<String, List<String>>().apply {
+        rules.map("labels").forEach { (k, v) -> put(k, v.asList()!!.map { it.toString() }) }
+        extraWords.forEach { (cat, words) -> put(cat, (get(cat) ?: emptyList()) + words) }
+    }
+    private val cred = rules.map("credential")
+    private val credWords = cred.strings("field_words")
+    private val cardRe = Regex(cred.map("text_patterns").str("card_number"))
+    private val codeRe = Regex(cred.map("text_patterns").str("short_code")).toPattern()
+    private val hotkeys: Map<String, List<Set<String>>> = rules.map("hotkeys").mapValues { (_, combos) ->
+        combos.asList()!!.map { c -> c.asList()!!.map { canonKey(it.toString()) }.toSet() }
+    }
+
+    fun evaluate(action: Map<String, Any?>, obs: Observation): GateDecision {
+        val name = action["action"] as String
+        val declared = (action["risk"] as? String)?.ifEmpty { null } ?: "none"
+        val el = targetElement(obs, action["target"].asMap())
+
+        if (declared == "credential") return handoff("the model says this step needs a credential", el)
+        if (name == "type") {
+            val field = el ?: obs.focused()
+            credentialText(action.str("text"), field)?.let { return handoff(it, field) }
+        }
+        var (category, why) = detect(name, action, obs, el)
+        if (declared != "none" && declared != "credential") {
+            category = declared
+            why = why.ifEmpty { "the model marked this step as $declared" }
+        }
+        if (category == "none") return GateDecision("allow", element = el)
+        return GateDecision("approve", category, why, prompt(category, action, el), el)
+    }
+
+    fun isSettingsApp(obs: Observation): Boolean {
+        val app = obs.app.lowercase()
+        return rules.strings("settings_apps").any { s -> app == s || app.endsWith(".$s") || s in app }
+    }
+
+    private fun credentialText(text: String, field: Element?): String? {
+        if (field != null && field.password) return "the field is a password field"
+        val label = listOfNotNull(field?.label(), field?.description).filter { it.isNotEmpty() }.joinToString(" ")
+        val word = if (label.isNotEmpty()) hasPhrase(label, credWords) else null
+        if (word != null) return "the field looks like a $word field"
+        for (m in cardRe.findAll(text)) if (luhnOk(m.value)) return "the text looks like a card number"
+        if (codeRe.matcher(text).lookingAt() && !cred.bool("short_code_requires_field_word")) {
+            return "the text looks like a one-time code"
+        }
+        return null
+    }
+
+    private fun detect(name: String, action: Map<String, Any?>, obs: Observation, el: Element?): Pair<String, String> {
+        val settingsApp = isSettingsApp(obs)
+        if (name in POINTER_ACTIONS && el != null) {
+            val label = el.label()
+            for ((cat, words) in labels) {
+                if (cat == "settings" && !settingsApp) continue
+                if (hasPhrase(label, words) != null) return cat to "the target is labelled “${label.take(40)}”"
+            }
+            if (hasPhrase(label, rules.strings("settings_any_app")) != null) return "settings" to "the target is labelled “${label.take(40)}”"
+            if (settingsApp && el.role in listOf("switch", "checkbox", "radio", "slider")) {
+                return "settings" to "toggling a control in system settings"
+            }
+        }
+        if (name == "hotkey") {
+            val keys = action.list("keys").map { it.toString() }
+            val combo = keys.map { canonKey(it) }.toSet()
+            for ((cat, combos) in hotkeys) {
+                if (combo in combos) {
+                    if (combo == setOf("delete")) {
+                        val focused = obs.focused()
+                        if (focused != null && focused.editable) continue // deleting a character while editing
+                    }
+                    return cat to "the key combination ${keys.joinToString("+")} has side effects"
+                }
+            }
+        }
+        if (name == "type" && truthy(action["submit"])) {
+            val send = obs.elements.firstOrNull { it.role in listOf("button", "image_button") && hasPhrase(it.label(), labels["send"] ?: emptyList()) != null }
+            if (send != null) return "send" to "pressing Enter here probably sends the message"
+        }
+        if (name == "drag") {
+            val drop = targetElement(obs, action["to"].asMap())
+            if (drop != null && hasPhrase(drop.label(), labels["delete"] ?: emptyList()) != null) {
+                return "delete" to "dropping onto “${drop.label().take(40)}”"
+            }
+        }
+        return "none" to ""
+    }
+
+    private fun handoff(why: String, el: Element?) = GateDecision("handoff", "credential", why,
+        "This step needs your password, code or payment details. Please do it yourself, then press Resume.", el)
+
+    /** Approval text built from what is on screen, not from the model's words (which could be steered). */
+    private fun prompt(category: String, action: Map<String, Any?>, el: Element?): String {
+        val verb = VERBS[category] ?: "Continue"
+        if (el != null && el.label().isNotEmpty()) {
+            val label = el.label().take(30)
+            return if (norm(label) != norm(verb)) "$verb: “$label”?" else "$verb?"
+        }
+        if (action["action"] == "hotkey") return "$verb: press ${action.list("keys").joinToString("+")}?"
+        if (action["action"] == "type" && truthy(action["submit"])) return "$verb: type and press Enter?"
+        val reason = action.str("reason").trim().trimEnd('.', '?')
+        return if (reason.isNotEmpty()) "$verb: ${reason.take(40)}?" else "$verb?"
+    }
+
+    companion object {
+        private val KEY_ALIASES = mapOf("control" to "ctrl", "cmd" to "cmd", "command" to "cmd", "meta" to "cmd",
+            "super" to "cmd", "win" to "cmd", "return" to "enter", "del" to "delete", "option" to "alt", "opt" to "alt")
+        private val VERBS = mapOf("send" to "Send", "call" to "Call", "delete" to "Delete", "purchase" to "Pay or buy",
+            "submit" to "Submit", "settings" to "Change a setting", "other" to "Continue")
+        private val POINTER_ACTIONS = setOf("click", "tap", "long_press")
+        private val phraseCache = ConcurrentHashMap<String, Regex>()
+
+        private fun canonKey(k: String) = KEY_ALIASES[k] ?: k
+
+        fun norm(text: String): String =
+            Regex("(?U)[^\\w\\s']").replace(text.lowercase(), " ").split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+
+        private fun phraseRe(phrase: String): Regex = phraseCache.getOrPut(phrase) {
+            Regex("(?U)(?<!\\w)" + norm(phrase).split(" ").joinToString("\\s+") { Regex.escape(it) } + "(?!\\w)")
+        }
+
+        fun hasPhrase(text: String, phrases: List<String>): String? {
+            val t = norm(text)
+            if (t.isEmpty()) return null
+            return phrases.firstOrNull { phraseRe(it).containsMatchIn(t) }
+        }
+
+        fun luhnOk(digits: String): Boolean {
+            val d = digits.filter { it.isDigit() }.map { it - '0' }
+            if (d.size !in 13..19) return false
+            var total = 0
+            d.reversed().forEachIndexed { i, n0 ->
+                var n = n0
+                if (i % 2 == 1) { n *= 2; if (n > 9) n -= 9 }
+                total += n
+            }
+            return total % 10 == 0
+        }
+
+        /** Smallest element containing the point (fractions of the screen). */
+        fun hitTest(obs: Observation, fx: Double, fy: Double): Element? {
+            val px = fx * obs.width
+            val py = fy * obs.height
+            var best: Element? = null
+            for (e in obs.elements) {
+                val (x, y, w, h) = e.bounds
+                if (px in x..x + w && py in y..y + h) {
+                    if (best == null || w * h < best.bounds[2] * best.bounds[3]) best = e
+                }
+            }
+            return best
+        }
+
+        fun targetElement(obs: Observation, target: Map<String, Any?>?): Element? {
+            if (target.isNullOrEmpty()) return null
+            if ("element" in target) return obs.element((target["element"] as Number).toInt())
+            val x = (target["x"] as? Number)?.toDouble() ?: return null
+            val y = (target["y"] as? Number)?.toDouble() ?: return null
+            return hitTest(obs, x, y)
+        }
+    }
+}
+
+/** Prompt-injection guard: screen text is data; text that tries to command the agent is flagged. */
+object Injection {
+    private val markers: List<Regex> by lazy {
+        Spec.riskRules().strings("injection_markers").map { m ->
+            Regex("(?U)(?<!\\w)" + m.lowercase().split(" ").joinToString("\\s+") { Regex.escape(it) })
+        }
+    }
+
+    fun suspicious(text: String): String? {
+        val t = text.lowercase()
+        for (p in markers) p.find(t)?.let { return it.value }
+        return null
+    }
+
+    fun scan(obs: Observation): List<Pair<Element, String>> = obs.elements.mapNotNull { e ->
+        val text = listOf(e.name, e.value, e.description).filter { it.isNotEmpty() }.joinToString(" ")
+        if (text.isEmpty()) null else suspicious(text)?.let { e to it }
+    }
+
+    /** Stop screen text from closing our <screen> wrapper or faking our own markup. */
+    fun neutralise(text: String): String = Regex("(?i)</?\\s*screen\\s*>").replace(text, "[screen-tag]")
+}
+
+/** Per-task limits: steps, cost, time and consecutive failures. */
+class Limits(
+    val maxSteps: Int = 40,
+    val maxCostUsd: Double = 0.05,
+    val maxMinutes: Double = 15.0,
+    val maxConsecutiveFailures: Int = 4,
+    private val clock: () -> Double = ::monotonicSeconds,
+) {
+    private val started = clock()
+
+    fun exceeded(steps: Int, usage: UsageTracker, failures: Int): String? {
+        if (steps >= maxSteps) return "reached the step limit ($maxSteps)"
+        if (maxCostUsd > 0 && usage.costUsd >= maxCostUsd) return "reached the cost limit (\$${"%.2f".format(maxCostUsd)})"
+        if ((clock() - started) / 60 >= maxMinutes) return "reached the time limit (${fmtG(maxMinutes)} min)"
+        if (failures >= maxConsecutiveFailures) return "$failures steps in a row failed"
+        return null
+    }
+
+    companion object {
+        fun from(d: Map<String, Any?>, clock: () -> Double = ::monotonicSeconds) = Limits(
+            d.num("max_steps")?.toInt() ?: 40, d.num("max_cost_usd") ?: 0.05, d.num("max_minutes") ?: 15.0,
+            d.num("max_consecutive_failures")?.toInt() ?: 4, clock)
+    }
+}
+
+fun monotonicSeconds(): Double = System.nanoTime() / 1e9
+
+/** Python's "%g" for the numbers we print. */
+fun fmtG(v: Double): String = if (v == Math.floor(v) && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()
