@@ -18,6 +18,12 @@ To drive a phone from your computer instead, with nothing installed on it, see [
 3. Play Protect may warn that the app is unknown. That's expected for apps outside Google Play. Check the
    SHA-256 against `SHA256SUMS.txt` on the release if you want to be sure it's ours.
 
+**"App blocked to protect your device":** in India, Singapore and some other countries Play Protect's
+*enhanced fraud protection* blocks any app that declares an Accessibility service when it is installed from
+a browser, a messaging app or a file manager. Install it over USB with `adb install` instead (below; step
+by step in [SETUP.md](SETUP.md#6-android-phone)), or turn off *Play Store → Play Protect → ⚙ → Scan apps
+with Play Protect* while you install and back on afterwards.
+
 **From a computer (ADB):**
 ```bash
 adb install jester-0.1.0.apk             # first install

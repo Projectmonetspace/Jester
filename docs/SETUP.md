@@ -1,0 +1,237 @@
+# Setting up Jester
+
+This guide takes you from download to your first task on Windows, macOS, Linux and Android. Jester is
+unsigned for now, so each system warns you once; the steps below say what to click.
+
+**Contents:** [1. Get a key](#1-get-a-model-key) · [2. Windows](#2-windows) · [3. macOS](#3-macos) ·
+[4. Linux](#4-linux) · [5. Using Jester on a computer](#5-using-jester-on-a-computer) ·
+[6. Android phone](#6-android-phone) · [7. A phone from your computer](#7-a-phone-from-your-computer) ·
+[8. Picking a model](#8-picking-a-model) · [9. Troubleshooting](#9-troubleshooting)
+
+Downloads are on the [Releases page](https://github.com/Projectmonetspace/Jester/releases/latest).
+
+---
+
+## 1. Get a model key
+
+Jester works with any AI model; the easiest start is one **OpenRouter** key, which reaches hundreds of models.
+
+1. Sign in at [openrouter.ai](https://openrouter.ai) and open [openrouter.ai/keys](https://openrouter.ai/keys).
+2. Create a key and copy it (it starts with `sk-or-`).
+3. Add a few dollars of credit under *Credits*. A typical 20-step task costs well under one US cent with the
+   recommended model. Without credits Jester still works, using a free model, but free models are slower
+   and limited to a number of requests per day.
+
+**Free alternative:** a Gemini key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
+(starts with `AIza`) uses Google's free tier.
+
+Jester keeps keys in the system keychain (Windows Credential Manager, macOS Keychain, the Secret Service on
+Linux, the Android Keystore on the phone) and never writes them to logs.
+
+---
+
+## 2. Windows
+
+1. Download `jester-<version>-windows-x64.zip` and extract it to a folder that stays put, for example
+   `Documents\Jester`. Don't run it from inside the zip.
+2. Open the folder and run **Jester.exe**.
+3. SmartScreen says *Windows protected your PC*. Click **More info** → **Run anyway**. It asks only once.
+4. The **Set up Jester** window opens. Paste your key and click **Save key**; Jester checks the key, loads
+   the models and picks one (see [Picking a model](#8-picking-a-model)). Click **Done**.
+5. Jester now sits in the system tray (the three-dot icon, maybe under the **^** arrow). Click it to type a
+   task; right-click it for *New task…*, *Stop*, *Models and keys…* and *Quit Jester*.
+
+**Start with Windows (optional):** press **Win+R**, type `shell:startup`, press Enter, and put a shortcut to
+`Jester.exe` in the folder that opens.
+
+**Apps running as administrator** (some installers, Task Manager, admin terminals) ignore clicks from
+normal apps; that's a Windows rule. Run Jester as administrator only if you need to control those.
+
+**Update:** quit Jester from the tray, extract the new zip over the old folder, start it again. Your key,
+settings and history stay (they live in `%APPDATA%\jester` and Credential Manager, not in the folder).
+
+---
+
+## 3. macOS
+
+Builds are for Apple silicon (M1 and later).
+
+1. Download `jester-<version>-macos-arm64.zip`, open it, and drag **Jester.app** to *Applications*.
+2. Open it. macOS says it can't check it for malware. Open **System Settings → Privacy & Security**, scroll
+   down and click **Open Anyway**. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Jester.app`.)
+3. Paste your key in the setup window, as in step 4 for Windows.
+4. Give Jester the permissions it asks for under **System Settings → Privacy & Security**:
+   - **Screen Recording** (to see the screen)
+   - **Accessibility** (to click and type, and to read buttons and fields)
+   - **Input Monitoring** (for the hotkeys and so it pauses when you take over)
+   - **Microphone** (only if you use voice)
+
+   After changing these, quit Jester and open it again.
+
+---
+
+## 4. Linux
+
+Tested on X11. Wayland blocks screen capture, input and global hotkeys for normal apps, so log in to an X11
+(or XWayland) session.
+
+```bash
+tar xzf jester-<version>-linux-x64.tar.gz
+sudo apt install libxcb-cursor0 libportaudio2   # Qt's window plugin; the microphone (voice)
+./Jester/Jester
+```
+
+Accessibility uses AT-SPI, which GNOME, KDE and Xfce turn on by default. Electron and Chromium apps share
+their buttons and fields only when started with `--force-renderer-accessibility`.
+
+---
+
+## 5. Using Jester on a computer
+
+| Do this | And Jester |
+|---|---|
+| **Ctrl+Alt+J** | opens the command bar. Type a task, **Enter** runs it. **Tab** switches between *Do it* and *Show me* (it points instead of acting) |
+| hold **Ctrl+Alt+V**, speak, let go | runs what you said. Inside the command bar it types what you say into the box |
+| **Esc Esc** (twice within a second) or **Ctrl+Alt+X** | stops at once |
+| **Ctrl+Alt+H** | shows or hides the step panel |
+
+**Sharing the mouse.** While Jester is thinking you can keep using your computer. When it needs to click or
+type, it waits until you've let go of the mouse and keyboard for half a second ("Waiting for you to let go
+of the mouse"), acts, and puts your pointer back where you left it. Its own violet cursor on the screen shows
+where it is working. If you move the mouse, click or type *while* it is acting, it pauses; press **Resume**
+on the HUD to carry on. To make any input pause it, even while it thinks, put this in the config:
+
+```toml
+[desktop]
+pointer = "strict"   # "stay" leaves the pointer where Jester clicked instead of putting it back
+```
+
+**Approvals.** Before anything that sends, buys, deletes, submits, calls or changes settings, Jester stops
+and asks. Only a click on **Approve** continues; if you do nothing, it cancels.
+
+**Passwords and codes.** Jester never types passwords, PINs, one-time codes or card details. It stops and
+asks you to do that step, then carries on when you press **Resume**.
+
+**Voice** uses the key you pasted: Gemini Flash-Lite through OpenRouter (about $0.0002 for ten seconds of
+speech; English, Hindi and Hinglish all work), or Gemini or Groq if that's the key you saved. The setup
+window shows which one. The audio is sent to that service to be turned into text. To keep audio on your
+computer, install Jester from source with local speech-to-text: `pip install 'jester[voice]'`.
+
+**The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
+(macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
+Logs of each task, with screenshots, are in the `logs` folder next to it (on Linux, `~/.local/share/jester`).
+
+**From a terminal**, the `jester-cli` program next to Jester runs one task and shows each step:
+`jester-cli "open notepad and write a shopping list"`. `jester-cli doctor` checks keys, models and permissions.
+
+---
+
+## 6. Android phone
+
+Jester needs Android's Accessibility permission to see and control apps. Because scam apps abuse that
+permission, Google Play doesn't allow apps like Jester, and in some countries (India, Singapore and others)
+**Play Protect blocks installing them from a browser, a messaging app or a file manager**. If you see
+*"App blocked to protect your device"*, that's why. Two ways around it:
+
+### Option A: install from your computer over USB (recommended)
+
+This is not blocked, and it installs updates too.
+
+1. **On the phone:** open *Settings → About phone* and tap **Build number** seven times; you're now a
+   developer. Then open *Settings → System → Developer options* and turn on **USB debugging**.
+2. **On the computer:** download Google's
+   [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) for your system and
+   extract it, for example to `C:\platform-tools`. Put `jester-<version>.apk` in the same folder.
+3. Connect the phone with a USB cable. On the phone, tap **Allow** on *Allow USB debugging?* (tick
+   *Always allow from this computer*).
+4. Open a terminal in that folder (in File Explorer, type `cmd` in the address bar and press Enter) and run:
+   ```
+   adb devices
+   adb install jester-<version>.apk
+   ```
+   `adb devices` should list your phone as `device` (if it says `unauthorized`, accept the prompt on the
+   phone). `adb install` prints **Success**.
+
+If an older Jester is on the phone, uninstall it first: until the project has a permanent signing key, each
+build is signed with a different one and Android refuses to install over it.
+
+### Option B: pause Play Protect while you install
+
+1. Open the **Play Store** → your profile picture → **Play Protect** → the gear icon → turn off
+   **Scan apps with Play Protect**.
+2. Install the APK from the browser or Files app (allow installing from that app when asked).
+3. Turn **Scan apps with Play Protect** back on.
+
+### Then, on the phone
+
+1. Open **Jester**. The first screen walks you through the rest.
+2. **Turn on Jester in Accessibility.** If Android says *Restricted setting*, open *Settings → Apps →
+   Jester*, tap **⋮** (top right) → **Allow restricted settings**, then turn it on again.
+3. Allow **notifications** (the running-task notification has the Stop button).
+4. **Paste your key.** Jester checks it, loads the models and picks one, as on the computer.
+5. Some phones (Xiaomi, Oppo, Vivo, Samsung) close background apps to save battery: open *App info →
+   Battery* and choose **Unrestricted** so Jester isn't stopped mid-task.
+
+Touch the screen to pause Jester; press **Stop** on the pill or in the notification, or press Volume-down
+twice, to stop it.
+
+---
+
+## 7. A phone from your computer
+
+With USB debugging on and the phone plugged in (Option A, steps 1–3), the computer can drive the phone with
+no app installed on it:
+
+```
+jester-cli --android "open the clock and set an alarm for 7"
+```
+
+Jester finds `adb` on your PATH, in the Android SDK, or wherever `JESTER_ADB` points
+(for example `set JESTER_ADB=C:\platform-tools\adb.exe`).
+
+---
+
+## 8. Picking a model
+
+After you paste an OpenRouter key, the setup window lists five suggestions with an estimated cost per
+20-step task:
+
+- **Recommended:** the default, a good balance of speed, cost and accuracy (DeepSeek V4.1 Flash).
+- **Fastest:** the quickest to answer *on your connection*. Jester measures this with one tiny request to
+  each suggestion when you open setup (well under a cent in total). **Measure speed again** repeats it.
+- **Cheapest:** the lowest estimated cost.
+- **Smartest:** the most capable of the suggestions, at a higher price; try it when a task keeps failing.
+- **Free:** costs nothing, slower, with daily limits.
+
+Click a model and **Use this model** to switch; you can come back any time through the tray menu →
+*Models and keys…* (on Android, *Settings → Model*).
+
+**Thinking time.** Some models, DeepSeek and Qwen among them, "think" at length before every answer unless
+told not to. Jester asks them not to, so steps take about a second instead of ten. If you'd rather let
+them think (slower, more expensive, sometimes better at puzzling screens), set this in the config:
+
+```toml
+[planner]
+reasoning_effort = "low"   # off (default), low, high, or default (let the model decide)
+```
+
+---
+
+## 9. Troubleshooting
+
+| Problem | Try |
+|---|---|
+| Each step takes many seconds | Update to the latest Jester (older builds let models think at length). Then pick **Fastest** in setup. |
+| *No model is set up yet* | Open *Models and keys…* from the tray and paste a key. |
+| *OpenRouter rejected this key* | Copy the key again from openrouter.ai/keys; make sure nothing else was pasted with it. |
+| Setup says the account has no credits and picks the free model | Add credit at openrouter.ai/credits, then reopen setup. |
+| Voice says it needs a key | Paste an OpenRouter, Gemini or Groq key in setup. |
+| Voice: *microphone library is missing* (Linux) | `sudo apt install libportaudio2` |
+| Jester pauses by itself | It paused because you used the mouse or keyboard while it was acting. Press **Resume**. |
+| Clicks land in the wrong place | Check that display scaling is the same on all monitors, or set `monitor = 1` under `[desktop]`. |
+| Android: *App blocked to protect your device* | Install with ADB ([Option A](#option-a-install-from-your-computer-over-usb-recommended)). |
+| Android: *App not installed* | Uninstall the older Jester first (different signing key). |
+| Android: Accessibility switch is grey | *App info → ⋮ → Allow restricted settings*. |
+
+Still stuck? `jester-cli doctor` prints what works and what doesn't; include its output (it never shows
+keys) when you open an issue.

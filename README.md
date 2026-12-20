@@ -19,7 +19,9 @@ Android phone from your computer over ADB.
 | `jester-<version>-windows-x64.zip` | unzip, run `Jester\Jester.exe` |
 | `jester-<version>-macos-arm64.zip` | unzip, move `Jester.app` to Applications (Apple silicon) |
 | `jester-<version>-linux-x64.tar.gz` | unpack, run `Jester/Jester` (X11) |
-| `jester-<version>.apk` | open it on an Android 11+ phone ([guide](docs/ANDROID.md)) |
+| `jester-<version>.apk` | install on an Android 11+ phone; if Play Protect blocks it, install over USB ([how](docs/SETUP.md#6-android-phone)) |
+
+**Step-by-step setup for every system: [docs/SETUP.md](docs/SETUP.md).**
 
 The builds aren't signed yet: Windows SmartScreen wants *More info → Run anyway*, and macOS wants
 *Privacy & Security → Open Anyway* ([details](packaging/RELEASE_NOTES.md#these-builds-are-not-signed-yet)).
