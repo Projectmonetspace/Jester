@@ -2,7 +2,6 @@ package dev.jester.app
 
 import android.graphics.Rect
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -68,7 +67,7 @@ fun HudPill(state: Map<String, Any?>, pending: Pending?, dark: Boolean) {
     val g = if (dark) JColors.darkGlass else JColors.lightGlass
     val accent = JColors.stateColor(if (pending is Pending.Approve) "approval" else s)
     val shape = RoundedCornerShape(26.dp)
-    Box(Modifier.padding(horizontal = 12.dp).widthIn(min = 220.dp, max = 440.dp).animateContentSize()) {
+    Box(Modifier.padding(horizontal = 12.dp)) { // no size animation: an approval must be readable the moment it appears
         // Glass: a blurred glow of the three juggling balls (RenderEffect blur on Android 12+) under a tinted surface.
         Box(Modifier.matchParentSize().clip(shape)) {
             Row(Modifier.matchParentSize().blur(28.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -76,7 +75,8 @@ fun HudPill(state: Map<String, Any?>, pending: Pending?, dark: Boolean) {
             }
             Box(Modifier.matchParentSize().background(g.surface))
         }
-        Column(Modifier.border(1.dp, g.border, shape).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        // The width limits sit on the content, so the glass behind it and the border always match.
+        Column(Modifier.widthIn(min = 220.dp, max = 440.dp).border(1.dp, g.border, shape).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StateDot(accent, busy = s in setOf("thinking", "acting", "listening") && pending == null)
                 Spacer(Modifier.width(10.dp))

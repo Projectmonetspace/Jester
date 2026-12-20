@@ -79,30 +79,35 @@ class Overlay(private val service: JesterService) {
         if (!TaskRunner.isRunning) {
             listOfNotNull(pointer, watcher).forEach { runCatching { wm.removeView(it) } }
             pointer = null; watcher = null
-            main.postDelayed({ if (!TaskRunner.isRunning) { hud?.let { runCatching { wm.removeView(it) } }; hud = null; owner.stop() } }, 3500)
+            main.postDelayed({ if (!TaskRunner.isRunning) { hud?.let { runCatching { wm.removeView(it) } }; hud = null; lastRects = emptyList(); owner.stop() } }, 3500)
         }
     }, 50)
 
     fun destroy() = main.post {
         listOfNotNull(hud, pointer, watcher).forEach { runCatching { wm.removeView(it) } }
-        hud = null; pointer = null; watcher = null
+        hud = null; pointer = null; watcher = null; lastRects = emptyList()
         owner.stop()
     }
 
+    /** Last rects measured on the main thread; read from the agent thread when the main thread is busy. */
+    @Volatile private var lastRects: List<Rect> = emptyList()
+
     /** Screen rects of our own drawings, so screenshots can be masked (the model must not read the HUD). */
     fun captureRects(): List<Rect> {
-        val out = mutableListOf<Rect>()
         val latch = CountDownLatch(1)
         main.post {
+            val out = mutableListOf<Rect>()
             hud?.takeIf { it.isAttachedToWindow && it.width > 0 }?.let { v ->
                 val loc = IntArray(2); v.getLocationOnScreen(loc)
                 out += Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
             }
             out += PointerMarks.rects()
+            lastRects = out
             latch.countDown()
         }
-        latch.await(300, TimeUnit.MILLISECONDS)
-        return out
+        // If the main thread is slow, fall back to the previous measurement (the pill rarely moves).
+        latch.await(1, TimeUnit.SECONDS)
+        return lastRects
     }
 
     @SuppressLint("ClickableViewAccessibility")
