@@ -21,7 +21,7 @@ To drive a phone from your computer instead, with nothing installed on it, see [
 **From a computer (ADB):**
 ```bash
 adb install jester-0.1.0.apk             # first install
-adb install -r jester-0.1.1.apk          # update, keeping settings and keys
+adb install -r jester-0.1.1.apk          # update, keeping settings and keys (needs a release key)
 ```
 
 **Build it yourself:**
@@ -31,7 +31,8 @@ cd android
 ./gradlew :app:assembleRelease           # needs the Android SDK (ANDROID_HOME or local.properties)
 # → app/build/outputs/apk/release/app-release.apk
 ```
-Without signing secrets, release builds are signed with the debug key so they install. To sign with your own
+Without signing secrets, release builds are signed with a debug key so they install. On CI that key is
+new for every run, so no build installs over another until the secrets are set. To sign with your own
 key, set `JESTER_KEYSTORE`, `JESTER_KEYSTORE_PASSWORD`, `JESTER_KEY_ALIAS` and `JESTER_KEY_PASSWORD`. In CI,
 add the four `ANDROID_*` secrets that `.github/workflows/android.yml` lists. Keep the same key forever:
 Android refuses an update signed with a different key, so users would have to uninstall first (which

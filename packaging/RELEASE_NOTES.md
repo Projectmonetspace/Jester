@@ -29,8 +29,9 @@ same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
   *Screen Recording* and *Input Monitoring*.
 - **Linux:** if Qt reports a missing `xcb` plugin, install `libxcb-cursor0`. Wayland sessions are limited;
   use an X11 session.
-- **Android:** the APK is signed with a debug key until a release key is set up, so a later signed build
-  will need an uninstall first. Not on Google Play by design (it restricts Accessibility apps).
+- **Android:** until a release key is set up, each build is signed with a new throwaway debug key, so
+  Android won't install it over an earlier Jester. Uninstall the old app first; that also deletes its
+  saved key. Not on Google Play by design (it restricts Accessibility apps).
 
 Voice on the desktop needs the Python install (`pip install 'jester[voice]'`); the downloads leave it out
 to stay small. Windows, macOS and real Android phones have not been tested by hand yet; please report

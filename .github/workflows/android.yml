@@ -45,6 +45,7 @@ jobs:
           JESTER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           JESTER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          export JESTER_VERSION_NAME="${JESTER_VERSION_NAME#v}"   # the app shows 0.1.0, not v0.1.0
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export JESTER_KEYSTORE="$RUNNER_TEMP/release.jks"
