@@ -35,6 +35,9 @@ def test_bare_task_runs_on_the_desktop(capsys, monkeypatch):
     monkeypatch.setattr(cli, "_run_desktop", fake_run)
     assert main(["open firefox"]) == 0
     assert seen == {"task": "open firefox", "mode": None, "router": None}
+    assert main(["run", "--point", "where", "is", "export"]) == 2  # needs a model, and none is set up
+    assert "jester setup" in capsys.readouterr().out
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-0123456789abcdef")
     assert main(["run", "--point", "where", "is", "export"]) == 0
     assert seen["task"] == "where is export" and seen["mode"] == "point"
 

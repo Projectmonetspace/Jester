@@ -15,13 +15,12 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
-
 from jester_core.config import Config
 from jester_core.loop import TaskResult
 from jester_core.voice import listening_text
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .commandbar import CommandBar, hotkey_label
 from .guard import DEFAULT_HOTKEYS
@@ -212,6 +211,7 @@ class DesktopApp:
         menu = QMenu()
         for label, fn in ((f"New task…  ({hotkey_label(self.hotkeys['command_bar'])})", self.open_bar),
                           (f"Stop  (Esc Esc / {hotkey_label(self.hotkeys['stop'])})", self.session.stop),
+                          ("Models and keys…", self.open_setup),
                           ("Quit Jester", self.quit)):
             act = QAction(label, menu)
             act.triggered.connect(fn)
@@ -223,6 +223,31 @@ class DesktopApp:
         self.tray = tray
         self._tray_menu = menu
         return True
+
+    def open_setup(self) -> None:
+        """The setup window (paste a key, pick a model). Saving reloads the config for the next task."""
+        from .setup_window import SetupWindow
+
+        if getattr(self, "_setup", None) is not None and self._setup.isVisible():
+            self._setup.raise_()
+            self._setup.activateWindow()
+            return
+        self._setup = SetupWindow(self.cfg, on_saved=self.reload_config)
+        self._setup.setWindowIcon(jester_icon())
+        self._setup.show()
+        self._setup.raise_()
+        self._setup.activateWindow()
+
+    def reload_config(self) -> None:
+        from jester_core import config as jconfig
+
+        try:
+            cfg = jconfig.load(self.cfg.source or None)
+        except Exception:  # a broken config.toml must not take the app down; keep the old one
+            log.exception("config reload failed")
+            return
+        self.cfg = cfg
+        self.session.cfg = cfg
 
     def quit(self) -> None:
         self.session.stop()
@@ -291,6 +316,11 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     app = DesktopApp(cfg, router=router, theme=theme, reduce_motion=reduce_motion, tee=tee)
     listening = app.session.start_listening()
     tray = app.add_tray()
+    from jester_core import onboard
+
+    if onboard.needs_setup(cfg):
+        say("No model is set up yet: the setup window is open. Paste an OpenRouter or Gemini key there.")
+        QTimer.singleShot(100, app.open_setup)
     hk = app.hotkeys
     if listening:
         say(f"Jester is ready.  {hotkey_label(hk['command_bar'])}: new task  ·  hold {hotkey_label(hk['talk'])}: talk"

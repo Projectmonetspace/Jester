@@ -1,6 +1,7 @@
 """The `jester` command.
 
   jester "open the downloads folder"      run a task on this desktop, with the HUD
+  jester setup [--text]                   paste a key: Jester loads the models and picks one
   jester app                              stay running: Ctrl+Alt+J new task, hold Ctrl+Alt+V to talk
   jester "find X" --point                 show me where, don't click
   jester --android "open the clock"       drive a phone over ADB (USB debugging on, nothing installed on it)
@@ -29,9 +30,14 @@ from typing import Any
 from jester_core import config as jconfig
 from jester_core import doctor, models, stats
 from jester_core.loop import Agent, AgentControl, NullInteraction
-from jester_core.secrets import install_log_redaction, secret_source, set_secret
+from jester_core.secrets import (
+    get_secret,
+    install_log_redaction,
+    secret_source,
+    set_secret,
+)
 
-COMMANDS = {"run", "app", "doctor", "models", "keys", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "setup", "doctor", "models", "keys", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -212,6 +218,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         cfg.roles["grounder"] = []
         router = Router(cfg, providers={"fake": FakeProvider(script=DRY_RUN_SCRIPT)})
     router = _fake_router(args, cfg) or router
+    if router is None:
+        from jester_core import fastpath, onboard
+
+        quick = fastpath.match(task, "android" if args.android else "desktop") and args.mode != "point"
+        if onboard.needs_setup(cfg) and not quick:
+            print("No model is set up yet. Run  jester setup  (or open the Jester app) and paste an OpenRouter or "
+                  "Gemini key; Jester loads the models and picks one. Offline demo:  jester run --dry-run \"...\"")
+            return 2
     if args.android and not (args.sim or args.dry_run):
         return _run_android(args, cfg, task, router)
     if args.android:
@@ -382,6 +396,70 @@ def cmd_app(args: argparse.Namespace) -> int:
     finally:
         if router is not None:
             router.close()
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """Paste a key; Jester checks it, loads the models and picks one (window, or --text in a terminal)."""
+    cfg = _load(args)
+    if not args.text:
+        try:
+            from .setup_window import run_setup
+        except ImportError as e:
+            print(f"The setup window needs PySide6 ({e}); using the terminal instead.")
+        else:
+            return run_setup(cfg)
+    return _setup_text(cfg)
+
+
+def _setup_text(cfg: jconfig.Config) -> int:
+    from jester_core import onboard, picks
+
+    key = get_secret("OPENROUTER_API_KEY")
+    if key:
+        print(f"OpenRouter key saved (…{key[-4:]}). Press Enter to keep it, or paste a new one.")
+    value = getpass.getpass("Paste an OpenRouter (sk-or-…) or Gemini (AIza…) key, input hidden: ").strip()
+    if value:
+        name = onboard.detect_key(value)
+        if name == "GEMINI_API_KEY":
+            where = onboard.save_key(name, value)
+            if not key:
+                onboard.save_roles(onboard.gemini_only_roles(), cfg.source or None)
+            print(f"Saved to {where}. Jester will use Gemini Flash on the free tier." if not key
+                  else f"Saved to {where}, as the last fallback.")
+            return 0
+        if name != "OPENROUTER_API_KEY":
+            print("That doesn't look like an OpenRouter key (sk-or-…) or a Gemini key (AIza…).")
+            return 1
+        key = value
+    if not key:
+        print("No key entered.")
+        return 1
+    info = picks.key_info(key)
+    if not info["ok"]:
+        print(info["error"])
+        return 1
+    if value:
+        print(f"Key saved ({onboard.save_key('OPENROUTER_API_KEY', key)}).")
+    print("Loading OpenRouter's model list…")
+    models = picks.fetch_models()
+    sugg = picks.suggest(models)
+    ids = picks.candidates(sugg, models=models)
+    print(f"Measuring speed: one tiny request to each of {len(ids)} models…")
+    sugg = picks.suggest(models, latency=picks.measure(key, ids))
+    default = picks.default_choice(sugg, info["has_credits"])
+    if not info["has_credits"]:
+        print("This account has no credits, so only free models work (daily request limit). "
+              "Add credits at https://openrouter.ai/credits for the others.")
+    for i, s in enumerate(sugg, 1):
+        print(f"  {i}. {picks.describe(s)}{'   ← default' if s['id'] == default else ''}")
+    ans = input(f"Choose 1-{len(sugg)} (Enter = default): ").strip() if sys.stdin.isatty() else ""
+    choice = sugg[int(ans) - 1]["id"] if ans.isdigit() and 1 <= int(ans) <= len(sugg) else default
+    if not choice:
+        print("No usable model found.")
+        return 1
+    path = onboard.save_roles(onboard.roles_to_save(choice, info["has_credits"]), cfg.source or None)
+    print(f"Jester will use {choice} (saved in {path}). Try:  jester \"open the downloads folder\"")
+    return 0
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
@@ -566,6 +644,10 @@ def build_parser() -> argparse.ArgumentParser:
     appp.add_argument("--fake-script", metavar="FILE.json", help=argparse.SUPPRESS)
     appp.set_defaults(func=cmd_app)
 
+    stp = sub.add_parser("setup", help="paste a key; Jester loads the models and picks one", parents=[common])
+    stp.add_argument("--text", action="store_true", help="in the terminal instead of a window")
+    stp.set_defaults(func=cmd_setup)
+
     doc = sub.add_parser("doctor", help="test every key and model", parents=[common])
     doc.add_argument("--all", action="store_true", help="also test providers not used by any profile")
     doc.add_argument("--no-vision", action="store_true", help="skip the image test")
@@ -627,7 +709,27 @@ def shorthand(argv: list[str]) -> list[str]:
     return head + ["run"] + run_opts + argv[idx:]
 
 
+def _frozen_stdio() -> None:
+    """A windowed build (double-clicked Jester.exe / Jester.app) has no console: send output to a log file."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    from jester_core.paths import log_dir
+
+    try:
+        log_dir().mkdir(parents=True, exist_ok=True)
+        f = open(log_dir() / "jester-app.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+    except OSError:
+        import io
+
+        f = io.StringIO()
+    sys.stdout = sys.stdout or f
+    sys.stderr = sys.stderr or f
+
+
 def main(argv: list[str] | None = None) -> int:
+    _frozen_stdio()
+    if argv is None and getattr(sys, "frozen", False) and len(sys.argv) == 1:
+        argv = ["app"]  # double-clicked: stay running (setup opens first when no model is set up)
     argv = shorthand(list(sys.argv[1:] if argv is None else argv))
     ap = build_parser()
     args = ap.parse_args(argv)

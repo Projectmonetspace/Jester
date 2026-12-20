@@ -1,0 +1,136 @@
+"""First-run setup without a GUI: save a pasted key, save the chosen models into config.toml, and tell whether
+Jester can run yet. The desktop setup window and `jester setup --text` are thin layers over this."""
+
+from __future__ import annotations
+
+import os
+import re
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from . import config as jconfig
+from . import spec
+from .paths import config_dir
+from .secrets import get_secret, register
+
+KEY_PREFIXES = (("sk-or-", "OPENROUTER_API_KEY"), ("AIza", "GEMINI_API_KEY"), ("gsk_", "GROQ_API_KEY"),
+                ("sk-ant-", "ANTHROPIC_API_KEY"), ("csk-", "CEREBRAS_API_KEY"), ("xai-", "XAI_API_KEY"))
+
+
+def detect_key(value: str) -> str | None:
+    """The env-style name a pasted key belongs to, from its prefix (None when unknown)."""
+    v = value.strip()
+    for prefix, name in KEY_PREFIXES:
+        if v.startswith(prefix):
+            return name
+    return None
+
+
+def save_key(name: str, value: str) -> str:
+    """Store a key in the OS keychain when one is available, else in the user's .env (owner-only file).
+    Returns where it went ("keychain" or the .env path). The key is registered for log redaction."""
+    value = value.strip()
+    if not value or "\n" in value or "=" in name:
+        raise ValueError("empty or malformed key")
+    register(value)
+    try:
+        import keyring
+
+        keyring.set_password("jester", name, value)
+        if keyring.get_password("jester", name) == value:
+            return "keychain"
+    except Exception:  # noqa: BLE001, S110  (no keyring package or no working backend: fall back to .env)
+        pass
+    path = config_dir() / ".env"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines = [ln for ln in lines if ln.split("=", 1)[0].strip().removeprefix("export ").strip() != name]
+    lines.append(f"{name}={value}")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return str(path)
+
+
+def _toml_list(refs: list[str]) -> str:
+    return "[" + ", ".join('"' + r.replace("\\", "\\\\").replace('"', '\\"') + '"' for r in refs) + "]"
+
+
+def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = None) -> Path:
+    """Set roles.<name> = [...] in config.toml (None removes the line, so the profile's chain applies),
+    keeping every other line and comment as it is."""
+    p = Path(path) if path else jconfig.default_path()
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    lines = text.splitlines()
+    head = next((i for i, ln in enumerate(lines) if re.match(r"^\s*\[roles\]\s*(#.*)?$", ln)), None)
+    if head is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += ["# Models chosen in Jester setup. Tried in order; the next one is used on errors.", "[roles]"]
+        head = len(lines) - 1
+    end = next((i for i in range(head + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+    for role, refs in roles.items():
+        new = [f"{role} = {_toml_list(refs)}"] if refs is not None else []
+        start = next((i for i in range(head + 1, end) if re.match(rf"^\s*{re.escape(role)}\s*=", lines[i])), None)
+        if start is None:
+            lines[head + 1:head + 1] = new
+            end += len(new)
+            continue
+        stop = start  # a multi-line array runs to its closing bracket
+        depth = lines[start].split("#", 1)[0].count("[") - lines[start].split("#", 1)[0].count("]")
+        while depth > 0 and stop + 1 < end:
+            stop += 1
+            part = lines[stop].split("#", 1)[0]
+            depth += part.count("[") - part.count("]")
+        lines[start:stop + 1] = new
+        end -= stop - start + 1 - len(new)
+    out = "\n".join(lines) + "\n"
+    doc = tomllib.loads(out)  # never write a file Jester can't read back
+    spec.validate("model-config", doc)
+    if any(doc.get("roles", {}).get(r) != v for r, v in roles.items()):  # None == absent
+        raise ValueError("config.toml did not take the new roles")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(out, encoding="utf-8")
+    return p
+
+
+def roles_to_save(choice: str, has_credits: bool = True) -> dict[str, list[str] | None]:
+    """What setup writes for a chosen OpenRouter model. Choosing the profile's own default writes nothing
+    (the lines are removed), so `--profile` and later catalogue updates keep working."""
+    from . import picks
+
+    roles: dict[str, list[str] | None] = dict(picks.roles_for(choice, has_credits=has_credits))
+    prof = jconfig.profiles()[picks.rules()["profile"]]["roles"]
+    if roles["planner"] == prof["planner"]:
+        roles["planner"] = None
+    roles.setdefault("grounder", None)
+    return roles
+
+
+def usable_planner(cfg: jconfig.Config) -> str | None:
+    """The first planner ref Jester could call now (key present, or a local server), else None."""
+    for pid, model in cfg.chain("planner"):
+        p = cfg.providers.get(pid, {})
+        if pid == "fake" or p.get("local") or (p.get("key_env") and get_secret(p["key_env"])):
+            return f"{pid}:{model}"
+    return None
+
+
+def needs_setup(cfg: jconfig.Config) -> bool:
+    return usable_planner(cfg) is None
+
+
+def gemini_only_roles() -> dict[str, list[str]]:
+    """With only a Gemini key: the free-tier Flash plans and grounds."""
+    return {"planner": ["gemini:@free-flash"], "grounder": ["gemini:@free-flash"]}
+
+
+def current_choice(cfg: jconfig.Config) -> str | None:
+    """The OpenRouter model at the front of the planner chain, if any (to preselect it in setup)."""
+    refs: list[Any] = cfg.roles.get("planner") or []
+    return refs[0].split(":", 1)[1] if refs and str(refs[0]).startswith("openrouter:") else None
