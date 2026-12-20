@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 from jester_core import config as jconfig
-from jester_core import onboard, picks
+from jester_core import onboard, picks, voice
 from jester_core.secrets import get_secret, redact
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
@@ -150,6 +150,9 @@ class SetupWindow(QDialog):
                       "listed price; speed is measured on your key.")
         note.setObjectName("dim")
         note.setWordWrap(True)
+        self.voice_line = QLabel(voice.describe(self.cfg))
+        self.voice_line.setObjectName("dim")
+        self.voice_line.setWordWrap(True)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 20, 22, 18)
@@ -161,6 +164,7 @@ class SetupWindow(QDialog):
         lay.addWidget(pick_title)
         lay.addWidget(self.list, 1)
         lay.addLayout(buttons)
+        lay.addWidget(self.voice_line)
         lay.addWidget(note)
         self._busy = False
         self._update_buttons()
@@ -345,6 +349,7 @@ class SetupWindow(QDialog):
 
     def _reload(self, path: Any = None) -> None:
         self.cfg = jconfig.load(path or self.cfg.source or None)
+        self.voice_line.setText(voice.describe(self.cfg))
         if self.suggestions:
             self._refresh_rows()
         if self.on_saved:

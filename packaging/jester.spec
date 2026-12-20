@@ -16,6 +16,7 @@ datas = [(str(p), str(Path("jester_core/_spec") / p.parent.relative_to(SPEC)))
          for p in SPEC.rglob("*") if p.is_file() and "fixtures" not in p.relative_to(SPEC).parts]
 
 hidden = collect_submodules("jester_core") + collect_submodules("jester_desktop") + collect_submodules("keyring.backends")
+hidden += ["sounddevice", "_cffi_backend"]  # the microphone (PortAudio ships inside on Windows and macOS)
 if sys.platform == "win32":
     hidden += ["pynput.keyboard._win32", "pynput.mouse._win32", "comtypes.stream"]
 elif sys.platform == "darwin":
@@ -24,7 +25,7 @@ else:
     hidden += ["pynput.keyboard._xorg", "pynput.mouse._xorg", "keyring.backends.SecretService"]
 
 a = Analysis([str(ROOT / "packaging" / "jester_main.py")], datas=datas, hiddenimports=hidden,
-             excludes=["tkinter", "faster_whisper", "sounddevice", "numpy", "pytest", "jsonschema"])
+             excludes=["tkinter", "faster_whisper", "numpy", "pytest", "jsonschema"])
 pyz = PYZ(a.pure)
 icon = str(ICONS / ("jester.ico" if sys.platform == "win32" else "jester.icns")) if sys.platform != "linux" else None
 

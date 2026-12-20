@@ -257,10 +257,13 @@
       "properties": {
         "engine": {
           "enum": [
+            "auto",
             "local",
-            "groq",
-            "openrouter"
-          ]
+            "openrouter",
+            "gemini",
+            "groq"
+          ],
+          "description": "auto (default): local if faster-whisper is installed, else the first saved key of OpenRouter, Gemini, Groq."
         },
         "local_model": {
           "enum": [

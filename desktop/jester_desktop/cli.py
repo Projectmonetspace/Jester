@@ -475,7 +475,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
             lines.append(f"{'FAIL' if critical else 'warn'}  {name}: {type(e).__name__}: {e}")
             failed += critical
 
-    from jester_core import onboard, picks, spec
+    from jester_core import onboard, picks, spec, voice
 
     check("spec", lambda: f"{len(spec.actions())} actions from {spec.spec_dir()}")
     check("catalogue", lambda: f"{len(spec.catalog()['providers'])} providers, picks for {picks.rules()['profile']}")
@@ -483,6 +483,9 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     check("keyring", lambda: type(__import__('keyring').get_keyring()).__name__, critical=False)
     check("pynput", lambda: (__import__("pynput.keyboard"), __import__("pynput.mouse"), "keyboard + mouse")[-1])
     check("mss", lambda: __import__("mss").__version__ if hasattr(__import__("mss"), "__version__") else "loaded")
+    check("microphone", lambda: __import__("sounddevice").get_portaudio_version()[1].split(",")[0],
+          critical=False)
+    check("voice", lambda: voice.describe(jconfig.load()), critical=False)
 
     def accessibility() -> str:
         from . import a11y

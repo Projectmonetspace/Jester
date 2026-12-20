@@ -26,8 +26,8 @@ DEFAULTS: dict[str, Any] = {
     "planner": {"max_batch": 5, "stream": True},
     "safety": {"approval_timeout_s": 5, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}},
-    "voice": {"engine": "local", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
-              "language": "", "hotkey": "", "cloud_model": "groq:whisper-large-v3-turbo"},
+    "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
+              "language": "", "hotkey": "", "cloud_model": ""},
     "log": {"enabled": True, "dir": "", "screenshots": True},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share",
@@ -330,7 +330,8 @@ max_edge = 1280        # long edge of frames sent to the model
 send_image = "auto"    # auto: only when the element list is not enough
 
 [voice]
-engine = "local"       # local (faster-whisper + Silero VAD), groq, openrouter
+engine = "auto"        # auto: local if installed, else a key you saved (OpenRouter, Gemini, Groq)
+                       # local (faster-whisper + Silero VAD, audio stays here), openrouter, gemini, groq
 local_model = "base"   # base or small; int8 on CPU
 
 [desktop]

@@ -4,7 +4,9 @@ Audio stays on this machine with the default local engine (faster-whisper + Sile
 With the local engine the HUD gets a live partial transcript about every 0.8 s; cloud
 engines (Groq, OpenRouter) transcribe once on release, so partials never cost money.
 
-Needs the voice extra:  pip install 'jester[voice]'  (sounddevice, numpy, faster-whisper).
+The microphone needs sounddevice (bundled in the downloads; on Linux also the system's PortAudio:
+``sudo apt install libportaudio2``). Speech-to-text runs locally with ``pip install 'jester[voice]'``,
+otherwise in the cloud with a key you saved (see jester_core.voice).
 """
 from __future__ import annotations
 
@@ -15,13 +17,15 @@ from collections.abc import Callable
 from typing import Any
 
 from jester_core.config import Config
-from jester_core.voice import SAMPLE_RATE, Transcriber, make_transcriber
+from jester_core.providers.base import ProviderError
+from jester_core.voice import SAMPLE_RATE, Transcriber, engine_for, make_transcriber
 
 log = logging.getLogger(__name__)
 
 MAX_SECONDS = 30
 MIN_SECONDS = 0.35   # shorter than this is a tap, not speech
-INSTALL_HINT = "Voice needs: pip install 'jester[voice]'"
+INSTALL_HINT = ("The microphone library is missing. On Linux: sudo apt install libportaudio2. "
+                "From source: pip install 'jester[voice]'")
 
 
 class VoiceUnavailable(RuntimeError):
@@ -112,7 +116,7 @@ class PushToTalk:
         self.recorder = recorder or Recorder()
         self._transcriber = transcriber
         self.partial_every_s = partial_every_s
-        self.local = (cfg.voice or {}).get("engine", "local") == "local"
+        self.local = engine_for(cfg) == "local"
         self.active = False
         self._gen = 0
         self._tx_lock = threading.Lock()
@@ -124,8 +128,8 @@ class PushToTalk:
                     self.on_status("Loading the speech model…")
                 try:
                     self._transcriber = make_transcriber(self.cfg)
-                except RuntimeError as e:
-                    raise VoiceUnavailable(str(e) if "faster-whisper" not in str(e) else INSTALL_HINT) from e
+                except (RuntimeError, ProviderError) as e:
+                    raise VoiceUnavailable(str(e)) from e
             return self._transcriber
 
     def start(self) -> bool:
