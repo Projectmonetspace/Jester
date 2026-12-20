@@ -775,9 +775,23 @@ def shorthand(argv: list[str]) -> list[str]:
     return head + ["run"] + run_opts + argv[idx:]
 
 
+def _utf8_stdio() -> None:
+    """Jester prints │ ✓ → and other symbols. A Windows pipe, file or old console uses a legacy code page that
+    can't encode them (and a packaged build ignores PYTHONUTF8), which would crash the command: write UTF-8,
+    replacing anything still unencodable."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if stream is not None and enc != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def _frozen_stdio() -> None:
     """A windowed build (double-clicked Jester.exe / Jester.app) has no console: send output to a log file."""
     if sys.stdout is not None and sys.stderr is not None:
+        _utf8_stdio()
         return
     from jester_core.paths import log_dir
 
@@ -790,6 +804,7 @@ def _frozen_stdio() -> None:
         f = io.StringIO()
     sys.stdout = sys.stdout or f
     sys.stderr = sys.stderr or f
+    _utf8_stdio()
 
 
 def main(argv: list[str] | None = None) -> int:

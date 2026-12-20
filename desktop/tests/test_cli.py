@@ -81,3 +81,16 @@ def test_selftest_passes_from_source(tmp_path, monkeypatch):
     assert main(["selftest", "--out", str(out)]) == 0
     text = out.read_text()
     assert text.rstrip().endswith("PASS") and "ok    offline task" in text
+
+
+def test_output_survives_a_legacy_code_page(monkeypatch):
+    import io
+
+    from jester_desktop import cli
+    raw = io.BytesIO()
+    legacy = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr("sys.stdout", legacy)
+    cli._utf8_stdio()
+    print("Jester │ ✓ done")
+    legacy.flush()
+    assert raw.getvalue().decode("utf-8").strip() == "Jester │ ✓ done"

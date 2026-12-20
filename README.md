@@ -12,20 +12,43 @@ Android phone from your computer over ADB.
 
 ## Quick start
 
-**Desktop** (Windows, macOS, Linux/X11; Python 3.11+ and [uv](https://docs.astral.sh/uv/)):
+**Download** from [Releases](https://github.com/projectmonetspace/jester/releases/latest):
+
+| File | Open it |
+|---|---|
+| `jester-<version>-windows-x64.zip` | unzip, run `Jester\Jester.exe` |
+| `jester-<version>-macos-arm64.zip` | unzip, move `Jester.app` to Applications (Apple silicon) |
+| `jester-<version>-linux-x64.tar.gz` | unpack, run `Jester/Jester` (X11) |
+| `jester-<version>.apk` | open it on an Android 11+ phone ([guide](docs/ANDROID.md)) |
+
+The builds aren't signed yet: Windows SmartScreen wants *More info → Run anyway*, and macOS wants
+*Privacy & Security → Open Anyway* ([details](packaging/RELEASE_NOTES.md#these-builds-are-not-signed-yet)).
+
+**Paste a key and go.** On first run Jester opens its setup screen. Paste an OpenRouter key
+(`sk-or-…`, [openrouter.ai/keys](https://openrouter.ai/keys)) or a Gemini key (`AIza…`, free tier,
+[aistudio.google.com/apikey](https://aistudio.google.com/apikey)). Jester checks the key and loads
+OpenRouter's live model list. It shows these, with an estimated cost per task:
+
+- **Recommended:** the default model.
+- **Fastest:** each suggestion is timed with a tiny request on your key.
+- **Cheapest.**
+- **Smartest.**
+- **Free:** picked automatically when the account has no credits.
+
+Jester uses the recommended model unless you pick another. Change it any time: tray icon → *Models and
+keys…* on the desktop, Settings → *Model* on Android, or `jester setup` in a terminal.
+
+**From source** (Python 3.11+ and [uv](https://docs.astral.sh/uv/)):
 
 ```bash
 git clone https://github.com/projectmonetspace/jester && cd jester
 uv sync --all-packages
-uv run jester keys set OPENROUTER_API_KEY                    # or GEMINI_API_KEY (free tier), or none with Ollama
-uv run jester doctor                                         # checks every model in every profile (keys never shown)
+uv run jester setup                                          # paste a key; --text for the terminal version
 uv run jester "open the downloads folder"                    # do it on this desktop, with the HUD
 uv run jester "where is the export button" --point           # show me, don't click
 uv run jester app                                            # stay running: Ctrl+Alt+J, hold Ctrl+Alt+V to talk
+uv run jester doctor                                         # checks every model in every profile (keys never shown)
 ```
-
-**Android app:** download `jester-<version>.apk` from [Releases](https://github.com/projectmonetspace/jester/releases), install it and follow
-the in-app setup ([guide](docs/ANDROID.md)).
 
 **A phone over ADB:** with USB debugging on, `uv run jester --android "open the clock"`; no app needed
 on the phone ([guide](docs/ADB.md)).
@@ -184,8 +207,22 @@ Qwen-UI-Agent, which has no public weights or API yet (it would become the first
 speech-to-text only: faster-whisper locally (`pip install 'jester[voice]'`) or Groq whisper-large-v3-turbo.
 
 Keys: `OPENROUTER_API_KEY` for the default profile, `GEMINI_API_KEY` for the free-tier fallback and
-max-quality, or none at all with Ollama. Store them with `jester keys set NAME` (OS keychain) or in a
-`.env` file (see `.env.example`).
+max-quality, or none at all with Ollama. `jester setup` (or the setup screen) stores them in the OS
+keychain, or in a private `.env` file in Jester's config folder when there is no keychain. `jester keys set
+NAME` and a `.env` file (see `.env.example`) work too.
+
+**How setup suggests models.** The rules are in `openrouter_picks` in
+[the catalogue](spec/models/catalog.json):
+
+- **Recommended:** the default profile's first model that OpenRouter lists today.
+- **Cheapest:** the lowest estimated cost per 20-step task, at OpenRouter's listed price. Only models
+  that take images, reply in JSON, have at least 64K context and don't force reasoning are considered.
+- **Smartest:** hand-picked, because OpenRouter publishes no quality score. Today that is Gemini 3.8
+  Flash, the max-quality planner.
+- **Free:** a hand-picked free vision model.
+- **Fastest:** measured, never guessed.
+
+The desktop and Android apps share these rules and are tested against the same fixture.
 
 ## Benchmark
 
