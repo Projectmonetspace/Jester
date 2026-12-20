@@ -1,0 +1,198 @@
+"""Global listeners: emergency stop, takeover pause and Jester's hotkeys.
+
+- Esc twice within 1 s stops the task; the stop hotkey stops it too.
+- While Jester acts, any mouse movement beyond a small deadband, click, scroll or key press of
+  yours pauses it at once. Jester's own injected events are ignored (pynput's ``injected`` flag,
+  backed by the injection log's time window and position).
+- Hotkeys: open the command bar, hold to talk, toggle the step panel.
+Wayland: global listeners only see X11/XWayland apps, so use X11 for full safety (documented).
+"""
+from __future__ import annotations
+
+import logging
+import math
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from .input import InjectionLog
+
+log = logging.getLogger(__name__)
+
+DEFAULT_HOTKEYS = {
+    "command_bar": "<ctrl>+<alt>+j",
+    "talk": "<ctrl>+<alt>+v",       # hold to talk
+    "stop": "<ctrl>+<alt>+x",
+    "panel": "<ctrl>+<alt>+h",
+}
+
+
+@dataclass
+class GuardCallbacks:
+    stop: Callable[[], None] = lambda: None
+    takeover: Callable[[str], None] = lambda reason: None
+    hotkey: Callable[[str], None] = lambda name: None          # command_bar, panel
+    talk: Callable[[bool], None] = lambda down: None           # push-to-talk press / release
+
+
+@dataclass
+class _Combo:
+    name: str
+    keys: set[Any]
+    down: bool = False
+
+
+@dataclass
+class Guard:
+    injected: InjectionLog
+    callbacks: GuardCallbacks = field(default_factory=GuardCallbacks)
+    hotkeys: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_HOTKEYS))
+    deadband_px: float = 8.0
+    esc_window_s: float = 1.0
+
+    def __post_init__(self) -> None:
+        self.armed = False             # watching for takeover (only while Jester acts or thinks)
+        self._anchor: tuple[float, float] | None = None
+        self._last_esc = 0.0
+        self._pressed: set[Any] = set()
+        self._combos: list[_Combo] = []
+        self._listeners: list[Any] = []
+        self._kb_listener: Any = None
+        self._lock = threading.Lock()
+
+    # ---------------------------------------------------------------- lifecycle
+
+    def start(self) -> bool:
+        try:
+            from pynput import keyboard, mouse
+        except Exception as e:  # no display, Wayland without XWayland, …
+            log.warning("global listeners unavailable: %s", e)
+            return False
+        self._combos = []
+        for name, spec in self.hotkeys.items():
+            if not spec:
+                continue
+            try:
+                keys = {self._canon(k) for k in keyboard.HotKey.parse(spec)}
+                self._combos.append(_Combo(name, keys))
+            except ValueError:
+                log.warning("bad hotkey %s = %r", name, spec)
+        ml = mouse.Listener(on_move=self._on_move, on_click=self._on_click, on_scroll=self._on_scroll)
+        kl = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
+        self._kb_listener = kl
+        for lst in (ml, kl):
+            lst.daemon = True
+            lst.start()
+        self._listeners = [ml, kl]
+        return True
+
+    def stop_listening(self) -> None:
+        for lst in self._listeners:
+            try:
+                lst.stop()
+            except Exception:
+                pass
+        self._listeners = []
+
+    def arm(self, pointer: tuple[float, float] | None = None) -> None:
+        """Start watching for takeover; ``pointer`` is where the mouse is now."""
+        with self._lock:
+            self._anchor = pointer
+            self.armed = True
+
+    def disarm(self) -> None:
+        with self._lock:
+            self.armed = False
+
+    # ---------------------------------------------------------------- mouse
+
+    def _ours(self, injected: bool, pos: tuple[float, float] | None = None) -> bool:
+        if injected:
+            return True
+        if not self.injected.busy():
+            return False
+        if pos is None or self.injected.last_pos is None:
+            return True
+        lx, ly = self.injected.last_pos
+        return math.hypot(pos[0] - lx, pos[1] - ly) <= self.deadband_px * 4
+
+    def _on_move(self, x: float, y: float, injected: bool = False) -> None:
+        if self._ours(injected, (x, y)):
+            with self._lock:
+                self._anchor = (x, y)
+            return
+        with self._lock:
+            if not self.armed:
+                return
+            if self._anchor is None:
+                self._anchor = (x, y)
+                return
+            moved = math.hypot(x - self._anchor[0], y - self._anchor[1]) > self.deadband_px
+        if moved:
+            self._takeover("You moved the mouse, so I paused")
+
+    def _on_click(self, x: float, y: float, button: Any, pressed: bool, injected: bool = False) -> None:
+        if pressed and not self._ours(injected, (x, y)) and self.armed:
+            self._takeover("You clicked, so I paused")
+
+    def _on_scroll(self, x: float, y: float, dx: int, dy: int, injected: bool = False) -> None:
+        if not self._ours(injected, (x, y)) and self.armed:
+            self._takeover("You scrolled, so I paused")
+
+    def _takeover(self, reason: str) -> None:
+        with self._lock:
+            if not self.armed:
+                return
+            self.armed = False  # one pause per takeover; Resume re-arms
+        self.callbacks.takeover(reason)
+
+    # ---------------------------------------------------------------- keyboard
+
+    def _canon(self, key: Any) -> Any:
+        kl = self._kb_listener
+        return kl.canonical(key) if kl is not None else key
+
+    def _on_press(self, key: Any, injected: bool = False) -> None:
+        if key is None or self._ours(injected):
+            return
+        from pynput.keyboard import Key
+        k = self._canon(key)
+        self._pressed.add(k)
+        if key == Key.esc:
+            now = time.monotonic()
+            if now - self._last_esc <= self.esc_window_s:
+                self._last_esc = 0.0
+                self.callbacks.stop()
+                return
+            self._last_esc = now
+        for combo in self._combos:
+            if not combo.down and combo.keys <= self._pressed:
+                combo.down = True
+                self._fire(combo.name, True)
+                return  # a hotkey is not a takeover
+        if self.armed and not any(c.down for c in self._combos):
+            self._takeover("You pressed a key, so I paused" if key != Key.esc else "Paused. Press Esc again to stop")
+
+    def _on_release(self, key: Any, injected: bool = False) -> None:
+        if key is None:
+            return
+        k = self._canon(key)
+        for combo in self._combos:
+            if combo.down and k in combo.keys:
+                combo.down = False
+                if combo.name == "talk":
+                    self._fire("talk", False)
+        self._pressed.discard(k)
+
+    def _fire(self, name: str, down: bool) -> None:
+        try:
+            if name == "stop":
+                self.callbacks.stop()
+            elif name == "talk":
+                self.callbacks.talk(down)
+            else:
+                self.callbacks.hotkey(name)
+        except Exception:
+            log.exception("hotkey %s failed", name)
