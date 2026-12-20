@@ -216,7 +216,7 @@ def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
     try:
         from .app import run_once
     except ImportError as e:
-        print(f"Desktop control needs the desktop extras: pip install jester-desktop ({e})", file=sys.stderr)
+        print(f"Desktop control needs the desktop extras: pip install jester ({e})", file=sys.stderr)
         return 1
     mode = args.mode or None
     print(f"Jester │ {task}  (this desktop, profile {cfg.profile}, mode {mode or cfg.mode})")
@@ -239,7 +239,7 @@ def cmd_app(args: argparse.Namespace) -> int:
     try:
         from .app import run_resident
     except ImportError as e:
-        print(f"The desktop app needs PySide6: pip install jester-desktop ({e})", file=sys.stderr)
+        print(f"The desktop app needs PySide6: pip install jester ({e})", file=sys.stderr)
         return 1
     cfg = _load(args)
     router = _fake_router(args, cfg)

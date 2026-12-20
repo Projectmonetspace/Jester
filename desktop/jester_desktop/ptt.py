@@ -4,7 +4,7 @@ Audio stays on this machine with the default local engine (faster-whisper + Sile
 With the local engine the HUD gets a live partial transcript about every 0.8 s; cloud
 engines (Groq, OpenRouter) transcribe once on release, so partials never cost money.
 
-Needs the voice extra:  pip install 'jester-desktop[voice]'  (sounddevice, numpy, faster-whisper).
+Needs the voice extra:  pip install 'jester[voice]'  (sounddevice, numpy, faster-whisper).
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 MAX_SECONDS = 30
 MIN_SECONDS = 0.35   # shorter than this is a tap, not speech
-INSTALL_HINT = "Voice needs: pip install 'jester-desktop[voice]'"
+INSTALL_HINT = "Voice needs: pip install 'jester[voice]'"
 
 
 class VoiceUnavailable(RuntimeError):
