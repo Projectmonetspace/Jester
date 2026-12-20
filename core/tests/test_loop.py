@@ -332,3 +332,22 @@ def test_resident_done_pill_stays():
     a.done_hide_ms = 0
     a.run("hi")
     assert ui.states[-1]["auto_hide_ms"] == 0
+
+
+def test_hold_waits_until_release_or_stop():
+    import threading
+    import time as _t
+
+    from jester_core.loop import AgentControl
+    c = AgentControl()
+    c.wait_hold()                      # not held: returns at once
+    c.hold(5.0)
+    assert c.held
+    threading.Timer(0.1, c.release).start()
+    t0 = _t.monotonic()
+    c.wait_hold()
+    assert _t.monotonic() - t0 < 2.0 and not c.held
+    c.hold(5.0)
+    threading.Timer(0.1, c.stop).start()
+    c.wait_hold()                      # a stop ends the wait too
+    assert c.stopped

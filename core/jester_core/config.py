@@ -28,7 +28,7 @@ DEFAULTS: dict[str, Any] = {
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
-              "hands_free": True, "wake_word": "jester", "follow_s": 12, "pause_s": 0.7, "ready_listen_s": 20},
+              "hands_free": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30},
     "log": {"enabled": True, "dir": "", "screenshots": True},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,

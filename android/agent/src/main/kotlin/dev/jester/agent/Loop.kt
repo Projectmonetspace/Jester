@@ -65,6 +65,14 @@ class AgentControl {
     fun userActivity() = pause("You took over")
     fun resume() { paused = false }
 
+    @Volatile private var holdUntil = 0L
+    /** You started talking: don't take the next action for up to [seconds] (or until [release]). */
+    fun hold(seconds: Double) { holdUntil = maxOf(holdUntil, System.nanoTime() + (seconds * 1e9).toLong()) }
+    fun release() { holdUntil = 0L }
+    val held: Boolean get() = System.nanoTime() < holdUntil
+    /** Block while held; returns at once when not held, on [release] or on [stop]. */
+    fun waitHold() { while (held && !stopped) stopLatch.await(50, TimeUnit.MILLISECONDS) }
+
     fun steer(note: String) { if (note.isNotBlank()) steering += note.trim() }
     fun takeSteering(): List<String> = generateSequence { steering.poll() }.toList()
 
@@ -600,6 +608,7 @@ class Agent(
         val tp = points["target"]
         if (tp != null) hud("acting", text, "cursor" to mapOf("x" to tp.first.toLong(), "y" to tp.second.toLong(), "click" to true))
         else hud("acting", text)
+        control.waitHold() // you are speaking: hear you out before the next tap
         if (control.stopped || control.paused) return End // never act after a stop/takeover that arrived meanwhile
         val t0 = nowMs()
         val result = try { device.perform(action, points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }

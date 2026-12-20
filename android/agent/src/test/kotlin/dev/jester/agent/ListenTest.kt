@@ -16,6 +16,13 @@ class ListenTest {
     private fun sentence(speechS: Double = 0.8, amp: Int = 4000) =
         Segmenter.tone(0.6, 40) + Segmenter.tone(speechS, amp) + Segmenter.tone(1.0, 40)
 
+    /** Talking: loud syllables with soft gaps between them (real speech rises and falls). */
+    private fun speech(seconds: Double, amp: Int = 4000): ByteArray {
+        var out = ByteArray(0)
+        while (out.size / 2.0 / 16000 < seconds) out += Segmenter.tone(0.15, amp) + Segmenter.tone(0.09, amp / 8)
+        return out
+    }
+
     // ------------------------------------------------------------------ Segmenter
 
     @Test fun findsOneSentenceWithALittleLeadIn() {
@@ -37,7 +44,14 @@ class ListenTest {
 
     @Test fun cutsVeryLongSpeech() {
         val seg = Segmenter(maxS = 2.0)
-        assertTrue(blocks(Segmenter.tone(0.3, 40) + Segmenter.tone(5.0, 4000)).mapNotNull { seg.feed(it) }.size >= 2)
+        assertTrue(blocks(Segmenter.tone(0.3, 40) + speech(5.0)).mapNotNull { seg.feed(it) }.size >= 2)
+    }
+
+    @Test fun aSteadyHumIsNotSentAndBecomesTheBackground() {
+        val seg = Segmenter(maxS = 3.0)
+        assertTrue(blocks(Segmenter.tone(0.3, 40) + Segmenter.tone(8.0, 1500)).mapNotNull { seg.feed(it) }.isEmpty())
+        assertTrue(seg.dropped >= 1 && seg.threshold() > 1000)
+        assertEquals(1, blocks(speech(1.2, 9000) + Segmenter.tone(1.0, 1500)).mapNotNull { seg.feed(it) }.size)
     }
 
     @Test fun feedHonoursAPartlyFilledBuffer() {
@@ -107,6 +121,36 @@ class ListenTest {
         assertEquals(HandsFreeRules.Heard("stop", "stop"), r.hear("stop"))
         assertEquals("stop", r.hear("ruko").kind)
         assertEquals("ignored", r.hear("stop the video and open my email please").kind)
+    }
+
+    @Test fun stopAnywhereInAShortSentenceStopsTheTask() {
+        val r = rules(busy = true)
+        for (said in listOf("Jester stop", "no no wait", "arre ruko yaar", "Jester, that's wrong, stop it", "band karo", "रुको"))
+            assertEquals(HandsFreeRules.Heard("stop", "stop"), r.hear(said), said)
+        assertEquals("ignored", rules(busy = false).hear("no no wait").kind)
+    }
+
+    @Test fun madeUpTranscriptsAreDropped() {
+        val r = rules(engaged = true)
+        assertEquals("suspicious", r.hear("Thanks for watching!", 2.0).kind)
+        assertEquals("suspicious", r.hear("Jester set an alarm Jester set an alarm Jester set an alarm Jester set an alarm", 1.0).kind)
+        assertEquals("suspicious", r.hear("open open open open open", 2.0).kind)
+        assertEquals("empty", r.hear("NONE").kind)
+        assertEquals("", CloudSpeech.clean("(no speech)"))
+        assertEquals("command", r.hear("open notepad", 1.2).kind)
+        assertFalse(CloudSpeech.PROMPT.contains("command", ignoreCase = true))
+    }
+
+    @Test fun holdWaitsUntilReleaseOrStop() {
+        val c = AgentControl()
+        c.waitHold()
+        c.hold(5.0); assertTrue(c.held)
+        Thread { Thread.sleep(100); c.release() }.start()
+        val t0 = System.nanoTime(); c.waitHold()
+        assertTrue((System.nanoTime() - t0) / 1e9 < 2.0 && !c.held)
+        c.hold(5.0)
+        Thread { Thread.sleep(100); c.stop() }.start()
+        c.waitHold(); assertTrue(c.stopped)
     }
 
     @Test fun stopListeningThanksNoiseAndNoWakeWord() {

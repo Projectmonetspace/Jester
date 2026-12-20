@@ -24,6 +24,14 @@ def _blocks(seconds: float, amp: int) -> list[bytes]:
     return out
 
 
+def _speech(seconds: float, amp: int = 4000) -> list[bytes]:
+    """Talking: loud syllables with soft gaps between them (real speech rises and falls)."""
+    out: list[bytes] = []
+    while len(out) * 0.03 < seconds:
+        out += _blocks(0.15, amp) + _blocks(0.09, amp // 8)
+    return out
+
+
 def _sentence_blocks(speech_s: float = 0.8, amp: int = 4000) -> list[bytes]:
     return _blocks(0.6, 40) + _blocks(speech_s, amp) + _blocks(1.0, 40)
 
@@ -52,8 +60,18 @@ def test_segmenter_ignores_clicks_and_hears_a_quiet_voice():
 def test_segmenter_cuts_very_long_speech():
     from jester_desktop.listen import Segmenter
     seg = Segmenter(max_s=2.0)
-    got = [s for b in _blocks(0.3, 40) + _blocks(5.0, 4000) if (s := seg.feed(b))]
+    got = [s for b in _blocks(0.3, 40) + _speech(5.0) if (s := seg.feed(b))]
     assert len(got) >= 2
+
+
+def test_a_steady_hum_is_not_sent_and_becomes_the_background():
+    from jester_desktop.listen import Segmenter
+    seg = Segmenter(max_s=3.0)
+    fan = _blocks(0.3, 40) + _blocks(8.0, 1500)          # a fan switched on: loud, but level
+    assert [s for b in fan if (s := seg.feed(b))] == []
+    assert seg.dropped >= 1 and seg.threshold() > 1000  # learned: the fan is the new quiet
+    talk = _speech(1.2, 9000) + _blocks(1.0, 1500)       # someone speaks over the fan
+    assert len([s for b in talk if (s := seg.feed(b))]) == 1
 
 
 # --------------------------------------------------------------------------- HandsFree.hear
@@ -106,6 +124,50 @@ def test_a_bare_stop_always_works_while_a_task_runs():
     assert hf.hear("stop") == "stop" and ev[-1] == ("command", "stop")
     assert hf.hear("ruko") == "stop"
     assert hf.hear("stop the video and open my email please") == "ignored"   # long: could be a video talking
+
+
+def test_stop_anywhere_in_a_short_sentence_stops_the_task():
+    hf, ev, _ = _hf(busy=True)
+    for said in ("Jester stop", "no no wait", "arre ruko yaar", "Jester, that's wrong, stop it", "band karo"):
+        assert hf.hear(said) == "stop", said
+        assert ev[-1] == ("command", "stop")
+    idle, ev2, _ = _hf(busy=False)
+    assert idle.hear("no no wait") == "ignored"   # nothing to stop, and no wake word
+
+
+def test_made_up_transcripts_are_dropped():
+    hf, ev, _ = _hf(engaged=True)
+    assert hf.hear("Thanks for watching!", 2.0) == "suspicious"
+    assert hf.hear("Jester set an alarm Jester set an alarm Jester set an alarm Jester set an alarm", 1.0) \
+        == "suspicious"
+    assert hf.hear("open open open open open", 2.0) == "suspicious"
+    assert hf.hear("open notepad", 1.2) == "command"
+
+
+def test_speaking_holds_the_task_until_the_sentence_is_understood():
+    from jester_desktop.listen import HandsFree
+    cfg = load(None)
+    holds: list[bool] = []
+    got: queue.Queue = queue.Queue()
+    hf = HandsFree(cfg, on_command=got.put, on_hold=holds.append, busy=lambda: True,
+                   mic=_FakeMic(_blocks(0.3, 0) + _sentence_blocks()),
+                   transcriber=SimpleNamespace(transcribe=lambda pcm, partial=None: SimpleNamespace(text="ruko")))
+    assert hf.start()
+    try:
+        assert got.get(timeout=5) == "stop"
+        assert holds == [True]   # held from the first syllable; not let go before the stop lands
+    finally:
+        hf.stop()
+
+
+def test_talk_that_is_not_for_jester_lets_the_task_go_on_and_stops_holding_after_a_while():
+    hf, ev, clock = _hf(busy=True)
+    holds: list[bool] = []
+    hf.on_hold = holds.append
+    for _ in range(3):
+        hf._holding = True
+        hf._release(hf.hear("so what are we having for dinner") == "command")
+    assert holds == [False, False, False] and hf._no_hold_until > clock[0]
 
 
 def test_stop_listening_and_thanks():

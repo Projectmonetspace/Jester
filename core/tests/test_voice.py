@@ -178,3 +178,22 @@ def test_empty_transcript_asks_the_next_model_once():
     t2 = ChatAudioTranscriber("groq", ["a"], "https://x.test/v1", "k",
                               httpx.Client(transport=httpx.MockTransport(handler)))
     assert t2.transcribe(b"\x00\x10" * 8000).text == "" and seen == ["a"]
+
+
+def test_no_speech_answers_become_empty_and_the_prompt_does_not_prime_a_command():
+    from jester_core.voice import TRANSCRIBE_PROMPT, clean_transcript
+    for none in ("NONE", "none.", "(no speech)", "[silence]", "<none>", "No clear speech"):
+        assert clean_transcript(none) == "", none
+    assert clean_transcript("Jester, open Notepad") == "Jester, open Notepad"
+    assert "NONE" in TRANSCRIBE_PROMPT
+    assert "command" not in TRANSCRIBE_PROMPT.lower()   # "a command for Jester" made models invent one from noise
+
+
+def test_made_up_transcripts_and_halts():
+    from jester_core.voice import is_halt, suspicious
+    assert suspicious("Thank you for watching.", 3.0)
+    assert suspicious("set an alarm set an alarm set an alarm set an alarm", 2.0)
+    assert suspicious(" ".join(["word"] * 30), 2.0)       # 30 words in 2 s: nobody talks that fast
+    assert not suspicious("Jester open Notepad and type hello world", 2.5)
+    assert is_halt("Jester stop") and is_halt("no no wait") and is_halt("रुको")
+    assert not is_halt("open notepad") and not is_halt("stop the video and open my email please")

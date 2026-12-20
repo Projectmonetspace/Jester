@@ -100,15 +100,19 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 
 **Hands-free, like a conversation.** Start Jester and it says *I'm listening*. Speak a task and pause:
 about 0.7 s of quiet ends your sentence and Jester starts. No key to hold, no Enter, no click. After a
-task the pill says *Listening for your next task*, so just say the next one. After 20 s of quiet it
+task the pill says *Listening for your next task*, so just say the next one. After 30 s of quiet it
 switches to *Say "Jester, …"*, so a song or video it started can't be taken for a task. From then on,
 and while it works, start with the wake word: "Jester, open my email", "Hey Jester, play some music",
 or "open YouTube, Jester". "Jester" on its own makes it listen ("Yes? I'm listening"). For a few seconds
-after you speak to it, follow-ups need no wake word ("and search for flights to Goa"). A short "stop"
-always works. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
+after you speak to it, follow-ups need no wake word ("and search for flights to Goa").
+
+**Interrupting.** The moment you start talking while Jester works, it holds its next click until it knows
+what you said. "Stop", "wait", "no no", "ruko" or "band karo" anywhere in a short sentence ("Jester, that's
+wrong, stop") stops it, wake word or not. **Esc Esc** always works too. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
 turn it back on from the tray icon (**Hands-free listening**) or hold **Ctrl+Alt+V** to talk.
-Silence is never sent anywhere: a small detector on your computer finds your sentences, and only those
-are turned into text (about $0.00001 a second of speech with OpenRouter, so even an hour of talking
+Silence is never sent anywhere: a small detector on your computer finds your sentences (a steady fan or
+hum is recognised and left out), and only those are turned into text. Anything that reads like a made-up
+transcript (subtitle boilerplate, the same words over and over, more words than fit the audio) is ignored (about $0.00001 a second of speech with OpenRouter, so even an hour of talking
 costs a few cents). Approvals stay click-only on purpose: a voice from a video or a call must never
 approve a payment or a send. In `[voice]` you can set `wake_word = ""` (every sentence counts),
 `pause_s` (how long a pause ends a sentence) or `hands_free = false` (hold-to-talk only).
@@ -203,8 +207,9 @@ twice, to stop it.
 **Hands-free on the phone.** On Jester's home screen, turn on **Hands-free voice** and allow the microphone.
 Then go back to any app and just talk: "Jester, open WhatsApp and message Mum that I'm on my way". A
 notification, *Jester is listening*, stays while it listens; Android's green microphone dot shows too.
-It works like the computer: after a task the pill says *Listening for your next task* for 20 s, so just
-say the next one. Any other time start with "Jester, …". A short "stop" always works, "thanks" puts the
+It works like the computer: after a task the pill says *Listening for your next task* for 30 s, so just
+say the next one. Any other time start with "Jester, …". Talking while it works makes it hold its next tap;
+"stop", "wait", "ruko" anywhere in a short sentence stops it, and so does **Stop task** in the notification; "thanks" puts the
 pill away, and "stop listening" (or **Stop listening** in the notification) turns the microphone off.
 Approvals still need a tap.
 Hands-free uses your OpenRouter, Gemini or Groq key to turn sentences into text. Silence never leaves
@@ -265,6 +270,7 @@ reasoning_effort = "low"   # off (default), low, high, or default (let the model
 | Voice says it needs a key | Paste an OpenRouter, Gemini or Groq key in setup. |
 | Voice: *microphone library is missing* (Linux) | `sudo apt install libportaudio2` |
 | Voice: *I didn't catch that* | Check Windows *Settings → System → Sound → Input*: the right microphone, and its level moves when you talk. Jester now keeps quiet speech instead of trimming it away, and asks a second speech model before giving up. |
+| Hands-free does something you didn't say (for example opens the alarm) | Early 0.2.0 test builds let the speech model invent a command from background noise; install the latest build. Check the pill: it shows the words it heard before it acts. Say "stop" or "ruko" to stop a wrong task. In a very noisy room, raise the bar with `pause_s = 0.9` or keep the wake word on. |
 | Hands-free starts tasks from the TV or a call | Keep the wake word on (`wake_word = "jester"`, the default). To stop it right away, say "Jester, stop listening" or untick **Hands-free listening** in the tray. |
 | Jester pauses by itself | It paused because you used the mouse or keyboard while it was acting. Press **Resume**. |
 | Clicks land in the wrong place | Check that display scaling is the same on all monitors, or set `monitor = 1` under `[desktop]`. |

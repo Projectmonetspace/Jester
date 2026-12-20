@@ -257,8 +257,18 @@ class DesktopApp:
         b = self.bridge
         return HandsFree(cfg, on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
-                         on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, engaged=self._hf_engaged,
-                         busy=lambda: self.session.running)
+                         on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
+                         engaged=self._hf_engaged, busy=lambda: self.session.running)
+
+    def _hf_hold(self, on: bool) -> None:
+        """You started talking while Jester works: it waits (up to 6 s) before its next click. Any thread."""
+        control = self.session.control
+        if control is None or not self.session.running:
+            return
+        if on:
+            control.hold(6.0)
+        else:
+            control.release()
 
     def hands_free_wanted(self) -> bool:
         return _on((self.cfg.voice or {}).get("hands_free", True)) and bool(engine_for(self.cfg))
@@ -269,9 +279,9 @@ class DesktopApp:
             return False
         v = self.cfg.voice or {}
         try:
-            idle = float(v.get("ready_listen_s", 20))
+            idle = float(v.get("ready_listen_s", 30))
         except (TypeError, ValueError):
-            idle = 20.0
+            idle = 30.0
         word = str(v.get("wake_word", "jester") or "").strip()
         self.session.ready_idle_s = max(0.0, idle) if word else 0.0
         self.session.ready_text = "Listening for your next task"

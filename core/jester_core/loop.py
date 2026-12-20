@@ -101,6 +101,7 @@ class AgentControl:
         self._paused = threading.Event()
         self.pause_reason = ""
         self._steering: queue.Queue[str] = queue.Queue()
+        self._hold_until = 0.0
 
     def stop(self) -> None:
         self.stop_event.set()
@@ -116,6 +117,22 @@ class AgentControl:
 
     def resume(self) -> None:
         self._paused.clear()
+
+    def hold(self, seconds: float) -> None:
+        """You started talking: don't take the next action for up to `seconds` (or until release())."""
+        self._hold_until = max(self._hold_until, time.monotonic() + seconds)
+
+    def release(self) -> None:
+        self._hold_until = 0.0
+
+    @property
+    def held(self) -> bool:
+        return time.monotonic() < self._hold_until
+
+    def wait_hold(self) -> None:
+        """Block while held. Returns at once when not held, on release() or on stop()."""
+        while self.held and not self.stop_event.is_set():
+            self.stop_event.wait(0.05)
 
     @property
     def stopped(self) -> bool:
@@ -765,6 +782,7 @@ class Agent:
         self._hud_step(text, "running")
         cursor = {"x": points["target"][0], "y": points["target"][1], "click": True} if "target" in points else None
         self._hud("acting", text, **({"cursor": cursor} if cursor else {}))
+        self.control.wait_hold()  # you are speaking: hear you out before the next click
         if self.control.stopped or self.control.paused:
             return _END  # never act after a stop/takeover that arrived while we were deciding
         t0 = time.monotonic()

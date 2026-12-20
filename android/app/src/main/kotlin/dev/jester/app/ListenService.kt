@@ -44,11 +44,15 @@ class ListenService : Service() {
     private lateinit var speech: CloudSpeech
     private lateinit var rules: HandsFreeRules
     @Volatile private var warmedAt = 0L
+    @Volatile private var holding = false   // a task is waiting for you to finish speaking
+    private var idleHolds = 0               // holds that weren't for Jester (a TV, people talking)
+    @Volatile private var noHoldUntil = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { JesterApp.instance.prefs.handsFree = false; stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP_TASK) { main.post { TaskRunner.stop() }; return START_NOT_STICKY }
         if (running) return START_NOT_STICKY
         val app = JesterApp.instance
         val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
@@ -107,9 +111,16 @@ class ListenService : Service() {
                 if (speaking != was) {
                     was = speaking
                     if (speaking) warm()
+                    if (speaking && TaskRunner.isRunning && !holding && System.currentTimeMillis() >= noHoldUntil) {
+                        holding = true
+                        TaskRunner.hold(true)   // you may be saying "stop": no taps until we know
+                    }
                     val free = rules.listeningFreely()
                     main.post { TaskRunner.onSpeech(speaking, free) }
-                    if (!speaking && sentence == null) main.post { TaskRunner.onHeard("ignored", "") } // a cough, a click
+                    if (!speaking && sentence == null) { // a cough, a click or a hum
+                        release(false)
+                        main.post { TaskRunner.onHeard("ignored", "") }
+                    }
                 }
                 if (sentence != null) stt.execute { transcribe(sentence) }
             }
@@ -128,16 +139,31 @@ class ListenService : Service() {
 
     private fun transcribe(pcm: ByteArray) {
         val text = try { speech.transcribe(pcm) } catch (e: Exception) {
+            release(false)
             val msg = Redact.apply("Couldn't transcribe: ${e.message}").take(120)
             main.post { TaskRunner.onHeard("error", msg) }
             return
         }
         if (!running) return
-        val heard = rules.hear(text)
+        val heard = rules.hear(text, pcm.size / 2.0 / 16000)
+        if (heard.kind == "stop") { holding = false; idleHolds = 0 } // stay held: the stop is on its way
+        else release(heard.kind == "command" || heard.kind == "wake")
         main.post {
             TaskRunner.onHeard(heard.kind, heard.text)
             if (heard.kind == "sleep") { JesterApp.instance.prefs.handsFree = false; stopSelf() }
         }
+    }
+
+    /**
+     * The sentence is over: let the task go on. Speech that wasn't for Jester three times running (a TV, people in
+     * the room) means no more holding for half a minute, so a task isn't slowed down.
+     */
+    private fun release(forJester: Boolean) {
+        if (!holding) return
+        holding = false
+        TaskRunner.hold(false)
+        if (forJester) { idleHolds = 0; return }
+        if (++idleHolds >= 3) { idleHolds = 0; noHoldUntil = System.currentTimeMillis() + 30_000 }
     }
 
     /** No wake word needed for the next few seconds (after Jester answers, or you spoke to it). */
@@ -149,6 +175,8 @@ class ListenService : Service() {
     private fun notification(): Notification {
         val stop = PendingIntent.getService(this, 2, Intent(this, ListenService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val stopTask = PendingIntent.getService(this, 4, Intent(this, ListenService::class.java).setAction(ACTION_STOP_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val open = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val word = JesterApp.instance.prefs.wakeWord.trim()
         return Notification.Builder(this, JesterApp.CHANNEL_LISTEN)
@@ -157,6 +185,7 @@ class ListenService : Service() {
             .setContentText(if (word.isEmpty()) "Just say what you want" else "Say “${word.replaceFirstChar { it.uppercase() }}, …” and what you want")
             .setOngoing(true)
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Stop task", stopTask).build())
             .addAction(Notification.Action.Builder(null, "Stop listening", stop).build())
             .build()
     }
@@ -165,7 +194,8 @@ class ListenService : Service() {
         private const val TAG = "JesterListen"
         private const val NOTIFICATION_ID = 8
         private const val ACTION_STOP = "dev.jester.app.STOP_LISTENING"
-        const val FOLLOW_S = 12.0
+        private const val ACTION_STOP_TASK = "dev.jester.app.STOP_TASK"
+        const val FOLLOW_S = 20.0
         const val PAUSE_S = 0.7
 
         @Volatile var instance: ListenService? = null; private set

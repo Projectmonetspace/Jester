@@ -106,7 +106,7 @@ object TaskRunner {
     private var readySeq = 0
     private var lastReply = ""
     private const val READY_AFTER_MS = 1600L
-    private const val READY_MS = 20_000L  // then the wake word is needed, so a song Jester started isn't a task
+    private const val READY_MS = 30_000L  // then the wake word is needed, so a song Jester started isn't a task
 
     /** Jester is waiting on you: no wake word needed. */
     val engaged: Boolean get() = _pending.value is Pending.Question || (!isRunning && (shown || readyOpen))
@@ -213,6 +213,13 @@ object TaskRunner {
     fun onListeningStopped() {
         if (keepPill && !isRunning && _hud.value.str("state") != "done") hideReady()
         readyOpen = false
+    }
+
+    /** You started (or stopped) talking while a task runs: it waits up to 6 s before its next tap. Any thread. */
+    fun hold(on: Boolean) {
+        val c = control ?: return
+        if (!isRunning) return
+        if (on) c.hold(6.0) else c.release()
     }
 
     fun stop(reason: String = "Stopped by you") {

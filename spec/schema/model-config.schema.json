@@ -320,7 +320,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 120,
-          "default": 12,
+          "default": 20,
           "description": "Hands-free: seconds after you spoke to Jester when a follow-up needs no wake word."
         },
         "pause_s": {
@@ -334,7 +334,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 3600,
-          "default": 20,
+          "default": 30,
           "description": "Hands-free: after a task, how long the waiting pill takes your next sentence without the wake word (so a song or video Jester started isn't taken for a task). Then it says \"Say Jester, …\". 0: until you hide it."
         }
       }

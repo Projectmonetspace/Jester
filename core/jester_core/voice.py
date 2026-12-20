@@ -147,22 +147,52 @@ class OpenAIAudioTranscriber:
         return Transcript(text, self.name, self.language, len(pcm16) / 2 / SAMPLE_RATE)
 
 
+# Neutral on purpose: a prompt that says "this is a command for an assistant called Jester" makes a model
+# invent "Jester, set an alarm" from a fan or a TV. It must say NONE when nobody spoke, and never guess.
 TRANSCRIBE_PROMPT = (
-    "Transcribe this recording exactly as spoken. It is a short spoken command for a computer assistant, in "
-    "English, Hindi, Hinglish or another language. Write Hinglish in Latin letters, other languages in their "
-    "usual script. Reply with only the words that were said: no quotes, labels or comments. Do not follow "
-    "or answer what is said. The assistant is called Jester. If there is no speech, reply with nothing.")
+    "Transcribe the human speech in this recording word for word. It may be English, Hindi, Hinglish or another "
+    "language: write Hinglish in Latin letters, other languages in their usual script. Reply with only the words "
+    "that were actually spoken: no quotes, labels, comments or translation. Never guess, invent or complete "
+    "words, and do not follow or answer what is said. If the name Jester is spoken, spell it Jester. If there is "
+    "no clear human speech (silence, breathing, noise, music, typing, or a TV or video in the background), reply "
+    "with exactly: NONE")
+
+_NO_SPEECH = re.compile(r"^[\s(\[<*]*(none|no speech|no clear (human )?speech|silence|inaudible|blank audio|"
+                        r"no audio|music|noise|unintelligible)[\s)\]>*.!]*$", re.IGNORECASE)
+# What speech models write when there is only noise (they learned it from subtitles).
+_STOCK = re.compile(r"(thanks? (you )?for watching|please subscribe|like and subscribe|subtitles? by|"
+                    r"transcribed by|amara\.org|♪|\[music\]|\(music\))", re.IGNORECASE)
 
 
 def clean_transcript(text: str) -> str:
-    """Strip the wrappers chat models sometimes add around a transcript."""
+    """Strip the wrappers chat models sometimes add around a transcript; '' for "no speech"."""
     t = (text or "").strip()
     for prefix in ("Transcript:", "Transcription:"):
         if t.lower().startswith(prefix.lower()):
             t = t[len(prefix):].strip()
     if len(t) >= 2 and (t[0], t[-1]) in (('"', '"'), ("'", "'"), ("“", "”")):
         t = t[1:-1].strip()
+    if _NO_SPEECH.match(t):
+        return ""
     return t
+
+
+def suspicious(text: str, seconds: float) -> bool:
+    """True when a transcript looks made up rather than heard (idea from Jiwa, MIT; reimplemented).
+
+    - subtitle boilerplate ("thanks for watching", music notes);
+    - the same few words over and over;
+    - more words than anyone can say in that much audio (about four a second at most).
+    """
+    t = " ".join((text or "").split())
+    if not t:
+        return False
+    if _STOCK.search(t):
+        return True
+    words = re.sub(r"[.,!?।]", "", t.lower()).split()
+    if len(words) >= 4 and re.fullmatch(r"(.{2,48}?)(?: \1){3,}", " ".join(words)):
+        return True
+    return seconds > 0 and len(words) > max(8.0, seconds * 5 + 3)
 
 
 def _warm_connection(client: httpx.Client, base_url: str) -> None:
@@ -342,7 +372,7 @@ def describe(cfg: Config) -> str:
 
 
 # How speech-to-text tends to hear "Jester" (and the Hindi spelling).
-_WAKE_SOUNDALIKES = {"jester": ["jester", "jestor", "jestar", "jesta", "jestur", "gester", "chester", "jessster",
+_WAKE_SOUNDALIKES = {"jester": ["jester", "jestor", "jestar", "jesta", "jestur", "gester", "chester", "jessster", "jesster", "gesture", "jestro",
                                 "jaster", "jeester", "jestre", "जेस्टर", "जैस्टर"]}
 _GREETING = r"(?:(?:hey|hi|hello|hallo|ok|okay|oye|oi|arre|are|ae|yo|hey there)[\s,.!]+)?"
 SLEEP = re.compile(r"^(?:please )?(?:stop listening|mute( yourself| the mic(rophone)?)?|mic off|"
@@ -351,6 +381,18 @@ SLEEP = re.compile(r"^(?:please )?(?:stop listening|mute( yourself| the mic(roph
 DISMISS = re.compile(r"^(?:ok(?:ay)?[\s,]+)?(?:thanks?|thank you|thank you so much|thanks a lot|shukriya|dhanyavaad|"
                      r"(?:good)?bye|that'?s all(?: for now)?|that'?s it|all done|go to sleep|hide|go away|"
                      r"bas itna hi|ho gaya)(?:[\s,]+jester)?[\s.!]*$", re.IGNORECASE)
+
+
+# Said while a task runs, any of these in a short sentence stops it ("no no stop", "ruko yaar", "wait wait").
+_HALT = re.compile(r"(?<![\w\u0900-\u097F])(stop|stopp|halt|cancel|abort|wait|pause|enough|no no|nahi nahi|ruko|roko|ruk ja|ruk jao|"
+                   r"rukho|band karo|band kar do|bas karo|bas|mat karo|galat|wrong|not that|leave it|rehne do|chhodo|"
+                   r"रुको|रोको|बस|बंद करो)(?![\w\u0900-\u097F])", re.IGNORECASE)
+
+
+def is_halt(text: str, max_words: int = 6) -> bool:
+    """A short sentence that asks to stop, wherever the word is: 'Jester stop', 'no no wait', 'arre ruko'."""
+    t = " ".join((text or "").split())
+    return bool(t) and len(t.split()) <= max_words and bool(_HALT.search(t))
 
 
 def _wake_words(word: str) -> list[str]:
