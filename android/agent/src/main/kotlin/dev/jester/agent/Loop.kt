@@ -659,7 +659,7 @@ class Agent(
         val TIMING_KEYS = listOf("capture_ms", "model_ms", "ttft_ms", "ground_ms", "action_ms", "verify_ms")
 
         fun sig(obs: Observation): List<Any?> = obs.elements.map { e ->
-            listOf(e.role, e.label(), e.value, e.focused, e.checked, e.bounds.map { pyRound(it) })
+            listOf(e.role, e.label(), e.value, e.focused, e.checked, e.selected, e.bounds.map { pyRound(it) })
         }
 
         fun changed(before: Observation, after: Observation, threshold: Int): Boolean {

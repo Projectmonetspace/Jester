@@ -80,7 +80,7 @@ class SimDevice:
         d.text((20, 20), self.screen.app, fill="white")
         for e in self.screen.elements:
             x, y, ew, eh = e.bounds
-            fill = (220, 228, 255) if e.clickable else (255, 255, 255)
+            fill = (255, 226, 150) if e.selected else (220, 228, 255) if e.clickable else (255, 255, 255)
             d.rectangle((x, y, x + ew, y + eh), fill=fill, outline=(120, 120, 140))
             shown = "•" * len(e.value) if e.password else e.value
             d.text((x + 8, y + 12), f"{e.name}: {shown}" if shown else e.name, fill=(20, 20, 30))
@@ -107,6 +107,8 @@ class SimDevice:
                 return ActionResult(True)  # clicked empty space: nothing happens
             for e in self.screen.elements:
                 e.focused = e is el and e.editable
+                if el.role in ("list_item", "tab"):
+                    e.selected = e is el  # apps highlight the row or tab you picked
             if el.role == "switch":
                 el.checked = not el.checked
             nxt = self.screen.on_click.get(el.id)

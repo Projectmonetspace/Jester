@@ -158,7 +158,8 @@ class TaskResult:
 # --------------------------------------------------------------------------- helpers
 
 def _sig(obs: Observation) -> tuple:
-    return tuple((e.role, e.label(), e.value, e.focused, e.checked, tuple(round(b) for b in e.bounds))
+    # selected: picking a row or tab is a real change even when its highlight is too faint for the image hash
+    return tuple((e.role, e.label(), e.value, e.focused, e.checked, e.selected, tuple(round(b) for b in e.bounds))
                  for e in obs.elements)
 
 
