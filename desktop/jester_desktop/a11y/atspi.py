@@ -1,0 +1,235 @@
+"""Linux accessibility over AT-SPI 2, spoken directly on D-Bus with jeepney (pure Python, MIT).
+
+No PyGObject needed. Reads the active window of the focused application: tries the app's
+Cache.GetItems (one call for the whole tree), else walks the tree, pruning hidden subtrees.
+Wayland apps expose AT-SPI too, but coordinates may be window-relative there (documented).
+"""
+from __future__ import annotations
+
+import logging
+from collections import deque
+from typing import Any
+
+from . import Node, Snapshot, Timer
+
+log = logging.getLogger(__name__)
+
+ACC = "org.a11y.atspi.Accessible"
+COMP = "org.a11y.atspi.Component"
+TEXT = "org.a11y.atspi.Text"
+VALUE = "org.a11y.atspi.Value"
+PROPS = "org.freedesktop.DBus.Properties"
+ROOT = "/org/a11y/atspi/accessible/root"
+NULL = "/org/a11y/atspi/null"
+
+# AtspiStateType bit numbers
+S_ACTIVE, S_CHECKED, S_EDITABLE, S_ENABLED, S_FOCUSED = 1, 4, 7, 8, 12
+S_SELECTED, S_SENSITIVE, S_SHOWING, S_VISIBLE, S_CHECKABLE = 23, 24, 25, 30, 41
+
+# AtspiRole numbers → spec roles
+ROLE = {
+    7: "checkbox", 8: "checkbox", 11: "combo_box", 27: "image", 26: "image", 29: "text", 32: "list_item",
+    35: "menu_item", 37: "tab", 40: "text_field", 43: "button", 44: "radio", 45: "radio", 51: "slider",
+    52: "text_field", 56: "list_item", 61: "text_field", 62: "switch", 73: "text", 76: "text_field",
+    79: "text_field", 83: "text", 88: "link", 91: "list_item", 116: "text", 129: "button", 33: "menu_item",
+}
+WINDOW_ROLES = {16, 23, 69, 28}  # dialog, frame, window, internal frame
+PASSWORD_ROLE = 40
+TOGGLE_ROLE = 62
+
+
+def _bits(states: Any) -> int:
+    lo = states[0] if len(states) > 0 else 0
+    hi = states[1] if len(states) > 1 else 0
+    return lo | (hi << 32)
+
+
+def _has(bits: int, n: int) -> bool:
+    return bool(bits >> n & 1)
+
+
+class AtspiBackend:
+    name = "at-spi"
+
+    def __init__(self) -> None:
+        from jeepney import DBusAddress, new_method_call  # noqa: F401  (import check)
+        self._conn: Any = None
+
+    # ---------------------------------------------------------------- D-Bus
+
+    def _connect(self) -> Any:
+        if self._conn is not None:
+            return self._conn
+        from jeepney import DBusAddress, new_method_call
+        from jeepney.io.blocking import open_dbus_connection
+        with open_dbus_connection(bus="SESSION") as sess:
+            msg = new_method_call(DBusAddress("/org/a11y/bus", bus_name="org.a11y.Bus", interface="org.a11y.Bus"),
+                                  "GetAddress")
+            addr = sess.send_and_get_reply(msg, timeout=1.0).body[0]
+        self._conn = open_dbus_connection(bus=addr)
+        return self._conn
+
+    def _call(self, bus: str, path: str, iface: str, method: str, sig: str | None = None,
+              args: tuple = (), timeout: float = 0.5) -> Any:
+        from jeepney import DBusAddress, MessageType, new_method_call
+        msg = new_method_call(DBusAddress(path, bus_name=bus, interface=iface), method, sig, args)
+        reply = self._connect().send_and_get_reply(msg, timeout=timeout)
+        if reply.header.message_type == MessageType.error:
+            raise RuntimeError(f"{iface}.{method}: {reply.body}")
+        return reply.body
+
+    def _prop(self, bus: str, path: str, iface: str, name: str) -> Any:
+        body = self._call(bus, path, PROPS, "Get", "ss", (iface, name))
+        v = body[0]
+        return v[1] if isinstance(v, tuple) and len(v) == 2 else v
+
+    def _children(self, ref: tuple[str, str]) -> list[tuple[str, str]]:
+        return [tuple(c) for c in self._call(ref[0], ref[1], ACC, "GetChildren")[0]]
+
+    def _state(self, ref: tuple[str, str]) -> int:
+        return _bits(self._call(ref[0], ref[1], ACC, "GetState")[0])
+
+    def _role(self, ref: tuple[str, str]) -> int:
+        return int(self._call(ref[0], ref[1], ACC, "GetRole")[0])
+
+    def _name(self, ref: tuple[str, str]) -> str:
+        try:
+            return str(self._prop(ref[0], ref[1], ACC, "Name") or "")
+        except Exception:
+            return ""
+
+    def _extents(self, ref: tuple[str, str]) -> tuple[float, float, float, float] | None:
+        try:
+            x, y, w, h = self._call(ref[0], ref[1], COMP, "GetExtents", "u", (0,))[0]  # 0 = screen coords
+            return float(x), float(y), float(w), float(h)
+        except Exception:
+            return None
+
+    def _text(self, ref: tuple[str, str]) -> str:
+        try:
+            return str(self._call(ref[0], ref[1], TEXT, "GetText", "ii", (0, -1))[0])[:400]
+        except Exception:
+            return ""
+
+    def _value(self, ref: tuple[str, str]) -> str:
+        try:
+            return f"{float(self._prop(ref[0], ref[1], VALUE, 'CurrentValue')):g}"
+        except Exception:
+            return ""
+
+    # ---------------------------------------------------------------- snapshot
+
+    def active_window(self) -> tuple[tuple[str, str], str, str] | None:
+        """(window ref, app name, window title) of the active top-level window."""
+        for app in self._children(("org.a11y.atspi.Registry", ROOT)):
+            if app[1] == NULL:
+                continue
+            try:
+                wins = self._children(app)
+            except Exception:
+                continue
+            for w in wins:
+                try:
+                    if _has(self._state(w), S_ACTIVE):
+                        return w, self._name(app), self._name(w)
+                except Exception:
+                    continue
+        return None
+
+    def snapshot(self, max_nodes: int = 3000, budget_s: float = 0.8) -> Snapshot | None:
+        timer = Timer(budget_s)
+        try:
+            found = self.active_window()
+        except Exception as e:
+            log.debug("AT-SPI unavailable: %s", e)
+            self._conn = None
+            return None
+        if not found:
+            return Snapshot(ms=timer.ms)
+        win, app, title = found
+        nodes = self._from_cache(win, timer, max_nodes)
+        if nodes is None:
+            nodes = self._walk(win, timer, max_nodes)
+        return Snapshot(nodes, app, title, timer.ms)
+
+    def _node(self, ref: tuple[str, str], role_n: int, bits: int, name: str, desc: str = "") -> Node | None:
+        role = ROLE.get(role_n)
+        if role is None:
+            return None
+        ext = self._extents(ref)
+        if ext is None or ext[2] <= 0 or ext[3] <= 0:
+            return None
+        editable = _has(bits, S_EDITABLE) or role == "text_field"
+        value = ""
+        if role == "text_field" and role_n != PASSWORD_ROLE:
+            value = self._text(ref)
+        elif role == "slider":
+            value = self._value(ref)
+        checked = None
+        if role in ("checkbox", "radio", "switch") or _has(bits, S_CHECKABLE):
+            checked = _has(bits, S_CHECKED)
+        return Node(role=role, bounds=ext, name=name, value=value, description=desc,
+                    enabled=_has(bits, S_ENABLED) and _has(bits, S_SENSITIVE), focused=_has(bits, S_FOCUSED),
+                    editable=editable, checked=checked, password=role_n == PASSWORD_ROLE,
+                    selected=_has(bits, S_SELECTED), native_id=ref[1])
+
+    def _walk(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node]:
+        out: list[Node] = []
+        q: deque[tuple[str, str]] = deque([win])
+        visited = 0
+        while q and visited < max_nodes and not timer.over:
+            ref = q.popleft()
+            visited += 1
+            try:
+                bits = self._state(ref)
+                if ref != win and not (_has(bits, S_SHOWING) and _has(bits, S_VISIBLE)):
+                    continue  # hidden subtree
+                role_n = self._role(ref)
+                if ROLE.get(role_n):
+                    n = self._node(ref, role_n, bits, self._name(ref))
+                    if n:
+                        out.append(n)
+                q.extend(self._children(ref))
+            except Exception:
+                continue
+        return out
+
+    def _from_cache(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node] | None:
+        try:
+            items = self._call(win[0], "/org/a11y/atspi/cache", "org.a11y.atspi.Cache", "GetItems", timeout=1.0)[0]
+        except Exception:
+            return None
+        if not items:
+            return None
+        parent: dict[tuple[str, str], tuple[str, str]] = {}
+        info: dict[tuple[str, str], tuple[int, int, str, str]] = {}
+        for it in items:
+            try:
+                ref, par = tuple(it[0]), tuple(it[2])
+                name, role_n, desc, states = it[-4], it[-3], it[-2], it[-1]
+            except Exception:
+                return None
+            parent[ref] = par
+            info[ref] = (int(role_n), _bits(states), str(name), str(desc))
+
+        def under_window(ref: tuple[str, str]) -> bool:
+            seen = 0
+            while ref in parent and seen < 200:
+                if ref == win:
+                    return True
+                ref = parent[ref]
+                seen += 1
+            return ref == win
+
+        out: list[Node] = []
+        for ref, (role_n, bits, name, desc) in info.items():
+            if len(out) >= max_nodes or timer.over:
+                break
+            if ref == win or role_n not in ROLE or not (_has(bits, S_SHOWING) and _has(bits, S_VISIBLE)):
+                continue
+            if not under_window(ref):
+                continue
+            n = self._node(ref, role_n, bits, name, desc)
+            if n:
+                out.append(n)
+        return out
