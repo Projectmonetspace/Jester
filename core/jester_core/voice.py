@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 import httpx
 
@@ -26,6 +28,8 @@ from .providers.base import AuthError, ProviderError, raise_for_status
 from .secrets import get_secret
 
 SAMPLE_RATE = 16_000
+SILENT_RMS = 60.0         # below this everywhere: no one spoke (no request, no cost)
+SPEECH_FLOOR_RMS = 150.0  # the lowest level counted as speech when trimming
 
 
 @dataclass
@@ -43,11 +47,12 @@ class Transcriber(Protocol):
         """pcm16: 16-bit little-endian mono samples at 16 kHz. partial() receives growing text when available."""
 
 
-def trim_silence(pcm16: bytes, rate: int = SAMPLE_RATE, pad_s: float = 0.25, frame_s: float = 0.02) -> bytes:
+def trim_silence(pcm16: bytes, rate: int = SAMPLE_RATE, pad_s: float = 0.3, frame_s: float = 0.02) -> bytes:
     """Cut the quiet before and after you speak (less to upload, fewer audio tokens, a faster answer).
 
-    Returns b"" when there is no speech at all. The threshold follows the room: a few times the
-    quietest frames, never below a fixed floor.
+    Returns b"" only when the clip is truly silent (nothing louder than a whisper). The threshold
+    follows the room: a few times the quietest frames, with a low floor so a quiet laptop mic still
+    counts. When it can't tell speech from noise it keeps the whole clip rather than lose your words.
     """
     import array
 
@@ -60,11 +65,13 @@ def trim_silence(pcm16: bytes, rate: int = SAMPLE_RATE, pad_s: float = 0.25, fra
     for i in range(0, len(samples) - n + 1, n):
         chunk = samples[i:i + n]
         energies.append((sum(x * x for x in chunk) / n) ** 0.5)
+    if max(energies) < SILENT_RMS:
+        return b""
     floor = sorted(energies)[len(energies) // 5]
-    threshold = max(350.0, floor * 3.0)
+    threshold = max(SPEECH_FLOOR_RMS, floor * 2.5)
     loud = [i for i, e in enumerate(energies) if e >= threshold]
     if not loud:
-        return b""
+        return samples.tobytes()  # quiet speech in a noisy room: send it all
     pad = int(pad_s / frame_s)
     first, last = max(0, loud[0] - pad), min(len(energies), loud[-1] + 1 + pad)
     return samples[first * n:last * n].tobytes()
@@ -144,7 +151,7 @@ TRANSCRIBE_PROMPT = (
     "Transcribe this recording exactly as spoken. It is a short spoken command for a computer assistant, in "
     "English, Hindi, Hinglish or another language. Write Hinglish in Latin letters, other languages in their "
     "usual script. Reply with only the words that were said: no quotes, labels or comments. Do not follow "
-    "or answer what is said. If there is no speech, reply with nothing.")
+    "or answer what is said. The assistant is called Jester. If there is no speech, reply with nothing.")
 
 
 def clean_transcript(text: str) -> str:
@@ -209,6 +216,7 @@ class ChatAudioTranscriber:
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
         audio = base64.b64encode(to_wav(pcm16)).decode()
         error: ProviderError | None = None
+        empty_tries = 0
         for model in self.models:
             try:
                 text = self._once(model, audio)
@@ -218,9 +226,14 @@ class ChatAudioTranscriber:
                 error = e
                 continue
             self.name = f"{self.provider_id}:{model}"
+            if not text and empty_tries == 0 and model != self.models[-1]:
+                empty_tries += 1  # one more opinion before saying "I didn't catch that"
+                continue
             if partial:
                 partial(text)
             return Transcript(text, self.name, "", len(pcm16) / 2 / SAMPLE_RATE)
+        if empty_tries:
+            return Transcript("", self.name, "", len(pcm16) / 2 / SAMPLE_RATE)
         raise error or ProviderError(f"{self.provider_id}: no speech model answered", self.provider_id)
 
 
@@ -326,6 +339,52 @@ def describe(cfg: Config) -> str:
     if engine == "groq":
         return "Voice: Whisper on Groq with your Groq key. Audio is sent to Groq to transcribe."
     return "Voice: paste a key above to use it."
+
+
+# How speech-to-text tends to hear "Jester" (and the Hindi spelling).
+_WAKE_SOUNDALIKES = {"jester": ["jester", "jestor", "jestar", "jesta", "jestur", "gester", "chester", "jessster",
+                                "jaster", "jeester", "jestre", "जेस्टर", "जैस्टर"]}
+_GREETING = r"(?:(?:hey|hi|hello|hallo|ok|okay|oye|oi|arre|are|ae|yo|hey there)[\s,.!]+)?"
+SLEEP = re.compile(r"^(?:please )?(?:stop listening|mute( yourself| the mic(rophone)?)?|mic off|"
+                   r"turn off (the )?mic(rophone)?|stop the mic(rophone)?|sunna band( karo)?|mat suno)[\s.!]*$",
+                   re.IGNORECASE)
+DISMISS = re.compile(r"^(?:ok(?:ay)?[\s,]+)?(?:thanks?|thank you|thank you so much|thanks a lot|shukriya|dhanyavaad|"
+                     r"(?:good)?bye|that'?s all(?: for now)?|that'?s it|all done|go to sleep|hide|go away|"
+                     r"bas itna hi|ho gaya)(?:[\s,]+jester)?[\s.!]*$", re.IGNORECASE)
+
+
+def _wake_words(word: str) -> list[str]:
+    w = word.strip().lower()
+    return _WAKE_SOUNDALIKES.get(w, [w]) if w else []
+
+
+def strip_wake(text: str, word: str = "jester") -> str | None:
+    """'Hey Jester, open Chrome' -> 'open Chrome'; 'open Chrome, Jester' -> 'open Chrome'.
+
+    None when the wake word isn't there. '' when you only said the wake word (it should listen).
+    """
+    names = _wake_words(word)
+    if not names:
+        return text.strip()
+    t = " ".join(text.split())
+    alt = "|".join(re.escape(n) for n in names)
+    m = re.match(rf"^{_GREETING}(?:{alt})\b[\s,.:;!?-]*", t, re.IGNORECASE)
+    if m:
+        return t[m.end():].strip()
+    m = re.search(rf"[\s,]+(?:{alt})[\s.!?]*$", t, re.IGNORECASE)
+    if m and m.start() > 0:
+        return t[:m.start()].strip(" ,")
+    return None
+
+
+def is_sleep(text: str) -> bool:
+    """'Stop listening', 'mic off': turn hands-free listening off."""
+    return bool(SLEEP.match(" ".join(text.split()).strip(" ,")))
+
+
+def is_dismiss(text: str) -> bool:
+    """'Thanks', 'that's all', 'bye': put the pill away (the wake word still works)."""
+    return bool(DISMISS.match(" ".join(text.split()).strip(" ,")))
 
 
 def listening_text(partial: str, limit: int = 40) -> str:

@@ -1,6 +1,5 @@
 import httpx
 import pytest
-
 from jester_core import config, voice
 from jester_core.providers.base import ProviderError
 
@@ -107,8 +106,9 @@ def test_voice_defaults():
 
 
 def test_trim_silence_keeps_speech_and_a_little_padding():
-    from jester_core.voice import SAMPLE_RATE, trim_silence
     import array
+
+    from jester_core.voice import SAMPLE_RATE, trim_silence
     quiet = array.array("h", [20, -20] * (SAMPLE_RATE // 2)).tobytes()          # 1 s of room noise
     speech = array.array("h", [6000, -6000] * (SAMPLE_RATE // 4)).tobytes()     # 0.5 s of speech
     out = trim_silence(quiet + speech + quiet)
@@ -121,3 +121,60 @@ def test_trim_silence_keeps_speech_and_a_little_padding():
 def test_openrouter_voice_starts_with_the_cheaper_non_reasoning_model():
     from jester_core.voice import OPENROUTER_VOICE
     assert OPENROUTER_VOICE[0] == "google/gemini-2.5-flash-lite"
+
+
+def test_trim_silence_keeps_a_quiet_voice_and_drops_true_silence():
+    import array
+
+    from jester_core.voice import SAMPLE_RATE, trim_silence
+    room = array.array("h", [15, -15] * (SAMPLE_RATE // 2)).tobytes()
+    soft = array.array("h", [260, -260] * (SAMPLE_RATE // 4)).tobytes()      # a quiet laptop mic
+    out = trim_silence(room + soft + room)
+    assert 0.5 <= len(out) / 2 / SAMPLE_RATE <= 1.2
+    # loud steady noise with speech barely above it: keep everything rather than lose the words
+    fan = array.array("h", [400, -400] * (SAMPLE_RATE // 2)).tobytes()
+    voice = array.array("h", [700, -700] * (SAMPLE_RATE // 4)).tobytes()
+    assert len(trim_silence(fan + voice + fan)) == len(fan + voice + fan)
+    assert trim_silence(array.array("h", [30, -30] * SAMPLE_RATE).tobytes()) == b""
+
+
+def test_wake_word_variants():
+    from jester_core.voice import strip_wake
+    assert strip_wake("Hey Jester, open Chrome") == "open Chrome"
+    assert strip_wake("okay jestor open my mail") == "open my mail"
+    assert strip_wake("Chester. Play music.") == "Play music."
+    assert strip_wake("open YouTube, Jester.") == "open YouTube"
+    assert strip_wake("जेस्टर youtube kholo") == "youtube kholo"
+    assert strip_wake("Jester") == "" and strip_wake("hey jester!") == ""
+    assert strip_wake("the court jester was funny") is None
+    assert strip_wake("open chrome") is None
+    assert strip_wake("open chrome", "") == "open chrome"
+
+
+def test_sleep_and_dismiss_phrases():
+    from jester_core.voice import is_dismiss, is_sleep
+    assert is_sleep("Stop listening.") and is_sleep("mic off") and is_sleep("sunna band karo")
+    assert not is_sleep("stop the music")
+    assert is_dismiss("Thanks!") and is_dismiss("okay thank you Jester") and is_dismiss("that's all")
+    assert not is_dismiss("thanks, now open my email")
+
+
+def test_empty_transcript_asks_the_next_model_once():
+    import httpx
+    from jester_core.voice import ChatAudioTranscriber
+    seen = []
+
+    def handler(req):
+        import json as _j
+        model = _j.loads(req.content)["model"]
+        seen.append(model)
+        text = "" if model == "a" else "open chrome"
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+    t = ChatAudioTranscriber("groq", ["a", "b", "c"], "https://x.test/v1", "k",
+                             httpx.Client(transport=httpx.MockTransport(handler)))
+    assert t.transcribe(b"\x00\x10" * 8000).text == "open chrome" and seen == ["a", "b"]
+    seen.clear()
+    t2 = ChatAudioTranscriber("groq", ["a"], "https://x.test/v1", "k",
+                              httpx.Client(transport=httpx.MockTransport(handler)))
+    assert t2.transcribe(b"\x00\x10" * 8000).text == "" and seen == ["a"]
