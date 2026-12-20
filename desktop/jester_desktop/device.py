@@ -22,6 +22,7 @@ class DesktopDevice:
     def __init__(self, cfg: dict[str, Any] | None = None, link: ScreenLink | None = None,
                  injected: InjectionLog | None = None, max_elements: int = 150) -> None:
         cfg = cfg or {}
+        self.cfg = cfg
         self.capturer = Capturer(cfg.get("monitor", "active"))
         self.a11y = a11y.backend() if cfg.get("accessibility", True) else a11y.NoBackend()
         self.injected = injected or InjectionLog()
@@ -80,6 +81,22 @@ class DesktopDevice:
             time.sleep(0.25)
         return x, y
 
+    def typed_landed(self) -> bool:
+        """False only when the accessibility tree positively shows the focused text field still empty.
+
+        Unknown (no tree, no focused field, a password field, a field that hides its value) counts as landed."""
+        if not self.cfg.get("verify_typing", True):
+            return True
+        time.sleep(0.08)
+        try:
+            snap = self.a11y.snapshot()
+        except Exception:
+            return True
+        if not snap:
+            return True
+        focused = [n for n in snap.nodes if n.focused and n.role == "text_field" and not n.password]
+        return not focused or any(n.value.strip() for n in focused)
+
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name = action["action"]
         try:
@@ -96,8 +113,11 @@ class DesktopDevice:
                 if "target" in points:
                     self.input.click(*self._pt(points, "target"))
                     time.sleep(0.12)
-                self.input.type_text(str(action.get("text", "")), clear=bool(action.get("clear")),
-                                     submit=bool(action.get("submit")))
+                text = str(action.get("text", ""))
+                self.input.type_text(text, clear=bool(action.get("clear")), submit=bool(action.get("submit")))
+                if text.strip() and not action.get("submit") and not self.typed_landed():
+                    return ActionResult(False, "typed, but the focused field still looks empty: keyboard focus may be "
+                                               "elsewhere. Click the field, then type again")
             elif name == "hotkey":
                 keys = action.get("keys") or []
                 if isinstance(keys, str):

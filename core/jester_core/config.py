@@ -30,7 +30,7 @@ DEFAULTS: dict[str, Any] = {
               "language": "", "hotkey": "", "cloud_model": "groq:whisper-large-v3-turbo"},
     "log": {"enabled": True, "dir": "", "screenshots": True},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
-                "takeover_deadband_px": 8,
+                "takeover_deadband_px": 8, "verify_typing": True,
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
                             "panel": "<ctrl>+<alt>+h"}},
     "mode": "act",

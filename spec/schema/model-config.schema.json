@@ -328,6 +328,11 @@
             "off"
           ]
         },
+        "verify_typing": {
+          "type": "boolean",
+          "default": true,
+          "description": "After typing, check the accessibility tree that the focused field is no longer empty; report a failure if it is."
+        },
         "takeover_deadband_px": {
           "type": "number",
           "minimum": 0,
