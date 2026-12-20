@@ -70,6 +70,18 @@ class Guard:
         except Exception as e:  # no display, Wayland without XWayland, …
             log.warning("global listeners unavailable: %s", e)
             return False
+        self.load_hotkeys()
+        ml = mouse.Listener(on_move=self._on_move, on_click=self._on_click, on_scroll=self._on_scroll)
+        kl = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
+        self._kb_listener = kl
+        for lst in (ml, kl):
+            lst.daemon = True
+            lst.start()
+        self._listeners = [ml, kl]
+        return True
+
+    def load_hotkeys(self) -> None:
+        from pynput import keyboard
         self._combos = []
         for name, spec in self.hotkeys.items():
             if not spec:
@@ -79,14 +91,6 @@ class Guard:
                 self._combos.append(_Combo(name, keys))
             except ValueError:
                 log.warning("bad hotkey %s = %r", name, spec)
-        ml = mouse.Listener(on_move=self._on_move, on_click=self._on_click, on_scroll=self._on_scroll)
-        kl = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
-        self._kb_listener = kl
-        for lst in (ml, kl):
-            lst.daemon = True
-            lst.start()
-        self._listeners = [ml, kl]
-        return True
 
     def stop_listening(self) -> None:
         for lst in self._listeners:
@@ -172,7 +176,7 @@ class Guard:
                 combo.down = True
                 self._fire(combo.name, True)
                 return  # a hotkey is not a takeover
-        if self.armed and not any(c.down for c in self._combos):
+        if self.armed and not any(c.down for c in self._combos) and not _is_modifier(k):
             self._takeover("You pressed a key, so I paused" if key != Key.esc else "Paused. Press Esc again to stop")
 
     def _on_release(self, key: Any, injected: bool = False) -> None:
@@ -196,3 +200,14 @@ class Guard:
                 self.callbacks.hotkey(name)
         except Exception:
             log.exception("hotkey %s failed", name)
+
+
+def _is_modifier(key: Any) -> bool:
+    """Ctrl, Alt, Shift or Cmd alone change nothing on screen: wait for the key that does (or a hotkey)."""
+    try:
+        from pynput.keyboard import Key
+    except Exception:
+        return False
+    mods = {Key.ctrl, Key.ctrl_l, Key.ctrl_r, Key.alt, Key.alt_l, Key.alt_r, Key.alt_gr, Key.shift, Key.shift_l,
+            Key.shift_r, Key.cmd, Key.cmd_l, Key.cmd_r}
+    return key in mods
