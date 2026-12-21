@@ -315,7 +315,7 @@ class Agent:
         self.control = control or AgentControl()
         self.clock = clock
         self.settle_s = settle_s
-        self.gate = RiskGate(cfg.safety.get("extra_risk_words") or None)
+        self.gate = RiskGate(cfg.safety.get("extra_risk_words") or None, cfg.safety)
         obs_cfg = cfg.observation
         self.frames = FrameGate(int(obs_cfg.get("change_threshold", 6)))
         self.platform = device.platform
@@ -385,6 +385,9 @@ class Agent:
         st = _State(logger, Limits.from_config(self.cfg.limits, self.clock), mode)
         self.frames.reset()
 
+        # Your words are the scope of what this task may do (a resumed task: the original words only, not the
+        # recovery note, which names send/delete to forbid repeating them).
+        self.gate.set_task(task.split("\n\n(Resuming:", 1)[0])
         logger.write(0, "task_start", message=task,
                      action={"mode": mode, "platform": self.platform, "profile": self.cfg.profile})
         self._hud("thinking", "Starting…")
@@ -416,7 +419,10 @@ class Agent:
                 if isinstance(gate, _Finish):
                     return finish(gate)
                 st.turn += 1
-                st.steering += self.control.take_steering()
+                notes = self.control.take_steering()
+                for n in notes:
+                    self.gate.widen(n)  # your remarks are your words: they can ask for more
+                st.steering += notes
                 obs, capture_ms = self._observe(st)
                 if queued:
                     batch, queued = queued, None
@@ -1065,4 +1071,5 @@ class Agent:
         logger.write(step, "user", message=f"asked: {q}")
         if answer is None:
             return None
+        self.gate.widen(answer)
         return f"the user answered: {answer}"

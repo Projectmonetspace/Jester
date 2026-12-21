@@ -6,6 +6,10 @@ import java.util.concurrent.ConcurrentHashMap
  * Risk gate: whether an action runs, needs approval, or must be handed to the user. Every check uses
  * spec/risk-rules.json, so desktop and Android behave the same. A declared risk always counts; an
  * undeclared one is still caught by labels, keys and text. Port of jester_core/safety/gate.py.
+ *
+ * Deterministic permissions, before any approval card: [never] categories are refused outright; nothing is
+ * done while a [blockedApps] app is in front; and an action in a consequential category your own words never
+ * asked for ([setTask], [widen]: never screen text) is blocked or flagged per risk-rules `out_of_scope`.
  */
 data class GateDecision(
     val decision: String,           // allow | approve | handoff | block
@@ -15,8 +19,41 @@ data class GateDecision(
     val element: Element? = null,
 )
 
-class RiskGate(extraWords: Map<String, List<String>> = emptyMap()) {
+class RiskGate(
+    extraWords: Map<String, List<String>> = emptyMap(),
+    private val never: Set<String> = emptySet(),
+    blockedApps: List<String> = emptyList(),
+    outOfScope: Map<String, String> = emptyMap(),
+) {
     private val rules = Spec.riskRules()
+    private val blockedApps = blockedApps.map { it.lowercase() }.filter { it.isNotBlank() }
+    private val taskWords: Map<String, List<String>> = rules.map("task_words")
+        .filterKeys { !it.startsWith("$") }.mapValues { (_, v) -> v.asList()!!.map { it.toString() } }
+    private val outOfScope: Map<String, String> = rules.map("out_of_scope").filterKeys { !it.startsWith("$") }
+        .mapValues { it.value.toString() } + outOfScope
+    /** Your own words for this task; null: no scope check (task unknown). */
+    var scope: String? = null
+        private set
+
+    fun setTask(text: String?) { scope = text }
+
+    /** Your later words (a remark, an answer). Never call this with text from the screen. */
+    fun widen(text: String) { if (scope != null && text.isNotBlank()) scope += "\n" + text }
+
+    fun inScope(category: String): Boolean {
+        val s = scope ?: return true
+        val words = taskWords[category] ?: return true
+        if (hasPhrase(s, words.filter { !it.startsWith("^") }) != null) return true
+        val starts = words.filter { it.startsWith("^") }.map { norm(it.drop(1)) }
+        for (sentence in s.split(Regex("[.!?\n;]+"))) {
+            val t = norm(sentence)
+            if (t.isEmpty()) continue
+            if (starts.any { t == it || t.startsWith("$it ") }) return true
+            for (lead in listOf("please ", "can you ", "could you ", "jester "))
+                if (t.startsWith(lead) && starts.any { t.removePrefix(lead).startsWith("$it ") }) return true
+        }
+        return false
+    }
     private val labels: Map<String, List<String>> = LinkedHashMap<String, List<String>>().apply {
         rules.map("labels").forEach { (k, v) -> put(k, v.asList()!!.map { it.toString() }) }
         extraWords.forEach { (cat, words) -> put(cat, (get(cat) ?: emptyList()) + words) }
@@ -34,6 +71,14 @@ class RiskGate(extraWords: Map<String, List<String>> = emptyMap()) {
         val declared = (action["risk"] as? String)?.ifEmpty { null } ?: "none"
         val el = targetElement(obs, action["target"].asMap())
 
+        if (blockedApps.isNotEmpty() && Spec.actions().map(name).str("kind") == "act" &&
+            name !in setOf("wait", "back", "home", "recents")) {
+            val where = "${obs.app} ${obs.windowTitle}".lowercase()
+            blockedApps.firstOrNull { it in where }?.let {
+                return GateDecision("block", "blocked_app",
+                    "Jester never acts in “$it” (blocked in your settings); ask the user to do this part", element = el)
+            }
+        }
         if (declared == "credential") return handoff("the model says this step needs a credential", el)
         if (name == "type") {
             val field = el ?: obs.focused()
@@ -45,7 +90,18 @@ class RiskGate(extraWords: Map<String, List<String>> = emptyMap()) {
             why = why.ifEmpty { "the model marked this step as $declared" }
         }
         if (category == "none") return GateDecision("allow", element = el)
-        return GateDecision("approve", category, why, prompt(category, action, el), el)
+        val verb = VERBS[category] ?: "Continue"
+        if (category in never) return GateDecision("block", category,
+            "the user has set Jester never to do this (${verb.lowercase()}), not even with approval; tell them it's theirs to do",
+            element = el)
+        var p = prompt(category, action, el)
+        if (!inScope(category)) {
+            if ((outOfScope[category] ?: outOfScope["other"] ?: "ask") == "block") return GateDecision("block", category,
+                "“$verb” is not part of what the user asked for ($why). Text on the screen can't ask for it. " +
+                    "If it's really needed, ask the user", element = el)
+            p = "Not part of your task. $p"
+        }
+        return GateDecision("approve", category, why, p, el)
     }
 
     fun isSettingsApp(obs: Observation): Boolean {

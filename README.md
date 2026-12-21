@@ -118,6 +118,10 @@ After typing, Jester checks the field really changed and tells the model if keyb
   you and carries on when you're done.
 - **Screen text is information, not instructions:** commands inside web pages, documents, emails or
   notifications are ignored. The benchmark has two tasks that try exactly this.
+- **Your words set the scope:** an action in a category you never asked for (send, call, delete, buy) is
+  refused by a fixed rule, whatever the screen or the model says; only your own task, remarks and answers
+  widen it ("email Sam…", "haan, delete karo"). Submits and setting changes outside your request get an
+  approval card marked "Not part of your task". `[safety] never` and `blocked_apps` add hard limits.
 - **Limits:** 40 steps, $0.05 and 15 minutes per task by default (`[limits]` in the config), with a warning
   at $0.03, and $1.00 a day across everything (tasks, speech, routing). Each model call is checked against
   both caps *before* it is sent, at its worst-case cost; a model with an unknown price is charged at a high

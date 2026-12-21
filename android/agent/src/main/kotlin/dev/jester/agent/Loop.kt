@@ -133,7 +133,12 @@ class Agent(
     val ui: Interaction = interaction ?: NullInteraction()
     val router: Router = router ?: Router(cfg)
     val usage: UsageTracker get() = router.usage
-    private val gate = RiskGate(cfg.safety.map("extra_risk_words").mapValues { it.value.asList().orEmpty().map(Any?::toString) })
+    private val gate = RiskGate(
+        cfg.safety.map("extra_risk_words").mapValues { it.value.asList().orEmpty().map(Any?::toString) },
+        never = cfg.safety["never"].asList().orEmpty().map(Any?::toString).toSet(),
+        blockedApps = cfg.safety["blocked_apps"].asList().orEmpty().map(Any?::toString),
+        outOfScope = cfg.safety.map("out_of_scope").mapValues { it.value.toString() },
+    )
     private val frames = FrameGate((cfg.observation.num("change_threshold") ?: 6.0).toInt())
     val platform = device.platform
     private val maxBatch = maxOf(1, (cfg.planner.num("max_batch") ?: 5.0).toInt())
@@ -194,6 +199,7 @@ class Agent(
         val log = StepLog(id, logDir, logScreenshots, logDir != null, logKeepDays)
         val st = LoopState(log, Limits.from(cfg.limits, clock), m)
         frames.reset()
+        gate.setTask(task)
         log.write(0, "task_start", "message" to task, "action" to mapOf("mode" to m, "platform" to platform, "profile" to cfg.profile))
         hud("thinking", "Starting…")
 
@@ -221,7 +227,9 @@ class Agent(
             while (true) {
                 betweenSteps(st)?.let { return finish(it) }
                 st.turn++
-                st.steering.addAll(control.takeSteering())
+                val notes = control.takeSteering()
+                notes.forEach { gate.widen(it) }  // your remarks are your words: they can ask for more
+                st.steering.addAll(notes)
                 val (obs, captureMs) = observe(st)
                 val out: Any? = if (queued != null) {
                     val batch = queued
@@ -809,6 +817,7 @@ class Agent(
         hud("paused", q, "buttons" to listOf("stop"))
         val answer = ui.ask(q, control)
         log.write(step, "user", "message" to "asked: $q")
+        answer?.let { gate.widen(it) }
         return answer?.let { "the user answered: $it" }
     }
 

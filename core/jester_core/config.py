@@ -358,6 +358,12 @@ stay_open = true       # after a task the pill waits for the next one (Hide or E
 # stop = "<ctrl>+<alt>+x"   # Esc twice also stops
 # panel = "<ctrl>+<alt>+h"
 
+# What Jester may do, checked by fixed rules before any approval card (see spec/risk-rules.json):
+# [safety]
+# never = ["purchase"]                     # refused outright, even if you'd approve
+# blocked_apps = ["netbanking", "1password"]  # no action while one of these is in front (app or window title)
+# out_of_scope = { send = "block", submit = "ask" }  # an action your request never asked for
+
 [log]
 screenshots = false    # true saves each step's screenshot next to its log (password fields blacked out)
 keep_days = 7          # task logs older than this are deleted; 0 keeps them

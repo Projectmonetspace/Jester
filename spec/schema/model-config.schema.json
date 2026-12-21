@@ -231,6 +231,27 @@
               "type": "string"
             }
           }
+        },
+        "never": {
+          "type": "array",
+          "items": {
+            "enum": ["send", "call", "delete", "purchase", "submit", "settings"]
+          },
+          "description": "Categories Jester may never do, not even with your approval."
+        },
+        "blocked_apps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Apps or sites (matched against the app name and window title) Jester never acts in."
+        },
+        "out_of_scope": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": ["block", "ask"]
+          },
+          "description": "Per category: what to do with an action your request didn't ask for."
         }
       }
     },
