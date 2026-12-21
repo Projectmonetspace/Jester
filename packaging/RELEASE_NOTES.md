@@ -1,6 +1,30 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
-## What's new in 0.2.0
+## What's new in 0.2.1
+
+- **Choose the mode on the desktop.** The setup window now has a **Mode** list (instant, instant-free,
+  fast-cheap, local-free, max-quality). Configs made by 0.1 were stuck on fast-cheap; they move to instant
+  by themselves, unless you picked a mode yourself.
+- **The pill gets out of the way.** When Jester needs to tap or click something under its own pill, the
+  pill moves to the other edge of the screen first, or lets the touch through. On Android a one-line field
+  is now replaced, not added to.
+- **Screenshots stay off disk.** On the desktop and on Android, the step log keeps text only, for 7 days, then deletes itself. Saving
+  screenshots is opt-in (`[log] screenshots = true`), and password fields are blacked out when you do.
+- **Keys never land in a plain file without asking.** With no system keychain, a key is kept for the
+  session only unless you agree to a private file. Keys saved in a file by 0.1 move into the keychain.
+- **Desktop: spending limits are enforced before each request**, not after: a daily cap (`max_daily_usd`, $1.00 by
+  default) on top of the per-task cap, and a model with no known price is counted at a cautious estimate.
+  Speech-to-text counts too.
+- **Crash recovery (desktop).** If Jester closes in the middle of a task, it says so next time. "Resume" carries on
+  and never repeats a send, submit, buy or delete you already approved; "forget it" drops it. Queued tasks
+  are kept too.
+- **Your words set the scope.** Sending, calling, deleting or buying is blocked unless your task asked for
+  it; other risky steps that your task didn't mention carry a "Not part of your task" warning on the
+  approval card. On the desktop and on Android. You can block actions or apps for good in `[safety]`.
+- **"Done" is checked (desktop).** The model must point at words on the screen that show it worked, and Jester looks
+  for them. If they aren't there it gets one more try; then it tells you it couldn't confirm the result.
+
+## Since 0.1
 
 - **Hands-free.** Start Jester and just talk: no key to hold, nothing to click between tasks. A short
   pause ends your sentence and Jester starts. After a task, say the next one; later, or while it works,
@@ -42,7 +66,7 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.2.0/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.2.1/docs/SETUP.md).
 
 ## Downloads
 
