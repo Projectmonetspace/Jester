@@ -311,12 +311,6 @@
           "default": true,
           "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. Silence is never sent; only sentences are transcribed."
         },
-        "hands_free_engine": {
-          "type": "string",
-          "enum": ["auto", "windows", "cloud"],
-          "default": "auto",
-          "description": "Hands-free: who turns speech into words. auto: Windows' own speech recognition on Windows (free, each sentence as soon as you stop; needs Online speech recognition on in Windows privacy settings), otherwise cloud. cloud: the voice detector here plus the speech model of voice.engine."
-        },
         "wake_word": {
           "type": "string",
           "default": "jester",

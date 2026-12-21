@@ -117,15 +117,6 @@ costs a few cents). Approvals stay click-only on purpose: a voice from a video o
 approve a payment or a send. In `[voice]` you can set `wake_word = ""` (every sentence counts),
 `pause_s` (how long a pause ends a sentence) or `hands_free = false` (hold-to-talk only).
 
-**On Windows, Windows does the listening.** Like the Android app and Google's Voice Access, Jester on
-Windows 10 and 11 hands-free uses Windows' own speech recognition: free, no voice key, and each sentence
-arrives the moment you stop talking. It needs one Windows setting: **Settings → Privacy & security →
-Speech → Online speech recognition: On** (and *Let desktop apps access your microphone* under
-*Microphone*). If that setting is off, Jester tells you once and uses cloud speech instead, as before.
-Hover over the tray icon to see which one is listening (*Jester · listening (Windows speech)*). To always
-use cloud speech, set `hands_free_engine = "cloud"` in `[voice]`; `language = "en-IN"` (or `hi-IN`, if
-Windows has that speech language) picks the language Windows listens for.
-
 **It stays with you.** After a task the pill doesn't close: Jester's answer appears on the screen under
 it, then the pill waits for the next task. Speak, click it to type, or hold **Ctrl+Alt+V** to talk.
 "hi" gets a reply instead of a closed pill. Jester can also write notes on the screen while it works and
@@ -283,7 +274,6 @@ reasoning_effort = "low"   # off (default), low, high, or default (let the model
 | Voice: *I didn't catch that* | Check Windows *Settings → System → Sound → Input*: the right microphone, and its level moves when you talk. Jester now keeps quiet speech instead of trimming it away, and asks a second speech model before giving up. |
 | Hands-free does something you didn't say (for example opens the alarm) | Early 0.2.0 test builds let the speech model invent a command from background noise; install the latest build. Check the pill: it shows the words it heard before it acts. Say "stop" or "ruko" to stop a wrong task. In a very noisy room, raise the bar with `pause_s = 0.9` or keep the wake word on. |
 | Android hands-free stops reacting after a task | Open Jester and tap **What Jester heard** under *Hands-free voice*: it lists what the microphone picked up and why Jester did or didn't act. *Jester can't hear you* means another app has the microphone or Android paused it; Jester reopens the microphone by itself after every task and whenever it goes silent. While a video or music plays, start with "Jester, …". Battery must be *Unrestricted* (step 5). |
-| Windows hands-free says it's using cloud speech | Turn on **Settings → Privacy & security → Speech → Online speech recognition**, then untick and tick **Hands-free listening** in the tray (or restart Jester). If your Windows language has no speech recogniser, add one under *Time & language → Speech*, or set `language = "en-US"` in `[voice]`. |
 | Hands-free starts tasks from the TV or a call | Keep the wake word on (`wake_word = "jester"`, the default). To stop it right away, say "Jester, stop listening" or untick **Hands-free listening** in the tray. |
 | Jester pauses by itself | It paused because you used the mouse or keyboard while it was acting. Press **Resume**. |
 | Clicks land in the wrong place | Check that display scaling is the same on all monitors, or set `monitor = 1` under `[desktop]`. |

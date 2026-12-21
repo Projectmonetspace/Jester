@@ -12,11 +12,6 @@ Otherwise start with the wake word: "Jester, open my email" (or "Hey Jester", or
 ", Jester"). A short "stop" always works. "Thanks" or "that's all" puts the pill away;
 "stop listening" turns the microphone off.
 
-On Windows the operating system's own speech recognition does the listening by default (see
-winspeech.py), like Android's recogniser and Google Voice Access: free, and each sentence arrives the
-moment you stop talking. If Windows can't (speech privacy setting off, no recogniser for your
-language), it falls back to the voice detector + cloud transcription below.
-
 Approvals stay click-only: a voice from a video or a call must never approve a payment.
 Ideas from OpenSkydive (MIT) and Freefall (MIT): energy-based end-of-speech with a pause of about
 a second, an optional wake word, and a short follow-up window. Reimplemented here.
@@ -45,7 +40,6 @@ from jester_core.voice import (
     suspicious,
 )
 
-from . import winspeech
 from .ptt import INSTALL_HINT, VoiceUnavailable, rms_level
 
 log = logging.getLogger(__name__)
@@ -219,7 +213,6 @@ class HandsFree:
                  on_hold: Callable[[bool], None] = lambda on: None,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
                  mic: Any = None, transcriber: Transcriber | None = None,
-                 ears: Callable[..., Any] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         v = dict(cfg.voice or {})
         self.cfg = cfg
@@ -234,18 +227,6 @@ class HandsFree:
         self._idle_holds = 0          # holds that turned out not to be for Jester (a TV, people talking)
         self._no_hold_until = 0.0
         self.mic = mic
-        self._mic_given = mic is not None
-        self._ears_factory = ears     # tests pass a fake; None: winspeech.WindowsEars on Windows
-        self._ears: Any = None
-        self._ear_deaths: list[float] = []
-        self._speaking = False        # Windows heard speech and hasn't sent the sentence yet
-        self._quiet_seq = 0
-        self.engine = "cloud"         # "windows" while Windows' recogniser listens
-        self.language = str(v.get("language", "") or "")
-        self.notice = ""              # why Windows speech isn't used, if it was wanted
-        self.quiet_wait_s = 6.0       # sound stopped and no words this long after (a safety net:
-                                      # Windows sends an empty result itself)
-        self.restart_wait_s = 1.0
         self._transcriber = transcriber
         self.clock = clock
         self.open_until = 0.0
@@ -258,44 +239,16 @@ class HandsFree:
 
     # ---------------------------------------------------------------- lifecycle
 
-    def wants_windows(self) -> bool:
-        """Listen with Windows' own recogniser? (voice.hands_free_engine: auto or windows; cloud = no)"""
-        choice = str((self.cfg.voice or {}).get("hands_free_engine", "auto") or "auto").lower()
-        if choice not in ("auto", "windows", "system"):
-            return False
-        if self._ears_factory is not None:
-            return True
-        return not self._mic_given and winspeech.available()
-
-    @property
-    def speaking(self) -> bool:
-        return self._speaking or self.segmenter.speaking
-
     def start(self) -> bool:
         if self.active:
             return True
-        self._gen += 1
-        if self.wants_windows():
-            self.active = True
-            self.engine = "windows"
-            self._ear_deaths = []
-            if self._start_ears(self._gen):
-                return True
-            self.active = False
-            self.engine = "cloud"
-            self._gen += 1
-        return self._start_mic()
-
-    def _start_mic(self) -> bool:
         mic = self.mic or MicStream()
         try:
             mic.start()
         except VoiceUnavailable as e:
-            self.active = False
             self.on_error(str(e))
             return False
         self.mic = mic
-        self.engine = "cloud"
         self.active = True
         self._gen += 1
         gen = self._gen
@@ -311,13 +264,9 @@ class HandsFree:
         self.active = False
         self._gen += 1
         self._sentences.put((-1, b""))
-        ears, self._ears = self._ears, None
-        if ears is not None:
-            ears.stop()
         if self.mic is not None:
             self.mic.stop()
         self.segmenter.reset()
-        self._speaking = False
         self.on_level(0.0)
 
     def open_window(self, seconds: float | None = None) -> None:
@@ -369,8 +318,9 @@ class HandsFree:
                 if speaking and self.clock() - self._warmed_at > 20:
                     self._warmed_at = self.clock()  # the connection is ready by the time you stop talking
                     threading.Thread(target=self._warm, daemon=True).start()
-                if speaking:
-                    self._maybe_hold()
+                if speaking and self.busy() and not self._holding and self.clock() >= self._no_hold_until:
+                    self._holding = True   # you may be saying "stop": no clicks until we know
+                    self.on_hold(True)
                 self.on_speech(speaking)
             if speaking:
                 self.on_level(self.segmenter.level)
@@ -398,135 +348,12 @@ class HandsFree:
                 self.on_error(f"Couldn't transcribe: {e}"[:120])
                 continue
             if g == self._gen and self.active:
-                self._resolve(text, seconds)
-
-    def _maybe_hold(self) -> None:
-        if self.busy() and not self._holding and self.clock() >= self._no_hold_until:
-            self._holding = True   # you may be saying "stop": no clicks until we know
-            self.on_hold(True)
-
-    def _resolve(self, text: str, seconds: float) -> str:
-        what = self.hear(text, seconds)
-        if what == "stop":
-            self._holding = False  # stay held: the stop is on its way, not one more click before it
-            self._idle_holds = 0
-        else:
-            self._release(what in ("command", "wake"))
-        return what
-
-    # ---------------------------------------------------------------- Windows' own recogniser
-
-    def _start_ears(self, gen: int) -> bool:
-        def on_event(e: dict[str, Any]) -> None:
-            self._on_ear(e, gen)
-
-        try:
-            if self._ears_factory is not None:
-                ears = self._ears_factory(on_event)
-            else:
-                ears = winspeech.WindowsEars(on_event, language=self.language,
-                                             pause_s=max(0.8, self.segmenter.pause_s))
-            self._ears = ears
-            ears.start()
-        except Exception as e:  # noqa: BLE001
-            log.warning("Windows speech recognition didn't start: %s", e)
-            self._ears = None
-            self.notice = f"Windows speech recognition didn't start ({e})"[:160]
-            return False
-        return True
-
-    def _on_ear(self, e: dict[str, Any], gen: int) -> None:
-        """One event from Windows' recogniser (reader thread)."""
-        if gen != self._gen or not self.active or self.engine != "windows":
-            return
-        if "ready" in e:
-            log.info("hands-free: Windows speech recognition is listening (%s)", e.get("ready") or "default language")
-        elif "speech" in e:
-            if self.muted or self._speaking:
-                return
-            self._speaking = True
-            self._maybe_hold()
-            self.on_speech(True)
-            self.on_level(0.6)
-        elif "quiet" in e:
-            self._quiet_seq += 1
-            seq = self._quiet_seq
-            timer = threading.Timer(self.quiet_wait_s, self._quiet_check, args=(gen, seq))
-            timer.daemon = True
-            timer.start()
-        elif "text" in e:
-            self._ear_text(e)
-        elif "fatal" in e:
-            self._fall_back(gen, e)
-        elif "exit" in e:
-            self._ears_died(gen, e)
-        elif "error" in e:
-            log.warning("Windows speech recognition: %s (%s)", e.get("error"), e.get("hresult", ""))
-        elif "restart" in e:
-            log.debug("Windows speech session restarted (%s)", e.get("restart"))
-
-    def _quiet_check(self, gen: int, seq: int) -> None:
-        """The sound stopped and no sentence came: a cough or a door, not words."""
-        if gen != self._gen or seq != self._quiet_seq or not self._speaking:
-            return
-        self._speaking = False
-        self.on_speech(False)
-        self._release(False)
-        self.on_ignored("")
-
-    def _ear_text(self, e: dict[str, Any]) -> None:
-        self._quiet_seq += 1               # the sentence came: no "nothing heard" after all
-        text = " ".join(str(e.get("text") or "").split())
-        confidence = str(e.get("confidence") or "")
-        was, self._speaking = self._speaking, False
-        if was:
-            self.on_speech(False)
-        if self.muted:
-            self._release(False)
-            return
-        addressed = bool(self.wake_word) and strip_wake(text, self.wake_word) is not None
-        if confidence == "Rejected" or (confidence == "Low" and not addressed):
-            log.info("hands-free: Windows wasn't sure it heard words (%s): %r", confidence, text[:60])
-            self._release(False)
-            self.on_ignored("")
-            return
-        self._resolve(text, 0.0)
-
-    def _fall_back(self, gen: int, e: dict[str, Any]) -> None:
-        """Windows can't listen here: use the voice detector + cloud transcription instead."""
-        if e.get("privacy"):
-            reason = winspeech.PRIVACY_HINT
-        else:
-            reason = (f"Windows speech recognition isn't working here ({str(e.get('fatal') or '')[:90]}). "
-                      "Using cloud speech.")
-        log.warning("hands-free: %s", reason)
-        self.notice = reason
-        ears, self._ears = self._ears, None
-        if ears is not None:
-            threading.Thread(target=ears.stop, args=(0.5,), daemon=True).start()
-        if self._speaking:
-            self._speaking = False
-            self.on_speech(False)
-        self._release(False)
-        if gen != self._gen or not self.active:
-            return
-        if self._start_mic():
-            self.on_error(reason)
-
-    def _ears_died(self, gen: int, e: dict[str, Any]) -> None:
-        now = self.clock()
-        self._ear_deaths = [t for t in self._ear_deaths if now - t < 120.0] + [now]
-        if len(self._ear_deaths) > 3:
-            self._fall_back(gen, {"fatal": f"it stopped {len(self._ear_deaths)} times (code {e.get('exit')})"})
-            return
-        log.warning("hands-free: Windows speech helper stopped (code %s); starting it again", e.get("exit"))
-        if self._speaking:
-            self._speaking = False
-            self.on_speech(False)
-        self._release(False)
-        time.sleep(self.restart_wait_s)
-        if gen == self._gen and self.active and self.engine == "windows" and not self._start_ears(gen):
-            self._fall_back(gen, {"fatal": self.notice or "it didn't start again"})
+                what = self.hear(text, seconds)
+                if what == "stop":
+                    self._holding = False  # stay held: the stop is on its way, not one more click before it
+                    self._idle_holds = 0
+                else:
+                    self._release(what in ("command", "wake"))
 
     def _release(self, for_jester: bool) -> None:
         """The sentence is over: let the task go on. Speech that wasn't for Jester three times running

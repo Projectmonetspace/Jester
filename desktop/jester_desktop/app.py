@@ -271,9 +271,7 @@ class DesktopApp:
             control.release()
 
     def hands_free_wanted(self) -> bool:
-        if not _on((self.cfg.voice or {}).get("hands_free", True)):
-            return False
-        return bool(engine_for(self.cfg)) or self.handsfree.wants_windows()  # Windows' own needs no key
+        return _on((self.cfg.voice or {}).get("hands_free", True)) and bool(engine_for(self.cfg))
 
     def start_hands_free(self, greet: bool = False) -> bool:
         """Open the microphone for hands-free use (jester app only). False if voice can't work yet."""
@@ -378,7 +376,7 @@ class DesktopApp:
         self.hud.post({"state": "listening", "text": "Yes? I'm listening", "level": 0.0, "buttons": ["stop"]})
         follow = max(3.0, float(self.handsfree.follow_s or 0))
         QTimer.singleShot(int(follow * 1000), lambda: self._hf_restore()
-                          if self._hf_shown and not self.handsfree.speaking
+                          if self._hf_shown and not self.handsfree.segmenter.speaking
                           and self.hud.view.model.state == "listening" else None)
 
     def _hf_sleep(self) -> None:
@@ -409,10 +407,7 @@ class DesktopApp:
             return
         shown = self._hf_shown
         self._hf_restore()
-        self._sync_tray()
-        if msg == self.handsfree.notice:   # Windows speech gave way to cloud speech: say so once
-            self.session._toast(msg[:200])
-        elif shown:
+        if shown:
             self.session._toast(msg[:120])
 
     def _sync_tray(self) -> None:
@@ -420,8 +415,7 @@ class DesktopApp:
         if self._hf_action is not None:
             self._hf_action.setChecked(on)
         if self.tray is not None:
-            how = "Windows speech" if self.handsfree.engine == "windows" else "cloud speech"
-            self.tray.setToolTip(f"Jester · listening ({how})" if on else "Jester")
+            self.tray.setToolTip("Jester · listening" if on else "Jester")
 
     # ------------------------------------------------------------ tray
 

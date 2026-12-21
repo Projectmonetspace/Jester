@@ -487,19 +487,6 @@ def cmd_selftest(args: argparse.Namespace) -> int:
           critical=False)
     check("voice", lambda: voice.describe(jconfig.load()), critical=False)
 
-    def windows_speech() -> str:
-        from . import winspeech
-        if not winspeech.available():
-            return "not Windows"
-        events = winspeech.check(timeout_s=40)
-        last = events[-1] if events else {}
-        if "ready" in last:
-            return f"ready ({last['ready'] or 'default language'})"
-        if {"stage": "types"} not in events:
-            raise RuntimeError(f"the recognizer didn't load: {last}")
-        return f"loads; not usable on this machine: {str(last.get('fatal', last))[:120]}"
-    check("windows speech", windows_speech, critical=False)
-
     def accessibility() -> str:
         from . import a11y
         return type(a11y.backend()).__name__
