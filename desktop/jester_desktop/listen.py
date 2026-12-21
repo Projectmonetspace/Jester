@@ -243,7 +243,8 @@ class HandsFree:
         self.engine = "cloud"         # "windows" while Windows' recogniser listens
         self.language = str(v.get("language", "") or "")
         self.notice = ""              # why Windows speech isn't used, if it was wanted
-        self.quiet_wait_s = 2.5       # sound stopped and no words this long after: it wasn't speech
+        self.quiet_wait_s = 6.0       # sound stopped and no words this long after (a safety net:
+                                      # Windows sends an empty result itself)
         self.restart_wait_s = 1.0
         self._transcriber = transcriber
         self.clock = clock

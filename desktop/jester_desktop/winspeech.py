@@ -10,12 +10,11 @@ line:
 
     {"stage": "types"}                     the recognizer's types loaded
     {"stage": "recognizer", "language": "en-IN"}
-    {"stage": "events", "state": true}     following its results (and when speech starts)
+    {"stage": "listen", ...}               check mode only: one short listen, and how it ended
     {"ready": "en-IN"}                     listening
     {"speech": true}                       someone started talking
     {"quiet": true}                        the sound stopped
-    {"text": "...", "confidence": "High", "status": "Success"}
-    {"restart": "TimeoutExceeded"}         the session ended by itself and was started again
+    {"text": "...", "confidence": "High", "status": "Success"}   (text "" when the words were unclear)
     {"error": "...", "hresult": "0x..."}   something failed and is being retried
     {"fatal": "...", "privacy": false}     it can't work here: use cloud speech instead
 
@@ -69,6 +68,7 @@ try {
     $null = [Windows.Media.SpeechRecognition.SpeechRecognizer, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
     $null = [Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
     $null = [Windows.Media.SpeechRecognition.SpeechRecognitionResultStatus, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
+    $null = [Windows.Media.SpeechRecognition.SpeechRecognitionResult, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
     $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
     $methods = [System.WindowsRuntimeSystemExtensions].GetMethods()
     $asTaskOp = $methods | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
@@ -101,31 +101,13 @@ try {
     # (PowerShell can't call Constraints.Add: the list comes back as a bare COM object.)
     $pause = $true
     try { $r.Timeouts.EndSilenceTimeout = [TimeSpan]::FromMilliseconds($endMs) } catch { $pause = $false }
-    $s = $r.ContinuousRecognitionSession
-    $long = $true
-    try { $s.AutoStopSilenceTimeout = [TimeSpan]::FromMinutes(30) } catch { $long = $false }
     $language = [string]$r.CurrentLanguage.LanguageTag
-    Say @{ stage = 'recognizer'; language = $language; pause = $pause; long = $long }
+    Say @{ stage = 'recognizer'; language = $language; pause = $pause }
 } catch {
     $e = Inner $_.Exception
     Say @{ fatal = $e.Message; hresult = (Hex $e.HResult); privacy = (Is-Privacy $e); stage = 'recognizer' }
     exit 4
 }
-
-try {
-    Register-ObjectEvent -InputObject $s -EventName ResultGenerated -SourceIdentifier 'j.result' | Out-Null
-    Register-ObjectEvent -InputObject $s -EventName Completed -SourceIdentifier 'j.done' | Out-Null
-} catch {
-    $e = Inner $_.Exception
-    Say @{ fatal = ("Can't follow the recognizer: " + $e.Message); privacy = $false; stage = 'events' }
-    exit 5
-}
-$haveState = $true
-try { Register-ObjectEvent -InputObject $r -EventName StateChanged -SourceIdentifier 'j.state' | Out-Null } catch { $haveState = $false }
-if (-not $haveState) {
-    try { Register-ObjectEvent -InputObject $r -EventName HypothesisGenerated -SourceIdentifier 'j.hypo' | Out-Null } catch {}
-}
-Say @{ stage = 'events'; state = $haveState }
 
 try {
     $comp = Await-Op ($r.CompileConstraintsAsync()) ([Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult]) 30000
@@ -139,67 +121,87 @@ try {
     exit 4
 }
 
-if ($check) { Say @{ ready = $language; check = $true }; exit 0 }
-
+# Windows PowerShell can't subscribe to WinRT events, so: listen for one sentence, report it, listen
+# again (as Android's recogniser and Voice Access do), and watch the recognizer's state meanwhile
+# to tell when someone starts and stops talking.
+$resultType = [Windows.Media.SpeechRecognition.SpeechRecognitionResult]
+$checkedParent = [DateTime]::UtcNow
+function Should-Stop {
+    if ($stopFile -and (Test-Path -LiteralPath $stopFile)) { return $true }
+    if ($parentId -gt 0 -and ([DateTime]::UtcNow - $script:checkedParent).TotalSeconds -ge 2) {
+        $script:checkedParent = [DateTime]::UtcNow
+        if ((Get-Process -Id $parentId -ErrorAction SilentlyContinue) -eq $null) { return $true }
+    }
+    return $false
+}
 function Stop-All {
-    try { Await-Action ($s.StopAsync()) 3000 } catch {}
+    try { Await-Action ($r.StopRecognitionAsync()) 2000 } catch {}
     try { $r.Dispose() } catch {}
 }
+function Listen-Once([int]$maxMs) {
+    $script:talking = $false
+    $hush = $false
+    $task = $asTaskOp.MakeGenericMethod($resultType).Invoke($null, @($r.RecognizeAsync()))
+    $began = [DateTime]::UtcNow
+    while (-not $task.Wait(50)) {
+        $st = [string]$r.State
+        if ($st -eq 'SpeechDetected') {
+            if (-not $script:talking) { $script:talking = $true; Say @{ speech = $true } }
+            $hush = $false
+        } elseif ($st -eq 'SoundEnded' -and $script:talking -and -not $hush) { $hush = $true; Say @{ quiet = $true } }
+        if (Should-Stop) { Stop-All; exit 0 }
+        if ($maxMs -gt 0 -and ([DateTime]::UtcNow - $began).TotalMilliseconds -gt $maxMs) {
+            try { Await-Action ($r.StopRecognitionAsync()) 3000 } catch {}
+            if (-not $task.Wait(3000)) { throw 'timed out' }
+        }
+    }
+    return $task.Result
+}
 
+try { $r.Timeouts.InitialSilenceTimeout = [TimeSpan]::FromSeconds(20) } catch {}
+
+if ($check) {
+    # No microphone needed: one short listen shows the whole path works (or why it can't here).
+    try {
+        $res = Listen-Once 4000
+        Say @{ stage = 'listen'; status = [string]$res.Status; text = [string]$res.Text }
+    } catch {
+        $e = Inner $_.Exception
+        Say @{ stage = 'listen'; error = $e.Message; hresult = (Hex $e.HResult); privacy = (Is-Privacy $e) }
+    }
+    Say @{ ready = $language; check = $true }
+    exit 0
+}
+
+Say @{ ready = $language }
 $fails = 0
-$needStart = $true
-$startAt = [DateTime]::UtcNow
-$checkedParent = [DateTime]::UtcNow
-$talking = $false
-$said = $false
+$quiet = @('Success', 'TimeoutExceeded', 'UserCanceled', 'PauseLimitExceeded')
 while ($true) {
-    if ($needStart -and [DateTime]::UtcNow -ge $startAt) {
-        try {
-            Await-Action ($s.StartAsync()) 15000
-            $needStart = $false
-            Say @{ ready = $language }
-        } catch {
-            $e = Inner $_.Exception
-            if (Is-Privacy $e) { Say @{ fatal = $e.Message; hresult = (Hex $e.HResult); privacy = $true; stage = 'start' }; exit 4 }
-            $fails += 1
-            Say @{ error = $e.Message; hresult = (Hex $e.HResult) }
-            if ($fails -ge 6) { Say @{ fatal = ('Windows speech recognition keeps failing: ' + $e.Message); privacy = $false; stage = 'start' }; exit 6 }
-            $startAt = [DateTime]::UtcNow.AddSeconds([Math]::Min(10, 2 * $fails))
-        }
-    }
-    $ev = Wait-Event -Timeout 1
-    if ($ev -ne $null) {
-        $id = $ev.SourceIdentifier
-        $a = $ev.SourceEventArgs
-        Remove-Event -EventIdentifier $ev.EventIdentifier
-        if ($id -eq 'j.result') {
-            $res = $a.Result
+    try {
+        $res = Listen-Once 0
+        $st = [string]$res.Status
+        $text = [string]$res.Text
+        if ($st -eq 'Success' -and $text.Trim().Length -gt 0) {
             $fails = 0
-            $talking = $false
-            $said = $true
-            Say @{ text = [string]$res.Text; confidence = [string]$res.Confidence; status = [string]$res.Status }
-        } elseif ($id -eq 'j.state') {
-            $st = [string]$a.State
-            if ($st -eq 'SpeechDetected' -and -not $talking) { $talking = $true; Say @{ speech = $true } }
-            elseif ($st -eq 'SoundEnded' -and $talking) { $talking = $false; Say @{ quiet = $true } }
-        } elseif ($id -eq 'j.hypo') {
-            if (-not $talking) { $talking = $true; Say @{ speech = $true } }
-        } elseif ($id -eq 'j.done') {
-            $st = [string]$a.Status
-            if ($talking) { $talking = $false; Say @{ quiet = $true } }
-            Say @{ restart = $st }
-            if ($st -ne 'Success' -and $st -ne 'TimeoutExceeded' -and $st -ne 'UserCanceled' -and -not $said) { $fails += 1 }
-            $said = $false
-            if ($fails -ge 6) { Say @{ fatal = ('Windows speech recognition keeps stopping (' + $st + ')'); privacy = $false; stage = 'listen' }; Stop-All; exit 6 }
-            $needStart = $true
-            $startAt = [DateTime]::UtcNow.AddMilliseconds(300 + 1000 * [Math]::Min(8, $fails))
+            Say @{ text = $text; confidence = [string]$res.Confidence; status = $st }
+        } elseif ($script:talking) {
+            Say @{ text = ''; confidence = [string]$res.Confidence; status = $st }
         }
+        if ($quiet -notcontains $st) {
+            $fails += 1
+            Say @{ error = ('Windows speech recognition: ' + $st); hresult = '' }
+            if ($fails -ge 6) { Say @{ fatal = ('Windows speech recognition keeps failing (' + $st + ')'); privacy = $false; stage = 'listen' }; Stop-All; exit 6 }
+            Start-Sleep -Milliseconds ([Math]::Min(8000, 500 * $fails))
+        }
+    } catch {
+        $e = Inner $_.Exception
+        if (Is-Privacy $e) { Say @{ fatal = $e.Message; hresult = (Hex $e.HResult); privacy = $true; stage = 'listen' }; Stop-All; exit 4 }
+        $fails += 1
+        Say @{ error = $e.Message; hresult = (Hex $e.HResult) }
+        if ($fails -ge 6) { Say @{ fatal = ('Windows speech recognition keeps failing: ' + $e.Message); privacy = $false; stage = 'listen' }; Stop-All; exit 6 }
+        Start-Sleep -Milliseconds ([Math]::Min(8000, 500 * $fails))
     }
-    if ($stopFile -and (Test-Path -LiteralPath $stopFile)) { Stop-All; exit 0 }
-    if ($parentId -gt 0 -and ([DateTime]::UtcNow - $checkedParent).TotalSeconds -ge 2) {
-        $checkedParent = [DateTime]::UtcNow
-        if ((Get-Process -Id $parentId -ErrorAction SilentlyContinue) -eq $null) { Stop-All; exit 0 }
-    }
+    if (Should-Stop) { Stop-All; exit 0 }
 }
 """
 
