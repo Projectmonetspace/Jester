@@ -31,6 +31,7 @@ from .hud.window import HudWindow
 from .listen import HandsFree
 from .ptt import PushToTalk
 from .runner import Session
+from .speak import Speaker
 
 log = logging.getLogger(__name__)
 
@@ -131,6 +132,9 @@ class DesktopApp:
         b.hfSleep.connect(self._hf_sleep)
         b.hfDismiss.connect(self._hf_dismiss)
         b.hfError.connect(self._hf_error)
+        self.speaker = Speaker(cfg.voice)
+        self.session.ui.say = self._say
+        self.session.hush = self.speaker.stop
         self.handsfree = self._make_handsfree(cfg)
         on_button = self.hud.view.on_button
 
@@ -258,7 +262,15 @@ class DesktopApp:
         return HandsFree(cfg, on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
                          on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
+                         on_barge=self.speaker.stop, echo=self.speaker.is_echo,
                          engaged=self._hf_engaged, busy=lambda: self.session.running)
+
+    def _say(self, text: str) -> None:
+        """Read a reply aloud: [voice] speak = auto (while hands-free listens), always or never. Any thread."""
+        mode = str((self.cfg.voice or {}).get("speak", "auto")).lower()
+        if mode in ("never", "false", "off", "0") or (mode == "auto" and not self.handsfree.active):
+            return
+        self.speaker.say(text)
 
     def _hf_hold(self, on: bool) -> None:
         """You started talking while Jester works: it waits (up to 6 s) before its next click. Any thread."""
@@ -326,6 +338,8 @@ class DesktopApp:
         return self._hf_shown or (self.session.ready_open and self.hud.view.model.state == "ready")
 
     def _hf_speech(self, on: bool) -> None:
+        if on and self.speaker.speaking:
+            return  # most likely Jester's own voice; if it's you, your words stop it once they're heard
         if on:
             if self.ptt.active or self.session.running or not self.handsfree.listening_freely():
                 return  # during a task, or before the wake word: listen quietly

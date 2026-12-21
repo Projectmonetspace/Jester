@@ -1,0 +1,8 @@
+{
+ "$comment": "Spoken replies: what Jester says aloud, in which language, and how it tells its own voice (heard back through the speakers) from yours. Shared by the Python and Kotlin cores (fixtures/speech.json).",
+ "max_chars": 300,
+ "hindi_share": 0.3,
+ "echo_share": 0.6,
+ "echo_after_s": 2.5,
+ "never_echo": ["stop", "ruko", "roko", "wait", "cancel", "no", "bas", "रुको", "रोको", "बस"]
+}

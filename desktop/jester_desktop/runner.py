@@ -46,6 +46,7 @@ class QtInteraction:
         self.last_state = "hidden"
         self.queued: Callable[[], list[str]] = list
         self.asking = False
+        self.say: Callable[[str], None] = lambda text: None  # read aloud (the app decides whether to)
 
     # ---------------------------------------------------------------- loop → HUD
 
@@ -84,6 +85,7 @@ class QtInteraction:
 
     def approve(self, prompt: str, category: str, timeout_s: float, control: AgentControl) -> bool:
         self._drain()
+        self.say(f"{prompt} Click Approve if that's right.")  # only a click approves, never a voice
         kind, _ = self._wait(control, {"approve", "cancel"}, timeout_s + 0.5)  # the HUD ring cancels at timeout_s
         return kind == "approve"
 
@@ -98,6 +100,7 @@ class QtInteraction:
         try:
             self.post({"state": "paused", "text": question[:200], "buttons": ["stop"], "ask": True,
                        "reply": question[:600]})
+            self.say(question)
             kind, text = self._wait(control, {"answer"})
         finally:
             self.asking = False
@@ -129,6 +132,7 @@ class Session:
                  store: TaskStore | None = None) -> None:
         self.cfg = cfg
         self._memory: Memory | None = None
+        self.hush: Callable[[], None] = lambda: None   # stop talking (set by the app with a voice)
         self.resident = resident
         self.queue: list[tuple[str, str | None]] = []
         # The resident app keeps its tasks on disk: a crash is offered back with "resume", never re-run blindly.
@@ -229,6 +233,7 @@ class Session:
             self._toast(reply)
         else:
             self.hud.post({"state": "ready", "text": reply[:200], "reply": reply[:600], "buttons": ["hide"]})
+        self.ui.say(reply)
         return reply
 
     @property
@@ -301,6 +306,7 @@ class Session:
                 self.control.steer(r.text)  # type: ignore[union-attr]
 
     def _stop_current(self) -> None:
+        self.hush()
         if self.control is not None and self.running:
             self._soft_stop = True
             self.control.stop()
@@ -367,6 +373,7 @@ class Session:
 
     def _launch(self, task: str, mode: str | None) -> bool:
         self.ready_open = False
+        self.hush()  # a new task: stop reading the last answer
         self.control = AgentControl()
         self._soft_stop = False
         self.ui._drain()
@@ -422,6 +429,8 @@ class Session:
             return
         if res is not None:
             self.on_finished(res)
+            if res.summary and (res.status != "stopped" or soft):
+                self.ui.say(res.summary)
         if not self.resident:
             return
         if res is not None and res.status == "stopped" and not soft:

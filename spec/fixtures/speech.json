@@ -1,0 +1,25 @@
+{
+ "$comment": "Shared speech cases. core/tests/test_speech.py and SpeechTest.kt must both pass every case.",
+ "clean": [
+  {"in": "**Done.** I sent Sam the email.", "out": "Done. I sent Sam the email."},
+  {"in": "See https://example.com/a?b=1 for the details", "out": "See a link for the details"},
+  {"in": "`report-final.docx` is in Downloads", "out": "report-final.docx is in Downloads"},
+  {"in": "Found 3 flights under 90 euros for next Friday. The cheapest is TAP at 7:05 for 74 euros, and it has a free checked bag. The next one leaves at 9:40 and costs 81 euros with a short stop in Madrid. I can book either one if you want, or look at the weekend instead. Prices may change, so tell me soon which you prefer.", "out": "Found 3 flights under 90 euros for next Friday. The cheapest is TAP at 7:05 for 74 euros, and it has a free checked bag. The next one leaves at 9:40 and costs 81 euros with a short stop in Madrid. I can book either one if you want, or look at the weekend instead."},
+  {"in": "   ", "out": ""}
+ ],
+ "language": [
+  {"in": "Alarm set for 7:30 AM", "out": "en"},
+  {"in": "अलार्म 7:30 बजे के लिए लगा दिया", "out": "hi"},
+  {"in": "Alarm laga diya, 7:30 baje", "out": "en"},
+  {"in": "Sam ko message भेज दिया", "out": "hi"}
+ ],
+ "echo": [
+  {"heard": "I sent Sam the email", "spoken": "Done. I sent Sam the email about lunch.", "echo": true},
+  {"heard": "sent Sam the email about", "spoken": "Done. I sent Sam the email about lunch.", "echo": true},
+  {"heard": "stop", "spoken": "I'll stop the music now.", "echo": false},
+  {"heard": "lunch", "spoken": "Done. I sent Sam the email about lunch.", "echo": true},
+  {"heard": "open spotify and play jazz", "spoken": "Done. I sent Sam the email about lunch.", "echo": false},
+  {"heard": "no send it to Priya instead", "spoken": "Should I send it to Sam?", "echo": false},
+  {"heard": "", "spoken": "Hello", "echo": false}
+ ]
+}

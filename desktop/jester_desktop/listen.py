@@ -211,6 +211,8 @@ class HandsFree:
                  on_dismiss: Callable[[], None] = lambda: None,
                  on_error: Callable[[str], None] = lambda m: None,
                  on_hold: Callable[[bool], None] = lambda on: None,
+                 on_barge: Callable[[], None] = lambda: None,
+                 echo: Callable[[str], bool] = lambda text: False,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
                  mic: Any = None, transcriber: Transcriber | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
@@ -222,6 +224,7 @@ class HandsFree:
         self.on_command, self.on_speech, self.on_level = on_command, on_speech, on_level
         self.on_wake, self.on_ignored, self.on_sleep, self.on_error = on_wake, on_ignored, on_sleep, on_error
         self.on_dismiss, self.on_hold = on_dismiss, on_hold
+        self.on_barge, self.echo = on_barge, echo   # you talked over Jester's voice / is this its own voice?
         self.engaged, self.busy = engaged, busy
         self._holding = False         # a task is waiting for you to finish speaking
         self._idle_holds = 0          # holds that turned out not to be for Jester (a TV, people talking)
@@ -382,6 +385,16 @@ class HandsFree:
             log.info("hands-free: ignored a transcript that looks made up: %r", text[:60])
             self.on_ignored("")
             return "suspicious"
+        if self.echo(text):
+            log.info("hands-free: ignored Jester's own voice: %r", text[:60])
+            self.on_ignored("")
+            return "echo"
+        what = self._decide(text)
+        if what in ("stop", "wake", "sleep", "dismiss", "command"):
+            self.on_barge()  # you spoke to Jester: it stops talking
+        return what
+
+    def _decide(self, text: str) -> str:
         rest = strip_wake(text, self.wake_word) if self.wake_word else None
         if self.busy() and is_halt(text if rest is None else rest):
             self.close_window()

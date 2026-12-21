@@ -29,7 +29,9 @@ DEFAULTS: dict[str, Any] = {
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
-              "hands_free": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30},
+              "hands_free": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
+              # Replies read aloud with the system's own voices: auto (while hands-free is on), always, never.
+              "speak": "auto", "speak_rate": 0, "speak_voice": ""},
     # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
     "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7},
     # Things you ask Jester to remember ("remember that …"), on this device only. Off: nothing is read or saved.
@@ -349,6 +351,8 @@ auto_send = true       # run what you said as soon as you let go (false: leave i
 hands_free = true      # jester app: the mic stays open; just talk (silence is never sent)
 wake_word = "jester"   # say "Jester, …" when the pill isn't waiting for you ("" = every sentence counts)
 pause_s = 0.7          # a pause this long ends a sentence
+speak = "auto"         # read replies aloud with your system's voices: auto (while hands-free is on), always, never
+speak_rate = 0         # -10 (slow) to 10 (fast)
 
 [desktop]
 monitor = "active"     # the monitor under the pointer when a task starts, or 1, 2, …

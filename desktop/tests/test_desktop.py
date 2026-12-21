@@ -721,3 +721,21 @@ def test_session_answers_memory_commands_without_running_a_task(monkeypatch):
     assert s.submit("what do you remember?") == "answer" and "my sister is Priya" in hud.docs[-1]["reply"]
     assert [f["text"] for f in Memory().facts] == ["my sister is Priya"]
     assert s.submit("forget that") == "start" and launched == ["forget that"]  # not a memory command
+
+
+def test_session_reads_out_answers_questions_and_memory_replies(monkeypatch):
+    from jester_core.loop import TaskResult, UsageTracker
+    s, hud, launched = _idle_session(monkeypatch)
+    said, hushed = [], []
+    s.ui.say = said.append
+    s.hush = lambda: hushed.append(1)
+    s.submit("remember that my sister is Priya")
+    assert said == ["I'll remember: my sister is Priya"]
+    s._after(TaskResult("t", "done", "Sent Sam the email.", True, 3, UsageTracker()), s._gen)
+    assert said[-1] == "Sent Sam the email."
+    s._after(TaskResult("t", "stopped", "Stopped by you", False, 1, UsageTracker()), s._gen)
+    assert said[-1] == "Sent Sam the email."           # Esc Esc: nothing is read out
+    threading.Timer(0.2, lambda: s.ui.answers.put(("answer", "the blue one"))).start()  # ask() clears old answers first
+    assert s.ui.ask("Which file?", AgentControl()) == "the blue one" and said[-1] == "Which file?"
+    s.submit("open the downloads folder")
+    assert launched[-1] == "open the downloads folder"

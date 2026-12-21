@@ -415,6 +415,17 @@
           "maximum": 3600,
           "default": 30,
           "description": "Hands-free: after a task, how long the waiting pill takes your next sentence without the wake word (so a song or video Jester started isn't taken for a task). Then it says \"Say Jester, …\". 0: until you hide it."
+        },
+        "speak": {
+          "enum": ["auto", "always", "never"]
+        },
+        "speak_rate": {
+          "type": "integer",
+          "minimum": -10,
+          "maximum": 10
+        },
+        "speak_voice": {
+          "type": "string"
         }
       }
     },
