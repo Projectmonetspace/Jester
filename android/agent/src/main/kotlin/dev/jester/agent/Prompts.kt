@@ -38,6 +38,7 @@ class PromptContext(
     val maxElements: Int = 150,
     val historyLimit: Int = 8,
     val maxBatch: Int = 5,
+    val memory: List<String> = emptyList(),  // facts the user asked Jester to remember, for this task
 )
 
 /** Renders the shared prompt templates in spec/prompts for each prompt style. */
@@ -73,6 +74,7 @@ object Prompts {
         "platform_name" to (PLATFORM_NAMES[ctx.platform] ?: ctx.platform),
         "history_block" to history(ctx),
         "steering_block" to steering(ctx),
+        "memory_block" to Memory.block(ctx.memory),
         "plan_block" to if (ctx.plan.isNotBlank()) "\nPlan:\n${ctx.plan.trim()}\n" else "",
         "app" to ctx.obs.app.ifEmpty { "unknown" },
         "screen_width" to ctx.obs.width.toString(),

@@ -13,6 +13,7 @@ import android.os.Vibrator
 import dev.jester.agent.Agent
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.FakeProvider
+import dev.jester.agent.Memory
 import dev.jester.agent.Json
 import dev.jester.agent.AgentControl
 import dev.jester.agent.Interaction
@@ -58,6 +59,7 @@ object TaskRunner {
      * instead of the real screen, so people can see how it works without giving it a real app.
      */
     fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? {
+        if (!demo && handleMemory(task) != null) return null
         if (isRunning) return "A task is already running"
         val app = JesterApp.instance
         val service = JesterService.instance
@@ -78,7 +80,7 @@ object TaskRunner {
         val device = if (demo) SimDevice("android") else service!!
         val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, OverlayInteraction(context.applicationContext), router, control = ctl,
-            settleS = if (demo) 0.2 else 0.4, logDir = logDir)
+            settleS = if (demo) 0.2 else 0.4, logDir = logDir, memory = if (app.prefs.memoryOn && !demo) memory else null)
         service?.overlay?.taskStarted(ctl)
         notify(context, task)
         readyOpen = false; readySeq++; shown = false
@@ -119,11 +121,24 @@ object TaskRunner {
         val t = text.trim()
         if (t.isEmpty()) return null
         if (_pending.value is Pending.Question) { reply(t); return null }
+        if (handleMemory(t) != null) return null
         if (isRunning) {
             if (Wake.isStop(t)) stop() else { steer(t); note("Noted: $t") }
             return null
         }
         return start(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act")
+    }
+
+    /** What you asked Jester to remember, in filesDir/memory.json. */
+    val memory: Memory by lazy { Memory(File(JesterApp.instance.filesDir, "memory.json")) }
+
+    /** "remember …", "forget …", "what do you remember": answered here and shown, never run as a screen task. */
+    fun handleMemory(text: String): String? {
+        if (Memory.parse(text) == null) return null
+        val reply = if (JesterApp.instance.prefs.memoryOn) memory.handle(text) ?: return null
+            else "Memory is off. Turn it on in Jester's settings."
+        main.post { if (isRunning) note(reply) else message(reply, "done") }
+        return reply
     }
 
     private fun note(text: String) { publish(_hud.value + ("note" to mapOf("text" to text.take(120), "ttl_ms" to 2600L))) }
@@ -219,9 +234,10 @@ object TaskRunner {
         val seq = ++readySeq
         readyOpen = false
         shown = true
-        publish(mapOf("state" to state, "text" to text.take(120)))
+        publish(mapOf("state" to state, "text" to text.take(120)) + (if (text.length > 120) mapOf("reply" to text.take(600)) else emptyMap()))
         ov.showIdle()
-        main.postDelayed({ if (seq == readySeq && !isRunning) { shown = false; publish(mapOf("state" to "hidden")); ov.hideIdle() } }, 4000)
+        main.postDelayed({ if (seq == readySeq && !isRunning) { shown = false; publish(mapOf("state" to "hidden")); ov.hideIdle() } },
+            if (text.length > 120) 9000L else 4000L)
     }
 
     fun onListeningStopped() {

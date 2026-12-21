@@ -19,6 +19,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,9 +34,23 @@ def rules() -> dict[str, Any]:
     return spec.load_json("memory.json")
 
 
+def _wordy(ch: str) -> bool:
+    """A letter, a combining mark (Hindi vowel signs) or a digit: [\\p{L}\\p{M}\\p{N}], as in Memory.kt."""
+    return unicodedata.category(ch)[0] in "LMN"
+
+
 def words(text: str) -> list[str]:
-    """Lower-case words (letters and digits, any script). Must match Memory.kt's words()."""
-    return re.findall(r"[^\W_]+", text.lower())
+    """Lower-case words in any script. Must match Memory.kt's words()."""
+    out, cur = [], []
+    for ch in text.lower():
+        if _wordy(ch):
+            cur.append(ch)
+        elif cur:
+            out.append("".join(cur))
+            cur = []
+    if cur:
+        out.append("".join(cur))
+    return out
 
 
 def _keyword(w: str, stop: set[str]) -> bool:
@@ -73,8 +88,11 @@ def sensitive(text: str) -> str:
     r = rules()
     low = text.lower()
     for w in r["sensitive_words"]:
-        if re.search(r"(?<![^\W_])" + re.escape(w) + r"(?![^\W_])", low):
-            return w
+        for m in re.finditer(re.escape(w), low):  # whole words only: "pin" but not "pinned"
+            before = low[m.start() - 1] if m.start() else " "
+            after = low[m.end()] if m.end() < len(low) else " "
+            if not _wordy(before) and not _wordy(after):
+                return w
     digits = re.sub(r"[\s-]", "", text)
     if re.search(r"\d{%d,}" % r["sensitive_digits"], digits):
         return "a long number"

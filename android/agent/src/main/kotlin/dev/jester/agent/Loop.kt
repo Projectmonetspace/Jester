@@ -129,6 +129,8 @@ class Agent(
     private val logDir: File? = null,
     private val logScreenshots: Boolean = false,
     private val logKeepDays: Double = 7.0,
+    /** Facts you asked Jester to remember: information for the planner, never approvals or extra scope. */
+    private val memory: Memory? = null,
 ) {
     val ui: Interaction = interaction ?: NullInteraction()
     val router: Router = router ?: Router(cfg)
@@ -146,6 +148,7 @@ class Agent(
     private val chooserMaxStreak = maxOf(1, (cfg.planner.num("chooser_max_streak") ?: 4.0).toInt())
     private var hudSteps = mutableListOf<MutableMap<String, String>>()
     private var task = ""
+    private var facts: List<String> = emptyList()
     private var model = ""
     private var warning = ""
     private val timing = sortedMapOf<Int, MutableMap<String, Double>>()
@@ -193,6 +196,7 @@ class Agent(
         val m = mode ?: cfg.mode
         val id = taskId ?: StepLog.newTaskId()
         this.task = task
+        facts = try { memory?.recall(task.substringBefore("\n\n(Resuming:")) ?: emptyList() } catch (e: Exception) { emptyList() }
         warning = ""
         timing.clear()
         hudSteps = mutableListOf()
@@ -399,7 +403,7 @@ class Agent(
         var info = router.firstAvailable("planner") ?: return Finish("error", "No model available. Add a key in Settings.", false)
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
-            (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch)
+            (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)

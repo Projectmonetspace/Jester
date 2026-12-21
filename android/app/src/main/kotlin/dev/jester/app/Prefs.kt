@@ -84,6 +84,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("keep_logs", true)
         set(v) = p.edit().putBoolean("keep_logs", v).apply()
 
+    /** "Remember that …" keeps a fact on this phone for later tasks. Off: nothing is read or saved. */
+    var memoryOn: Boolean
+        get() = p.getBoolean("memory_on", true)
+        set(v) = p.edit().putBoolean("memory_on", v).apply()
+
     val history: List<String>
         get() = Json.parseOrNull(p.getString("history", "[]")!!).asList()?.map { it.toString() } ?: emptyList()
 

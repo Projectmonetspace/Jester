@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
 
     /** Start a task on the real screen: get out of the way first so Jester sees the app the user was in. */
     fun run(task: String, mode: String, demo: Boolean = false): String? {
+        if (!demo && TaskRunner.handleMemory(task) != null) return null  // shown on the pill, or as a toast
         val err = TaskRunner.start(this, task, mode, demo)
         if (err == null && !demo) moveTaskToBack(true)
         return err
@@ -428,6 +429,18 @@ private fun SettingsScreen(onBack: () -> Unit) {
             Switch(logs, { logs = it; prefs.keepLogs = it })
         }
         TextButton(onClick = { File(context.filesDir, "logs").deleteRecursively() }) { Text("Delete logs") }
+
+        Section("Memory")
+        var mem by remember { mutableStateOf(prefs.memoryOn) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Remember what I ask (say “remember that …”), on this phone only. Never passwords, PINs or card numbers.",
+                Modifier.weight(1f), fontSize = 14.sp)
+            Switch(mem, { mem = it; prefs.memoryOn = it })
+        }
+        var memCount by remember { mutableStateOf(TaskRunner.memory.facts.size) }
+        TextButton(onClick = { TaskRunner.memory.clear(); memCount = 0 }, enabled = memCount > 0) {
+            Text(if (memCount > 0) "Forget all ($memCount)" else "Nothing remembered yet")
+        }
 
         Section("About")
         Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
