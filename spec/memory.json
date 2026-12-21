@@ -1,0 +1,35 @@
+{
+ "$comment": "Memory: what the user asks Jester to remember, in their own words. Shared by the Python and Kotlin cores (fixtures/memory.json). Patterns are matched case-insensitively against the whole sentence; group 1 is the text. Nothing on the screen is ever saved.",
+ "remember": [
+  "^(?:please |jester,? )?(?:remember|keep in mind)(?: that)?[,:]? (.+)$",
+  "^(?:please |jester,? )?(?:yaad rakho|yaad rakhna)(?: ki)?[,:]? (.+)$",
+  "^(?:याद रखो|याद रखना)(?: कि)?[,:]? (.+)$",
+  "^(.+?),? yaad rakh(?:o|na)$",
+  "^(.+?),? याद रख(?:ो|ना)$"
+ ],
+ "forget": [
+  "^(?:please |jester,? )?(?:forget|stop remembering)(?: that| about)? (.+)$",
+  "^(.+?),? bhool jao$",
+  "^(.+?),? भूल जाओ$"
+ ],
+ "list": [
+  "^(?:jester,? )?what do you (?:remember|know about me)\\??$",
+  "^(?:jester,? )?(?:show|list|open) (?:my |your )?memor(?:y|ies)$",
+  "^(?:jester,? )?(?:tumhe|aapko) kya yaad hai\\??$",
+  "^(?:तुम्हें|आपको) क्या याद है\\??$"
+ ],
+ "not_a_fact": ["it", "that", "this", "everything", "all", "me", "him", "her", "them", "everything you know"],
+ "sensitive_words": ["password", "passcode", "passwd", "pin", "otp", "one-time code", "cvv", "cvc", "card number",
+                     "credit card", "debit card", "bank account", "account number", "aadhaar", "ssn",
+                     "social security", "seed phrase", "recovery phrase", "private key", "api key", "token"],
+ "sensitive_digits": 13,
+ "stopwords": ["a", "an", "the", "and", "or", "to", "of", "in", "on", "at", "for", "my", "me", "i", "is", "are",
+               "was", "be", "it", "this", "that", "with", "please", "jester", "can", "you", "your", "what", "open",
+               "go", "do", "make", "set", "find", "show", "tell", "from", "by", "as", "ko", "ka", "ki", "ke", "hai",
+               "karo", "kar", "do", "se", "mein", "par"],
+ "max_facts": 200,
+ "all_if_at_most": 8,
+ "top": 8,
+ "max_chars": 1200,
+ "max_fact_chars": 300
+}

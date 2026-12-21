@@ -1,0 +1,50 @@
+{
+ "$comment": "Shared memory cases. The Python core (core/tests/test_memory.py) and the Kotlin core (MemoryTest.kt) must both pass every case. parse: null means not a memory command. sensitive: true means it must be refused.",
+ "parse": [
+  {"say": "Remember that my sister is Priya", "intent": "remember", "text": "my sister is Priya"},
+  {"say": "jester, keep in mind I'm vegetarian.", "intent": "remember", "text": "I'm vegetarian"},
+  {"say": "yaad rakho ki mera office Andheri mein hai", "intent": "remember", "text": "mera office Andheri mein hai"},
+  {"say": "Priya ka number 98765 43210 yaad rakhna", "intent": "remember", "text": "Priya ka number 98765 43210"},
+  {"say": "मेरी बहन प्रिया है याद रखना", "intent": "remember", "text": "मेरी बहन प्रिया है"},
+  {"say": "forget my sister", "intent": "forget", "text": "my sister"},
+  {"say": "office wali baat bhool jao", "intent": "forget", "text": "office wali baat"},
+  {"say": "What do you remember?", "intent": "list", "text": ""},
+  {"say": "show my memories", "intent": "list", "text": ""},
+  {"say": "tumhe kya yaad hai", "intent": "list", "text": ""},
+  {"say": "remember it", "intent": null},
+  {"say": "forget it", "intent": null},
+  {"say": "forget that", "intent": null},
+  {"say": "note down the address in Notepad", "intent": null},
+  {"say": "open the reminders app", "intent": null},
+  {"say": "send Priya a message", "intent": null}
+ ],
+ "sensitive": [
+  {"text": "my password is hunter2", "refuse": true},
+  {"text": "the wifi PIN is 4821", "refuse": true},
+  {"text": "card 4111 1111 1111 1111", "refuse": true},
+  {"text": "my OTP comes by SMS", "refuse": true},
+  {"text": "Priya ka number 98765 43210", "refuse": false},
+  {"text": "I pinned the report to the taskbar", "refuse": false},
+  {"text": "my sister is Priya", "refuse": false}
+ ],
+ "recall": [
+  {"facts": ["my sister is Priya", "I'm vegetarian"], "task": "order dinner", "expect": ["my sister is Priya", "I'm vegetarian"]},
+  {"facts": ["my sister is Priya", "I'm vegetarian", "my office is in Andheri", "I use Spotify for music",
+             "my manager is Ravi", "call me Mayur", "I prefer dark themes", "my car is a white Swift",
+             "the team standup is at 10"],
+   "task": "play some music on spotify", "expect": ["I use Spotify for music"]},
+  {"facts": ["my sister is Priya", "I'm vegetarian", "my office is in Andheri", "I use Spotify for music",
+             "my manager is Ravi", "call me Mayur", "I prefer dark themes", "my car is a white Swift",
+             "the team standup is at 10"],
+   "task": "text my sister and my manager that I'm late", "expect": ["my sister is Priya", "my manager is Ravi"]},
+  {"facts": ["my sister is Priya", "I'm vegetarian", "my office is in Andheri", "I use Spotify for music",
+             "my manager is Ravi", "call me Mayur", "I prefer dark themes", "my car is a white Swift",
+             "the team standup is at 10"],
+   "task": "turn on bluetooth", "expect": []}
+ ],
+ "forget": [
+  {"facts": ["my sister is Priya", "my sister lives in Pune", "I'm vegetarian"], "say": "my sister",
+   "gone": ["my sister is Priya", "my sister lives in Pune"]},
+  {"facts": ["my sister is Priya", "I'm vegetarian"], "say": "Ravi", "gone": []}
+ ]
+}
