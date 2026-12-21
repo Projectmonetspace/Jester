@@ -11,23 +11,33 @@ package dev.jester.agent
 object Reasoning {
     val EFFORT_ORDER = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
-    /** The `reasoning` field to send, or null to send nothing. [meta] is the model's `reasoning` block. */
+    /** The `reasoning` field to send, or null to send nothing. [meta] is the model's `reasoning` block.
+     *  Off is OpenRouter's `{"enabled": false}`, never effort "none" (some hosts refuse it with a 400). */
     fun param(meta: Map<String, Any?>?, setting: String = "off"): Map<String, Any?>? {
         if (setting == "default") return null
         val m = meta ?: emptyMap()
         val offered = (m["supported_efforts"] as? List<*>)?.map { it.toString() } ?: emptyList()
         val efforts = EFFORT_ORDER.filter { it in offered }
+        val usable = efforts.filter { it != "none" }
+        if (setting == "high") {
+            val e = efforts.firstOrNull { EFFORT_ORDER.indexOf(it) >= EFFORT_ORDER.indexOf("high") } ?: efforts.lastOrNull() ?: "high"
+            return linkedMapOf("effort" to e, "exclude" to true)
+        }
         if (m["mandatory"] == true) {
-            val lowest = efforts.firstOrNull { it != "none" } ?: return null
+            val lowest = usable.firstOrNull() ?: return null   // can't be turned off: its lowest effort
             return linkedMapOf("effort" to lowest, "exclude" to true)
         }
-        if (m.isNotEmpty() && m["default_enabled"] != true && setting == "off") return null
-        var want = when (setting) { "off" -> "none"; "high" -> "high"; else -> "low" }
-        if (efforts.isNotEmpty() && want !in efforts) {
-            want = efforts.firstOrNull { EFFORT_ORDER.indexOf(it) >= EFFORT_ORDER.indexOf(want) } ?: efforts.last()
+        if (setting == "off") {
+            if (m.isNotEmpty() && m["default_enabled"] != true) return null
+            return linkedMapOf("enabled" to false)
         }
-        return linkedMapOf("effort" to want, "exclude" to true)
+        val atMostLow = usable.lastOrNull { EFFORT_ORDER.indexOf(it) <= EFFORT_ORDER.indexOf("low") } ?: usable.firstOrNull() ?: "low"
+        return linkedMapOf("effort" to atMostLow, "exclude" to true)
     }
+
+    /** What to retry with when a host refuses the reasoning field: off becomes a low effort; anything else is dropped. */
+    fun softer(sent: Map<String, Any?>?): Map<String, Any?>? =
+        if (sent?.get("enabled") == false) linkedMapOf("effort" to "low", "exclude" to true) else null
 
     @Volatile private var meta: Map<String, Map<String, Any?>>? = null
     @Volatile private var retryAt = 0L

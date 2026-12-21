@@ -100,6 +100,20 @@ class BatchStreamParser:
                     if self._depth == 1 and self._array_depth is None:
                         self._await_colon_key = self._last_str
                 continue
+            if ch == "<" and self._depth == 0:
+                # Thinking a host wrote into the reply (<think>…</think>): skip it, wait for it to close.
+                head = t[i:i + 7].lower()
+                if head == "<think>":
+                    end = t.lower().find("</think>", i)
+                    if end < 0:
+                        self._pos = i
+                        break
+                    self._pos = end + 8
+                    continue
+                if "<think>".startswith(head) and i + len(head) == len(t):
+                    self._pos = i
+                    break
+                continue
             if ch == '"':
                 self._in_str, self._str_start = True, i
             elif ch == ":":

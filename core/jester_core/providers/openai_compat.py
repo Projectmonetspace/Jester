@@ -31,8 +31,15 @@ def _sent_reasoning(req: Request) -> bool:
 
 
 def _without_reasoning(req: Request) -> Request:
-    """The same request without OpenRouter's reasoning field, for a host that rejects it."""
+    """The same request with a gentler reasoning field, for a host that rejects it: "off" becomes a low effort
+    (so the model doesn't fall back to thinking at length), a low effort is dropped."""
+    from ..reasoning import softer
+
+    sent = (req.extra_body or {}).get("reasoning")
     extra = {k: v for k, v in (req.extra_body or {}).items() if k != "reasoning"}
+    retry = softer(sent)
+    if retry:
+        extra["reasoning"] = retry
     return dataclasses.replace(req, extra_body=extra or None)
 
 
@@ -81,12 +88,13 @@ class OpenAICompatProvider(Provider):
         return body
 
     def _complete(self, req: Request) -> Response:
-        try:
-            return self._complete_once(req)
-        except BadRequest:
-            if not _sent_reasoning(req):
-                raise
-            return self._complete_once(_without_reasoning(req))
+        while True:
+            try:
+                return self._complete_once(req)
+            except BadRequest:
+                if not _sent_reasoning(req):
+                    raise
+                req = _without_reasoning(req)
 
     def _complete_once(self, req: Request) -> Response:
         try:
@@ -113,12 +121,13 @@ class OpenAICompatProvider(Provider):
     def stream(self, req: Request) -> Generator[str, None, Response]:
         """Yield text deltas as they arrive (server-sent events); return the final Response."""
         started = [False]
-        try:
-            return (yield from self._stream_once(req, started))
-        except BadRequest:
-            if started[0] or not _sent_reasoning(req):
-                raise
-            return (yield from self._stream_once(_without_reasoning(req), started))
+        while True:
+            try:
+                return (yield from self._stream_once(req, started))
+            except BadRequest:
+                if started[0] or not _sent_reasoning(req):
+                    raise
+                req = _without_reasoning(req)
 
     def _stream_once(self, req: Request, started: list[bool]) -> Generator[str, None, Response]:
         t0 = time.monotonic()

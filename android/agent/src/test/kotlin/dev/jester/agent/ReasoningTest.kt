@@ -22,14 +22,15 @@ class ReasoningTest {
     @AfterEach fun down() = Reasoning.reset()
 
     @Test fun param() {
-        assertEquals(want("none"), Reasoning.param(deepseek, "off"))
+        assertEquals(mapOf("enabled" to false), Reasoning.param(deepseek, "off"))
         assertEquals(want("low"), Reasoning.param(deepseek, "low"))
         assertEquals(want("high"), Reasoning.param(deepseek, "high"))
         assertNull(Reasoning.param(deepseek, "default"))
         assertEquals(want("low"), Reasoning.param(gemini, "off"))
         assertNull(Reasoning.param(gemma, "off"))
-        assertEquals(want("none"), Reasoning.param(null, "off"))
-        assertEquals(want("high"), Reasoning.param(mapOf("supported_efforts" to listOf("minimal", "high"), "default_enabled" to true), "low"))
+        assertEquals(mapOf("enabled" to false), Reasoning.param(null, "off"))
+        assertEquals(want("minimal"), Reasoning.param(mapOf("supported_efforts" to listOf("minimal", "high"), "default_enabled" to true), "low"))
+        assertEquals(want("medium"), Reasoning.param(mapOf("mandatory" to true, "supported_efforts" to listOf("medium", "high")), "off"))
     }
 
     @Test fun routerTurnsReasoningOffForOpenRouterOnly() {
@@ -37,7 +38,7 @@ class ReasoningTest {
         Reasoning.loader = { loads++; listOf(mapOf("id" to "deepseek/x", "reasoning" to deepseek)) }
         val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("openrouter:deepseek/x", "fake:m"))))
         val r = Router(cfg, providers = mapOf("openrouter" to FakeProvider("openrouter"), "fake" to FakeProvider("fake")))
-        assertEquals(mapOf("reasoning" to want("none")), r.extra(cfg.modelInfo("openrouter", "deepseek/x")))
+        assertEquals(mapOf("reasoning" to mapOf("enabled" to false)), r.extra(cfg.modelInfo("openrouter", "deepseek/x")))
         assertNull(r.extra(cfg.modelInfo("fake", "m")))
         r.extra(cfg.modelInfo("openrouter", "deepseek/x"))
         assertEquals(1, loads)
@@ -52,7 +53,7 @@ class ReasoningTest {
         assertEquals(1, loads)
     }
 
-    @Test fun retriesOnceWithoutReasoningWhenRefused() {
+    @Test fun aRefusedOffRetriesAtLowEffortNotAtFullThinking() {
         val server = MockWebServer(); server.start()
         try {
             val url = server.url("/v1").toString().trimEnd('/')
@@ -62,15 +63,16 @@ class ReasoningTest {
             server.enqueue(refused)
             server.enqueue(MockResponse().setBody("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"))
             val p = OpenAICompatProvider("openrouter", url, "k")
-            val req = ModelRequest(listOf(Message("user", "hi")), "deepseek/x", extraBody = mapOf("reasoning" to want("none")))
+            val req = ModelRequest(listOf(Message("user", "hi")), "deepseek/x", extraBody = mapOf("reasoning" to mapOf("enabled" to false)))
             assertEquals("ok", p.complete(req).text)
-            assertTrue("reasoning" in server.takeRequest().body.readUtf8())
-            assertFalse("reasoning" in server.takeRequest().body.readUtf8())
+            val first = server.takeRequest().body.readUtf8()
+            assertTrue("\"enabled\":false" in first && "reasoning_effort" !in first)
+            assertTrue("\"effort\":\"low\"" in server.takeRequest().body.readUtf8())
             val deltas = mutableListOf<String>()
             assertEquals("ok", p.stream(req) { deltas += it }.text)
             assertEquals(listOf("ok"), deltas)
             server.takeRequest()
-            assertFalse("reasoning" in server.takeRequest().body.readUtf8())
+            assertTrue("\"effort\":\"low\"" in server.takeRequest().body.readUtf8())
         } finally { server.shutdown() }
     }
 }

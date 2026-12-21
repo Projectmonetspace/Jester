@@ -1,13 +1,16 @@
 """How hard an OpenRouter model may "think" before it answers.
 
 Many models (DeepSeek V4.1 Flash, Qwen4) reason at high effort unless the request says otherwise, which
-turns a one-second step into ten and bills the hidden thinking as output. Jester asks for no reasoning
-where a model allows it, and the lowest effort where reasoning can't be turned off.
+turns a one-second step into ten and bills the hidden thinking as output. Jester turns thinking off where a
+model allows it (OpenRouter's ``reasoning: {"enabled": false}``; never ``effort: "none"``, which some hosts
+refuse with a 400) and caps it at ``low`` where it can't be turned off.
 
-The setting is ``[planner] reasoning_effort``:
-- ``off`` (default): no reasoning where the model allows it, else its lowest effort.
-- ``low`` or ``high``: that effort, or the nearest one the model offers.
+The setting is ``[planner] reasoning_effort`` (and ``jester run --think low`` for one hard task):
+- ``off`` (default): thinking off where the model allows it, else at most ``low``.
+- ``low`` or ``high``: that effort, or the nearest one the model offers (``low`` never goes above low
+  unless the model offers nothing lower).
 - ``default``: send nothing; the model decides.
+Only the planner may think. Every other role (grounder, voice, setup timing) always asks for ``off``.
 
 What each model allows comes from OpenRouter's public model list (no key needed), cached for three days.
 """
@@ -29,6 +32,23 @@ CACHE_S = 3 * 24 * 3600
 LIST_URL = "https://openrouter.ai/api/v1/models"
 
 
+OFF = {"enabled": False}
+
+
+def _at_most(efforts: list[str], want: str) -> str | None:
+    """The offered effort closest to `want` without going over it (not "none"); else the lowest offered."""
+    usable = [e for e in efforts if e != "none"]
+    if not usable:
+        return None
+    below = [e for e in usable if EFFORT_ORDER.index(e) <= EFFORT_ORDER.index(want)]
+    return below[-1] if below else usable[0]
+
+
+def _at_least(efforts: list[str], want: str) -> str:
+    above = [e for e in efforts if EFFORT_ORDER.index(e) >= EFFORT_ORDER.index(want)]
+    return above[0] if above else efforts[-1]
+
+
 def param(meta: dict[str, Any] | None, setting: str = "off") -> dict[str, Any] | None:
     """The `reasoning` field to send, or None to send nothing.
 
@@ -38,15 +58,28 @@ def param(meta: dict[str, Any] | None, setting: str = "off") -> dict[str, Any] |
         return None
     meta = meta or {}
     efforts = [e for e in EFFORT_ORDER if e in (meta.get("supported_efforts") or [])]
+    if setting == "high":
+        return {"effort": _at_least(efforts, "high") if efforts else "high", "exclude": True}
     if meta.get("mandatory"):
-        lowest = next((e for e in efforts if e != "none"), None)
+        usable = [e for e in efforts if e != "none"]
+        lowest = usable[0] if usable else None  # can't be turned off: its lowest effort (never above low if it has one)
         return {"effort": lowest, "exclude": True} if lowest else None
-    if meta and not meta.get("default_enabled") and setting == "off":
-        return None  # it doesn't think unless asked
-    want = {"off": "none", "high": "high"}.get(setting, "low")
-    if efforts and want not in efforts:
-        want = next((e for e in efforts if EFFORT_ORDER.index(e) >= EFFORT_ORDER.index(want)), efforts[-1])
-    return {"effort": want, "exclude": True}
+    if setting == "off":
+        if meta and not meta.get("default_enabled"):
+            return None  # it doesn't think unless asked
+        return dict(OFF)
+    effort = _at_most(efforts, "low") if efforts else "low"
+    return {"effort": effort or "low", "exclude": True}
+
+
+def softer(sent: dict[str, Any] | None) -> dict[str, Any] | None | bool:
+    """What to retry with when a host refuses the reasoning field (HTTP 400): "off" becomes a low effort,
+    anything else is dropped. False: nothing left to try."""
+    if not sent:
+        return False
+    if sent.get("enabled") is False:
+        return {"effort": "low", "exclude": True}
+    return None
 
 
 # ---------------------------------------------------------------- what each model allows

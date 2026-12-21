@@ -66,7 +66,7 @@ def test_auto_voice_uses_the_openrouter_key(monkeypatch):
     assert out.engine == "openrouter:" + voice.OPENROUTER_VOICE[1]
     content = seen[0]["messages"][0]["content"]
     assert content[0]["text"] == voice.TRANSCRIBE_PROMPT and content[1]["type"] == "input_audio"
-    assert seen[0]["reasoning"]["effort"] == "none"
+    assert seen[0]["reasoning"] == {"enabled": False}
 
 
 def test_gemini_key_transcribes_with_gemini(monkeypatch):

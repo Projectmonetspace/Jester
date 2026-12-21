@@ -240,7 +240,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     where = "dry run" if args.dry_run else f"simulated screens, profile {cfg.profile}"
     print(f"Jester │ {task}  ({where}, mode {args.mode or cfg.mode})")
     try:
-        res = agent.run(task, mode=args.mode)
+        res = agent.run(task, mode=args.mode, think=getattr(args, "think", None))
     except KeyboardInterrupt:
         agent.control.stop()
         print("\nStopped.")
@@ -346,7 +346,7 @@ def _run_android(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
                         "can't watch the phone's touchscreen, so touching it won't pause me · ")
           + "Ctrl+C stops · approvals happen here")
     try:
-        res = agent.run(task, mode=args.mode)
+        res = agent.run(task, mode=args.mode, think=getattr(args, "think", None))
     except KeyboardInterrupt:
         agent.control.stop()
         print("\nStopped.")
@@ -697,6 +697,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="planner model provider:model (repeat for a fallback chain)")
     run.add_argument("--grounder", action="append", help="grounder model provider:model (repeatable)")
     run.add_argument("--stats", action="store_true", help="print per-step timing and the slowest part")
+    run.add_argument("--think", choices=["off", "low"],
+                     help="let the planner think briefly for this task (low), only for hard planning; default off")
     run.add_argument("--max-steps", type=int)
     run.add_argument("--max-cost", type=float)
     run.add_argument("-q", "--quiet", action="store_true")
@@ -757,7 +759,7 @@ def shorthand(argv: list[str]) -> list[str]:
     (`jester --android "do X"`)."""
     top = {"--config", "--profile", "--record", "--shots", "--theme", "--scale"}
     idx, takes_value = None, top | {"--serial", "--model", "--planner", "--grounder", "--max-steps", "--max-cost",
-                                    "--platform", "--fake-script"}
+                                    "--platform", "--fake-script", "--think"}
     for i, a in enumerate(argv):
         if a.startswith("-") or (i and argv[i - 1] in takes_value):
             continue

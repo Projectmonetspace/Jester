@@ -77,6 +77,7 @@ class Router:
         self._disabled: dict[str, str] = {}     # provider id -> reason (bad/missing key)
         self._clock = clock
         self._pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="jester-model")
+        self.think: str | None = None           # one task's thinking for the planner (jester run --think low)
 
     def provider(self, provider_id: str) -> Provider:
         if provider_id not in self._providers:
@@ -116,7 +117,7 @@ class Router:
             yield ref, info, provider
 
     def _request(self, info: ModelInfo, provider: Provider, messages: list[Message], max_tokens: int,
-                 json_mode: bool, temperature: float) -> Request:
+                 json_mode: bool, temperature: float, role: str = "planner") -> Request:
         msgs = messages if info.vision else _strip_images(messages)
         pcfg = self.cfg.providers.get(info.provider, {})
         cache_control = info.cache == "explicit" or (pcfg.get("kind") == "anthropic")
@@ -124,13 +125,19 @@ class Router:
             cache_control = False
         return Request(messages=msgs, model=info.model, max_tokens=max_tokens, temperature=temperature,
                        json_mode=json_mode and info.json_mode, timeout_s=provider.timeout_s,
-                       routing=info.routing, cache_control=cache_control, extra_body=self._extra(info))
+                       routing=info.routing, cache_control=cache_control, extra_body=self._extra(info, role))
 
-    def _extra(self, info: ModelInfo) -> dict[str, Any] | None:
+    def thinking(self, role: str) -> str:
+        """The reasoning setting for a role: only the planner may think (config, or one task's --think)."""
+        if role not in ("planner", "actor"):
+            return "off"
+        return self.think or str((self.cfg.planner or {}).get("reasoning_effort", "off"))
+
+    def _extra(self, info: ModelInfo, role: str = "planner") -> dict[str, Any] | None:
         """Catalogue extras, plus OpenRouter's `reasoning` field so models don't think at length by default."""
         extra = dict(info.extra_body or {})
         if info.provider == "openrouter" and "reasoning" not in extra:
-            setting = str((self.cfg.planner or {}).get("reasoning_effort", "off"))
+            setting = self.thinking(role)
             want = reasoning.param(reasoning.model_meta(info.model), setting)
             if want:
                 extra["reasoning"] = want
@@ -165,7 +172,7 @@ class Router:
                  chain: list[tuple[str, str]] | None = None) -> RoutedResponse:
         attempts: list[Attempt] = []
         for ref, info, provider in self._candidates(role, chain, attempts):
-            req = self._request(info, provider, messages, max_tokens, json_mode, temperature)
+            req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             try:
                 resp = self._call(provider, req, cancel)
             except ProviderError as e:
@@ -185,7 +192,7 @@ class Router:
         an error ends the stream (the caller re-plans on its next turn)."""
         attempts: list[Attempt] = []
         for ref, info, provider in self._candidates(role, chain, attempts):
-            req = self._request(info, provider, messages, max_tokens, json_mode, temperature)
+            req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             st = RoutedStream(self, provider, req, info, attempts, cancel,
                               info.vision and any(m.images for m in messages))
             try:

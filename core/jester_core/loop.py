@@ -340,7 +340,16 @@ class Agent:
 
     # ---------------------------------------------------------------- run
 
-    def run(self, task: str, *, mode: str | None = None, task_id: str | None = None) -> TaskResult:
+    def run(self, task: str, *, mode: str | None = None, task_id: str | None = None,
+            think: str | None = None) -> TaskResult:
+        """think: "low" lets the planner reason briefly for this one (hard) task; None keeps the config (off)."""
+        self.router.think = think if think in ("off", "low", "high") else None
+        try:
+            return self._run(task, mode=mode, task_id=task_id)
+        finally:
+            self.router.think = None
+
+    def _run(self, task: str, *, mode: str | None, task_id: str | None) -> TaskResult:
         mode = mode or self.cfg.mode
         task_id = task_id or new_task_id()
         self._task = task

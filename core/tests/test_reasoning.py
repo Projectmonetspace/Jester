@@ -14,16 +14,25 @@ GEMINI = {"mandatory": True, "default_enabled": True, "supported_efforts": ["hig
 GEMMA = {"mandatory": False, "default_enabled": False}
 
 
+QWEN = {"mandatory": False, "default_enabled": True, "supported_efforts": ["xhigh", "high", "low", "none"],
+        "default_effort": "high"}
+
+
 @pytest.mark.parametrize("meta,setting,want", [
-    (DEEPSEEK, "off", {"effort": "none", "exclude": True}),
+    (DEEPSEEK, "off", {"enabled": False}),                   # thinking off; never effort "none" (400 on some hosts)
+    (QWEN, "off", {"enabled": False}),
     (DEEPSEEK, "low", {"effort": "low", "exclude": True}),
     (DEEPSEEK, "high", {"effort": "high", "exclude": True}),
     (DEEPSEEK, "default", None),
-    (GEMINI, "off", {"effort": "low", "exclude": True}),     # can't be turned off: lowest effort
+    (GEMINI, "off", {"effort": "low", "exclude": True}),     # can't be turned off: capped at low
+    ({"mandatory": True, "supported_efforts": ["minimal", "low", "high"]}, "off",
+     {"effort": "minimal", "exclude": True}),
+    ({"mandatory": True, "supported_efforts": ["medium", "high"]}, "off",
+     {"effort": "medium", "exclude": True}),                 # nothing at or below low: its lowest
     (GEMMA, "off", None),                                     # doesn't think unless asked
-    (None, "off", {"effort": "none", "exclude": True}),      # unknown: ask for none, retry without if refused
+    (None, "off", {"enabled": False}),                        # unknown: ask for off, softer retry if refused
     ({"supported_efforts": ["minimal", "high"], "default_enabled": True}, "low",
-     {"effort": "high", "exclude": True}),                   # nearest offered effort at or above
+     {"effort": "minimal", "exclude": True}),                # never above low when something lower exists
 ])
 def test_param(meta, setting, want):
     assert reasoning.param(meta, setting) == want
@@ -73,8 +82,35 @@ def test_router_turns_reasoning_off_for_openrouter_only(monkeypatch):
     monkeypatch.setattr(reasoning, "fetcher", lambda: [{"id": "deepseek/x", "reasoning": DEEPSEEK}])
     r, seen = _router()
     r.complete("actor", [Message("user", "u")])
-    assert seen[0].extra_body == {"reasoning": {"effort": "none", "exclude": True}}
+    assert seen[0].extra_body == {"reasoning": {"enabled": False}}
     assert r._extra(r.cfg.model_info("a", "m")) is None
+
+
+def test_only_the_planner_thinks_and_only_when_asked(monkeypatch):
+    monkeypatch.setattr(reasoning, "fetcher", lambda: [{"id": "deepseek/x", "reasoning": DEEPSEEK}])
+    r, _ = _router()
+    info = r.cfg.model_info("openrouter", "deepseek/x")
+    r.think = "low"                                   # jester run --think low
+    assert r._extra(info, "planner") == {"reasoning": {"effort": "low", "exclude": True}}
+    assert r._extra(info, "grounder") == {"reasoning": {"enabled": False}}
+    r.think = None
+    assert r._extra(info, "planner") == {"reasoning": {"enabled": False}}
+
+
+def test_agent_think_lasts_one_task(monkeypatch):
+    from jester_core.loop import Agent
+    from jester_core.sim import SimDevice
+    r, _ = _router()
+    seen = []
+
+    def spy(self, task, **kw):
+        seen.append(self.router.think)
+        raise RuntimeError("stop here")
+    monkeypatch.setattr(Agent, "_run", spy)
+    agent = Agent(r.cfg, SimDevice(), router=r)
+    with pytest.raises(RuntimeError):
+        agent.run("x", think="low")
+    assert seen == ["low"] and r.think is None        # back to off for the next task, even after a crash
 
 
 def test_router_leaves_reasoning_alone_when_asked(monkeypatch):
@@ -98,17 +134,26 @@ def _client(statuses):
     return httpx.Client(transport=httpx.MockTransport(handle)), seen
 
 
-REQ = Request([Message("user", "hi")], "deepseek/x", extra_body={"reasoning": {"effort": "none"}})
+REQ = Request([Message("user", "hi")], "deepseek/x", extra_body={"reasoning": {"enabled": False}})
 
 
-def test_retries_once_without_reasoning_when_refused():
+def test_a_refused_off_retries_at_low_effort_not_at_full_thinking():
     c, seen = _client([400, 200])
     p = OpenAICompatProvider("openrouter", base_url="https://x/v1", api_key="k", client=c)
     assert p.complete(REQ).text == "ok"
-    assert "reasoning" in seen[0] and "reasoning" not in seen[1]
+    assert seen[0]["reasoning"] == {"enabled": False}
+    assert seen[1]["reasoning"] == {"effort": "low", "exclude": True}
+    assert "reasoning_effort" not in seen[0] and "reasoning_effort" not in seen[1]
 
 
-def test_stream_retries_once_without_reasoning_when_refused():
+def test_then_without_the_field_if_low_is_refused_too():
+    c, seen = _client([400, 400, 200])
+    p = OpenAICompatProvider("openrouter", base_url="https://x/v1", api_key="k", client=c)
+    assert p.complete(REQ).text == "ok"
+    assert "reasoning" not in seen[2] and len(seen) == 3
+
+
+def test_stream_retries_softer_when_refused():
     c, seen = _client([400, 200])
     p = OpenAICompatProvider("openrouter", base_url="https://x/v1", api_key="k", client=c)
     gen = p.stream(REQ)
@@ -118,7 +163,17 @@ def test_stream_retries_once_without_reasoning_when_refused():
             out.append(next(gen))
     except StopIteration as stop:
         assert stop.value.text == "ok"
-    assert out == ["ok"] and "reasoning" not in seen[1]
+    assert out == ["ok"] and seen[1]["reasoning"] == {"effort": "low", "exclude": True}
+
+
+def test_thinking_written_into_a_streamed_reply_is_skipped():
+    from jester_core.grounding.batch import BatchStreamParser
+    reply = '<think>maybe {"actions": [{"action": "click"}]}?</think>{"actions": [{"action": "type", "text": "hi"}]}'
+    parser = BatchStreamParser()
+    got = []
+    for i in range(0, len(reply), 5):                 # arrives in small pieces, "<thi" split across them
+        got += parser.feed(reply[i:i + 5])
+    assert got == [{"action": "type", "text": "hi"}]
 
 
 def test_other_bad_requests_are_not_retried():
@@ -137,7 +192,7 @@ def test_speed_check_times_models_with_reasoning_off(monkeypatch):
         bodies.append(json.loads(request.content))
         return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
     picks.measure("k", ["deepseek/x"], tries=1, transport=httpx.MockTransport(handle))
-    assert bodies[0]["reasoning"] == {"effort": "none", "exclude": True}
+    assert bodies[0]["reasoning"] == {"enabled": False}
 
 
 def test_stale_list_answers_now_and_refreshes_in_the_background(monkeypatch):
