@@ -104,6 +104,12 @@ class ProviderError(Exception):
         self.status = status
 
 
+
+class AllProvidersFailed(ProviderError):
+    """Every model in a role's chain failed (or, as BudgetExceeded, none may be called)."""
+
+    retryable = False
+
 class RateLimited(ProviderError):
     def __init__(self, message: str, provider: str = "", retry_after: float | None = None) -> None:
         super().__init__(message, provider, 429)

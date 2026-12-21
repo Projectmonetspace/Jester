@@ -13,6 +13,7 @@ class UsageTracker:
     tokens_out: int = 0
     cost_usd: float = 0.0
     unknown_cost_calls: int = 0
+    estimated_usd: float = 0.0   # part of cost_usd that is a worst-case estimate (calls with no known price)
     calls: int = 0
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
 
@@ -44,5 +45,7 @@ class UsageTracker:
     def summary(self) -> str:
         cost = f"${self.cost_usd:.4f}"
         if self.unknown_cost_calls:
-            cost += f" (+{self.unknown_cost_calls} call(s) with unknown price)"
+            cost += (f" (incl. ${self.estimated_usd:.4f} estimated for {self.unknown_cost_calls} call(s) with "
+                     "unknown price)" if self.estimated_usd else
+                     f" (+{self.unknown_cost_calls} call(s) with unknown price)")
         return f"{self.calls} model call(s), {self.tokens_in} in / {self.tokens_out} out tokens, {cost}"

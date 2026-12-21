@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures as cf
+import json
 import logging
 import queue
 import threading
@@ -10,11 +11,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
+from .. import budget as jbudget
 from .. import reasoning
 from ..config import Config, ModelInfo, expand_url
 from ..secrets import get_secret, redact
 from ..usage import UsageTracker
 from .anthropic import AnthropicProvider
+from .base import AllProvidersFailed  # noqa: F401  (re-exported: callers import it from here)
 from .base import (AuthError, BadRequest, Decision, Message, Provider, ProviderError, RateLimited, Request,
                    Response)
 from .fake import FakeProvider
@@ -33,10 +36,6 @@ KINDS: dict[str, type[Provider]] = {
 
 class Cancelled(Exception):
     """The user stopped the task while a model call was in flight."""
-
-
-class AllProvidersFailed(ProviderError):
-    retryable = False
 
 
 @dataclass
@@ -88,6 +87,9 @@ class Router:
         self._clock = clock
         self._pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="jester-model")
         self.think: str | None = None           # one task's thinking for the planner (jester run --think low)
+        # Spending caps, checked before every call. The agent turns the task cap on for its router; a long-lived
+        # router (the conductor) has only the daily cap.
+        self.budget = jbudget.Budget(cfg.limits, task_limited=False)
 
     def provider(self, provider_id: str) -> Provider:
         if provider_id not in self._providers:
@@ -166,9 +168,34 @@ class Router:
         else:
             attempts.append(Attempt(ref, redact(str(e))))
 
-    def _cost(self, resp: Response, info: ModelInfo) -> float | None:
-        pin, pout = info.price_for(resp.served_by)
-        return self.usage.add(resp, pin, pout)
+    def _prices(self, info: ModelInfo) -> tuple[float | None, float | None]:
+        """Known price per 1M tokens, (0, 0) for free and local models, None where nobody knows."""
+        pcfg = self.cfg.providers.get(info.provider, {})
+        if info.free or pcfg.get("local") or pcfg.get("billing") == "free" or info.provider == "fake":
+            return 0.0, 0.0
+        return info.price_for()
+
+    def _estimate(self, info: ModelInfo, texts: list[str], images: int, max_out: int) -> float:
+        pin, pout = self._prices(info)
+        if not info.vision:
+            images = 0
+        return jbudget.worst_case(jbudget.estimate_tokens(texts, images), max_out, pin, pout, self.budget.unknown)
+
+    def _precheck(self, role: str, ref: str, est: float) -> None:
+        self.budget.check(est, self.usage.cost_usd, f"a {role} call to {ref}")
+
+    def _cost(self, resp: Response, info: ModelInfo, est: float = 0.0) -> float | None:
+        """Record a finished call. When nobody can say what it cost, the worst-case estimate is counted instead,
+        so an unknown price can never slip past the caps."""
+        pin, pout = self._prices(info)
+        cost = self.usage.add(resp, pin, pout)
+        if cost is None and est > 0:
+            self.usage.cost_usd += est
+            self.usage.estimated_usd += est
+            cost = est
+        if cost:
+            self.budget.record(cost)
+        return cost
 
     @staticmethod
     def _all_failed(role: str, attempts: list[Attempt]) -> AllProvidersFailed:
@@ -181,14 +208,17 @@ class Router:
                  cancel: threading.Event | None = None, temperature: float = 0.2,
                  chain: list[tuple[str, str]] | None = None) -> RoutedResponse:
         attempts: list[Attempt] = []
+        texts, images = _sizes(messages)
         for ref, info, provider in self._candidates(role, chain, attempts):
+            est = self._estimate(info, texts, images, max_tokens)
+            self._precheck(role, ref, est)
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             try:
                 resp = self._call(provider, req, cancel)
             except ProviderError as e:
                 self._failed(ref, info.provider, e, attempts)
                 continue
-            cost = self._cost(resp, info)
+            cost = self._cost(resp, info, est)
             attempts.append(Attempt(ref, "ok"))
             return RoutedResponse(resp, info, cost, attempts, info.vision and any(m.images for m in messages))
         raise self._all_failed(role, attempts)
@@ -201,10 +231,14 @@ class Router:
         """Start a streamed call. Falls back to the next model on any error before the first token; after that,
         an error ends the stream (the caller re-plans on its next turn)."""
         attempts: list[Attempt] = []
+        texts, images = _sizes(messages)
         for ref, info, provider in self._candidates(role, chain, attempts):
+            est = self._estimate(info, texts, images, max_tokens)
+            self._precheck(role, ref, est)
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             st = RoutedStream(self, provider, req, info, attempts, cancel,
                               info.vision and any(m.images for m in messages))
+            st.estimate = est
             try:
                 st.start()
             except ProviderError as e:
@@ -226,6 +260,10 @@ class Router:
             has_images = isinstance(state, list) and any(isinstance(p, dict) for p in state)
             if has_images and not info.vision:
                 sent = "\n".join(p for p in state if isinstance(p, str))
+            parts = sent if isinstance(sent, list) else [sent]
+            est = self._estimate(info, [p for p in parts if isinstance(p, str)] + [json.dumps(questions)],
+                                 sum(isinstance(p, dict) for p in parts), 64)
+            self._precheck(role, ref, est)
             try:
                 if cancel is None:
                     d = provider.decide(info.model, sent, questions, timeout_s)
@@ -244,7 +282,7 @@ class Router:
                 continue
             resp = Response(text="", provider=d.provider, model=d.model, usage=d.usage, latency_ms=d.latency_ms,
                             served_by=d.served_by)
-            cost = self._cost(resp, info)
+            cost = self._cost(resp, info, est)
             attempts.append(Attempt(ref, "ok"))
             return RoutedDecision(d, info, cost, attempts, has_images and info.vision)
         raise self._all_failed(role, attempts)
@@ -276,6 +314,7 @@ class RoutedStream:
         self.attempts, self.cancel, self.sent_images = attempts, cancel, sent_images
         self.response: Response | None = None
         self.cost_usd: float | None = None
+        self.estimate = 0.0                # worst-case cost, counted if the provider never says what it cost
         self.ttft_ms: float | None = None
         self._q: queue.Queue[tuple[str, object]] = queue.Queue()
         self._closed = threading.Event()   # stop reading now (Stop pressed)
@@ -305,8 +344,9 @@ class RoutedStream:
                 if self.response is None:
                     # Cut off mid-reply (the user pressed Stop): tokens may still be billed, so count the call
                     # as one with an unknown price instead of silently dropping it.
-                    self.router.usage.add(Response("", self.provider.id, self.req.model), None, None)
-                    self.response = Response("", self.provider.id, self.req.model)
+                    cut = Response("", self.provider.id, self.req.model)
+                    self.cost_usd = self.router._cost(cut, self.info, self.estimate)
+                    self.response = cut
         except BaseException as e:  # noqa: BLE001 - handed to the consumer thread
             self._q.put(("error", e))
 
@@ -360,7 +400,7 @@ class RoutedStream:
         if resp.ttft_ms is None:
             resp.ttft_ms = self.ttft_ms
         self.response = resp
-        self.cost_usd = self.router._cost(resp, self.info)
+        self.cost_usd = self.router._cost(resp, self.info, self.estimate)
 
     def close(self, abort: bool = False, wait_s: float = 1.0) -> None:
         """The caller has what it needs (e.g. the batch ended early).
@@ -386,6 +426,11 @@ class RoutedStream:
             self._thread.join(wait_s)
         if self.response is None:
             self._closed.set()
+
+
+def _sizes(messages: list[Message]) -> tuple[list[str], int]:
+    """The texts and the number of images in a prompt, for the cost estimate."""
+    return [m.text for m in messages], sum(len(m.images) for m in messages)
 
 
 def _strip_images(messages: list[Message]) -> list[Message]:

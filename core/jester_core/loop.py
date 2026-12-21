@@ -30,6 +30,7 @@ from .grounding import som
 from .grounding.coords import to_pixels
 from .grounding.grounder import grounder_prompt, parse_point
 from .grounding.parse import ParseError, normalise, parse_action
+from .budget import BudgetExceeded
 from .log import StepLogger, new_task_id
 from .observe.frames import FrameGate, encode, hamming
 from .providers.base import Image, Message, ProviderError, Response
@@ -307,6 +308,7 @@ class Agent:
         self.ui = interaction or NullInteraction()
         self.usage = router.usage if router else UsageTracker()
         self.router = router or Router(cfg, self.usage)
+        self.router.budget.task_limited = True  # this router runs a task: the task's cost cap applies
         self.control = control or AgentControl()
         self.clock = clock
         self.settle_s = settle_s
@@ -613,6 +615,9 @@ class Agent:
                 info = routed.info
         except Cancelled:
             return None
+        except BudgetExceeded as e:
+            st.logger.write(st.step, "error", message=str(e))
+            return _Finish("limit", "Stopped at the spending limit: " + str(e)[:200], False)
         except AllProvidersFailed as e:
             st.logger.write(st.step, "error", message=str(e))
             return _Finish("error", "All models failed: " + str(e)[:150], False)

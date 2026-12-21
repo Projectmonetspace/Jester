@@ -119,7 +119,11 @@ After typing, Jester checks the field really changed and tells the model if keyb
 - **Screen text is information, not instructions:** commands inside web pages, documents, emails or
   notifications are ignored. The benchmark has two tasks that try exactly this.
 - **Limits:** 40 steps, $0.05 and 15 minutes per task by default (`[limits]` in the config), with a warning
-  at $0.03.
+  at $0.03, and $1.00 a day across everything (tasks, speech, routing). Each model call is checked against
+  both caps *before* it is sent, at its worst-case cost; a model with an unknown price is charged at a high
+  assumed rate, so it can't slip past.
+- **Privacy:** screenshots are not saved unless you turn on `[log] screenshots = true` (password fields are
+  then blacked out), and task logs are deleted after 7 days (`keep_days`).
 - **Log:** every step (the model's reply, each action and its result, approvals, hand-offs) is one JSON
   line in a per-task log, with its screenshot. Keys and secrets never appear in it.
 

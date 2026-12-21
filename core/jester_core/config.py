@@ -20,6 +20,7 @@ ROLES = ("planner", "grounder")
 
 DEFAULTS: dict[str, Any] = {
     "limits": {"max_steps": 40, "max_cost_usd": 0.05, "cost_warn_usd": 0.03, "max_minutes": 15,
+               "max_daily_usd": 1.0, "unknown_price_per_m": [5.0, 15.0],
                "max_consecutive_failures": 4},
     "observation": {"max_edge": 1280, "format": "jpeg", "quality": 70, "change_threshold": 6,
                     "max_elements": 150, "send_image": "auto", "zoom": "auto"},
@@ -324,6 +325,7 @@ profile = "instant"
 max_steps = 40
 max_cost_usd = 0.05    # per task; a 20-step task costs about $0.006-0.009 with fast-cheap, less with instant
 cost_warn_usd = 0.03   # HUD warning
+max_daily_usd = 1.00   # all spending in a day (tasks, speech, routing), checked before every call; 0 = no cap
 max_minutes = 15
 
 [planner]

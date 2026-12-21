@@ -331,7 +331,40 @@ def engine_for(cfg: Config) -> str:
     return ""
 
 
+# Worst case per second of audio sent to a paid speech model (Gemini Flash-Lite is ~$0.00001/s, Whisper on Groq
+# ~$0.000011/s); used for the daily spending cap, before the audio is sent.
+SPEECH_USD_PER_S = 0.00003
+
+
+class BudgetedTranscriber:
+    """A cloud transcriber that asks the daily spending cap before sending audio, and records what it cost."""
+
+    def __init__(self, inner: Transcriber, budget: Any, usd_per_s: float = SPEECH_USD_PER_S) -> None:
+        self.inner, self.budget, self.usd_per_s = inner, budget, usd_per_s
+
+    def __getattr__(self, name: str) -> Any:  # name, warm(), models… come from the real transcriber
+        return getattr(self.inner, name)
+
+    def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
+        est = len(pcm16) / 2 / SAMPLE_RATE * self.usd_per_s
+        self.budget.check(est, 0.0, "sending speech to transcribe")
+        out = self.inner.transcribe(pcm16, partial=partial)
+        self.budget.record(est)
+        return out
+
+
 def make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transcriber:
+    t = _make_transcriber(cfg, client)
+    if isinstance(t, LocalWhisper):
+        return t
+    pid = str(getattr(t, "provider_id", "") or getattr(t, "name", "").split(":", 1)[0])
+    if (cfg.providers.get(pid) or {}).get("billing") == "free":
+        return t
+    from .budget import Budget
+    return BudgetedTranscriber(t, Budget(cfg.limits, task_limited=False))
+
+
+def _make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transcriber:
     v = cfg.voice or {}
     engine = engine_for(cfg)
     if engine == "local":

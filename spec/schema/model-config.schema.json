@@ -138,6 +138,21 @@
           "type": "number",
           "minimum": 0,
           "description": "Show a HUD warning once a task has cost this much."
+        },
+        "max_daily_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Everything Jester may spend in a day (tasks, speech, routing), checked before each call. 0 = no daily cap."
+        },
+        "unknown_price_per_m": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "$ per 1M tokens [in, out] assumed for a model whose price is unknown."
         }
       }
     },

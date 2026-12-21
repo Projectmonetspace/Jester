@@ -91,7 +91,7 @@ def test_cost_from_catalogue_prices_when_provider_reports_none():
     assert r.usage.cost_usd == pytest.approx(res.cost_usd)
 
 
-def test_unknown_price_is_counted_not_guessed():
+def test_unknown_price_counts_the_worst_case_estimate():
     class NoCost(FakeProvider):
         def _complete(self, req):
             resp = super()._complete(req)
@@ -99,8 +99,10 @@ def test_unknown_price_is_counted_not_guessed():
             return resp
     b = NoCost("b", script=["ok"])
     r = make(["b:m"], {"b": b})
-    assert r.complete("actor", MSGS).cost_usd is None
-    assert r.usage.unknown_cost_calls == 1 and "unknown price" in r.usage.summary()
+    res = r.complete("actor", MSGS)
+    assert res.cost_usd and res.cost_usd > 0        # never $0: the pre-call worst case is what gets counted
+    assert r.usage.unknown_cost_calls == 1 and r.usage.estimated_usd == pytest.approx(res.cost_usd)
+    assert "unknown price" in r.usage.summary()
 
 
 def test_cancel_interrupts_slow_call():
