@@ -18,7 +18,7 @@ planner = ["openrouter:deepseek/deepseek-v4.1-flash-1214"]
 
 def test_old_default_moves_to_instant_once(tmp_path):
     p = tmp_path / "config.toml"
-    p.write_text(V01.replace("\n", "\r\n"), encoding="utf-8")   # a Windows file
+    p.write_bytes(V01.replace("\n", "\r\n").encode())   # a Windows file, byte for byte
     assert onboard.upgrade_old_default(p)
     cfg = jconfig.load(p)
     assert cfg.profile == "instant" == jconfig.DEFAULT_PROFILE

@@ -154,10 +154,10 @@ def upgrade_old_default(path: str | Path | None = None) -> bool:
     """Move a config.toml still on v0.1's untouched default profile to the current default. True if changed."""
     p = Path(path) if path else jconfig.default_path()
     try:
-        text = p.read_text(encoding="utf-8")
-    except OSError:
+        text = p.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
         return False
-    norm = text.replace("\r\n", "\n")
+    norm = text.replace("\r\n", "\n").replace("\r", "\n")
     if _OLD_DEFAULT not in norm:
         return False
     out = norm.replace(_OLD_DEFAULT, _NEW_DEFAULT, 1)
