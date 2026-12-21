@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from typing import Any
 from jester_core import conductor
 from jester_core.config import Config
 from jester_core.loop import Agent, AgentControl, TaskResult
+from jester_core.taskstore import TaskStore, resume_text
 
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
@@ -28,6 +30,9 @@ SHARE_WATCH_STATES = {"acting"}        # share (default): only while it is using
 READY_AFTER_S = 1.6                    # the done tick shows this long before the pill waits for the next task
 TOAST_MS = 2600
 MAX_QUEUE = 20
+RESUME = re.compile(r"^(please )?(resume|continue|carry on|finish (it|that|the (last|old) (one|task)))( it| please)?[.!]?$",
+                    re.I)
+FORGET = re.compile(r"^(forget|drop|skip|never ?mind) (it|that|the (last|old) (one|task))[.!]?$", re.I)
 
 
 class QtInteraction:
@@ -119,10 +124,14 @@ class Session:
     """
 
     def __init__(self, cfg: Config, hud: Any, *, router: Any = None, device: DesktopDevice | None = None,
-                 on_finished: Callable[[TaskResult], None] | None = None, resident: bool = False) -> None:
+                 on_finished: Callable[[TaskResult], None] | None = None, resident: bool = False,
+                 store: TaskStore | None = None) -> None:
         self.cfg = cfg
         self.resident = resident
         self.queue: list[tuple[str, str | None]] = []
+        # The resident app keeps its tasks on disk: a crash is offered back with "resume", never re-run blindly.
+        self.store = store if store is not None else (TaskStore() if resident else None)
+        self.recovered = self.store.recover() if self.store is not None else None
         self.current = ""
         self._lock = threading.RLock()
         self._soft_stop = False     # the conductor stopped this task: carry on with the queue
@@ -187,6 +196,14 @@ class Session:
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
+        if self.store is not None and self.store.interrupted() and not self.running:
+            if RESUME.match(text):
+                return "start" if self.resume() else ""
+            if FORGET.match(text):
+                self.store.forget_interrupted()
+                self.recovered = None
+                self._toast("Forgot the unfinished task")
+                return "answer"
         if not self.running:
             with self._lock:
                 if not self.queue:
@@ -272,10 +289,46 @@ class Session:
             self.device.input.release_all()
             self.ui.answers.put(("stop", ""))
 
+    def resume(self) -> bool:
+        """Start the task a crash cut off again, told what was already done; its queue comes back after it."""
+        rec = self.store.take_interrupted() if self.store is not None else None
+        self.recovered = None
+        if not rec:
+            return False
+        with self._lock:
+            self.queue[:0] = [(str(q.get("text", "")), q.get("mode")) for q in rec.get("queue") or []
+                              if q.get("text")]
+        text = resume_text(rec)
+        if text is None:
+            self._persist()
+            return self._start_next()
+        mode = ((rec.get("task") or {}).get("mode")) or None
+        return self._launch(text, mode)
+
+    def recovery_note(self) -> str:
+        """What to say at start-up about work a crash cut off ("" if nothing)."""
+        rec = self.recovered or {}
+        task, queued = rec.get("task") or {}, rec.get("queue") or []
+        if task.get("text"):
+            n = len(task.get("done") or [])
+            return (f"Last time, “{str(task['text'])[:60]}” was cut off after {n} step{'s' if n != 1 else ''}"
+                    + (f" (and {len(queued)} more waited)" if queued else "") + ". Say “resume” to finish it.")
+        if queued:
+            return f"{len(queued)} task{'s' if len(queued) != 1 else ''} were still waiting last time. Say “resume” to run them."
+        return ""
+
+    def _persist(self) -> None:
+        if self.store is not None:
+            with self._lock:
+                q = list(self.queue)
+            self.store.save_queue(q)
+
     def _toast(self, text: str) -> None:
+        self._persist()
         self.hud.post({"_keep": True, "note": {"text": text[:120], "ttl_ms": TOAST_MS}, "queue": self.queued_texts()})
 
     def _refresh(self) -> None:
+        self._persist()
         self.hud.post({"_keep": True, "queue": self.queued_texts()})
 
     def start(self, task: str, mode: str | None = None) -> bool:
@@ -303,6 +356,11 @@ class Session:
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
         if self.resident:
             agent.done_hide_ms = 0
+        if self.store is not None:
+            with self._lock:
+                waiting = list(self.queue)
+            self.store.begin(task, mode, waiting)
+            agent.on_checkpoint = self.store.checkpoint
         with self._lock:
             self.current = task
             self._gen += 1
@@ -323,6 +381,8 @@ class Session:
                 self.device.end_task()
                 if self.router is None:
                     agent.router.close()
+                if self.store is not None:
+                    self.store.end()  # finished, failed or stopped: nothing to recover
                 self.result = res
                 self._after(res, gen)
 
@@ -395,6 +455,7 @@ class Session:
         with self._lock:
             self.queue.clear()
             self._gen += 1
+        self._persist()
         self._soft_stop = False
         if self.control is not None:
             self.control.stop()

@@ -4,6 +4,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def offline_model_list(monkeypatch, tmp_path):
     """Tests never fetch OpenRouter's model list; reasoning settings fall back to the generic ones."""
+    monkeypatch.setenv("JESTER_HOME", str(tmp_path / "jester-home"))  # task list, spending, logs: never the real ones
     import jester_core.reasoning as r
 
     def offline():

@@ -624,6 +624,36 @@ def test_session_queues_new_tasks_while_one_runs(monkeypatch):
     assert launched[-1] == "play some music" and s.queued_texts() == []
 
 
+def test_session_keeps_its_queue_on_disk_and_offers_a_cut_off_task_back(monkeypatch):
+    from jester_core.conductor import Route
+    from jester_core.taskstore import TaskStore
+    s, _hud, launched = _idle_session(monkeypatch)
+    _busy(s)
+    s.apply(Route("queue", "then email it to Sam"))
+    assert TaskStore().state["queue"] == [{"text": "then email it to Sam", "mode": None}]
+    s.store.begin("tidy the desktop", None, s.queue)   # a task runs, finishes two steps, then the app dies
+    s.store.checkpoint(1, "Click Downloads")
+    s.store.checkpoint(2, "Click Send", approved="send")
+    s.thread.join()
+
+    s2, hud2, launched2 = _idle_session(monkeypatch)    # next start
+    note = s2.recovery_note()
+    assert "tidy the desktop" in note and "2 steps" in note and "resume" in note
+    assert s2.submit("resume") == "start"
+    assert launched2[0].startswith("tidy the desktop") and "[you approved this: send]" in launched2[0]
+    assert s2.queued_texts() == ["then email it to Sam"]
+    assert s2.store.interrupted() is None              # resumed once, not offered again
+
+
+def test_forget_drops_the_cut_off_task(monkeypatch):
+    from jester_core.taskstore import TaskStore
+    TaskStore().begin("rename the photos", None, [])
+    s, _hud, launched = _idle_session(monkeypatch)
+    assert "rename the photos" in s.recovery_note()
+    assert s.submit("forget it") == "answer" and launched == []
+    assert s.store.interrupted() is None
+
+
 def test_session_replace_and_clear(monkeypatch):
     from jester_core.conductor import Route
     s, _hud, launched = _idle_session(monkeypatch)

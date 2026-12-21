@@ -309,6 +309,9 @@ class Agent:
         self.usage = router.usage if router else UsageTracker()
         self.router = router or Router(cfg, self.usage)
         self.router.budget.task_limited = True  # this router runs a task: the task's cost cap applies
+        # Called after every completed action with (step, what it did, approved category or ""), so a
+        # TaskStore can checkpoint it; a crash then never repeats a finished step.
+        self.on_checkpoint: Callable[[int, str, str], None] | None = None
         self.control = control or AgentControl()
         self.clock = clock
         self.settle_s = settle_s
@@ -876,6 +879,7 @@ class Agent:
                                              "reason": decision.reason, "approved": approved})
             if not approved:
                 return _Finish("cancelled", f"Cancelled: you did not approve “{decision.prompt}”", False)
+        approved_as = decision.category if decision.decision == "approve" else ""
 
         # ---- act / point
         try:
@@ -919,6 +923,11 @@ class Agent:
             st.force_image = True
             return _END
         st.history.append(prompts.Step(action, "ok"))
+        if self.on_checkpoint is not None:
+            try:
+                self.on_checkpoint(step, text, approved_as)
+            except Exception:  # a full disk must not stop the task
+                log.debug("checkpoint failed", exc_info=True)
         acted_at = time.monotonic()
         if spec.actions()[name].get("expects_change"):
             st.pending_verify = (step, action, acted_at)

@@ -552,6 +552,10 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
         say("No model is set up yet: the setup window is open. Paste an OpenRouter or Gemini key there.")
         QTimer.singleShot(100, app.open_setup)
     hk = app.hotkeys
+    note = app.session.recovery_note()
+    if note:  # a crash cut a task off last time: offer it back, never re-run it on its own
+        say(note)
+        QTimer.singleShot(1800, lambda: app.session.hud.post({"state": "ready", "text": note, "buttons": ["hide"]}))
     hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
     if hands_free:
         word = str((cfg.voice or {}).get("wake_word", "jester") or "").strip()
