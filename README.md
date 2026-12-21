@@ -234,8 +234,9 @@ speech-to-text only: faster-whisper locally (`pip install 'jester[voice]'`) or G
 
 Keys: `OPENROUTER_API_KEY` for the default profile (planner and chooser), `GEMINI_API_KEY` for the free-tier fallback and
 max-quality, or none at all with Ollama. `jester setup` (or the setup screen) stores them in the OS
-keychain, or in a private `.env` file in Jester's config folder when there is no keychain. `jester keys set
-NAME` and a `.env` file (see `.env.example`) work too.
+keychain. With no keychain (some Linux setups), a key is kept only until Jester closes unless you choose to save
+it in a private `.env` file (`jester keys set NAME --file`, or the link in the setup window); keys found in that
+file move to the keychain as soon as one works. A `.env` file you write yourself (see `.env.example`) works too.
 
 **How setup suggests models.** The rules are in `openrouter_picks` in
 [the catalogue](spec/models/catalog.json):

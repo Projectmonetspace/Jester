@@ -19,11 +19,18 @@ def test_detect_key():
     assert onboard.detect_key("hello") is None
 
 
-def test_save_key_falls_back_to_a_private_env_file(no_keyring, tmp_path):
-    where = onboard.save_key("OPENROUTER_API_KEY", " sk-or-v1-0123456789abcdef ")
+def test_without_a_keychain_a_key_stays_in_memory_not_on_disk(no_keyring, tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert onboard.save_key("OPENROUTER_API_KEY", " sk-or-v1-0123456789abcdef ") == "session"
+    assert get_secret("OPENROUTER_API_KEY") == "sk-or-v1-0123456789abcdef"
+    assert not (onboard.config_dir() / ".env").exists()
+
+
+def test_save_key_to_a_private_env_file_only_when_asked(no_keyring, tmp_path):
+    where = onboard.save_key("OPENROUTER_API_KEY", " sk-or-v1-0123456789abcdef ", store="file")
     assert where.endswith(".env")
     assert get_secret("OPENROUTER_API_KEY") == "sk-or-v1-0123456789abcdef"
-    onboard.save_key("OPENROUTER_API_KEY", "sk-or-v1-replacedreplaced")  # replaces, doesn't duplicate
+    onboard.save_key("OPENROUTER_API_KEY", "sk-or-v1-replacedreplaced", store="file")  # replaces, no duplicate
     text = Path(where).read_text(encoding="utf-8")
     assert text.count("OPENROUTER_API_KEY=") == 1 and "replacedreplaced" in text
     if sys.platform != "win32":
@@ -45,6 +52,30 @@ def test_save_key_uses_the_keychain_when_it_works(monkeypatch):
     monkeypatch.setitem(sys.modules, "keyring", FakeKeyring)
     assert onboard.save_key("GEMINI_API_KEY", "AIza-test-key-123456") == "keychain"
     assert store[("jester", "GEMINI_API_KEY")] == "AIza-test-key-123456"
+
+
+def test_keys_in_the_env_file_move_to_the_keychain(monkeypatch):
+    store = {}
+
+    class FakeKeyring:
+        @staticmethod
+        def set_password(svc, name, value):
+            store[(svc, name)] = value
+
+        @staticmethod
+        def get_password(svc, name):
+            return store.get((svc, name))
+    path = onboard.config_dir() / ".env"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# mine\nOPENROUTER_API_KEY=sk-or-v1-movemovemove123\nJESTER_THEME=dark\n", encoding="utf-8")
+    monkeypatch.setitem(sys.modules, "keyring", FakeKeyring)
+    assert onboard.migrate_file_keys() == ["OPENROUTER_API_KEY"]
+    assert store[("jester", "OPENROUTER_API_KEY")] == "sk-or-v1-movemovemove123"
+    text = path.read_text(encoding="utf-8")
+    assert "sk-or-v1" not in text and "JESTER_THEME=dark" in text
+    path.write_text("GEMINI_API_KEY=AIza-only-key-1234567890\n", encoding="utf-8")
+    assert onboard.migrate_file_keys() == ["GEMINI_API_KEY"] and not path.exists()
+    assert onboard.migrate_file_keys() == []
 
 
 def test_save_key_rejects_junk(no_keyring):

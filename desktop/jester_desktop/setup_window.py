@@ -4,7 +4,8 @@ With an OpenRouter key it checks the key, loads OpenRouter's live model list, an
 model (the default profile's), the cheapest, the smartest and a free one. It then times a tiny request to
 each on your key to find the fastest. Jester picks the recommended model for you (the free one if the
 account has no credits); choose another and press "Use this model" to switch. A Gemini key works too
-(free tier). Keys go to the OS keychain, or to a private .env file when there is no keychain.
+(free tier). Keys go to the OS keychain. Without one, a key is kept only until Jester closes, unless you
+choose to save it in a private file.
 """
 from __future__ import annotations
 
@@ -101,6 +102,7 @@ class SetupWindow(QDialog):
         self.latency: dict[str, float | None] = {}
         self.has_credits = True
         self.key = ""
+        self._pending_file_key: tuple[str, str] | None = None  # a key kept for this session only (no keychain)
         self.sig = _Signals()
         self.sig.status.connect(self._set_status)
         self.sig.models.connect(self._got_models)
@@ -138,7 +140,8 @@ class SetupWindow(QDialog):
         self.status.setObjectName("status")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.RichText)
-        self.status.setOpenExternalLinks(True)
+        self.status.setOpenExternalLinks(False)
+        self.status.linkActivated.connect(self._link)
         self.status.hide()
 
         self.list = QListWidget()
@@ -219,10 +222,11 @@ class SetupWindow(QDialog):
         name = onboard.detect_key(value)
         if name not in ("OPENROUTER_API_KEY", "GEMINI_API_KEY"):
             if name:
-                onboard.save_key(name, value)
+                where = onboard.save_key(name, value)
+                self._pending_file_key = (name, value) if where == "session" else None
                 self.field.clear()
-                self._set_status(f"Saved {name}. For the models, paste an OpenRouter (sk-or-…) or Gemini (AIza…) "
-                                 "key.", "ok")
+                self._set_status(f"Saved {name} ({self._where(where)}). For the models, paste an OpenRouter "
+                                 f"(sk-or-…) or Gemini (AIza…) key.{self._session_note()}", "ok")
             else:
                 self._set_status("That doesn't look like an OpenRouter key (starts with sk-or-) or a Gemini key "
                                  "(starts with AIza).", "error")
@@ -242,6 +246,33 @@ class SetupWindow(QDialog):
         if item is None:
             return
         self._apply(item.data(Qt.ItemDataRole.UserRole), announce=True)
+
+    def _where(self, where: str) -> str:
+        if where == "keychain":
+            return "OS keychain"
+        if where == "session":
+            return "no OS keychain here, so only until Jester closes"
+        return f"{where}, a private file"
+
+    def _link(self, url: str) -> None:
+        if url == "jester:save-file":
+            pending = getattr(self, "_pending_file_key", None)
+            if pending:
+                path = onboard.save_key(*pending, store="file")
+                self._pending_file_key = None
+                self._set_status(f"Key saved in {path}, readable only by your account. Delete that file to remove "
+                                 "it.", "ok")
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _session_note(self) -> str:
+        if not getattr(self, "_pending_file_key", None):
+            return ""
+        return (' This computer has no OS keychain, so the key is kept only until Jester closes. '
+                '<a style="color:#C4B5FD" href="jester:save-file">Save it in a private file</a> to keep it.')
 
     def use_mode(self) -> None:
         name = self.mode.currentData()
@@ -288,8 +319,8 @@ class SetupWindow(QDialog):
         if new:
             where = onboard.save_key("OPENROUTER_API_KEY", key)
             self.key = key
-            self.sig.status.emit(f"Key saved ({'OS keychain' if where == 'keychain' else where}). Loading "
-                                 "models…", "info")
+            self._pending_file_key = ("OPENROUTER_API_KEY", key) if where == "session" else None
+            self.sig.status.emit(f"Key saved ({self._where(where)}). Loading models…", "info")
         models = picks.fetch_models()
         sugg = picks.suggest(models)
         self.sig.models.emit(sugg, models, bool(info["has_credits"]))
@@ -312,14 +343,16 @@ class SetupWindow(QDialog):
         if r.status_code in (400, 401, 403):
             self.sig.status.emit("Google rejected this key. Copy it again from aistudio.google.com/apikey.", "error")
             return
-        onboard.save_key("GEMINI_API_KEY", key)
+        where = onboard.save_key("GEMINI_API_KEY", key)
+        self._pending_file_key = ("GEMINI_API_KEY", key) if where == "session" else None
         if not get_secret("OPENROUTER_API_KEY"):
             path = onboard.save_roles(onboard.gemini_only_roles(), self.cfg.source or None)
             self.sig.reload.emit(path)
             self.sig.status.emit("Key saved. Jester will use Gemini Flash on the free tier for everything. Paste "
-                                 "an OpenRouter key any time for more models.", "ok")
+                                 "an OpenRouter key any time for more models." + self._session_note(), "ok")
         else:
-            self.sig.status.emit("Gemini key saved. It's the last fallback after your OpenRouter models.", "ok")
+            self.sig.status.emit("Gemini key saved. It's the last fallback after your OpenRouter models."
+                                 + self._session_note(), "ok")
 
     # ------------------------------------------------------------ results (UI thread)
 
@@ -341,7 +374,8 @@ class SetupWindow(QDialog):
                              '<a style="color:#C4B5FD" href="https://openrouter.ai/credits">openrouter.ai/credits</a>'
                              " to use the others.", "warn")
         else:
-            self._set_status(f"Jester will use <b>{name}</b>. Measuring speed…", "ok")
+            self._set_status(f"Jester will use <b>{name}</b>. Measuring speed…{self._session_note()}",
+                             "warn" if self._session_note() else "ok")
 
     def _got_times(self, latency: dict[str, float | None]) -> None:
         self.latency = latency
@@ -354,7 +388,8 @@ class SetupWindow(QDialog):
         if fast:
             self._set_status(f"Jester will use <b>{using}</b>. Fastest on your connection: <b>{fast['name']}</b> "
                              f"({fast['latency_s']:.2f} s). Select a model and press <b>Use this model</b> to "
-                             "switch.", "ok" if self.has_credits else "warn")
+                             "switch." + self._session_note(),
+                             "ok" if self.has_credits and not self._session_note() else "warn")
         else:
             self._set_status("No model answered the speed test. Check your OpenRouter credits and try again.", "warn")
 

@@ -34,7 +34,6 @@ from jester_core.secrets import (
     get_secret,
     install_log_redaction,
     secret_source,
-    set_secret,
 )
 
 COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "config", "bench", "-h", "--help", "--version"}
@@ -187,6 +186,12 @@ def _load(args: argparse.Namespace) -> jconfig.Config:
         overrides.setdefault("limits", {})["max_steps"] = args.max_steps
     if getattr(args, "max_cost", None) is not None:
         overrides.setdefault("limits", {})["max_cost_usd"] = args.max_cost
+    try:
+        moved = onboard.migrate_file_keys()
+        if moved:
+            logging.getLogger(__name__).info("moved %s from the .env file to the OS keychain", ", ".join(moved))
+    except Exception:
+        logging.getLogger(__name__).debug("couldn't move keys to the keychain", exc_info=True)
     try:
         if onboard.upgrade_old_default(getattr(args, "config", None)):
             logging.getLogger(__name__).info("config.toml: moved from v0.1's default profile (fast-cheap) to %s", jconfig.DEFAULT_PROFILE)
@@ -426,7 +431,7 @@ def _setup_text(cfg: jconfig.Config) -> int:
     if value:
         name = onboard.detect_key(value)
         if name == "GEMINI_API_KEY":
-            where = onboard.save_key(name, value)
+            where = _store_key(name, value)
             if not key:
                 onboard.save_roles(onboard.gemini_only_roles(), cfg.source or None)
             print(f"Saved to {where}. Jester will use Gemini Flash on the free tier." if not key
@@ -444,7 +449,7 @@ def _setup_text(cfg: jconfig.Config) -> int:
         print(info["error"])
         return 1
     if value:
-        print(f"Key saved ({onboard.save_key('OPENROUTER_API_KEY', key)}).")
+        print(f"Key saved ({_store_key('OPENROUTER_API_KEY', key)}).")
     print("Loading OpenRouter's model list…")
     models = picks.fetch_models()
     sugg = picks.suggest(models)
@@ -635,6 +640,23 @@ def cmd_models(args: argparse.Namespace) -> int:
     return 0
 
 
+def _store_key(name: str, value: str, to_file: bool = False) -> str:
+    """Save a key and say where it went; without an OS keychain, ask before writing it to a file."""
+    from jester_core import onboard
+
+    where = onboard.save_key(name, value, "file" if to_file else "auto")
+    if where != "session":
+        return "OS keychain" if where == "keychain" else f"{where}, a private file"
+    print("There's no working OS keychain here, so the key is kept only until Jester closes.")
+    try:
+        yes = input("Save it in a private file instead (readable by anyone with access to your account)? [y/N] ")
+    except EOFError:
+        yes = ""
+    if yes.strip().lower() in ("y", "yes"):
+        return f"{onboard.save_key(name, value, 'file')}, a private file"
+    return "this session only"
+
+
 def cmd_keys(args: argparse.Namespace) -> int:
     cfg = _load(args)
     names = sorted({p["key_env"] for p in cfg.providers.values() if p.get("key_env")})
@@ -650,13 +672,7 @@ def cmd_keys(args: argparse.Namespace) -> int:
     if not value:
         print("Nothing entered.")
         return 1
-    try:
-        set_secret(name, value)
-    except ImportError:
-        print("The OS keychain needs the keyring package:  pip install 'jester[keyring]'\n"
-              f"Or put {name}=... in {jconfig.config_dir() / '.env'}")
-        return 1
-    print(f"Saved {name} to the OS keychain.")
+    print(f"Saved {name}: {_store_key(name, value, bool(getattr(args, 'file', False)))}.")
     return 0
 
 
@@ -765,6 +781,8 @@ def build_parser() -> argparse.ArgumentParser:
     keys = sub.add_parser("keys", help="manage API keys", parents=[common])
     keys.add_argument("action", choices=["set", "list"])
     keys.add_argument("name", nargs="?")
+    keys.add_argument("--file", action="store_true",
+                      help="store in a private .env file instead of the OS keychain (only if you have no keychain)")
     keys.set_defaults(func=cmd_keys)
 
     cfg = sub.add_parser("config", help="config file", parents=[common])

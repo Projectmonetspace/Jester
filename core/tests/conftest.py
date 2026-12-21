@@ -12,6 +12,10 @@ def isolated_home(tmp_path, monkeypatch):
     for k in list(os.environ):
         if k.endswith(("_API_KEY", "_TOKEN")) or k in ("HF_TOKEN", "GITHUB_TOKEN"):
             monkeypatch.delenv(k, raising=False)
+    from jester_core.onboard import KEY_PREFIXES  # a session-only key goes into os.environ: put it back after
+    for _, name in KEY_PREFIXES:
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
     import jester_core.secrets as s
     monkeypatch.setattr(s, "_known", set())
     _offline_model_list(monkeypatch)

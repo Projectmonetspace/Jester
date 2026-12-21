@@ -25,7 +25,7 @@ def home(tmp_path, monkeypatch):
         if k.endswith("_API_KEY"):
             monkeypatch.delenv(k)
     import sys
-    monkeypatch.setitem(sys.modules, "keyring", None)  # keys go to the private .env
+    monkeypatch.setitem(sys.modules, "keyring", None)  # no keychain: keys stay in memory unless asked
     return tmp_path / "home"
 
 
@@ -66,7 +66,8 @@ def test_paste_key_loads_models_and_keeps_the_default(home, monkeypatch):
     w.save_key()
     assert wait(w, lambda: w.latency and not w._busy)
     assert ("key", KEY) in calls
-    assert KEY in (home / ".env").read_text()
+    assert not (home / ".env").exists() and os.environ["OPENROUTER_API_KEY"] == KEY  # this session only
+    assert "jester:save-file" in w.status.text()
     rows = [w.list.item(i).text() for i in range(w.list.count())]
     assert rows[0].startswith("Recommended") and any(r.startswith("Fastest") for r in rows)
     assert any("Cheapest" in r for r in rows) and any("Smartest" in r for r in rows)
@@ -75,6 +76,8 @@ def test_paste_key_loads_models_and_keeps_the_default(home, monkeypatch):
     doc = tomllib.loads((home / "config.toml").read_text())
     assert not doc.get("roles", {}).get("planner")  # the default needs no override
     assert "Fastest on your connection" in w.status.text()
+    w._link("jester:save-file")                                  # you choose to keep it in a private file
+    assert KEY in (home / ".env").read_text() and "Key saved in" in w.status.text()
 
 
 def test_choosing_another_model_saves_it(home, monkeypatch):
@@ -126,7 +129,7 @@ def test_gemini_key_sets_gemini_for_everything(home, monkeypatch):
     assert wait(w, lambda: saved and not w._busy)
     roles = tomllib.loads((home / "config.toml").read_text())["roles"]
     assert roles == {"planner": ["gemini:@free-flash"], "grounder": ["gemini:@free-flash"]}
-    assert "AIzaSy" in (home / ".env").read_text()
+    assert not (home / ".env").exists() and os.environ["GEMINI_API_KEY"].startswith("AIzaSy")
 
 
 def test_mode_picker_saves_the_profile(home, monkeypatch):

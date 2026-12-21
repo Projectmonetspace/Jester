@@ -27,26 +27,57 @@ def detect_key(value: str) -> str | None:
     return None
 
 
-def save_key(name: str, value: str) -> str:
-    """Store a key in the OS keychain when one is available, else in the user's .env (owner-only file).
-    Returns where it went ("keychain" or the .env path). The key is registered for log redaction."""
+def save_key(name: str, value: str, store: str = "auto") -> str:
+    """Store a key. auto: the OS keychain; if there is none, only for this session (in memory, gone when Jester
+    closes), never silently in a file. file: a private .env file, only when you ask for it.
+    Returns "keychain", "session" or the .env path. The key is registered for log redaction."""
     value = value.strip()
     if not value or "\n" in value or "=" in name:
         raise ValueError("empty or malformed key")
     register(value)
+    if store != "file":
+        if keychain_save(name, value):
+            return "keychain"
+        os.environ[name] = value  # this process only
+        return "session"
+    return _save_to_file(name, value)
+
+
+def keychain_save(name: str, value: str) -> bool:
     try:
         import keyring
 
         keyring.set_password("jester", name, value)
-        if keyring.get_password("jester", name) == value:
-            return "keychain"
-    except Exception:  # noqa: BLE001, S110  (no keyring package or no working backend: fall back to .env)
-        pass
+        return keyring.get_password("jester", name) == value
+    except Exception:  # noqa: BLE001  (no keyring package or no working backend)
+        return False
+
+
+def migrate_file_keys() -> list[str]:
+    """Move keys from Jester's own .env file into the OS keychain when it works, and take them out of the file.
+    (A .env in the folder you run from is yours and is left alone.) Returns the names moved."""
     path = config_dir() / ".env"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    lines = [ln for ln in lines if ln.split("=", 1)[0].strip().removeprefix("export ").strip() != name]
-    lines.append(f"{name}={value}")
+    if not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    moved, keep = [], []
+    for ln in lines:
+        k, sep, v = ln.partition("=")
+        k = k.strip().removeprefix("export ").strip()
+        v = v.strip().strip("'\"")
+        if sep and k.endswith(("_API_KEY", "_TOKEN", "_KEY")) and v and keychain_save(k, v):
+            moved.append(k)
+        else:
+            keep.append(ln)
+    if moved:
+        if any(ln.strip() and not ln.strip().startswith("#") for ln in keep):
+            _write_private(path, keep)
+        else:
+            path.unlink()
+    return moved
+
+
+def _write_private(path: Path, lines: list[str]) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -54,6 +85,15 @@ def save_key(name: str, value: str) -> str:
         os.chmod(path, 0o600)
     except OSError:
         pass
+
+
+def _save_to_file(name: str, value: str) -> str:
+    path = config_dir() / ".env"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines = [ln for ln in lines if ln.split("=", 1)[0].strip().removeprefix("export ").strip() != name]
+    lines.append(f"{name}={value}")
+    _write_private(path, lines)
     return str(path)
 
 

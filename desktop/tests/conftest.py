@@ -11,5 +11,9 @@ def offline_model_list(monkeypatch, tmp_path):
     r.reset()
     monkeypatch.setattr(r, "fetcher", offline)
     monkeypatch.setattr(r, "_cache_file", lambda: __import__("pathlib").Path("/nonexistent/jester-models.json"))
+    from jester_core.onboard import KEY_PREFIXES  # a session-only key goes into os.environ: put it back after
+    for _, name in KEY_PREFIXES:
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
     import jester_core.picks as p
     monkeypatch.setattr(p, "_speed_file", lambda: tmp_path / "openrouter-speed.json")
