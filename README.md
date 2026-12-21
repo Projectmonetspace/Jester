@@ -73,6 +73,8 @@ uv run pytest                                                # test suite (no ne
 | `jester "task"` | run one task, then exit. The terminal shows each step; the HUD shows them on screen |
 | `jester app` | stay running (about 85 MB RAM idle, ready in 0.3 s). A tray icon appears where the desktop has one |
 | just talk | hands-free (`jester app`): the mic stays open and each sentence you say becomes a task, a correction or "stop". When the pill waits for you, just say it; otherwise start with "Jester, …". A detector on your machine finds sentences, so silence is never sent. "Stop listening" turns the mic off; approvals stay click-only |
+| "remember that …" | Jester keeps it on this computer (`memory.json` in its data folder) and uses it in later tasks: "remember that my sister is Priya", then "text my sister". "Forget …" removes it, "what do you remember?" lists it, `jester memory` too. Only your own words are kept, never text from the screen; passwords, PINs, codes and card numbers are refused. `[memory] enabled = false` turns it off |
+| hear the answer | with hands-free on, replies, questions and approval prompts are read aloud with your system's own voices (free, offline). Talk over it and it stops. Hindi replies use a Hindi voice if one is installed. `[voice] speak = "always"` or `"never"` |
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
 | hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
 | give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine; anything else costs one short text-only call |
@@ -94,7 +96,7 @@ After typing, Jester checks the field really changed and tells the model if keyb
 - **macOS:** allow your terminal (or the Jester app) under *Privacy & Security* → *Accessibility*, *Screen
   Recording* and *Input Monitoring*. Not yet tested on a real Mac.
 - **Windows:** works without extra permissions; it can't control apps running as administrator unless Jester
-  is too. Not yet tested on a real PC.
+  is too. Used on a real Windows PC.
 - **Linux/X11:** tested. Accessibility needs the AT-SPI bus (on by default in GNOME, KDE, Xfce). Apps
   built with Electron/Chromium expose their tree only with `--force-renderer-accessibility`.
 - **Linux/Wayland:** limited. Wayland blocks global screen capture, input injection and hotkeys for normal
@@ -284,8 +286,14 @@ and 37 GB for the model, and the build environment had neither. To produce them 
 
 ## Known limits
 
-- **Not yet tried on real hardware:** Windows, macOS and real Android phones. CI runs the tests on all
-  three desktop systems; end-to-end runs were on Linux/X11 and an Android emulator.
+- **Real hardware:** used on a Windows PC and on Android phones (Vivo, Xiaomi); not yet on a Mac. CI runs the
+  tests on all three desktop systems.
+- **New in 0.3, not yet tried on real devices:** memory, spoken replies, talking over Jester to stop it, and
+  the echo filter that keeps it from hearing itself. With loudspeakers in a quiet room it should work; with
+  loud speakers next to the microphone, headphones are safer. Windows reads Hindi only if a Hindi voice is
+  installed for the classic speech engine (many Windows Hindi voices are installed for newer apps only).
+- **Desktop only for now:** the daily spending cap, crash recovery ("resume") and the on-screen check of
+  "done". Android has the per-task cap, the step limit and the screen-change check.
 - **Linux/Wayland:** global capture, input and hotkeys are blocked for normal apps. Use an X11 or XWayland
   session.
 - **Android distribution:** APK from GitHub Releases only. Google Play restricts AccessibilityService apps,

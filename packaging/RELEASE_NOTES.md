@@ -1,5 +1,19 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.3.0
+
+- **Jester remembers what you tell it.** Say or type "remember that my sister is Priya", "keep in mind I'm
+  vegetarian" or "yaad rakho ki mera office Andheri mein hai", and later tasks use it ("text my sister I'm
+  late"). "What do you remember?" lists it, "forget …" removes it; on the desktop `jester memory` too, on
+  Android *Settings → Memory*. It stays on your device in a plain file. Only your own words are kept, never
+  text from a web page or a message, and passwords, PINs, codes and card or account numbers are refused. A
+  memory never approves anything and never lets a task do more than you asked.
+- **Jester talks back.** With hands-free on, answers, questions and approval prompts are read aloud with the
+  voices your device already has: free, offline, no download. Start talking and it stops; it recognises its
+  own voice, so the speakers aren't taken for you. Hindi answers use a Hindi voice when one is installed.
+  Desktop: `[voice] speak = "auto" | "always" | "never"`; Android: *Settings → Voice replies*.
+- **Answers in your language.** The model is asked to answer in the language you used.
+
 ## What's new in 0.2.1
 
 - **Choose the mode on the desktop.** The setup window now has a **Mode** list (instant, instant-free,
@@ -66,7 +80,7 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.2.1/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.3.0/docs/SETUP.md).
 
 ## Downloads
 

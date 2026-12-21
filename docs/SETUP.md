@@ -124,6 +124,22 @@ circle or point at what it's talking about. A small gold number on the orb count
 To close the pill after every task instead, set `stay_open = false` under `[desktop]`; to check what you
 said before it runs, set `auto_send = false` under `[voice]`.
 
+**It talks back.** With hands-free on, Jester reads its answers, its questions and what it wants you to
+approve aloud, with the voices your system already has (Windows' built-in speech, `say` on a Mac,
+espeak-ng on Linux). Nothing is downloaded or sent anywhere for this. Start talking and it stops at once;
+it knows its own voice, so the speakers don't count as you. Hindi answers (in Devanagari) use a Hindi voice
+if one is installed for Windows' classic speech engine, otherwise they're only shown. In `[voice]`:
+`speak = "always"` (also without hands-free) or `"never"`, `speak_rate` from -10 to 10, `speak_voice` for a
+voice by name.
+
+**It remembers what you tell it.** "Remember that my sister is Priya", "keep in mind I'm vegetarian",
+"yaad rakho ki mera office Andheri mein hai": Jester keeps it on this computer and uses it in later tasks
+("text my sister I'm late"). "What do you remember?" lists it, "forget my sister" removes it, and
+`jester-cli memory` lists, adds, forgets or clears everything. Only your own words are kept, never text
+from a web page or a message, and passwords, PINs, codes and card or account numbers are refused. A memory
+never approves anything. It lives in `memory.json` next to the config; `[memory] enabled = false` turns it
+off.
+
 **Sharing the mouse.** While Jester is thinking you can keep using your computer. When it needs to click or
 type, it waits until you've let go of the mouse and keyboard for half a second ("Waiting for you to let go
 of the mouse"), acts, and puts your pointer back where you left it. Its own violet cursor on the screen shows
@@ -148,7 +164,8 @@ computer, install Jester from source with local speech-to-text: `pip install 'je
 
 **The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
 (macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
-Logs of each task, with screenshots, are in the `logs` folder next to it (on Linux, `~/.local/share/jester`).
+A text log of each task is in the `logs` folder next to it (on Linux, `~/.local/share/jester`) and is deleted
+after 7 days. Screenshots are saved only if you set `[log] screenshots = true`.
 
 **From a terminal**, the `jester-cli` program next to Jester runs one task and shows each step:
 `jester-cli "open notepad and write a shopping list"`. `jester-cli doctor` checks keys, models and permissions.
@@ -218,6 +235,13 @@ to your OpenRouter, Gemini or Groq key instead: then Jester finds your sentences
 the phone, and an hour of talking costs a few cents. Android only lets an app open the microphone while it
 is on screen, so after a restart, or if Android closed Jester, open Jester once and it starts listening
 again. For the same reason, set *App info → Battery → Unrestricted* (step 5 above).
+
+**It talks back and remembers.** While hands-free is on, Jester reads its answers, questions and approval
+prompts aloud with the phone's own voice; talk over it and it stops. For Hindi answers, install a Hindi voice
+in Android's *Text-to-speech* settings. Turn this off, or on also without hands-free, in *Settings → Voice
+replies*. Say or type "remember that …" and Jester keeps it on the phone for later tasks; "what do you
+remember?", "forget …", and *Settings → Memory → Forget all* manage it. Passwords, PINs, codes and card
+numbers are never kept.
 
 ---
 
