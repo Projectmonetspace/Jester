@@ -15,7 +15,8 @@ from ..config import Config, ModelInfo, expand_url
 from ..secrets import get_secret, redact
 from ..usage import UsageTracker
 from .anthropic import AnthropicProvider
-from .base import AuthError, BadRequest, Message, Provider, ProviderError, RateLimited, Request, Response
+from .base import (AuthError, BadRequest, Decision, Message, Provider, ProviderError, RateLimited, Request,
+                   Response)
 from .fake import FakeProvider
 from .gemini import GeminiProvider
 from .openai_compat import OpenAICompatProvider
@@ -47,6 +48,15 @@ class Attempt:
 @dataclass
 class RoutedResponse:
     response: Response
+    info: ModelInfo
+    cost_usd: float | None
+    attempts: list[Attempt] = field(default_factory=list)
+    sent_images: bool = False
+
+
+@dataclass
+class RoutedDecision:
+    decision: Decision
     info: ModelInfo
     cost_usd: float | None
     attempts: list[Attempt] = field(default_factory=list)
@@ -202,6 +212,41 @@ class Router:
                 continue
             attempts.append(Attempt(ref, "ok"))
             return st
+        raise self._all_failed(role, attempts)
+
+    # ------------------------------------------------------------------ decisions
+
+    def decide(self, role: str, state: Any, questions: dict[str, Any], *, cancel: threading.Event | None = None,
+               chain: list[tuple[str, str]] | None = None, timeout_s: float = 15.0) -> RoutedDecision:
+        """Ask the role's decision models (OpenRouter Decisions API) in order. `state` is text, or a list of
+        text and image parts; images are left out for a model that can't see."""
+        attempts: list[Attempt] = []
+        for ref, info, provider in self._candidates(role, chain, attempts):
+            sent = state
+            has_images = isinstance(state, list) and any(isinstance(p, dict) for p in state)
+            if has_images and not info.vision:
+                sent = "\n".join(p for p in state if isinstance(p, str))
+            try:
+                if cancel is None:
+                    d = provider.decide(info.model, sent, questions, timeout_s)
+                else:
+                    fut = self._pool.submit(provider.decide, info.model, sent, questions, timeout_s)
+                    while True:
+                        try:
+                            d = fut.result(timeout=0.1)
+                            break
+                        except cf.TimeoutError:
+                            if cancel.is_set():
+                                fut.cancel()
+                                raise Cancelled() from None
+            except ProviderError as e:
+                self._failed(ref, info.provider, e, attempts)
+                continue
+            resp = Response(text="", provider=d.provider, model=d.model, usage=d.usage, latency_ms=d.latency_ms,
+                            served_by=d.served_by)
+            cost = self._cost(resp, info)
+            attempts.append(Attempt(ref, "ok"))
+            return RoutedDecision(d, info, cost, attempts, has_images and info.vision)
         raise self._all_failed(role, attempts)
 
     def _call(self, provider: Provider, req: Request, cancel: threading.Event | None) -> Response:

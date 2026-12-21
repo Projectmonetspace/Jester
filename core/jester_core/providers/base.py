@@ -57,6 +57,42 @@ class Response:
     ttft_ms: float | None = None    # time to first token when streamed
 
 
+@dataclass
+class Decision:
+    """A reply from OpenRouter's Decisions API: typed answers with calibrated probabilities, no prose.
+
+    Read answers with choice() and yes(): a refusal, a missing key or an unexpected type reads as
+    "not answered" (confidence 0), never as a yes or a pick."""
+
+    answers: dict[str, Any]
+    provider: str
+    model: str
+    usage: Usage = field(default_factory=Usage)
+    latency_ms: float = 0.0
+    served_by: str | None = None
+    raw: Any = None
+
+    def choice(self, key: str) -> tuple[str | None, float]:
+        a = self.answers.get(key)
+        if not isinstance(a, dict) or a.get("type") != "choice" or not isinstance(a.get("choice"), str):
+            return None, 0.0
+        conf = a.get("confidence")
+        if not isinstance(conf, (int, float)):
+            conf = (a.get("probabilities") or {}).get(a["choice"], 0.0)
+        return a["choice"], float(conf or 0.0)
+
+    def yes(self, key: str) -> tuple[float | None, float]:
+        """(probability that it's true, confidence); (None, 0) when not answered."""
+        a = self.answers.get(key)
+        if not isinstance(a, dict) or a.get("type") not in ("noul", "predicate"):
+            return None, 0.0
+        p = a.get("noul")
+        if not isinstance(p, (int, float)):
+            return None, 0.0
+        conf = a.get("confidence")
+        return float(p), float(conf) if isinstance(conf, (int, float)) else max(float(p), 1 - float(p))
+
+
 class ProviderError(Exception):
     """A provider call failed. retryable: worth trying the next provider in the chain."""
 
@@ -112,6 +148,10 @@ class Provider:
 
     def list_models(self) -> list[dict[str, Any]]:
         return []
+
+    def decide(self, model: str, state: Any, questions: dict[str, Any], timeout_s: float | None = None) -> Decision:
+        """Ask a decision model typed questions about `state` (OpenRouter's POST /decisions)."""
+        raise BadRequest(f"{self.id}: no Decisions API", self.id)
 
     def _complete(self, req: Request) -> Response:  # pragma: no cover - abstract
         raise NotImplementedError

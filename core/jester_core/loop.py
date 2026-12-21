@@ -14,6 +14,7 @@ itself has no GUI and no OS code, so it runs the same on desktop, over ADB, and 
 
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import threading
@@ -21,16 +22,17 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import fastpath, prompts, spec
+from . import chooser, fastpath, prompts, spec
 from .config import Config, ModelInfo
 from .datatypes import ActionResult, Element, Observation
 from .grounding.batch import TERMINAL, BatchStreamParser, parse_batch
+from .grounding import som
 from .grounding.coords import to_pixels
 from .grounding.grounder import grounder_prompt, parse_point
 from .grounding.parse import ParseError, normalise, parse_action
 from .log import StepLogger, new_task_id
 from .observe.frames import FrameGate, encode, hamming
-from .providers.base import Image, Message, ProviderError
+from .providers.base import Image, Message, ProviderError, Response
 from .providers.router import AllProvidersFailed, Cancelled, Router
 from .safety import injection
 from .safety.gate import RiskGate
@@ -266,6 +268,8 @@ class _State:
     look: bool = False
     last_sent_sig: tuple | None = None
     last_image_size: tuple[int, int] | None = None
+    chooser_streak: int = 0                  # clicks the decision model chose in a row
+    chooser_last: tuple | None = None        # (role, label) of its last pick
 
 
 @dataclass
@@ -277,6 +281,7 @@ class _Finish:
 
 _END = "end"        # stop the batch, plan again
 _NEXT = "next"      # carry on with the batch
+_PLAN = "plan"      # the chooser passes: let the planner take this turn
 
 
 # --------------------------------------------------------------------------- the agent
@@ -298,6 +303,8 @@ class Agent:
         self.frames = FrameGate(int(obs_cfg.get("change_threshold", 6)))
         self.platform = device.platform
         self.max_batch = max(1, int(cfg.planner.get("max_batch", 5)))
+        self.chooser_conf = float(cfg.planner.get("chooser_confidence", 0.6))
+        self.chooser_max_streak = max(1, int(cfg.planner.get("chooser_max_streak", 4)))
         self._hud_steps: list[dict[str, str]] = []
         self._task = ""
         self._model = ""
@@ -400,7 +407,9 @@ class Agent:
                     logger.write(st.step + 1, "model", message="fast path", action={"actions": batch})
                     out = self._run_batch(st, obs, capture_ms, ((a, False) for a in batch), None, trusted=True)
                 else:
-                    out = self._planner_turn(st, obs, capture_ms)
+                    out = self._chooser_turn(st, obs, capture_ms)
+                    if out == _PLAN:
+                        out = self._planner_turn(st, obs, capture_ms)
                 if isinstance(out, _Finish):
                     return finish(out)
         except Exception as e:
@@ -476,7 +485,88 @@ class Agent:
         sparse = not obs.a11y_available or _actionable(obs) < 2
         return st.force_image or st.look or sparse
 
+    # ---------------------------------------------------------------- chooser (decision model)
+
+    def _chooser_ready(self, st: _State, obs: Observation) -> bool:
+        """Only plain "what to click next" steps go to the decision model; anything unusual goes to the planner."""
+        return (st.mode == "act" and bool(self.cfg.chain("chooser"))
+                and bool(st.history)                  # the planner reads the task and makes the plan first
+                and st.failures == 0 and not st.look and not st.steering
+                and st.chooser_streak < self.chooser_max_streak
+                and obs.a11y_available and _actionable(obs) >= 2)
+
+    def _chooser_image(self, st: _State, obs: Observation) -> bool:
+        if obs.image is None:
+            return False
+        mode = self.cfg.observation.get("send_image", "auto")
+        if mode == "never":
+            return False
+        if mode == "always":
+            return True
+        if mode == "on_change":
+            return bool(obs.changed)
+        return st.force_image or _actionable(obs) < 4
+
+    def _chooser_turn(self, st: _State, obs: Observation, capture_ms: float) -> Any:
+        """Ask the decision model which element to click. Returns _PLAN to hand the turn to the planner."""
+        if not self._chooser_ready(st, obs):
+            return _PLAN
+        opts = chooser.options(obs)
+        if len(opts) < 2:
+            return _PLAN
+        state: Any = chooser.state_text(self._task, self.platform, obs, st.history, st.plan,
+                                        int(self.cfg.observation.get("max_elements", 150)))
+        role = "chooser"
+        if self._chooser_image(st, obs):
+            if self.cfg.chain("chooser_vision"):
+                role = "chooser_vision"
+            frame = encode(obs.image, min(1280, int(self.cfg.observation.get("max_edge", 1280))), "jpeg",
+                           int(self.cfg.observation.get("quality", 70)))
+            state = [state, {"type": "image_url", "image_url": {"url": f"data:{frame.mime};base64,{frame.b64}"}}]
+        qs = chooser.questions(opts, obs, bool(st.history))
+        self._hud("thinking", "Looking…")
+        t_req = time.monotonic()
+        try:
+            routed = self.router.decide(role, state, qs, cancel=self.control.stop_event, timeout_s=10.0)
+        except Cancelled:
+            return None
+        except Exception as e:  # a failed chooser is never a failed task: the planner takes over
+            st.logger.write(st.step, "error", message=f"chooser: {type(e).__name__}: {e}"[:300])
+            return _PLAN
+        d = routed.decision
+        self._model = routed.info.ref
+        self._log_model(st, "chooser", Response(text=json.dumps(d.answers)[:2000], provider=d.provider,
+                                                model=d.model, usage=d.usage, latency_ms=d.latency_ms,
+                                                served_by=d.served_by), routed.cost_usd, None)
+        v = chooser.read(d, opts)
+        thr = self.chooser_conf
+        if v.worked is not None and v.worked < 0.4 and v.worked_conf >= thr:
+            if st.history[-1].outcome in ("", "ok"):
+                st.history[-1].outcome = "the screen suggests this did not work"
+            st.force_image = True
+            return _PLAN
+        if v.done is not None and v.done >= 0.6 and v.done_conf >= thr:
+            return _PLAN  # only the planner finishes a task (and writes the summary)
+        if v.element is None or v.confidence < thr:
+            return _PLAN
+        el = next(e for e in opts.values() if e.id == v.element)
+        sig = (el.role, el.label())
+        if sig == st.chooser_last:
+            return _PLAN  # the same pick twice in a row: let the planner look
+        label = som._q(el.label() or el.role, 40)
+        verb = "tap" if self.platform == "android" else "click"
+        action = {"action": verb, "target": {"element": el.id}, "reason": f"{verb.capitalize()} {label}"}
+        # The rule-based gate stays in charge: a pick it would stop, hand over or ask about goes to the planner,
+        # so a decision model never proposes, let alone approves, a risky step.
+        if self.gate.evaluate(action, obs).decision != "allow":
+            st.logger.write(st.step, "gate", message="chooser pick needs a check; planner decides")
+            return _PLAN
+        st.chooser_streak += 1
+        st.chooser_last = sig
+        return self._run_batch(st, obs, capture_ms, iter([(action, False)]), {"t_req": t_req, "ttft": None})
+
     def _planner_turn(self, st: _State, obs: Observation, capture_ms: float) -> _Finish | None:
+        st.chooser_streak, st.chooser_last = 0, None
         info = self.router.first_available("planner")
         if info is None:
             return _Finish("error", "No model available. Run `jester doctor`.", False)

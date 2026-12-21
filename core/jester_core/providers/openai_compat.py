@@ -10,7 +10,8 @@ from typing import Any, Generator
 
 import httpx
 
-from .base import BadRequest, Message, Provider, ProviderError, Request, Response, Usage, raise_for_status
+from .base import (BadRequest, Decision, Message, Provider, ProviderError, Request, Response, Usage,
+                   raise_for_status)
 
 
 def _content(m: Message, cache_control: bool = False) -> Any:
@@ -117,6 +118,33 @@ class OpenAICompatProvider(Provider):
                       float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None)
         return Response(text=text, provider=self.id, model=data.get("model") or req.model, usage=usage, raw=data,
                         served_by=_served_by(data))
+
+    def decide(self, model: str, state: Any, questions: dict[str, Any], timeout_s: float | None = None) -> Decision:
+        """OpenRouter's Decisions API (POST /api/v1/decisions), separate from chat completions."""
+        if self.id != "openrouter":
+            raise BadRequest(f"{self.id}: no Decisions API", self.id)
+        t0 = time.monotonic()
+        try:
+            r = self._client_or_new().post(f"{self.base_url}/decisions", headers=self._headers(),
+                                           json={"model": model, "state": state, "questions": questions},
+                                           timeout=timeout_s or self.timeout_s)
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"{self.id}: timed out", self.id) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(f"{self.id}: connection failed ({type(e).__name__})", self.id) from e
+        raise_for_status(r.status_code, r.text, self.id, r.headers.get("retry-after"))
+        try:
+            data = r.json()
+            answers = data["answers"]
+            if not isinstance(answers, dict):
+                raise TypeError("answers")
+        except (ValueError, KeyError, TypeError) as e:
+            raise ProviderError(f"{self.id}: unexpected decisions reply", self.id) from e
+        u = data.get("usage") or {}
+        usage = Usage(int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0),
+                      float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None)
+        return Decision(answers, self.id, data.get("model") or model, usage, (time.monotonic() - t0) * 1000,
+                        _served_by(data), data)
 
     def stream(self, req: Request) -> Generator[str, None, Response]:
         """Yield text deltas as they arrive (server-sent events); return the final Response."""
