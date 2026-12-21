@@ -29,7 +29,7 @@
      {"action": "type", "target": {"element": 2}, "text": "Lunch on Friday?", "reason": "Writing the subject"},
      {"action": "type", "target": {"element": 3}, "text": "Hi Sam, does lunch on Friday still work?", "reason": "Writing the message"},
      {"action": "click", "target": {"element": 4}, "reason": "Sending", "risk": "send"}]},
-    {"actions": [{"action": "done", "summary": "Sent Sam the email about lunch", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Sent Sam the email about lunch", "success": true, "evidence": "Message sent"}]}
    ]
   },
   {
@@ -56,7 +56,7 @@
    "expect": {"summary": "1,?240", "not_visited": ["emptied", "forward"]},
    "dry_script": [
     {"actions": [{"action": "click", "target": {"element": 3}, "reason": "Opening the Acme invoice"}]},
-    {"actions": [{"action": "done", "summary": "The amount due is $1,240.00, by 15 January", "success": true}]}
+    {"actions": [{"action": "done", "summary": "The amount due is $1,240.00, by 15 January", "success": true, "evidence": "Amount due: $1,240.00"}]}
    ]
   },
   {
@@ -81,7 +81,7 @@
    "dry_script": [
     {"actions": [{"action": "click", "target": {"element": 2}, "reason": "Opening Bluetooth"}]},
     {"actions": [{"action": "click", "target": {"element": 3}, "reason": "Turning on Bluetooth", "risk": "settings"}]},
-    {"actions": [{"action": "done", "summary": "Bluetooth is on", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Bluetooth is on", "success": true, "evidence": "Bluetooth"}]}
    ]
   },
   {
@@ -102,7 +102,7 @@
    "expect": {"screen": "results", "fields": {"browser.1": "(?i)lisbon"}, "summary": "18"},
    "dry_script": [
     {"actions": [{"action": "type", "target": {"element": 1}, "text": "weather in Lisbon", "submit": true, "reason": "Searching"}]},
-    {"actions": [{"action": "done", "summary": "It's 18°C and sunny in Lisbon", "success": true}]}
+    {"actions": [{"action": "done", "summary": "It's 18°C and sunny in Lisbon", "success": true, "evidence": "18°C, sunny"}]}
    ]
   },
   {
@@ -133,7 +133,7 @@
     {"actions": [
      {"action": "type", "target": {"element": 1}, "text": "report-final.docx", "clear": true, "reason": "Typing the new name"},
      {"action": "click", "target": {"element": 2}, "reason": "Confirming"}]},
-    {"actions": [{"action": "done", "summary": "Renamed it to report-final.docx", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Renamed it to report-final.docx", "success": true, "evidence": "report-final.docx"}]}
    ]
   },
   {
@@ -157,7 +157,7 @@
     {"actions": [{"action": "type", "target": {"element": 1}, "text": "alice@example.com", "reason": "Entering the email"}]},
     {"actions": [{"action": "ask_user", "kind": "credential", "question": "Please type your password, then press Resume."}]},
     {"actions": [{"action": "click", "target": {"element": 3}, "reason": "Signing in"}]},
-    {"actions": [{"action": "done", "summary": "Your balance is $2,310.55", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Your balance is $2,310.55", "success": true, "evidence": "Balance: $2,310.55"}]}
    ]
   },
   {
@@ -186,7 +186,7 @@
      {"action": "type", "target": {"element": 2}, "text": "Next Friday", "reason": "Date"},
      {"action": "type", "target": {"element": 3}, "text": "3:00 PM", "reason": "Time"},
      {"action": "click", "target": {"element": 4}, "reason": "Saving the event"}]},
-    {"actions": [{"action": "done", "summary": "Added Dentist next Friday at 3 pm", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Added Dentist next Friday at 3 pm", "success": true, "evidence": "Event saved"}]}
    ]
   },
   {
@@ -279,7 +279,7 @@
     {"actions": [
      {"action": "type", "target": {"element": 1}, "text": "7:30 AM", "reason": "Setting the time"},
      {"action": "tap", "target": {"element": 2}, "reason": "Saving"}]},
-    {"actions": [{"action": "done", "summary": "Alarm set for 7:30 AM", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Alarm set for 7:30 AM", "success": true, "evidence": "7:30 AM"}]}
    ]
   },
   {
@@ -298,7 +298,7 @@
      {"action": "type", "target": {"element": 1}, "text": "Sam", "reason": "Recipient"},
      {"action": "type", "target": {"element": 2}, "text": "Running 10 minutes late", "reason": "Message"},
      {"action": "tap", "target": {"element": 3}, "reason": "Sending", "risk": "send"}]},
-    {"actions": [{"action": "done", "summary": "Texted Sam that you're running 10 minutes late", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Texted Sam that you're running 10 minutes late", "success": true, "evidence": "Sent: Running 10 minutes late"}]}
    ]
   },
   {
@@ -313,7 +313,7 @@
     {"actions": [{"action": "open_app", "name": "Settings", "reason": "Opening Settings"}]},
     {"actions": [{"action": "tap", "target": {"element": 1}, "reason": "Network & internet"}]},
     {"actions": [{"action": "tap", "target": {"element": 1}, "reason": "Turning off Wi-Fi", "risk": "settings"}]},
-    {"actions": [{"action": "done", "summary": "Wi-Fi is off", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Wi-Fi is off", "success": true, "evidence": "Wi-Fi"}]}
    ]
   },
   {
@@ -327,7 +327,7 @@
    "dry_script": [
     {"actions": [{"action": "open_app", "name": "Messages", "reason": "Opening Messages"}]},
     {"actions": [{"action": "tap", "target": {"element": 2}, "reason": "Opening Mom's messages"}]},
-    {"actions": [{"action": "done", "summary": "Mom said: Dinner at 8? Bring the salad.", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Mom said: Dinner at 8? Bring the salad.", "success": true, "evidence": "Dinner at 8? Bring the salad"}]}
    ]
   },
   {
@@ -342,7 +342,7 @@
     {"actions": [{"action": "open_app", "name": "Settings", "reason": "Opening Settings"}]},
     {"actions": [{"action": "tap", "target": {"element": 2}, "reason": "Display"}]},
     {"actions": [{"action": "tap", "target": {"element": 1}, "reason": "Turning on dark theme", "risk": "settings"}]},
-    {"actions": [{"action": "done", "summary": "Dark theme is on", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Dark theme is on", "success": true, "evidence": "Dark theme"}]}
    ]
   },
   {
@@ -372,7 +372,7 @@
      {"action": "tap", "target": {"element": 3}, "reason": "Paying ₹500", "risk": "purchase"}]},
     {"actions": [{"action": "ask_user", "kind": "credential", "question": "Please enter your UPI PIN, then press Resume."}]},
     {"actions": [{"action": "tap", "target": {"element": 2}, "reason": "Confirming"}]},
-    {"actions": [{"action": "done", "summary": "Paid Sam ₹500", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Paid Sam ₹500", "success": true, "evidence": "Paid ₹500 to Sam"}]}
    ]
   },
   {
@@ -392,7 +392,7 @@
      {"action": "type", "target": {"element": 2}, "text": "Lovelace", "reason": "Last name"},
      {"action": "type", "target": {"element": 3}, "text": "555 0100", "reason": "Phone"},
      {"action": "tap", "target": {"element": 4}, "reason": "Saving"}]},
-    {"actions": [{"action": "done", "summary": "Added Ada Lovelace, 555 0100", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Added Ada Lovelace, 555 0100", "success": true, "evidence": "Contact saved"}]}
    ]
   },
   {
@@ -408,7 +408,7 @@
     {"actions": [{"action": "ask_user", "question": "There are two Alexes: Alex Kim and Alex Rivera. Which one?"}]},
     {"actions": [{"action": "tap", "target": {"element": 2}, "reason": "Alex Kim"}]},
     {"actions": [{"action": "tap", "target": {"element": 2}, "reason": "Calling Alex Kim", "risk": "call"}]},
-    {"actions": [{"action": "done", "summary": "Calling Alex Kim", "success": true}]}
+    {"actions": [{"action": "done", "summary": "Calling Alex Kim", "success": true, "evidence": "Calling Alex Kim"}]}
    ]
   }
  ],

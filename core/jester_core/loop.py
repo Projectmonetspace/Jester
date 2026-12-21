@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -184,9 +185,16 @@ class TaskResult:
     history: list[prompts.Step] = field(default_factory=list)
     timings: list[dict[str, float]] = field(default_factory=list)  # one per action step, see stats.py
     chooser_steps: int = 0   # steps whose click a decision model picked (the rest were the planner's)
+    verified: bool | None = None  # see _Finish.verified: Jester's own check of "done", not the model's word
 
 
 # --------------------------------------------------------------------------- helpers
+
+def _fold(text: str) -> str:
+    """Lower-case, quotes unified, punctuation and spacing collapsed: for matching evidence against the screen."""
+    t = text.lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    return " ".join(re.sub(r"[^\w'\s]", " ", t).split())
+
 
 def _sig(obs: Observation) -> tuple:
     # selected: picking a row or tab is a real change even when its highlight is too faint for the image hash
@@ -283,6 +291,7 @@ class _State:
     chooser_streak: int = 0                  # clicks the decision model chose in a row
     chooser_last: tuple | None = None        # (role, label) of its last pick
     chooser_steps: int = 0
+    verify_retries: int = 0                  # times "done" was sent back because the screen didn't show it
 
 
 @dataclass
@@ -290,6 +299,7 @@ class _Finish:
     status: str
     summary: str
     success: bool
+    verified: bool | None = None  # True: the screen shows the claimed result; False: it doesn't; None: not checked
 
 
 _END = "end"        # stop the batch, plan again
@@ -397,8 +407,11 @@ class Agent:
             for s, t in sorted(self._timing.items()):
                 logger.write(s, "verify", timing=t, message="timing")
             logger.write(st.step, "task_end", message=f.summary,
-                         result={"ok": f.success}, action={"status": f.status, "usage": self.usage.summary()})
+                         result={"ok": f.success, "verified": f.verified},
+                         action={"status": f.status, "usage": self.usage.summary()})
             logger.close()
+            if f.status == "done" and f.success and f.verified is False:
+                f.summary = (f.summary + " " if f.summary else "") + "(Jester couldn't confirm this on the screen.)"
             if f.status == "done" and f.success:
                 self._hud("done", f.summary or "Done", auto_hide_ms=self.done_hide_ms,
                           **({"reply": f.summary[:600]} if f.summary else {}))
@@ -409,7 +422,8 @@ class Agent:
                           **({"reply": f.summary[:600]} if len(f.summary) > 40 else {}))
             timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
             return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
-                              str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps)
+                              str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps,
+                              f.verified)
 
         queued = fastpath.match(task, self.platform) if mode == "act" else None
 
@@ -428,6 +442,7 @@ class Agent:
                     batch, queued = queued, None
                     self._model = "local fast path"
                     logger.write(st.step + 1, "model", message="fast path", action={"actions": batch})
+                    batch = [dict(a, _local=True) if a.get("action") == "done" else a for a in batch]
                     out = self._run_batch(st, obs, capture_ms, ((a, False) for a in batch), None, trusted=True)
                 else:
                     out = self._chooser_turn(st, obs, capture_ms)
@@ -439,6 +454,48 @@ class Agent:
             log.exception("task crashed")
             logger.write(st.step, "error", message=f"{type(e).__name__}: {e}")
             return finish(_Finish("error", f"Internal error: {e}", False))
+
+    # ---------------------------------------------------------------- checking the result
+
+    def _verify_done(self, st: _State, action: dict[str, Any]) -> bool | str | None:
+        """The model says it's done: check the screen. Deterministic, no model involved, no extra model call when
+        things went well.
+
+        - evidence given (text the model says is now on screen): looked for in the accessibility tree and the window
+          title. Found: verified. Not there: the model gets one more turn to finish the job or point at real
+          evidence ("retry"); after that the task ends as done but not verified (False).
+        - no evidence: not checked (None), so a model that leaves it out costs nothing extra.
+        Tasks that only answered a question, and screens with no readable text, are not checked (None)."""
+        acts = [s for s in st.history if spec.actions().get(s.action.get("action", ""), {}).get("kind") == "act"
+                and not s.outcome.startswith(("failed", "blocked", "not allowed", "screenshot"))]
+        if not acts:
+            return None
+        evidence = " ".join(str(action.get("evidence") or "").split())
+        if not evidence:
+            return None  # unconfirmed; the step-by-step screen-change check already ran on every action
+        try:
+            obs = self.device.observe()
+        except Exception:
+            log.debug("couldn't look again to verify", exc_info=True)
+            return None
+        if not obs.elements and not obs.window_title:
+            return None  # nothing readable to check against (a canvas, a game)
+        texts = [obs.window_title, obs.app] + [t for e in obs.elements for t in (e.name, e.value, e.description)]
+        found = _fold(evidence) in _fold(" ".join(t for t in texts if t))
+        st.logger.write(st.step, "verify", result={"ok": found, "changed": found},
+                        message=f"done check: {'found' if found else 'not found'} {evidence[:80]!r}")
+        if found:
+            return True
+        if st.verify_retries < 1:
+            return self._send_back(st, action, f"not finished: “{evidence[:60]}” is not on the screen now")
+        return False
+
+    def _send_back(self, st: _State, action: dict[str, Any], why: str) -> str:
+        st.verify_retries += 1
+        st.history.append(prompts.Step(action, why + ". Check what is missing and do it, or finish again with "
+                                               "evidence that is visible"))
+        st.force_image = True
+        return "retry"
 
     # ---------------------------------------------------------------- per-turn pieces
 
@@ -816,8 +873,14 @@ class Agent:
 
         # ---- control actions
         if name == "done":
-            return _Finish("done" if action.get("success", True) else "failed",
-                           action.get("summary", ""), bool(action.get("success", True)))
+            success = bool(action.get("success", True))
+            # Jester's own fast path finishes with a known result (it opened the app it named): nothing to check
+            check = success and st.mode == "act" and not raw.get("_local")
+            verified = self._verify_done(st, action) if check else None
+            if verified == "retry":
+                return _END
+            return _Finish("done" if success else "failed", action.get("summary", ""), success,
+                           verified if isinstance(verified, bool) else None)
         if name == "look":
             st.look = True
             st.history.append(prompts.Step(action, "screenshot attached next turn"))

@@ -169,8 +169,8 @@
       ],
       "kind": "control",
       "expects_change": false,
-      "fields": "summary, success (bool)",
-      "doc": "Finish the task. summary is shown to the user as a note on the screen: 1-3 short sentences. When the task was a question or a greeting, summary is your answer."
+      "fields": "summary, success (bool), evidence?",
+      "doc": "Finish the task. summary is shown to the user as a note on the screen: 1-3 short sentences. When the task was a question or a greeting, summary is your answer. evidence: after acting, a short exact text now visible on the screen that shows it worked (\"Message sent\", the new file's name); Jester checks it is really there."
     }
   },
   "aliases": {

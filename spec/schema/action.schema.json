@@ -716,6 +716,10 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 200
           }
         },
         "required": [
@@ -725,6 +729,7 @@
         "propertyNames": {
           "enum": [
             "action",
+            "evidence",
             "reason",
             "risk",
             "success",
