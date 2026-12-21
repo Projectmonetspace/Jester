@@ -79,6 +79,7 @@ class Overlay(private val service: JesterService) {
     fun taskStarted(ctl: AgentControl) = main.post {
         control = ctl
         ensureHud()
+        moveHud(toBottom = false)
         if (pointer == null) {
             pointer = compose {
                 val state by TaskRunner.hud.collectAsState()
@@ -105,6 +106,75 @@ class Overlay(private val service: JesterService) {
         listOfNotNull(hud, pointer, watcher).forEach { runCatching { wm.removeView(it) } }
         hud = null; pointer = null; watcher = null; lastRects = emptyList()
         owner.stop()
+    }
+
+    // ------------------------------------------------------------------ keeping out of the way
+
+    private val density get() = service.resources.displayMetrics.density
+
+    private fun hudRect(pad: Int): Rect? {
+        val v = hud?.takeIf { it.isAttachedToWindow && it.width > 0 } ?: return null
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        return Rect(loc[0] - pad, loc[1] - pad, loc[0] + v.width + pad, loc[1] + v.height + pad)
+    }
+
+    private fun onMain(block: () -> Unit) {
+        val latch = CountDownLatch(1)
+        main.post { try { block() } finally { latch.countDown() } }
+        latch.await(1, TimeUnit.SECONDS)
+    }
+
+    private fun moveHud(toBottom: Boolean) {
+        val v = hud ?: return
+        val lp = v.layoutParams as? LP ?: return
+        val gravity = (if (toBottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+        val y = ((if (toBottom) 56 else 8) * density).toInt() // clear of the gesture bar at the bottom
+        if (lp.gravity == gravity && lp.y == y) return
+        lp.gravity = gravity; lp.y = y
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
+    private fun setTouchable(on: Boolean) {
+        val v = hud ?: return
+        val lp = v.layoutParams as? LP ?: return
+        val flags = if (on) lp.flags and LP.FLAG_NOT_TOUCHABLE.inv() else lp.flags or LP.FLAG_NOT_TOUCHABLE
+        if (flags == lp.flags) return
+        lp.flags = flags
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
+    /**
+     * Called on the agent thread just before a gesture. If a point of it is under the pill, the pill moves to the
+     * other end of the screen (and stays there); if it still covers the point (a very tall pill, a small screen),
+     * it lets touches through until [release]. Without this the tap lands on the pill and the app never gets it.
+     */
+    fun clearOf(points: List<Pair<Int, Int>>) {
+        if (points.isEmpty()) return
+        val pad = (12 * density).toInt()
+        var moved = false
+        onMain {
+            val r = hudRect(pad) ?: return@onMain
+            if (points.none { (x, y) -> r.contains(x, y) }) return@onMain
+            val screenH = service.resources.displayMetrics.heightPixels
+            moveHud(toBottom = points.first().second < screenH / 2)
+            moved = true
+        }
+        if (!moved) return
+        Thread.sleep(150) // the window manager lays the pill out again on the next frames
+        onMain {
+            val r = hudRect(pad)
+            if (r != null && points.any { (x, y) -> r.contains(x, y) }) { setTouchable(false); passThrough = true }
+            lastRects = emptyList() // measure again for the next screenshot mask
+        }
+    }
+
+    @Volatile private var passThrough = false
+
+    /** After the gesture: the pill takes touches again (Stop, Approve). */
+    fun release() {
+        if (!passThrough) return
+        passThrough = false
+        main.post { setTouchable(true) }
     }
 
     /** Last rects measured on the main thread; read from the agent thread when the main thread is busy. */

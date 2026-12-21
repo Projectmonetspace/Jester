@@ -85,9 +85,8 @@ class DesktopDevice:
         if self.map is None:
             raise RuntimeError("observe() before perform()")
         x, y = self.map.to_input(*points[key])
-        if self.link is not None and self.link.blocks(x, y):
-            self.link.dodge()  # the HUD is over the target: move it aside first
-            time.sleep(0.25)
+        if self.link is not None:
+            self.link.clear_of(x, y)  # the HUD is over the target: move it aside (and wait) before clicking
         return x, y
 
     def typed_landed(self) -> bool:
@@ -142,6 +141,13 @@ class DesktopDevice:
                     log.debug("couldn't put the pointer back", exc_info=True)
 
     def _perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+        try:
+            return self._perform_inner(action, points)
+        finally:
+            if self.link is not None:
+                self.link.release()
+
+    def _perform_inner(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name = action["action"]
         try:
             if name == "click":

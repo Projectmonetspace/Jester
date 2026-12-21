@@ -27,7 +27,11 @@ class ScreenLink:
         self.paint_rects: list[Rect] = []        # OS input coords, everything the HUD draws (for masking)
         # set by the GUI side
         self.on_map: Callable[[ScreenMap], None] = lambda smap: None
-        self.on_dodge: Callable[[], None] = lambda: None
+        # on_dodge(to_bottom, done): move the HUD to the top or bottom edge, publish its rects, then set done
+        self.on_dodge: Callable[[bool, threading.Event], None] = lambda bottom, ev: ev.set()
+        # on_pass_through(on, done): let clicks go through the HUD (hide its pill) or take them again
+        self.on_pass_through: Callable[[bool, threading.Event], None] | None = None
+        self._through = False
         self.on_capture_hide: Callable[[bool, threading.Event], None] | None = None
 
     # ---------------------------------------------------------------- device side
@@ -45,8 +49,38 @@ class ScreenLink:
             return any(rx - pad <= x <= rx + rw + pad and ry - pad <= y <= ry + rh + pad
                        for rx, ry, rw, rh in self.hud_rects)
 
+    def clear_of(self, x: float, y: float, timeout_s: float = 0.6) -> None:
+        """Make sure a click at (x, y) reaches the app under the HUD, not the HUD.
+
+        Moves the pill to the edge away from the point and waits until it has moved. If it still covers the point
+        (a big reply, a small screen), clicks pass through it until release(). Blocks the calling (agent) thread."""
+        if not self.blocks(x, y):
+            return
+        with self._lock:
+            smap = self.map
+        bottom = True
+        if smap is not None:
+            mon = smap.monitor
+            bottom = y < mon.top + mon.height / 2
+        done = threading.Event()
+        self.on_dodge(bottom, done)
+        done.wait(timeout_s)
+        if not self.blocks(x, y) or self.on_pass_through is None:
+            return
+        done = threading.Event()
+        self.on_pass_through(True, done)
+        self._through = True
+        done.wait(timeout_s)
+
+    def release(self) -> None:
+        """After the click: the HUD takes clicks again (Stop, Approve)."""
+        if self._through and self.on_pass_through is not None:
+            self._through = False
+            self.on_pass_through(False, threading.Event())
+
     def dodge(self) -> None:
-        self.on_dodge()
+        """Older callers: move the HUD to the other edge without waiting."""
+        self.on_dodge(True, threading.Event())
 
     @contextmanager
     def hidden_for_capture(self, timeout_s: float = 0.15) -> Any:

@@ -174,6 +174,32 @@ def test_guard_double_esc_stops_and_hotkeys_fire():
 
 # --------------------------------------------------------------------------- screen link
 
+def test_link_moves_hud_away_from_target_and_lets_clicks_through():
+    link = ScreenLink()
+    link.publish_map(ScreenMap(Monitor(1, 0, 0, 1000, 600), 1000, 600))
+    link.set_hud_rects([(400, 0, 200, 60)], [])
+    moves, through = [], []
+
+    def dodge(bottom, ev):                        # the GUI moves the pill, publishes rects, then says done
+        moves.append(bottom)
+        link.set_hud_rects([(400, 540, 200, 60)] if bottom else [(400, 0, 200, 60)], [])
+        ev.set()
+    link.on_dodge = dodge
+    link.on_pass_through = lambda on, ev: (through.append(on), ev.set())
+    link.clear_of(700, 300)                       # not under the pill: nothing moves
+    assert moves == []
+    link.clear_of(500, 30)                        # a search bar under the pill at the top
+    assert moves == [True] and not link.blocks(500, 30)
+    link.clear_of(500, 570)                       # a target at the bottom now: back to the top
+    assert moves == [True, False] and through == []
+    link.on_dodge = lambda bottom, ev: ev.set()  # the pill can't get out of the way (too big)
+    link.clear_of(500, 30)
+    assert through == [True]
+    link.release()
+    link.release()
+    assert through == [True, False]
+
+
 def test_link_blocks_and_hides_for_capture():
     link = ScreenLink()
     link.set_hud_rects([(100, 0, 200, 40)], [(86, -14, 228, 68)])

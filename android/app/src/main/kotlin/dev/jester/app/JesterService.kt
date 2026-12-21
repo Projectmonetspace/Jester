@@ -130,8 +130,9 @@ class JesterService : AccessibilityService(), Device {
     // ------------------------------------------------------------------ act
 
     override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult = when (action["action"]) {
-        "tap" -> gesture(stroke(points.getValue("target"), points.getValue("target"), 0, 60))
-        "long_press" -> gesture(stroke(points.getValue("target"), points.getValue("target"), 0, (action.num("ms") ?: 700.0).toLong()))
+        "tap" -> gesture(listOf(points.getValue("target")), stroke(points.getValue("target"), points.getValue("target"), 0, 60))
+        "long_press" -> gesture(listOf(points.getValue("target")),
+            stroke(points.getValue("target"), points.getValue("target"), 0, (action.num("ms") ?: 700.0).toLong()))
         "swipe" -> swipe(action, points)
         "type" -> type(action)
         "back" -> global(GLOBAL_ACTION_BACK)
@@ -146,7 +147,13 @@ class JesterService : AccessibilityService(), Device {
         return GestureDescription.StrokeDescription(p, start, max(1L, duration), willContinue)
     }
 
-    private fun gesture(vararg strokes: GestureDescription.StrokeDescription): ActionResult {
+    /** [at]: the points the gesture touches; the HUD pill gets out of their way first, or it would take the touch. */
+    private fun gesture(at: List<Point>, vararg strokes: GestureDescription.StrokeDescription): ActionResult {
+        overlay.clearOf(at)
+        try { return dispatch(*strokes) } finally { overlay.release() }
+    }
+
+    private fun dispatch(vararg strokes: GestureDescription.StrokeDescription): ActionResult {
         val g = GestureDescription.Builder().apply { strokes.forEach { addStroke(it) } }.build()
         val total = strokes.maxOf { it.startTime + it.duration }
         injectingUntil = SystemClock.uptimeMillis() + total + 400
@@ -167,7 +174,7 @@ class JesterService : AccessibilityService(), Device {
         if ("from" in points && "to" in points) {
             // A drag: hold first so lists and launchers treat it as a pick-up, then move.
             val from = points.getValue("from"); val to = points.getValue("to")
-            return gesture(stroke(from, to, 0, max(ms, 600L)))
+            return gesture(listOf(from, to), stroke(from, to, 0, max(ms, 600L)))
         }
         val (w, h) = screenSize()
         val start = points["target"] ?: (w / 2 to h / 2)
@@ -179,7 +186,7 @@ class JesterService : AccessibilityService(), Device {
             "right" -> (start.first + dx).coerceAtMost(w - w / 20) to start.second
             else -> return ActionResult(false, "swipe needs a direction, or from and to")
         }
-        return gesture(stroke(start, end, 0, ms))
+        return gesture(listOf(start, end), stroke(start, end, 0, ms))
     }
 
     private fun type(action: Map<String, Any?>): ActionResult {
@@ -192,7 +199,10 @@ class JesterService : AccessibilityService(), Device {
         if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val current = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
         val text = action.str("text")
-        val next = if (truthy(action["clear"]) || current.isEmpty()) text else current + text
+        // A one-line field (search box, address bar, name) that still holds an old value is replaced, not added to:
+        // otherwise searching again on a results page gives "skydiveskydive". Message bodies keep what's there.
+        val replace = truthy(action["clear"]) || current.isEmpty() || !node.isMultiLine || current == text
+        val next = if (replace) text else current + text
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next) }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return ActionResult(false, "the field did not accept text")
         if (truthy(action["submit"])) {

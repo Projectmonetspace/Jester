@@ -62,7 +62,8 @@ class CursorOverlay(QWidget):
 class HudWindow(QWidget):
     docReceived = Signal(dict)  # thread-safe entry point for the agent loop
     _mapReceived = Signal(object)
-    _dodgeRequested = Signal()
+    _dodgeRequested = Signal(bool, object)
+    _passThrough = Signal(bool, object)
     _captureHide = Signal(bool, object)
 
     def __init__(self, dark: bool | None = None, reduce_motion: bool | None = None) -> None:
@@ -112,6 +113,7 @@ class HudWindow(QWidget):
         self.docReceived.connect(self.show_state)
         self._mapReceived.connect(self.set_screen_map)
         self._dodgeRequested.connect(self.dodge)
+        self._passThrough.connect(self._pass_through)
         self._captureHide.connect(self._capture_hide)
         self._last_doc: dict[str, Any] = {"state": "hidden"}
         self._smap: Any = None                     # capture.ScreenMap of the monitor Jester works on
@@ -181,7 +183,8 @@ class HudWindow(QWidget):
         """Connect to a ScreenLink; every callback hops to the GUI thread."""
         self._link = link
         link.on_map = self._mapReceived.emit
-        link.on_dodge = self._dodgeRequested.emit
+        link.on_dodge = lambda bottom, ev: self._dodgeRequested.emit(bottom, ev)
+        link.on_pass_through = lambda on, ev: self._passThrough.emit(on, ev)
         if not plat.capture_exclusion_supported():
             link.on_capture_hide = lambda hide, ev: self._captureHide.emit(hide, ev)
 
@@ -239,14 +242,40 @@ class HudWindow(QWidget):
             paint.append(self._to_input(og.x() + r.x() - 8, og.y() + r.y() - 8, r.width() + 16, r.height() + 16))
         self._link.set_hud_rects(clicks, paint)
 
-    def dodge(self) -> None:
-        """A target is under the pill: move to the bottom of the screen for the rest of the task."""
+    def dodge(self, bottom: bool = True, done: Any = None) -> None:
+        """A target is under the pill: move to the edge away from it, for the rest of the task.
+
+        `done` (a threading.Event) is set once the move is on screen and the new rects are published, so the
+        agent clicks only after the pill is out of the way."""
         scr = self._qscreen or self._active_screen()
         avail = scr.availableGeometry()
-        y = avail.bottom() - int(self.view.size()[1]) + 40 if not self._dodged else avail.top() + TOP_GAP - 20
-        self._dodged = not self._dodged
+        y = avail.bottom() - int(self.view.size()[1]) + 40 if bottom else avail.top() + TOP_GAP - 20
+        self._dodged = bottom
         self.move(avail.center().x() - self.width() // 2, y)
+        QApplication.processEvents()
         self._publish_rects()
+        if done is not None:
+            QTimer.singleShot(40, done.set)  # one more frame for the window manager to place it
+
+    def _pass_through(self, on: bool, done: Any) -> None:
+        """Still in the way after moving: hide the pill for one click (its Stop is the Esc key meanwhile)."""
+        if on:
+            self._through_visible = self.isVisible()
+            if self._through_visible:
+                self.hide()
+                QApplication.processEvents()
+            self._link_rects_cleared()
+            QTimer.singleShot(40, done.set)
+        else:
+            if getattr(self, "_through_visible", False):
+                self.show()
+                self._publish_rects()
+            self._through_visible = False
+            done.set()
+
+    def _link_rects_cleared(self) -> None:
+        if self._link is not None:
+            self._link.set_hud_rects([], self._link.paint_rects)
 
     def _capture_hide(self, hide: bool, ev: Any) -> None:
         self._capturing = hide

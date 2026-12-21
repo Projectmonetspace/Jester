@@ -37,7 +37,7 @@
       "kind": "act",
       "expects_change": true,
       "fields": "text, target?, clear? (bool), submit? (bool)",
-      "doc": "Type text into target (or the focused field). submit presses Enter afterwards."
+      "doc": "Type text into target (or the focused field). clear: true replaces what the field already holds; use it for a search box or address bar that still shows an old query, or the text is added to it. submit presses Enter afterwards."
     },
     "hotkey": {
       "platforms": [
