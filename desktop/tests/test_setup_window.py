@@ -127,3 +127,23 @@ def test_gemini_key_sets_gemini_for_everything(home, monkeypatch):
     roles = tomllib.loads((home / "config.toml").read_text())["roles"]
     assert roles == {"planner": ["gemini:@free-flash"], "grounder": ["gemini:@free-flash"]}
     assert "AIzaSy" in (home / ".env").read_text()
+
+
+def test_mode_picker_saves_the_profile(home, monkeypatch):
+    fake_openrouter(monkeypatch)
+    w, saved = window()
+    assert w.mode.currentData() == "instant"                     # today's default is shown
+    w.field.setText(KEY)
+    w.save_key()
+    assert wait(w, lambda: w.suggestions and w.latency)
+    w.mode.setCurrentIndex(w.mode.findData("fast-cheap"))
+    doc = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+    assert doc["profile"] == "fast-cheap" and w.cfg.profile == "fast-cheap"
+    w.mode.setCurrentIndex(w.mode.findData("instant-free"))      # its own models: the paid pick is dropped
+    doc = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+    assert doc["profile"] == "instant-free" and "planner" not in doc.get("roles", {})
+    w.list.setCurrentRow(0)
+    w.use_selected()                                             # picking a model goes back to instant
+    doc = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+    assert doc["profile"] == "instant"                           # (the profile's own model: no roles line)
+    assert w.mode.currentData() == "instant"

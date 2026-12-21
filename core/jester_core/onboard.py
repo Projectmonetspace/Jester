@@ -99,6 +99,56 @@ def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = Non
     return p
 
 
+# What v0.1's first run wrote into config.toml. A file that still has these exact lines never chose fast-cheap:
+# it got it as the default of the day, so it moves to today's default (instant). A hand-written profile stays.
+_OLD_DEFAULT = ('# fast-cheap (default): DeepSeek V4.1 Flash on OpenRouter plans and picks elements, Qwen4 grounds pixels.\n'
+                '# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.\n'
+                'profile = "fast-cheap"\n')
+_NEW_DEFAULT = ('# instant (default): a decision model picks each click in one short call; DeepSeek V4.1 Flash, thinking\n'
+                '#   off, plans and types. fast-cheap: DeepSeek does every step.  instant-free: free models, for testing.\n'
+                '# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.\n'
+                f'profile = "{jconfig.DEFAULT_PROFILE}"\n')
+
+
+def upgrade_old_default(path: str | Path | None = None) -> bool:
+    """Move a config.toml still on v0.1's untouched default profile to the current default. True if changed."""
+    p = Path(path) if path else jconfig.default_path()
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    norm = text.replace("\r\n", "\n")
+    if _OLD_DEFAULT not in norm:
+        return False
+    out = norm.replace(_OLD_DEFAULT, _NEW_DEFAULT, 1)
+    spec.validate("model-config", tomllib.loads(out))
+    p.write_text(out, encoding="utf-8")
+    return True
+
+
+def save_profile(name: str, path: str | Path | None = None) -> Path:
+    """Set the top-level `profile = "..."` in config.toml, keeping every other line."""
+    if name not in jconfig.profiles():
+        raise ValueError(f"unknown profile {name!r}")
+    p = Path(path) if path else jconfig.default_path()
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    lines = text.splitlines()
+    first_table = next((i for i, ln in enumerate(lines) if re.match(r"^\s*\[", ln)), len(lines))
+    at = next((i for i in range(first_table) if re.match(r"^\s*profile\s*=", lines[i])), None)
+    if at is not None:
+        lines[at] = f'profile = "{name}"'
+    else:
+        lines[first_table:first_table] = [f'profile = "{name}"', ""] if first_table < len(lines) else [f'profile = "{name}"']
+    out = "\n".join(lines) + "\n"
+    doc = tomllib.loads(out)
+    spec.validate("model-config", doc)
+    if doc.get("profile") != name:
+        raise ValueError("config.toml did not take the new profile")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(out, encoding="utf-8")
+    return p
+
+
 def roles_to_save(choice: str, has_credits: bool = True) -> dict[str, list[str] | None]:
     """What setup writes for a chosen OpenRouter model. Choosing the profile's own default writes nothing
     (the lines are removed), so `--profile` and later catalogue updates keep working."""

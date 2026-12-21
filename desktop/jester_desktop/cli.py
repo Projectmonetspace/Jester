@@ -28,7 +28,7 @@ import time
 from typing import Any
 
 from jester_core import config as jconfig
-from jester_core import doctor, models, stats
+from jester_core import doctor, models, onboard, stats
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.secrets import (
     get_secret,
@@ -187,6 +187,11 @@ def _load(args: argparse.Namespace) -> jconfig.Config:
         overrides.setdefault("limits", {})["max_steps"] = args.max_steps
     if getattr(args, "max_cost", None) is not None:
         overrides.setdefault("limits", {})["max_cost_usd"] = args.max_cost
+    try:
+        if onboard.upgrade_old_default(getattr(args, "config", None)):
+            logging.getLogger(__name__).info("config.toml: moved from v0.1's default profile (fast-cheap) to %s", jconfig.DEFAULT_PROFILE)
+    except Exception:
+        logging.getLogger(__name__).debug("couldn't upgrade the default profile", exc_info=True)
     return jconfig.load(getattr(args, "config", None), overrides or None, profile=getattr(args, "profile", None))
 
 

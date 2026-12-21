@@ -19,6 +19,7 @@ from jester_core.secrets import get_secret, redact
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -33,6 +34,17 @@ from PySide6.QtWidgets import (
 from .hud.theme import BALLS, STATE_COLORS
 
 GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
+
+# The mode picker: one line per catalogue profile. Profiles not listed here show the catalogue's description.
+MODES = {
+    "instant": "Instant (default): a cheap decision model picks each click, DeepSeek plans. Fastest, cheapest.",
+    "fast-cheap": "Fast-cheap: the model below does every step. A little slower, about the same cost.",
+    "instant-free": "Instant free: free models only, rate-limited. For trying it out.",
+    "max-quality": "Max quality: Gemini 3.8 Flash plans. About 10x the cost.",
+    "local-free": "Local: Ollama on this computer only, $0. Needs a strong PC.",
+}
+# Profiles whose own models replace the one chosen below (a paid pick would defeat a free or local profile).
+OWN_MODELS = {"instant-free", "local-free", "max-quality"}
 
 STYLE = """
 QDialog { background: #12121A; }
@@ -57,6 +69,12 @@ QPushButton#primary { background: #7C5CF0; color: white; font-weight: 600; }
 QPushButton#primary:hover { background: #8D70F5; }
 QPushButton#primary:disabled { background: rgba(124,92,240,0.35); }
 QCheckBox { color: #A3A3B2; font-size: 12px; }
+QComboBox { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
+            border-radius: 10px; padding: 7px 10px; font-size: 13px; }
+QComboBox:focus { border-color: #A78BFA; }
+QComboBox::drop-down { border: 0; width: 24px; }
+QComboBox QAbstractItemView { background: #1C1C26; color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
+                              selection-background-color: rgba(167,139,250,0.35); outline: 0; padding: 4px; }
 """
 
 
@@ -132,6 +150,15 @@ class SetupWindow(QDialog):
         pick_title = QLabel("Models")
         pick_title.setObjectName("dim")
 
+        mode_title = QLabel("Mode")
+        mode_title.setObjectName("dim")
+        self.mode = QComboBox()
+        for name, prof in jconfig.profiles().items():
+            self.mode.addItem(MODES.get(name, f"{name}: {prof.get('description', '')}"), name)
+            self.mode.setItemData(self.mode.count() - 1, prof.get("description", ""), Qt.ItemDataRole.ToolTipRole)
+        self._sync_mode()
+        self.mode.currentIndexChanged.connect(lambda _: self.use_mode())
+
         self.retime_btn = QPushButton("Measure speed again")
         self.retime_btn.clicked.connect(self.measure)
         self.use_btn = QPushButton("Use this model")
@@ -161,6 +188,8 @@ class SetupWindow(QDialog):
             lay.addWidget(w)
         lay.addLayout(row)
         lay.addWidget(self.status)
+        lay.addWidget(mode_title)
+        lay.addWidget(self.mode)
         lay.addWidget(pick_title)
         lay.addWidget(self.list, 1)
         lay.addLayout(buttons)
@@ -213,6 +242,29 @@ class SetupWindow(QDialog):
         if item is None:
             return
         self._apply(item.data(Qt.ItemDataRole.UserRole), announce=True)
+
+    def use_mode(self) -> None:
+        name = self.mode.currentData()
+        if not name or name == self.cfg.profile:
+            return
+        try:
+            path = onboard.save_profile(name, self.cfg.source or None)
+            if name in OWN_MODELS:  # the profile's own chain, not the model picked below
+                path = onboard.save_roles({"planner": None, "grounder": None}, path)
+        except Exception as e:
+            self._set_status(f"Couldn't save the mode: {e}", "error")
+            self._sync_mode()
+            return
+        self._reload(path)
+        extra = " It uses its own models; picking one below switches back to Instant." if name in OWN_MODELS else ""
+        self._set_status(f"Saved. Mode: <b>{MODES.get(name, name).split(':', 1)[0]}</b>.{extra}", "ok")
+
+    def _sync_mode(self) -> None:
+        i = self.mode.findData(self.cfg.profile)
+        if i >= 0 and i != self.mode.currentIndex():
+            self.mode.blockSignals(True)
+            self.mode.setCurrentIndex(i)
+            self.mode.blockSignals(False)
 
     # ------------------------------------------------------------ background work
 
@@ -343,6 +395,8 @@ class SetupWindow(QDialog):
 
     def _apply(self, mid: str, announce: bool) -> None:
         path = onboard.save_roles(onboard.roles_to_save(mid, self.has_credits), self.cfg.source or None)
+        if self.cfg.profile in OWN_MODELS and announce:  # a model pick only means something in instant/fast-cheap
+            path = onboard.save_profile(jconfig.DEFAULT_PROFILE, path)
         self._reload(path)
         if announce:
             name = next((s["name"] for s in self.suggestions if s["id"] == mid), mid)
@@ -351,6 +405,7 @@ class SetupWindow(QDialog):
     def _reload(self, path: Any = None) -> None:
         self.cfg = jconfig.load(path or self.cfg.source or None)
         self.voice_line.setText(voice.describe(self.cfg))
+        self._sync_mode()
         if self.suggestions:
             self._refresh_rows()
         if self.on_saved:
