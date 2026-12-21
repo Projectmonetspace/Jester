@@ -31,8 +31,8 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
   small decision model (Liquid d1.3, through OpenRouter's Decisions API) answers that in one short call
   instead of a full chat turn. When it isn't sure (below 60% confidence), thinks the task is done or that
   the last step failed, or picks something risky, the chat model takes over. Safety rules still decide
-  what needs your approval; a decision model can never approve anything. `--profile fast-cheap` keeps
-  the old behaviour.
+  what needs your approval; a decision model can never approve anything. On the desktop and on Android.
+  `--profile fast-cheap` (on Android, *Settings → Profile*) keeps the old behaviour.
 - **No more long thinking.** DeepSeek V4.1 Flash and Qwen4 were "thinking" at length before every answer.
   Thinking is now switched off; a model that can't switch it off is capped at low effort. For a hard
   task, `jester run --think low "..."` lets the planner think briefly for that one task.

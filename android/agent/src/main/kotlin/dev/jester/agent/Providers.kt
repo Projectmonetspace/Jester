@@ -41,6 +41,29 @@ class ModelResponse(
     var ttftMs: Double? = null,
 )
 
+/**
+ * A reply from OpenRouter's Decisions API: typed answers with calibrated probabilities, no prose. Read it with
+ * [choice] and [yes]: a refusal, a missing key or an unexpected type reads as "not answered" (confidence 0).
+ */
+class Decision(val answers: Map<String, Any?>, val provider: String, val model: String, val usage: TokenUsage = TokenUsage(),
+               val latencyMs: Double = 0.0, val servedBy: String? = null) {
+    fun choice(key: String): Pair<String?, Double> {
+        val a = answers[key].asMap() ?: return null to 0.0
+        val pick = a["choice"] as? String
+        if (a["type"] != "choice" || pick == null) return null to 0.0
+        val conf = (a["confidence"] as? Number)?.toDouble() ?: (a["probabilities"].asMap()?.get(pick) as? Number)?.toDouble() ?: 0.0
+        return pick to conf
+    }
+
+    /** (probability that it's true, confidence); (null, 0) when not answered. */
+    fun yes(key: String): Pair<Double?, Double> {
+        val a = answers[key].asMap() ?: return null to 0.0
+        if (a["type"] != "noul" && a["type"] != "predicate") return null to 0.0
+        val p = (a["noul"] as? Number)?.toDouble() ?: return null to 0.0
+        return p to ((a["confidence"] as? Number)?.toDouble() ?: maxOf(p, 1 - p))
+    }
+}
+
 /** A provider call failed; the router tries the next model in the chain. */
 open class ProviderError(message: String, val provider: String = "", val status: Int? = null) : Exception(message)
 class RateLimited(message: String, provider: String = "", val retryAfter: Double? = null) : ProviderError(message, provider, 429)
@@ -106,6 +129,10 @@ abstract class Provider(val id: String, baseUrl: String = "", val apiKey: String
     /** Abort any call in flight (Stop pressed). */
     open fun cancel() {}
 
+    /** Ask a decision model typed questions about [state] (a string, or a list of text and image parts). */
+    open fun decide(model: String, state: Any, questions: Map<String, Any?>, timeoutS: Double = this.timeoutS): Decision =
+        throw BadRequest("$id: no Decisions API", id)
+
     protected abstract fun doComplete(req: ModelRequest): ModelResponse
 }
 
@@ -119,7 +146,7 @@ abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, header
 
     protected abstract fun requestHeaders(): Map<String, String>
 
-    protected fun post(url: String, body: Map<String, Any?>, req: ModelRequest, block: (Response) -> ModelResponse): ModelResponse {
+    protected fun <T> post(url: String, body: Map<String, Any?>, req: ModelRequest, block: (Response) -> T): T {
         val builder = Request.Builder().url(url).post(Json.write(body).toRequestBody(JSON))
         requestHeaders().forEach { (k, v) -> builder.header(k, v) }
         val call = http.newBuilder().callTimeout((req.timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build().newCall(builder.build())
@@ -226,6 +253,22 @@ class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, 
             else -> ""
         }
         ModelResponse(text, id, data.str("model").ifEmpty { req.model }, usage(data.map("usage")), servedBy = servedBy(data))
+    }
+
+    /** OpenRouter's Decisions API (POST /api/v1/decisions), separate from chat completions. */
+    override fun decide(model: String, state: Any, questions: Map<String, Any?>, timeoutS: Double): Decision {
+        if (id != "openrouter") throw BadRequest("$id: no Decisions API", id)
+        val t0 = System.nanoTime()
+        val body = linkedMapOf<String, Any?>("model" to model, "state" to state, "questions" to questions)
+        return post("$baseUrl/decisions", body, ModelRequest(emptyList(), model, timeoutS = timeoutS)) { r ->
+            val data = Json.parseOrNull(r.body?.string() ?: "").asMap() ?: throw ProviderError("$id: unexpected decisions reply", id)
+            val answers = data["answers"].asMap() ?: throw ProviderError("$id: unexpected decisions reply", id)
+            val u = data.map("usage")
+            Decision(answers, id, data.str("model").ifEmpty { model },
+                TokenUsage((u.num("input_tokens") ?: 0.0).toLong(), (u.num("output_tokens") ?: 0.0).toLong(),
+                    (u["cost"] as? Number)?.takeIf { it !is Boolean }?.toDouble()),
+                (System.nanoTime() - t0) / 1e6, servedBy(data))
+        }
     }
 
     override fun stream(req: ModelRequest, onDelta: (String) -> Unit): ModelResponse {
@@ -367,10 +410,31 @@ class AnthropicProvider(id: String, baseUrl: String, apiKey: String? = null, hea
     }
 }
 
-/** Offline provider for tests and demos: replays a script of replies (strings, maps or exceptions). */
-class FakeProvider(id: String = "fake", script: List<Any> = emptyList(), val responder: ((ModelRequest) -> String)? = null) : Provider(id) {
+/** Offline provider for tests and demos: replays a script of replies (strings, maps or exceptions). Decisions come
+ *  from [decisions] (answer maps or exceptions), then [decider]; with neither, every choice is "other". */
+class FakeProvider(id: String = "fake", script: List<Any> = emptyList(), val responder: ((ModelRequest) -> String)? = null,
+                   decisions: List<Any> = emptyList(),
+                   val decider: ((String, Any, Map<String, Any?>) -> Map<String, Any?>)? = null) : Provider(id) {
     val script = ArrayDeque(script)
     val requests = mutableListOf<ModelRequest>()
+    val decisions = ArrayDeque(decisions)
+    val decided = mutableListOf<Triple<String, Any, Map<String, Any?>>>()
+
+    override fun decide(model: String, state: Any, questions: Map<String, Any?>, timeoutS: Double): Decision {
+        val item = synchronized(this) { decided += Triple(model, state, questions); decisions.removeFirstOrNull() }
+        @Suppress("UNCHECKED_CAST")
+        val answers: Map<String, Any?> = when {
+            item is Exception -> throw item
+            item is Map<*, *> -> item as Map<String, Any?>
+            decider != null -> decider.invoke(model, state, questions)
+            else -> questions.mapValues { (_, q) ->
+                if (q.asMap()?.get("type") == "choice") mapOf("type" to "choice", "choice" to "other", "confidence" to 1.0)
+                else mapOf("type" to "noul", "noul" to 0.5, "confidence" to 0.5)
+            }
+        }
+        val text = if (state is String) state else (state as? List<*>)?.filterIsInstance<String>()?.joinToString("\n") ?: ""
+        return Decision(answers, id, model, TokenUsage((text.length / 4 + 40).toLong(), 0, 0.0))
+    }
 
     override fun doComplete(req: ModelRequest): ModelResponse {
         synchronized(this) { requests += req }

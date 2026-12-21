@@ -13,6 +13,9 @@ class AllProvidersFailed(message: String) : ProviderError(message)
 
 data class Attempt(val ref: String, val outcome: String)
 
+class RoutedDecision(val decision: Decision, val info: ModelInfo, val costUsd: Double?, val attempts: List<Attempt>,
+                     val sentImages: Boolean)
+
 class RoutedResponse(val response: ModelResponse, val info: ModelInfo, val costUsd: Double?,
                      val attempts: List<Attempt>, val sentImages: Boolean)
 
@@ -131,6 +134,37 @@ class Router(
             try { st.start() } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
             attempts += Attempt(ref, "ok")
             return st
+        }
+        throw allFailed(role, attempts)
+    }
+
+    /** Ask the role's decision models (OpenRouter Decisions API) in order. [state] is text, or a list of text and image
+     *  parts; images are left out for a model that can't see. */
+    fun decide(role: String, state: Any, questions: Map<String, Any?>, cancel: (() -> Boolean)? = null,
+               chain: List<Pair<String, String>>? = null, timeoutS: Double = 15.0): RoutedDecision {
+        val attempts = mutableListOf<Attempt>()
+        val hasImages = state is List<*> && state.any { it is Map<*, *> }
+        for ((ref, info, provider) in candidates(role, chain, attempts)) {
+            val sent: Any = if (hasImages && !info.vision) (state as List<*>).filterIsInstance<String>().joinToString("\n") else state
+            val d = try {
+                if (cancel == null) provider.decide(info.model, sent, questions, timeoutS)
+                else {
+                    val fut = pool.submit<Decision> { provider.decide(info.model, sent, questions, timeoutS) }
+                    var out: Decision? = null
+                    while (out == null) {
+                        try { out = fut.get(100, TimeUnit.MILLISECONDS) } catch (e: TimeoutException) {
+                            if (cancel()) { provider.cancel(); fut.cancel(true); throw Cancelled() }
+                        } catch (e: ExecutionException) {
+                            val c = e.cause
+                            throw c as? ProviderError ?: ProviderError("${provider.id}: ${c?.javaClass?.simpleName}: ${c?.message}", provider.id)
+                        }
+                    }
+                    out
+                }
+            } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
+            val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info)
+            attempts += Attempt(ref, "ok")
+            return RoutedDecision(d, info, c, attempts, hasImages && info.vision)
         }
         throw allFailed(role, attempts)
     }

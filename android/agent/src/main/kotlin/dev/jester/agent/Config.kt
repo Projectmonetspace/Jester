@@ -155,7 +155,7 @@ class AgentConfig(
     private fun expandUrl(url: String) = Regex("\\$\\{(\\w+)\\}").replace(url) { keys(it.groupValues[1]) ?: it.value }
 
     companion object {
-        const val DEFAULT_PROFILE = "fast-cheap"
+        const val DEFAULT_PROFILE = "instant"
         const val FREE_FLASH = "@free-flash"
         private val FLASH_RE = Regex("^gemini-(\\d+(?:\\.\\d+)*)-flash$")
 

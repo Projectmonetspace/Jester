@@ -268,7 +268,7 @@ reasoning_effort = "low"   # off (default), low, high, or default (let the model
 **Profiles.** The default, **instant**, lets a small decision model (Liquid d1.3 on OpenRouter, a few
 hundredths of a cent per step) pick most clicks, and asks DeepSeek V4.1 Flash only for planning, typing
 and anything unusual. It uses the same OpenRouter key. `profile = "fast-cheap"` in the config (or
-`jester --profile fast-cheap`) has DeepSeek do every step, as before. `instant-free` uses free models
+`jester --profile fast-cheap`; on Android, *Settings → Profile*) has DeepSeek do every step, as before. `instant-free` uses free models
 for trying it out; they are rate-limited. `jester models --refresh` checks each profile model's price and
 whether it can see images against OpenRouter's live list.
 
