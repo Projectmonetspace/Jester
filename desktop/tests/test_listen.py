@@ -298,11 +298,11 @@ def test_ready_pill_listens_freely_then_asks_for_the_wake_word(monkeypatch):
     assert not s.ready_open and hud.docs[-1]["text"] == "Say “Jester, …”" and hud.view.model.state == "ready"
     assert "reply" not in hud.docs[-1]          # Jester's answer stays on the screen
     # A newer ready pill isn't cut short by the older timer
-    s.ready_idle_s = 0.3
+    s.ready_idle_s = 1.0
     s.show_ready()
-    time.sleep(0.1)
+    time.sleep(0.5)
     s.show_ready()
-    time.sleep(0.25)
+    time.sleep(0.75)                            # the first timer (1.0 s) is past, the second (1.5 s) is not
     assert s.ready_open
     s.hide()
     assert not s.ready_open
