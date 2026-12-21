@@ -30,9 +30,11 @@ from .providers.router import Router
 from .sim import SimDevice, SimScreen
 from .usage import UsageTracker
 
-# The four configurations of the benchmark. Profiles come from the catalogue; gemini-free uses only the
+# The configurations of the benchmark. Profiles come from the catalogue; gemini-free uses only the
 # Gemini free tier (the newest free Flash plans and grounds).
 CONFIGS: dict[str, dict[str, Any]] = {
+    "instant": {"profile": "instant"},
+    "instant-free": {"profile": "instant-free"},
     "fast-cheap": {"profile": "fast-cheap"},
     "local-free": {"profile": "local-free"},
     "max-quality": {"profile": "max-quality"},
@@ -221,6 +223,7 @@ class Run:
     unknown_cost_calls: int
     failed_checks: list[str] = field(default_factory=list)
     error: str = ""
+    chooser_steps: int = 0   # steps a decision model chose
 
 
 def make_config(name: str, base_path: str | None = None, dry_run: bool = False) -> jconfig.Config:
@@ -228,7 +231,11 @@ def make_config(name: str, base_path: str | None = None, dry_run: bool = False) 
     roles = c.get("roles") or jconfig.profiles()[c["profile"]]["roles"]
     overrides: dict[str, Any] = {"roles": copy.deepcopy(roles), "log": {"screenshots": False}}
     if dry_run:
-        overrides["roles"] = {"planner": ["fake:demo"], "grounder": ["fake:demo"]}
+        dry = {"planner": ["fake:demo"], "grounder": ["fake:demo"]}
+        for r in ("chooser", "chooser_vision"):
+            if roles.get(r):
+                dry[r] = ["fake:chooser"]
+        overrides["roles"] = dry
     return jconfig.load(base_path, overrides, profile=c["profile"])
 
 
@@ -264,27 +271,78 @@ def run_task(task: dict[str, Any], cfg: jconfig.Config, config_name: str, rep: i
     dev = BenchDevice(task)
     ui = BenchInteraction(task.get("user", {}), dev)
     usage = UsageTracker()
-    router = router_factory(cfg, usage)
+    router = router_factory(cfg, usage, dev)
     agent = Agent(cfg, dev, ui, router, settle_s=0)
     t0 = time.monotonic()
     try:
         res = agent.run(task["task"], mode=task.get("mode", "act"), task_id=f"{config_name}-{task['id']}-{rep}")
         status, summary, steps, err = res.status, res.summary, res.steps, ""
+        chooser_steps = res.chooser_steps
     except Exception as e:  # noqa: BLE001  (a crashed run is a failed run, not a crashed benchmark)
         status, summary, steps, err = "error", "", 0, f"{type(e).__name__}: {e}"
+        chooser_steps = 0
     finally:
         router.close()
     seconds = time.monotonic() - t0
     bad = check(task, dev, ui, summary) if not err else [err]
     return Run(config_name, task["id"], task["platform"], rep, not bad, status, summary, round(seconds, 2), steps,
-               usage.calls, round(usage.cost_usd, 6), usage.unknown_cost_calls, bad, err)
+               usage.calls, round(usage.cost_usd, 6), usage.unknown_cost_calls, bad, err, chooser_steps)
 
 
-def dry_router(task: dict[str, Any]) -> Callable[[jconfig.Config, UsageTracker], Router]:
+def dry_router(task: dict[str, Any]) -> Callable[[jconfig.Config, UsageTracker, BenchDevice], Router]:
+    """A scripted model for --dry-run. The planner replays the task's dry_script; the chooser (when the profile has
+    one) offers the script's next click, and the planner skips that click once the chooser has really made it."""
+    from collections import deque
+
     from .providers.fake import FakeProvider
 
-    def make(cfg: jconfig.Config, usage: UsageTracker) -> Router:
-        return Router(cfg, usage, providers={"fake": FakeProvider(script=copy.deepcopy(task.get("dry_script", [])))})
+    def make(cfg: jconfig.Config, usage: UsageTracker, dev: BenchDevice) -> Router:
+        script: deque[Any] = deque(copy.deepcopy(task.get("dry_script", [])))
+        offered: dict[str, Any] = {}
+
+        def first_click() -> dict[str, Any] | None:
+            if not script or not isinstance(script[0], dict):
+                return None
+            a = (script[0].get("actions") or [None])[0] if "actions" in script[0] else script[0]
+            if isinstance(a, dict) and a.get("action") in ("click", "tap") and "element" in (a.get("target") or {}):
+                return a
+            return None
+
+        def settle() -> None:
+            """Drop the click the chooser made from the script."""
+            if not offered:
+                return
+            done = len(dev.performed) > offered["n"] and dev.performed[-1][0].get("target") == offered["a"]["target"]
+            if done:
+                head = script[0]
+                if "actions" in head:
+                    head["actions"].pop(0)
+                    if not head["actions"]:
+                        script.popleft()
+                else:
+                    script.popleft()
+            offered.clear()
+
+        def respond(req: Any) -> str:
+            settle()
+            if script:
+                item = script.popleft()
+                return item if isinstance(item, str) else json.dumps(item)
+            return json.dumps({"action": "done", "summary": "Demo finished", "success": True})
+
+        def decide(model: str, state: Any, questions: dict[str, Any]) -> dict[str, Any]:
+            settle()
+            a = first_click()
+            key = f"e{a['target']['element']}" if a else "other"
+            if key not in questions["next_click"]["criteria"]:
+                key = "other"
+            if key != "other":
+                offered.update(a=a, n=len(dev.performed))
+            return {"next_click": {"type": "choice", "choice": key, "confidence": 0.9},
+                    "is_task_done": {"type": "noul", "noul": 0.05, "confidence": 0.95},
+                    "did_last_action_work": {"type": "noul", "noul": 0.95, "confidence": 0.95}}
+
+        return Router(cfg, usage, providers={"fake": FakeProvider(responder=respond, decider=decide)})
 
     return make
 
@@ -303,7 +361,7 @@ def run(configs: Iterable[str], tasks: list[dict[str, Any]], *, repeat: int = 1,
             continue
         for t in tasks:
             for rep in range(1, repeat + 1):
-                factory = dry_router(t) if dry_run else (lambda c, u: Router(c, u))
+                factory = dry_router(t) if dry_run else (lambda c, u, d: Router(c, u))
                 log_dir = (out / "logs" / name) if out else None
                 r = run_task(t, cfg, name, rep, factory, log_dir)
                 runs.append(r)
@@ -329,6 +387,8 @@ def _metrics(rs: list[Run]) -> dict[str, Any]:
     return {"runs": n, "successes": ok, "success_rate": ok / n,
             "avg_seconds": statistics.fmean(r.seconds for r in rs),
             "avg_steps": statistics.fmean(r.steps for r in rs),
+            "seconds_per_step": (sum(r.seconds for r in rs) / steps) if (steps := sum(r.steps for r in rs)) else 0.0,
+            "chooser_share": (sum(getattr(r, "chooser_steps", 0) for r in rs) / steps) if steps else 0.0,
             "cost_per_task": cost / n, "total_cost": cost,
             "success_per_dollar": (ok / cost) if cost > 0 else (math.inf if ok else 0.0),
             "unknown_cost_calls": sum(r.unknown_cost_calls for r in rs)}
@@ -351,11 +411,11 @@ def _spd(v: float) -> str:
 
 
 def table(report: dict[str, Any]) -> str:
-    rows = ["| Config | Success | Desktop | Android | Avg time | Cost / task | Success per $ |",
-            "|---|---|---|---|---|---|---|"]
+    rows = ["| Config | Success | Desktop | Android | Avg time | Time / step | Chooser steps | Cost / task | Success per $ |",
+            "|---|---|---|---|---|---|---|---|---|"]
     for name, m in report["configs"].items():
         if "skipped" in m:
-            rows.append(f"| {name} | skipped: {m['skipped']} | | | | | |")
+            rows.append(f"| {name} | skipped: {m['skipped']} | | | | | | | |")
             continue
         a, d, n = m["all"], m["desktop"], m["android"]
         if not a.get("runs"):
@@ -366,7 +426,8 @@ def table(report: dict[str, Any]) -> str:
 
         unknown = " (+ unpriced calls)" if a["unknown_cost_calls"] else ""
         rows.append(f"| {name} | {a['success_rate']:.0%} ({rate(a)}) | {rate(d)} | {rate(n)} | "
-                    f"{a['avg_seconds']:.1f} s | ${a['cost_per_task']:.4f}{unknown} | {_spd(a['success_per_dollar'])} |")
+                    f"{a['avg_seconds']:.1f} s | {a['seconds_per_step']:.2f} s | {a['chooser_share']:.0%} | "
+                    f"${a['cost_per_task']:.4f}{unknown} | {_spd(a['success_per_dollar'])} |")
     return "\n".join(rows)
 
 

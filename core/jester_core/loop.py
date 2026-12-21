@@ -172,6 +172,7 @@ class TaskResult:
     log_dir: str = ""
     history: list[prompts.Step] = field(default_factory=list)
     timings: list[dict[str, float]] = field(default_factory=list)  # one per action step, see stats.py
+    chooser_steps: int = 0   # steps whose click a decision model picked (the rest were the planner's)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -270,6 +271,7 @@ class _State:
     last_image_size: tuple[int, int] | None = None
     chooser_streak: int = 0                  # clicks the decision model chose in a row
     chooser_last: tuple | None = None        # (role, label) of its last pick
+    chooser_steps: int = 0
 
 
 @dataclass
@@ -389,7 +391,7 @@ class Agent:
                           **({"reply": f.summary[:600]} if len(f.summary) > 40 else {}))
             timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
             return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
-                              str(logger.dir) if logger.enabled else "", st.history, timings)
+                              str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps)
 
         queued = fastpath.match(task, self.platform) if mode == "act" else None
 
@@ -489,7 +491,7 @@ class Agent:
 
     def _chooser_ready(self, st: _State, obs: Observation) -> bool:
         """Only plain "what to click next" steps go to the decision model; anything unusual goes to the planner."""
-        return (st.mode == "act" and bool(self.cfg.chain("chooser"))
+        return (st.mode == "act" and self.router.first_available("chooser") is not None
                 and bool(st.history)                  # the planner reads the task and makes the plan first
                 and st.failures == 0 and not st.look and not st.steering
                 and st.chooser_streak < self.chooser_max_streak
@@ -518,7 +520,7 @@ class Agent:
                                         int(self.cfg.observation.get("max_elements", 150)))
         role = "chooser"
         if self._chooser_image(st, obs):
-            if self.cfg.chain("chooser_vision"):
+            if self.router.first_available("chooser_vision") is not None:
                 role = "chooser_vision"
             frame = encode(obs.image, min(1280, int(self.cfg.observation.get("max_edge", 1280))), "jpeg",
                            int(self.cfg.observation.get("quality", 70)))
@@ -562,6 +564,7 @@ class Agent:
             st.logger.write(st.step, "gate", message="chooser pick needs a check; planner decides")
             return _PLAN
         st.chooser_streak += 1
+        st.chooser_steps += 1
         st.chooser_last = sig
         return self._run_batch(st, obs, capture_ms, iter([(action, False)]), {"t_req": t_req, "ttft": None})
 

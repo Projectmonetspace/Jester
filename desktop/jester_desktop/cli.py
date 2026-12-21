@@ -7,9 +7,9 @@
   jester --android "open the clock"       drive a phone over ADB (USB debugging on, nothing installed on it)
   jester run --sim "email Sam"            run against the simulated screens with your configured model
   jester run --dry-run --stats "email Sam" fully offline (scripted fake model); --stats shows where time went
-  jester --profile local-free run ...     pick a model profile: fast-cheap (default), local-free, max-quality
+  jester --profile local-free run ...     pick a model profile: instant (default), fast-cheap, instant-free, local-free, max-quality
   jester doctor [--profile P] [--all]     test every key and model (never prints keys)
-  jester bench [--config fast-cheap,...]  benchmark: 20 simulated tasks, success rate, time, cost
+  jester bench [--configs instant,fast-cheap]  benchmark: 20 simulated tasks, success, time per step, cost
   jester models [--refresh] [--vision] [--free] [--provider openrouter]
   jester keys set OPENROUTER_API_KEY      store a key in the OS keychain
   jester keys list                        show where each key comes from
@@ -559,7 +559,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
               + (f", the grounder {g}." if g else "; no working grounder (canvas apps and games will be harder)."))
         return 0
     print(f"No working planner for profile {cfg.profile} yet. Options:\n"
-          "  • fast-cheap (default): an OpenRouter key at openrouter.ai/keys, then  jester keys set OPENROUTER_API_KEY\n"
+          "  • instant (default) and fast-cheap: an OpenRouter key at openrouter.ai/keys, then  jester keys set OPENROUTER_API_KEY\n"
           "  • Gemini free tier:     a key at aistudio.google.com, then  jester keys set GEMINI_API_KEY\n"
           "  • local-free:           install Ollama, then  ollama pull qwen4:35b-a3b  and  jester --profile local-free ...")
     return 1
@@ -579,8 +579,6 @@ def cmd_bench(args: argparse.Namespace) -> int:
     if args.only:
         want = {t.strip() for t in args.only.split(",")}
         tasks = [t for t in tasks if t["id"] in want or t["id"].split("-")[0] in want or t["platform"] in want]
-    if args.dry_run:
-        names = names[:1]
     out = Path(args.out) if args.out else None
     print(f"Benchmark │ {len(tasks)} tasks × {args.repeat} on {', '.join(names)}"
           + ("  (dry run: scripted model, checks the harness)" if args.dry_run else ""))
@@ -599,6 +597,23 @@ def cmd_models(args: argparse.Namespace) -> int:
     if args.refresh:
         models.refresh(cfg, [args.provider] if args.provider else None,
                        progress=lambda pid, msg: print(f"  {pid}: {msg}"))
+        print("  Profile models, catalogue → live:")
+        for r in models.profile_check(cfg):
+            if not r["listed"]:
+                print(f"    ✗ {r['ref']} ({r['role']}): not in the live list")
+                continue
+            def usd(v):
+                return "?" if v is None else f"${v:.3g}"
+            same = (r["seed_in"] is not None and r["live_in"] is not None and abs(r["seed_in"] - r["live_in"]) < 1e-9
+                    and abs((r["seed_out"] or 0) - (r["live_out"] or 0)) < 1e-9)
+            eyes = "takes images" if r["live_vision"] else "text only"
+            if r["seed_vision"] is not None and bool(r["seed_vision"]) != bool(r["live_vision"]):
+                eyes += f" (catalogue says {'images' if r['seed_vision'] else 'text only'})"
+            kind = "decision" if r["decisions"] else "chat"
+            was = "" if same else " (catalogue %s/%s)" % (usd(r["seed_in"]), usd(r["seed_out"]))
+            mark = "✓" if same else "≠"
+            print(f"    {mark} {r['ref']} ({r['role']}, {kind}): {usd(r['live_in'])}/{usd(r['live_out'])} "
+                  f"per 1M{was}, {eyes}")
         for hit in models.watchlist_hits(cfg):
             print(f"  ★ {hit['name']} is now listed: {', '.join(hit['refs'][:4])}. "
                   f"Add it to the front of roles.grounder in config.toml ({hit['intended_role']}).")
@@ -665,7 +680,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jester", description="Jester: sees your screen and does what you ask.")
     ap.add_argument("--version", action="version", version="jester 0.2.0")
     ap.add_argument("--config", help="path to config.toml")
-    ap.add_argument("--profile", help="model profile: fast-cheap (default), local-free, max-quality")
+    ap.add_argument("--profile", help="model profile: instant (default), fast-cheap, instant-free, local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")
     demo = ap.add_argument_group("HUD demo")
     demo.add_argument("--demo-hud", action="store_true",
@@ -725,8 +740,8 @@ def build_parser() -> argparse.ArgumentParser:
     doc.set_defaults(func=cmd_doctor)
 
     ben = sub.add_parser("bench", help="benchmark model configurations on simulated tasks", parents=[common])
-    ben.add_argument("--configs", "--config-set", dest="configs", default="fast-cheap,local-free,max-quality,gemini-free",
-                     help="comma-separated: fast-cheap, local-free, max-quality, gemini-free")
+    ben.add_argument("--configs", "--config-set", dest="configs", default="instant,fast-cheap,instant-free,local-free,max-quality,gemini-free",
+                     help="comma-separated: instant, fast-cheap, instant-free, local-free, max-quality, gemini-free")
     ben.add_argument("--only", help="task ids, prefixes (d01) or a platform (desktop, android), comma-separated")
     ben.add_argument("--repeat", type=int, default=1, help="runs per task (models are not deterministic)")
     ben.add_argument("--tasks", help="tasks file (default bench/tasks.json)")

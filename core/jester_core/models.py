@@ -45,6 +45,29 @@ def refresh(cfg: Config, providers: list[str] | None = None,
     return cache
 
 
+def profile_check(cfg: Config) -> list[dict]:
+    """For each OpenRouter model in the active profile: the catalogue's price and image support next to what
+    the refreshed live list says, so a changed price or a model that stopped taking images shows up."""
+    rows = []
+    seen = set()
+    for role, refs in cfg.roles.items():
+        for ref in refs:
+            pid, model = ref.split(":", 1)
+            model = cfg.resolve_model(pid, model)
+            key = f"{pid}:{model}"
+            if pid != "openrouter" or key in seen:
+                continue
+            seen.add(key)
+            seed = next((m for m in cfg.providers.get(pid, {}).get("models", []) if m.get("id") == model), {})
+            live = cfg.model_cache.get(key)
+            rows.append({"role": role, "ref": key, "listed": live is not None,
+                         "seed_in": seed.get("price_in"), "seed_out": seed.get("price_out"),
+                         "seed_vision": seed.get("vision"),
+                         "live_in": (live or {}).get("price_in"), "live_out": (live or {}).get("price_out"),
+                         "live_vision": (live or {}).get("vision"), "decisions": bool((live or seed).get("decisions"))})
+    return rows
+
+
 def watchlist_hits(cfg: Config) -> list[dict]:
     """Watch-list models (e.g. Qwen-UI-Agent) that a refreshed provider list now offers."""
     hits = []

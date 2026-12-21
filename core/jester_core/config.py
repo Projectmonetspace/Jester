@@ -15,7 +15,7 @@ from typing import Any
 from . import spec
 from .paths import config_dir
 
-DEFAULT_PROFILE = "fast-cheap"
+DEFAULT_PROFILE = "instant"
 ROLES = ("planner", "grounder")
 
 DEFAULTS: dict[str, Any] = {
@@ -59,6 +59,7 @@ class ModelInfo:
     cache: str = "none"
     extra_body: dict[str, Any] | None = None
     alias: str | None = None  # e.g. "@free-flash" when this model was picked by an alias
+    decisions: bool = False   # a decision model: answers typed questions (Decisions API), never chats
 
     @property
     def ref(self) -> str:
@@ -169,7 +170,7 @@ class Config:
                 entry.pop("price_changes", None)
         info = ModelInfo(provider, model, **_heuristics(provider, model, p.get("kind", "openai")))
         for k in ("vision", "coords", "prompt_style", "price_in", "price_out", "free", "json_mode", "max_image_edge",
-                  "price_changes", "hosts", "routing", "cache", "extra_body"):
+                  "price_changes", "hosts", "routing", "cache", "extra_body", "decisions"):
             if k in entry and entry[k] is not None:
                 setattr(info, k, copy.deepcopy(entry[k]))
         info.alias = alias
@@ -187,9 +188,8 @@ class Config:
         for name, prof in profiles().items():
             for role, refs in prof.get("roles", {}).items():
                 for r in refs:
-                    if (role, r) not in seen:
-                        seen.add((role, r))
-                        out.append((name, role, r))
+                    seen.add((role, r))
+                    out.append((name, role, r))
         for role, refs in self.roles.items():
             for r in refs:
                 if (role, r) not in seen:
@@ -307,24 +307,28 @@ EXAMPLE_TOML = """\
 # Jester configuration. Keys are never stored here: put them in the environment, the OS keychain
 # (`jester keys set OPENROUTER_API_KEY`) or a .env file. Run `jester doctor` after editing.
 
-# fast-cheap (default): DeepSeek V4.1 Flash on OpenRouter plans and picks elements, Qwen4 grounds pixels.
+# instant (default): a decision model (Liquid d1.3 on OpenRouter) picks each click in one short call;
+#   DeepSeek V4.1 Flash, thinking off, plans and types. Qwen4 grounds pixels.
+# fast-cheap: DeepSeek V4.1 Flash does every step.  instant-free: free models, rate-limited, for testing.
 # local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.
-profile = "fast-cheap"
+profile = "instant"
 
 # Uncomment to replace a profile's chain. Tried in order; on 429, 5xx, timeout or a missing key the next is used.
 # [roles]
+# chooser = ["openrouter:liquid/d1.3", "openrouter:typesafe/jev-1.14"]
 # planner = ["openrouter:deepseek/deepseek-v4.1-flash-1214", "openrouter:qwen/qwen4-35b-a3b", "gemini:@free-flash"]
 # grounder = ["openrouter:qwen/qwen4-35b-a3b", "ollama:qwen4:35b-a3b"]
 
 [limits]
 max_steps = 40
-max_cost_usd = 0.05    # per task; a 20-step fast-cheap task costs about $0.006-0.009
+max_cost_usd = 0.05    # per task; a 20-step task costs about $0.006-0.009 with fast-cheap, less with instant
 cost_warn_usd = 0.03   # HUD warning
 max_minutes = 15
 
 [planner]
 max_batch = 5          # actions per model turn (e.g. click field, type, Enter)
 stream = true          # run each action as soon as it is parsed
+# chooser_confidence = 0.6   # below this, the decision model's pick goes to the planner instead
 
 [observation]
 max_edge = 1280        # long edge of frames sent to the model

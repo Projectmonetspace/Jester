@@ -300,7 +300,8 @@ def test_host_prices_and_unknown_price_label():
     ds = cfg.model_info("openrouter", "deepseek/deepseek-v4.1-flash-1214")
     assert ds.price_for("Perplexity") == (0.105, 0.42) and ds.price_for("morph/fp8") == (0.10, 0.40)
     assert ds.price_for(None) == (0.09, 0.30)  # first host in the routing order
-    assert cfg.model_info("openrouter", "deepseek/deepseek-v4.1-flash-1017").price_label() == "price unknown"
+    assert cfg.model_info("openrouter", "deepseek/deepseek-v4.1-flash-1017").price_label() == "$0.098 / $0.294 per 1M"
+    assert cfg.model_info("openrouter", "nobody/unlisted-model").price_label() == "price unknown"
     assert cfg.model_info("ollama", "qwen4:35b-a3b").price_label() == "free"
 
 
@@ -312,8 +313,19 @@ def test_refresh_overwrites_seed_prices(tmp_path):
 
 
 def test_profiles():
-    fc = config.load()
-    assert fc.profile == "fast-cheap"
+    assert config.load().profile == "instant"
+    ins = config.load()
+    assert ins.chain("chooser")[0] == ("openrouter", "liquid/d1.3")
+    assert ins.chain("chooser_vision")[0] == ("openrouter", "liquid/d1.3-ultra")
+    assert ins.chain("planner")[:2] == [("openrouter", "deepseek/deepseek-v4.1-flash-1214"),
+                                        ("openrouter", "qwen/qwen4-35b-a3b")]
+    assert ins.model_info("openrouter", "liquid/d1.3").decisions
+    assert ins.model_info("openrouter", "liquid/d1.3").price_for() == (0.02, 0.0)
+    assert ins.model_info("openrouter", "qwen/qwen4-35b-a3b").price_for() == (0.02, 0.15)
+    free = config.load(profile="instant-free")
+    assert all(m.endswith(":free") for _p, m in free.chain("chooser"))
+    fc = config.load(profile="fast-cheap")
+    assert fc.profile == "fast-cheap" and not fc.chain("chooser")
     assert fc.chain("planner")[0] == ("openrouter", "deepseek/deepseek-v4.1-flash-1214")
     assert fc.chain("planner")[-1] == ("gemini", "gemini-3.8-flash")  # @free-flash resolved
     assert fc.chain("actor") == fc.chain("planner")                    # old name still works

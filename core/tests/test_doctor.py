@@ -41,7 +41,7 @@ def smart_handler(seen, coord_reply='{"x": 720, "y": 310}'):
 def test_doctor_checks_keys_vision_coords_choice_and_host(monkeypatch):
     seen = []
     cfg, router = _mysrv_cfg(monkeypatch, smart_handler(seen))
-    res = {c.ref: c for c in doctor.run(cfg, profile="fast-cheap", router=router)}
+    res = {c.ref: c for c in doctor.run(cfg, profile="instant", router=router)}
     assert res["groq:x"].status == "skip" and "GROQ_API_KEY" in res["groq:x"].detail
     assert res["openrouter:deepseek/deepseek-v4.1-flash-1214"].status == "skip"  # no key
     c = res["mysrv:vl-model"]
@@ -56,7 +56,7 @@ def test_doctor_checks_keys_vision_coords_choice_and_host(monkeypatch):
 def test_doctor_spots_wrong_coordinate_convention(monkeypatch):
     # The model answers in 0..1000, but the catalogue entry claims pixels of the sent image.
     cfg, router = _mysrv_cfg(monkeypatch, smart_handler([], '{"x": 0.72, "y": 0.31}'), coords="norm1000")
-    c = next(x for x in doctor.run(cfg, profile="fast-cheap", router=router) if x.ref == "mysrv:vl-model")
+    c = next(x for x in doctor.run(cfg, profile="instant", router=router) if x.ref == "mysrv:vl-model")
     assert c.status == "warn" and "norm1" in c.coords
 
 
@@ -67,7 +67,7 @@ def test_doctor_covers_every_profile_by_default():
             "openrouter:qwen/qwen4-35b-a3b", "ollama:qwen4:35b-a3b", "gemini:gemini-3.8-flash",
             "openrouter:google/gemini-3.8-flash"} <= set(refs)
     assert set(refs["openrouter:qwen/qwen4-35b-a3b"].roles) == {"planner", "grounder"}
-    assert set(refs["gemini:gemini-3.8-flash"].profiles) == {"fast-cheap", "max-quality"}  # @free-flash + planner
+    assert set(refs["gemini:gemini-3.8-flash"].profiles) == {"instant", "fast-cheap", "instant-free", "max-quality"}  # @free-flash + planner
 
 
 def test_guess_convention():

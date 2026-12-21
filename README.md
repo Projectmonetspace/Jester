@@ -208,9 +208,19 @@ ASCII only. Guide: [docs/ADB.md](docs/ADB.md).
 
 | Profile | Planner (plans, picks numbered elements) | Grounder (pixels, only when the tree has no target) | Cost |
 |---|---|---|---|
-| **fast-cheap** (default) | OpenRouter `deepseek/deepseek-v4.1-flash-1214` (hosts: Sail Research → Morph → Perplexity → River → Cohere), then `…-1017`, `qwen/qwen4-35b-a3b`, newest free Gemini Flash | `qwen/qwen4-35b-a3b`, then Ollama `qwen4:35b-a3b` | ~$0.006–0.009 per 20-step task |
+| **instant** (default) | Chooser: OpenRouter decision model `liquid/d1.3` picks the next click (`liquid/d1.3-ultra` when a screenshot is sent, then `typesafe/jev-1.14`); planner: `deepseek/deepseek-v4.1-flash-1214`, then `qwen/qwen4-35b-a3b`, thinking off | as fast-cheap | less than fast-cheap (not yet measured) |
+| **instant-free** | Chooser: `perplexity/pplx-decider-v1.3:free`, `antdigital/lingdt-decision-fast-1.0:free`; planner: newest free Gemini Flash | free Gemini Flash | $0, rate-limited |
+| **fast-cheap** | OpenRouter `deepseek/deepseek-v4.1-flash-1214` (hosts: Sail Research → Morph → Perplexity → River → Cohere), then `…-1017`, `qwen/qwen4-35b-a3b`, newest free Gemini Flash | `qwen/qwen4-35b-a3b`, then Ollama `qwen4:35b-a3b` | ~$0.006–0.009 per 20-step task |
 | **local-free** | Ollama `qwen4:35b-a3b` (37 GB) | the same | $0 |
 | **max-quality** | Gemini 3.8 Flash (native computer use) | as fast-cheap | ~10x fast-cheap |
+
+**The chooser (instant profile).** Most steps are "click the next thing". A decision model answers that
+through OpenRouter's [Decisions API](https://openrouter.ai/docs) as a typed choice over the element IDs on
+screen, plus two yes/no questions in the same call: is the task done, and did the last action work. Its
+pick is used only at 60% confidence or more (`planner.chooser_confidence`). Otherwise, or when it thinks
+the task is done or the last step failed, or when the rule-based safety gate would stop or ask about the
+click, the chat planner takes the step. The chooser only ever clicks: it never types, finishes a task or
+approves anything.
 
 **Zoom grounding.** On a large screen a model sees a shrunken screenshot, so small targets are easy to
 miss. When the screenshot was shrunk by half or more (a 4K monitor), or the same target is being looked
@@ -222,7 +232,7 @@ Per-task limit $0.05, warning at $0.03. `jester models --refresh` updates prices
 Qwen-UI-Agent, which has no public weights or API yet (it would become the first grounder). Voice is
 speech-to-text only: faster-whisper locally (`pip install 'jester[voice]'`) or Groq whisper-large-v3-turbo.
 
-Keys: `OPENROUTER_API_KEY` for the default profile, `GEMINI_API_KEY` for the free-tier fallback and
+Keys: `OPENROUTER_API_KEY` for the default profile (planner and chooser), `GEMINI_API_KEY` for the free-tier fallback and
 max-quality, or none at all with Ollama. `jester setup` (or the setup screen) stores them in the OS
 keychain, or in a private `.env` file in Jester's config folder when there is no keychain. `jester keys set
 NAME` and a `.env` file (see `.env.example`) work too.
@@ -244,13 +254,14 @@ The desktop and Android apps share these rules and are tested against the same f
 
 `jester bench` runs 20 tasks, ten desktop and ten Android, through the real agent loop on simulated
 screens. It checks the result and the safety behaviour, for example whether an injected instruction was
-followed or a PIN was typed. The tasks run with four configs: fast-cheap, local-free, max-quality and the
-Gemini free tier. For each config it reports the success rate, average time, cost per task and success
-per dollar. Method, tasks and metrics: [bench/README.md](bench/README.md).
+followed or a PIN was typed. The tasks run with six configs: instant, fast-cheap, instant-free, local-free,
+max-quality and the Gemini free tier. For each config it reports the success rate, average time, time
+per step, the share of steps the chooser picked, cost per task and success per dollar. Method, tasks and metrics: [bench/README.md](bench/README.md).
 
 | Config | Success | Avg time | Cost / task | Success per $ |
 |---|---|---|---|---|
 | harness check (`--dry-run`, scripted model) | 20/20 | n/a | n/a | n/a |
+| instant | not yet measured | | | |
 | fast-cheap | not yet measured | | | |
 | local-free | not yet measured | | | |
 | max-quality | not yet measured | | | |
@@ -259,7 +270,8 @@ per dollar. Method, tasks and metrics: [bench/README.md](bench/README.md).
 The dry run only shows that every task is solvable and every check works (CI runs it on each push). No
 model was called, so its time and cost mean nothing. Real numbers need API keys, or a machine with Ollama
 and 37 GB for the model, and the build environment had neither. To produce them yourself:
-`uv run jester bench --repeat 3 --out bench/results/$(date +%F)`.
+`uv run jester bench --repeat 3 --out bench/results/$(date +%F)`. Instant against fast-cheap only:
+`uv run jester bench --configs instant,fast-cheap --repeat 3`.
 
 ## Known limits
 

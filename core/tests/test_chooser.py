@@ -27,8 +27,8 @@ OTHER = pick("other", 0.95)
 
 def agent(script, decisions=(), start="home", chooser_roles=("fake:pick",), **over):
     roles = {"actor": ["fake:demo"]}
-    if chooser_roles:
-        roles["chooser"] = list(chooser_roles)
+    roles["chooser"] = list(chooser_roles)
+    roles["chooser_vision"] = list(chooser_roles)
     cfg = config.load(overrides={"roles": roles, "log": {"enabled": False}, **over})
     fake = FakeProvider(script=script, decisions=list(decisions))
     dev = SimDevice(start=start)
@@ -221,3 +221,59 @@ def test_chooser_streak_is_capped_and_repeats_go_to_the_planner():
     assert res.success
     assert len(fake.requests) == 2
     assert sum(1 for h in res.history if h.action.get("reason", "").startswith("Click")) <= 2
+
+
+# --------------------------------------------------------------------------- refresh, doctor, bench
+
+def test_refresh_lists_decision_models_with_image_support():
+    def handler(r):
+        if r.url.params.get("output_modalities") == "decisions":
+            return httpx.Response(200, json={"data": [
+                {"id": "liquid/d1.3", "architecture": {"input_modalities": ["text", "image"]},
+                 "pricing": {"prompt": "0.00000002", "completion": "0"}},
+                {"id": "antdigital/lingdt-decision-fast-1.0:free", "architecture": {"input_modalities": ["text"]},
+                 "pricing": {"prompt": "0", "completion": "0"}}]})
+        return httpx.Response(200, json={"data": [{"id": "qwen/qwen4-35b-a3b",
+                                                   "pricing": {"prompt": "0.00000002", "completion": "0.00000015"}}]})
+    c, _ = _client(handler)
+    p = OpenAICompatProvider("openrouter", base_url="https://x/api/v1", api_key="k", client=c)
+    got = {m["id"]: m for m in p.list_models()}
+    assert "decisions" not in got["qwen/qwen4-35b-a3b"]
+    d = got["liquid/d1.3"]
+    assert d["decisions"] and d["vision"] and abs(d["price_in"] - 0.02) < 1e-9 and d["price_out"] == 0
+    assert got["antdigital/lingdt-decision-fast-1.0:free"]["vision"] is False
+
+
+def test_profile_check_compares_catalogue_with_live_list():
+    from jester_core import models
+    cfg = config.load()
+    cfg.model_cache = {"openrouter:liquid/d1.3": {"price_in": 0.03, "price_out": 0.0, "vision": True,
+                                                  "decisions": True}}
+    rows = {r["ref"]: r for r in models.profile_check(cfg)}
+    d = rows["openrouter:liquid/d1.3"]
+    assert d["role"] == "chooser" and d["listed"] and d["decisions"]
+    assert (d["seed_in"], d["live_in"]) == (0.02, 0.03)
+    assert not rows["openrouter:typesafe/jev-1.14"]["listed"]
+
+
+def test_doctor_asks_a_decision_model_a_choice_not_a_chat():
+    from jester_core import doctor
+    cfg = config.load(overrides={"roles": {"chooser": ["fake:pick"]}})
+    fake = FakeProvider(decider=lambda m, s, q: {k: {"type": "choice", "choice": "e2" if "pick" in q else "red",
+                                                     "confidence": 0.97} for k in q})
+    r = Router(cfg, providers={"fake": fake})
+    c = doctor.Check("fake:pick", "chooser", ["chooser"])
+    cfg.providers["fake"] = {"kind": "fake"}
+    doctor._check(cfg, r, c, vision=True)
+    assert c.status == "ok" and "picked Send" in c.detail and "sees images" in c.detail
+    assert fake.requests == []      # no chat call
+
+
+def test_dry_bench_runs_instant_with_the_chooser():
+    from jester_core import bench
+    tasks = bench.load_tasks()
+    rep = bench.run(["instant", "fast-cheap"], tasks, dry_run=True, progress=lambda s: None)
+    m = rep["configs"]
+    assert m["instant"]["all"]["success_rate"] == 1.0 and m["fast-cheap"]["all"]["success_rate"] == 1.0
+    assert m["instant"]["all"]["chooser_share"] > 0 and m["fast-cheap"]["all"]["chooser_share"] == 0
+    assert "Time / step" in bench.table(rep)

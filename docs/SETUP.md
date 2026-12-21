@@ -251,13 +251,26 @@ Click a model and **Use this model** to switch; you can come back any time throu
 *Models and keys…* (on Android, *Settings → Model*).
 
 **Thinking time.** Some models, DeepSeek and Qwen among them, "think" at length before every answer unless
-told not to. Jester asks them not to, so steps take about a second instead of ten. If you'd rather let
-them think (slower, more expensive, sometimes better at puzzling screens), set this in the config:
+told not to. Jester switches thinking off (or, where a model can't switch it off, keeps it to low effort),
+so steps take about a second instead of ten. For one hard task, let the planner think briefly:
+
+```
+jester run --think low "plan my week in the calendar from these three emails"
+```
+
+To change it for every task, set this in the config:
 
 ```toml
 [planner]
 reasoning_effort = "low"   # off (default), low, high, or default (let the model decide)
 ```
+
+**Profiles.** The default, **instant**, lets a small decision model (Liquid d1.3 on OpenRouter, a few
+hundredths of a cent per step) pick most clicks, and asks DeepSeek V4.1 Flash only for planning, typing
+and anything unusual. It uses the same OpenRouter key. `profile = "fast-cheap"` in the config (or
+`jester --profile fast-cheap`) has DeepSeek do every step, as before. `instant-free` uses free models
+for trying it out; they are rate-limited. `jester models --refresh` checks each profile model's price and
+whether it can see images against OpenRouter's live list.
 
 ---
 

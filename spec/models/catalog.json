@@ -198,7 +198,7 @@
             "allow_fallbacks": true
           },
           "cache": "auto",
-          "notes": "Default planner + chooser (fast-cheap). Text+image in, no audio. Picks set-of-marks numbers; never asked for pixels. Caching is automatic on DeepSeek hosts."
+          "notes": "Planner of the instant and fast-cheap profiles, thinking off. Text+image in, no audio. Picks set-of-marks numbers; never asked for pixels. Caching is automatic on DeepSeek hosts."
         },
         {
           "id": "deepseek/deepseek-v4.1-flash-1017",
@@ -206,10 +206,10 @@
           "coords": "none",
           "json_mode": true,
           "context": 1048576,
-          "price_in": null,
-          "price_out": null,
+          "price_in": 0.098,
+          "price_out": 0.294,
           "cache": "auto",
-          "notes": "Oct 17 snapshot; first fallback. Seed price unknown, `models --refresh` fills it in."
+          "notes": "Oct 17 snapshot; first fallback. Prices as listed on 2026-12-21; `models --refresh` updates them."
         },
         {
           "id": "qwen/qwen4-35b-a3b",
@@ -217,10 +217,10 @@
           "coords": "norm1000",
           "json_mode": true,
           "context": 1048576,
-          "price_in": 0.06,
-          "price_out": 0.36,
+          "price_in": 0.02,
+          "price_out": 0.15,
           "cache": "explicit",
-          "notes": "Apache-2.0 open weights. Pixel grounder fallback and planner fallback. Hosts range $0.02-0.12 input. Coordinates: Qwen3-VL family uses 0-1000; the Qwen4 card does not state it, so `jester doctor` measures it. Alibaba host needs explicit cache_control."
+          "notes": "Apache-2.0 open weights. Pixel grounder, planner fallback, and second planner of the instant profile (thinking off). Hosts range $0.02-0.12 input. Coordinates: Qwen3-VL family uses 0-1000; the Qwen4 card does not state it, so `jester doctor` measures it. Alibaba host needs explicit cache_control."
         },
         {
           "id": "google/gemini-3.8-flash",
@@ -241,6 +241,85 @@
           "price_in": 0.15,
           "price_out": 0.47,
           "notes": "Speech-to-text only (audio in, transcript out). Optional cloud STT; experimental in Jester."
+        },
+        {
+          "id": "liquid/d1.3",
+          "decisions": true,
+          "vision": true,
+          "coords": "none",
+          "json_mode": false,
+          "context": 65536,
+          "price_in": 0.02,
+          "price_out": 0.0,
+          "notes": "Decision model (Decisions API, not chat). Chooser of the instant profile: picks the next element from the set-of-marks list. Accepts images (max 8, inline). Listed 2026-12-21: $0.02/M input, outputs free."
+        },
+        {
+          "id": "liquid/d1.3-ultra",
+          "decisions": true,
+          "vision": true,
+          "coords": "none",
+          "json_mode": false,
+          "context": 65536,
+          "price_in": 0.042,
+          "price_out": 0.0,
+          "notes": "Larger Liquid decision model. Instant profile's chooser when a screenshot is sent. Listed 2026-12-21: $0.042/M input."
+        },
+        {
+          "id": "liquid/d1-ultra",
+          "decisions": true,
+          "vision": true,
+          "coords": "none",
+          "json_mode": false,
+          "context": 32768,
+          "price_in": 0.042,
+          "price_out": 0.0,
+          "notes": "Older Liquid decision model (32k context); d1.3-ultra is the same price and newer."
+        },
+        {
+          "id": "typesafe/jev-1.14",
+          "decisions": true,
+          "vision": true,
+          "coords": "none",
+          "json_mode": false,
+          "context": 65536,
+          "price_in": 0.042,
+          "price_out": 0.0,
+          "notes": "TypeSafe decision model; chooser fallback of the instant profile. Images 256-1568 px per side. jev-1.16 is newer and cheaper ($0.021/M)."
+        },
+        {
+          "id": "typesafe/jev-1.16",
+          "decisions": true,
+          "vision": true,
+          "coords": "none",
+          "json_mode": false,
+          "context": 65536,
+          "price_in": 0.021,
+          "price_out": 0.0,
+          "notes": "Newer TypeSafe decision model, half the price of jev-1.14. Images 256-1568 px per side."
+        },
+        {
+          "id": "perplexity/pplx-decider-v1.3:free",
+          "decisions": true,
+          "vision": true,
+          "coords": "none",
+          "json_mode": false,
+          "context": 32768,
+          "price_in": 0.0,
+          "price_out": 0.0,
+          "notes": "Free decision model (rate-limited). Chooser of the instant-free profile; accepts images.",
+          "free": true
+        },
+        {
+          "id": "antdigital/lingdt-decision-fast-1.0:free",
+          "decisions": true,
+          "vision": false,
+          "coords": "none",
+          "json_mode": false,
+          "context": 32768,
+          "price_in": 0.0,
+          "price_out": 0.0,
+          "notes": "Free decision model, text only (no screenshots). Fallback chooser of instant-free.",
+          "free": true
         }
       ],
       "notes": "Free models end in ':free'. `jester models --refresh --free` lists current ones with their image support. Provider routing (`routing`) is sent as OpenRouter's `provider: {order, allow_fallbacks}`.",
@@ -387,9 +466,51 @@
     "pixels_qwen_resized": "absolute pixels of the Qwen smart-resized image, factor 28 (Qwen2.5-VL, UI-TARS-1.5)"
   },
   "profiles": {
-    "fast-cheap": {
-      "description": "Default. DeepSeek V4.1 Flash plans and picks elements; Qwen4 grounds pixels only when the accessibility tree has no target.",
+    "instant": {
+      "description": "Default. A decision model (Liquid d1.3, via OpenRouter's Decisions API) picks the next click in one short call; DeepSeek V4.1 Flash, thinking off, plans, types and handles everything else. Qwen4 grounds pixels.",
       "default": true,
+      "roles": {
+        "chooser": [
+          "openrouter:liquid/d1.3",
+          "openrouter:typesafe/jev-1.14"
+        ],
+        "chooser_vision": [
+          "openrouter:liquid/d1.3-ultra",
+          "openrouter:typesafe/jev-1.14"
+        ],
+        "planner": [
+          "openrouter:deepseek/deepseek-v4.1-flash-1214",
+          "openrouter:qwen/qwen4-35b-a3b",
+          "gemini:@free-flash"
+        ],
+        "grounder": [
+          "openrouter:qwen/qwen4-35b-a3b",
+          "ollama:qwen4:35b-a3b"
+        ]
+      }
+    },
+    "instant-free": {
+      "description": "$0 test profile: free decision models pick clicks, the Gemini free tier plans. Rate-limited; for trying the instant setup, not daily use.",
+      "roles": {
+        "chooser": [
+          "openrouter:perplexity/pplx-decider-v1.3:free",
+          "openrouter:antdigital/lingdt-decision-fast-1.0:free"
+        ],
+        "chooser_vision": [
+          "openrouter:perplexity/pplx-decider-v1.3:free"
+        ],
+        "planner": [
+          "gemini:@free-flash",
+          "ollama:qwen4:35b-a3b"
+        ],
+        "grounder": [
+          "gemini:@free-flash",
+          "ollama:qwen4:35b-a3b"
+        ]
+      }
+    },
+    "fast-cheap": {
+      "description": "DeepSeek V4.1 Flash (thinking off) plans and picks every element; Qwen4 grounds pixels only when the accessibility tree has no target.",
       "roles": {
         "planner": [
           "openrouter:deepseek/deepseek-v4.1-flash-1214",

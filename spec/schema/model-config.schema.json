@@ -91,6 +91,24 @@
           },
           "minItems": 1,
           "description": "Old name for planner; still accepted."
+        },
+        "chooser": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Decision models (OpenRouter Decisions API) that pick the next element to click in one short call. Empty: the planner does every step."
+        },
+        "chooser_vision": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Decision models used when a screenshot goes with the element list. Falls back to chooser when empty."
         }
       }
     },
@@ -224,7 +242,7 @@
     },
     "profile": {
       "type": "string",
-      "description": "Model profile from the catalogue: fast-cheap (default), local-free, max-quality. roles.* override it."
+      "description": "Model profile from the catalogue: instant (default), fast-cheap, instant-free, local-free, max-quality. roles.* override it."
     },
     "planner": {
       "type": "object",
@@ -247,7 +265,19 @@
             "high",
             "default"
           ],
-          "description": "How long models may think before answering. off (default): no reasoning where the model allows it, else its lowest effort. default: send nothing and let the model decide."
+          "description": "How long the planner may think before answering. off (default): reasoning disabled where the model allows it, else capped at low. low: brief thinking (also per task with --think low). default: send nothing and let the model decide."
+        },
+        "chooser_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "The decision model's pick is used only at or above this confidence (default 0.6); below it the planner takes the step."
+        },
+        "chooser_max_streak": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Most clicks in a row the decision model may choose before the planner looks again (default 4)."
         }
       }
     },
@@ -595,6 +625,10 @@
         "extra_body": {
           "type": "object",
           "description": "Extra request fields sent as-is (e.g. OpenRouter reasoning settings)."
+        },
+        "decisions": {
+          "type": "boolean",
+          "description": "A decision model: answers typed questions through OpenRouter's Decisions API, never chats. Use it in roles.chooser."
         }
       }
     }

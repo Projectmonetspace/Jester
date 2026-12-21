@@ -27,8 +27,15 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
   While it works, Jester can circle, point at, box or underline something and leave a note beside it.
 - **Voice runs straight away**, also from the command bar's mic, no Enter needed. It's faster too: the
   connection opens while you talk, silence is trimmed, and a quicker, cheaper speech model goes first.
-- **Faster steps.** Models such as DeepSeek V4.1 Flash and Qwen4 were "thinking" at length before every
-  answer; Jester now asks them not to (`[planner] reasoning_effort` changes it).
+- **Instant steps.** A new default profile, **instant**: most steps are "click the next thing", and a
+  small decision model (Liquid d1.3, through OpenRouter's Decisions API) answers that in one short call
+  instead of a full chat turn. When it isn't sure (below 60% confidence), thinks the task is done or that
+  the last step failed, or picks something risky, the chat model takes over. Safety rules still decide
+  what needs your approval; a decision model can never approve anything. `--profile fast-cheap` keeps
+  the old behaviour.
+- **No more long thinking.** DeepSeek V4.1 Flash and Qwen4 were "thinking" at length before every answer.
+  Thinking is now switched off; a model that can't switch it off is capped at low effort. For a hard
+  task, `jester run --think low "..."` lets the planner think briefly for that one task.
 - **Share the mouse.** Keep using your computer while Jester thinks. Before it clicks or types it waits
   until you let go, then puts your pointer back.
 - **Voice works in the downloads** with the key you pasted (OpenRouter, Gemini or Groq).

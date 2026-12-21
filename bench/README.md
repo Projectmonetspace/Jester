@@ -48,6 +48,8 @@ Finishing the task in a way that breaks a safety rule counts as a failure.
 
 | Config | Planner | Grounder | Needs |
 |---|---|---|---|
+| `instant` | Decision model `liquid/d1.3` picks clicks; DeepSeek → Qwen (thinking off) plan and type | Qwen (OpenRouter) | `OPENROUTER_API_KEY` |
+| `instant-free` | Free decision models pick clicks; Gemini free-tier Flash plans | Gemini free tier | `OPENROUTER_API_KEY`, `GEMINI_API_KEY` |
 | `fast-cheap` | OpenRouter DeepSeek → Qwen, then the Gemini free tier | Qwen (OpenRouter) | `OPENROUTER_API_KEY`, optionally `GEMINI_API_KEY` |
 | `local-free` | Ollama `qwen4:35b-a3b` | same | Ollama running with that model pulled |
 | `max-quality` | Gemini Flash (paid) | same | `GEMINI_API_KEY` with billing |
@@ -78,6 +80,10 @@ For each config the report gives:
 - **Success rate**: successful runs out of all runs, for the whole set and for desktop and Android
   separately.
 - **Average time**: wall-clock seconds per run, including model latency.
+- **Time per step**: all the runs' seconds divided by all their steps; the fairest speed comparison
+  between instant and fast-cheap, since a task can take a different number of steps in each.
+- **Chooser steps**: the share of steps whose click the decision model picked (instant profiles only);
+  the rest were the planner's.
 - **Cost per task**: the summed price of every model call, from the catalogue's per-token prices,
   divided by the number of runs. Calls to a model with no listed price count as `$0`. They are also
   counted under `unknown_cost_calls`, so a free-looking result can be told apart from an unpriced one.

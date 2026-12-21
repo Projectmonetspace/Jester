@@ -147,6 +147,45 @@ def _call(provider: Provider, info: ModelInfo, messages: list[Message], max_toke
                                      json_mode=json_mode and info.json_mode))
 
 
+def _check_decisions(provider: Provider, info: ModelInfo, c: Check, vision: bool) -> None:
+    """A decision model answers typed questions (Decisions API), so it gets a tiny choice question instead of chat:
+    two buttons, one of which plainly matches the task."""
+    state = ("Task: send the message.\nElements on screen:\n[1] button 'Cancel' at 30%,90%\n"
+             "[2] button 'Send' at 70%,90%")
+    qs = {"pick": {"type": "choice", "instructions": "Which element should be clicked next?",
+                   "criteria": {"e1": "button 'Cancel'", "e2": "button 'Send'"}}}
+    t0 = time.monotonic()
+    try:
+        d = provider.decide(info.model, state, qs, 30)
+    except RateLimited as e:
+        c.status, c.detail = "warn", "rate limited right now" + (f" (retry in {e.retry_after:.0f}s)" if e.retry_after else "")
+        return
+    except AuthError as e:
+        c.status, c.detail = "fail", "key rejected: " + redact(str(e))[:160]
+        return
+    except ProviderError as e:
+        c.status, c.detail = "fail", redact(str(e))[:200]
+        return
+    c.latency_ms = round((time.monotonic() - t0) * 1000)
+    c.served_by = d.served_by
+    pick, conf = d.choice("pick")
+    c.choice = f"{pick or 'no answer'} ({conf:.2f})"
+    if pick == "e2":
+        c.status, c.detail = "ok", f"decision model, picked Send ({conf:.2f})"
+    else:
+        c.status, c.detail = "warn", f"decision model answered {pick or 'nothing'} (expected Send)"
+    if vision and info.vision:
+        try:
+            d2 = provider.decide(info.model, ["What colour is the rectangle?", {
+                "type": "image_url", "image_url": {"url": f"data:image/png;base64,{_tiny_png().data_b64}"}}],
+                {"colour": {"type": "choice", "instructions": "Colour of the rectangle",
+                            "criteria": {"red": "red", "blue": "blue", "green": "green"}}}, 30)
+            colour, _ = d2.choice("colour")
+            c.detail += ", sees images" if colour == "red" else f", image answer {colour or 'none'} (vision may be off)"
+        except ProviderError as e:
+            c.detail += ", image request failed: " + redact(str(e))[:80]
+
+
 def _check(cfg: Config, router: Router, c: Check, vision: bool) -> None:
     pid, model = split_ref(c.ref)
     p = cfg.providers.get(pid)
@@ -169,6 +208,9 @@ def _check(cfg: Config, router: Router, c: Check, vision: bool) -> None:
         provider = router.provider(pid)
     except ProviderError as e:
         c.status, c.detail = "fail", redact(str(e))
+        return
+    if info.decisions or any(r.startswith("chooser") for r in c.roles):
+        _check_decisions(provider, info, c, vision)
         return
     t0 = time.monotonic()
     try:

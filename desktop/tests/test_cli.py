@@ -71,7 +71,7 @@ def test_config_init_and_show(capsys, tmp_path):
     assert (tmp_path / "config.toml").is_file()
     assert main(["config", "show"]) == 0
     out = capsys.readouterr().out
-    assert '"planner"' in out and '"profile": "fast-cheap"' in out
+    assert '"planner"' in out and '"profile": "instant"' in out
 
 
 def test_selftest_passes_from_source(tmp_path, monkeypatch):

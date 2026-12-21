@@ -204,7 +204,19 @@ class OpenAICompatProvider(Provider):
                         latency_ms=(time.monotonic() - t0) * 1000, served_by=served_by, ttft_ms=ttft)
 
     def list_models(self) -> list[dict[str, Any]]:
-        r = self._client_or_new().get(f"{self.base_url}/models", headers=self._headers(), timeout=20)
+        out = self._models(f"{self.base_url}/models")
+        if self.id == "openrouter":
+            # Decision models are listed apart from chat models.
+            try:
+                for e in self._models(f"{self.base_url}/models", {"output_modalities": "decisions"}):
+                    e["decisions"] = True
+                    out.append(e)
+            except ProviderError:
+                pass
+        return out
+
+    def _models(self, url: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
+        r = self._client_or_new().get(url, headers=self._headers(), params=params, timeout=20)
         raise_for_status(r.status_code, r.text, self.id)
         data = r.json()
         items = data.get("data", data if isinstance(data, list) else [])
