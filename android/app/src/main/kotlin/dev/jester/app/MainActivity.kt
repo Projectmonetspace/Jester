@@ -424,7 +424,7 @@ private fun SettingsScreen(onBack: () -> Unit) {
         Section("Step log")
         var logs by remember { mutableStateOf(prefs.keepLogs) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Keep a log of every step (on this phone)", Modifier.weight(1f), fontSize = 14.sp)
+            Text("Keep a text log of every step on this phone for 7 days (no screenshots)", Modifier.weight(1f), fontSize = 14.sp)
             Switch(logs, { logs = it; prefs.keepLogs = it })
         }
         TextButton(onClick = { File(context.filesDir, "logs").deleteRecursively() }) { Text("Delete logs") }

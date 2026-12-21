@@ -127,7 +127,8 @@ class Agent(
     private val clock: () -> Double = ::monotonicSeconds,
     private val settleS: Double = 0.4,
     private val logDir: File? = null,
-    private val logScreenshots: Boolean = true,
+    private val logScreenshots: Boolean = false,
+    private val logKeepDays: Double = 7.0,
 ) {
     val ui: Interaction = interaction ?: NullInteraction()
     val router: Router = router ?: Router(cfg)
@@ -190,7 +191,7 @@ class Agent(
         warning = ""
         timing.clear()
         hudSteps = mutableListOf()
-        val log = StepLog(id, logDir, logScreenshots, logDir != null)
+        val log = StepLog(id, logDir, logScreenshots, logDir != null, logKeepDays)
         val st = LoopState(log, Limits.from(cfg.limits, clock), m)
         frames.reset()
         log.write(0, "task_start", "message" to task, "action" to mapOf("mode" to m, "platform" to platform, "profile" to cfg.profile))

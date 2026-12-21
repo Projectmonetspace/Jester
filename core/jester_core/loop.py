@@ -161,6 +161,16 @@ class AgentControl:
         return not self.stop_event.wait(seconds)
 
 
+def _password_rects(obs: Observation) -> list[tuple[float, float, float, float]]:
+    """Password fields in image pixels, to black out of saved screenshots."""
+    img = obs.image
+    if img is None or not obs.width:
+        return []
+    k = img.width / obs.width
+    return [(x * k, y * k, w * k, h * k) for e in obs.elements if getattr(e, "password", False)
+            for x, y, w, h in [e.bounds]]
+
+
 @dataclass
 class TaskResult:
     task_id: str
@@ -365,8 +375,8 @@ class Agent:
         self._warning = ""
         self._timing = {}
         lcfg = self.cfg.log
-        logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", True)),
-                            bool(lcfg.get("enabled", True)))
+        logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", False)),
+                            bool(lcfg.get("enabled", True)), float(lcfg.get("keep_days", 7) or 0))
         st = _State(logger, Limits.from_config(self.cfg.limits, self.clock), mode)
         self.frames.reset()
 
@@ -468,7 +478,7 @@ class Agent:
             st.pending_verify = None
         for el, marker in injection.scan(obs):
             st.logger.write(st.step, "observe", message=f"possible injection in [{el.id}]: {marker!r}")
-        shot = st.logger.screenshot(st.step + 1, obs.image)
+        shot = st.logger.screenshot(st.step + 1, obs.image, hide=_password_rects(obs))
         st.logger.write(st.step + 1, "observe", screenshot=shot,
                         message=f"{len(obs.elements)} elements, app={obs.app or '?'}")
         st.prev_obs = obs

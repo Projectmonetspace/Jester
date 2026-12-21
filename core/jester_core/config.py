@@ -29,7 +29,8 @@ DEFAULTS: dict[str, Any] = {
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
               "hands_free": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30},
-    "log": {"enabled": True, "dir": "", "screenshots": True},
+    # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
+    "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
@@ -354,6 +355,10 @@ stay_open = true       # after a task the pill waits for the next one (Hide or E
 # talk = "<ctrl>+<alt>+v"   # hold to talk
 # stop = "<ctrl>+<alt>+x"   # Esc twice also stops
 # panel = "<ctrl>+<alt>+h"
+
+[log]
+screenshots = false    # true saves each step's screenshot next to its log (password fields blacked out)
+keep_days = 7          # task logs older than this are deleted; 0 keeps them
 
 # Add or override a provider (any OpenAI-compatible server works):
 # [providers.myserver]

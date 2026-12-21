@@ -1,12 +1,16 @@
-"""Step log: one JSON line per event in <log dir>/<task_id>/steps.jsonl, plus the screenshots.
+"""Step log: one JSON line per event in <log dir>/<task_id>/steps.jsonl, plus screenshots if you turn them on.
 
 Every string goes through secrets.redact before it is written, and typed text the gate marked as a credential
-is never stored (the agent never types it anyway). Records follow spec/schema/step-log.schema.json.
+is never stored (the agent never types it anyway). Screenshots are off by default (`[log] screenshots = true`
+saves them, with password fields blacked out). Task folders older than `keep_days` are deleted when a new task
+starts. Records follow spec/schema/step-log.schema.json.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -26,18 +30,60 @@ def _clean(v: Any) -> Any:
     return v
 
 
+_pruned: set[str] = set()
+
+
+def prune(directory: str | Path | None = None, keep_days: float = 7, now: float | None = None) -> int:
+    """Delete task folders (and their screenshots) not touched for keep_days. 0 keeps everything. Returns the
+    number removed. Only folders that look like Jester task logs (they hold steps.jsonl) are touched."""
+    if not keep_days or keep_days <= 0:
+        return 0
+    root = Path(directory or log_dir())
+    cutoff = (now if now is not None else time.time()) - keep_days * 86400
+    removed = 0
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return 0
+    for d in entries:
+        try:
+            if d.is_dir() and not d.is_symlink() and (d / "steps.jsonl").is_file() and d.stat().st_mtime < cutoff:
+                shutil.rmtree(d)
+                removed += 1
+        except OSError:
+            logging.getLogger(__name__).debug("couldn't remove old log %s", d, exc_info=True)
+    return removed
+
+
+def mask(image: Any, rects: list[tuple[float, float, float, float]]) -> Any:
+    """A copy of the image with each (x, y, w, h) rect painted black (password fields in saved screenshots)."""
+    if not rects:
+        return image
+    from PIL import ImageDraw
+
+    out = image.copy()
+    draw = ImageDraw.Draw(out)
+    for x, y, w, h in rects:
+        draw.rectangle([int(x) - 2, int(y) - 2, int(x + w) + 2, int(y + h) + 2], fill="black")
+    return out
+
+
 def new_task_id() -> str:
     return time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
 
 class StepLogger:
-    def __init__(self, task_id: str, directory: str | Path | None = None, screenshots: bool = True,
-                 enabled: bool = True) -> None:
+    def __init__(self, task_id: str, directory: str | Path | None = None, screenshots: bool = False,
+                 enabled: bool = True, keep_days: float = 0) -> None:
         self.task_id = task_id
         self.enabled = enabled
         self.screenshots = screenshots
         self.dir = Path(directory or log_dir()) / task_id
         self.records: list[dict[str, Any]] = []
+        root = str(self.dir.parent)
+        if enabled and keep_days and root not in _pruned:  # once per run is enough
+            _pruned.add(root)
+            prune(root, keep_days)
         if enabled:
             self.dir.mkdir(parents=True, exist_ok=True)
             self._fh = open(self.dir / "steps.jsonl", "a", encoding="utf-8")
@@ -53,12 +99,15 @@ class StepLogger:
             self._fh.flush()
         return rec
 
-    def screenshot(self, step: int, image: Any, suffix: str = "") -> str | None:
-        """Save a frame (PIL image) as JPEG; returns the path relative to the task folder."""
+    def screenshot(self, step: int, image: Any, suffix: str = "",
+                   hide: list[tuple[float, float, float, float]] | None = None) -> str | None:
+        """Save a frame (PIL image) as JPEG, with `hide` rects (image pixels) blacked out; returns the path
+        relative to the task folder. Nothing is written unless screenshots are on."""
         if not (self.enabled and self.screenshots and image is not None):
             return None
         name = f"step{step:03d}{suffix}.jpg"
         img = image.convert("RGB") if image.mode != "RGB" else image
+        img = mask(img, hide or [])
         img.save(self.dir / name, "JPEG", quality=60)
         return name
 

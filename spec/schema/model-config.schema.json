@@ -231,6 +231,10 @@
         },
         "screenshots": {
           "type": "boolean"
+        },
+        "keep_days": {
+          "type": "number",
+          "minimum": 0
         }
       }
     },

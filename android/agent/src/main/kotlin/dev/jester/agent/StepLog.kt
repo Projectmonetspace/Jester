@@ -9,15 +9,18 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Step log: one JSON line per event in <dir>/<task_id>/steps.jsonl, plus screenshots. Every string is redacted
- * before it is written. Records follow spec/schema/step-log.schema.json.
+ * Step log: one JSON line per event in <dir>/<task_id>/steps.jsonl, plus screenshots only if turned on. Every string
+ * is redacted before it is written. Task folders older than [keepDays] are deleted when a task starts.
+ * Records follow spec/schema/step-log.schema.json.
  */
-class StepLog(val taskId: String, directory: File?, val screenshots: Boolean = true, val enabled: Boolean = true) {
+class StepLog(val taskId: String, directory: File?, val screenshots: Boolean = false, val enabled: Boolean = true,
+              keepDays: Double = 0.0) {
     val dir: File? = directory?.let { File(it, taskId) }
     val records = mutableListOf<Map<String, Any?>>()
     private var out: Writer? = null
 
     init {
+        if (enabled && directory != null && keepDays > 0) prune(directory, keepDays)
         if (enabled && dir != null) {
             dir.mkdirs()
             out = java.io.OutputStreamWriter(java.io.FileOutputStream(File(dir, "steps.jsonl"), true), Charsets.UTF_8)
@@ -49,6 +52,17 @@ class StepLog(val taskId: String, directory: File?, val screenshots: Boolean = t
     fun close() { out?.close(); out = null }
 
     companion object {
+        /** Delete task folders (those holding steps.jsonl) untouched for [keepDays]; 0 keeps all. Returns how many. */
+        fun prune(root: File, keepDays: Double, now: Long = System.currentTimeMillis()): Int {
+            if (keepDays <= 0) return 0
+            val cutoff = now - (keepDays * 86_400_000).toLong()
+            var n = 0
+            root.listFiles()?.forEach { d ->
+                if (d.isDirectory && File(d, "steps.jsonl").isFile && d.lastModified() < cutoff && d.deleteRecursively()) n++
+            }
+            return n
+        }
+
         fun newTaskId(): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + "-" +
             UUID.randomUUID().toString().replace("-", "").take(6)
 
