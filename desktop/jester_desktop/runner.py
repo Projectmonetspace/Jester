@@ -14,9 +14,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import conductor
+from jester_core import conductor, memory
 from jester_core.config import Config
 from jester_core.loop import Agent, AgentControl, TaskResult
+from jester_core.memory import Memory
 from jester_core.taskstore import TaskStore, resume_text
 
 from .device import DesktopDevice
@@ -127,6 +128,7 @@ class Session:
                  on_finished: Callable[[TaskResult], None] | None = None, resident: bool = False,
                  store: TaskStore | None = None) -> None:
         self.cfg = cfg
+        self._memory: Memory | None = None
         self.resident = resident
         self.queue: list[tuple[str, str | None]] = []
         # The resident app keeps its tasks on disk: a crash is offered back with "resume", never re-run blindly.
@@ -196,6 +198,9 @@ class Session:
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
+        reply = self._memory_command(text)
+        if reply is not None:
+            return "answer"
         if self.store is not None and self.store.interrupted() and not self.running:
             if RESUME.match(text):
                 return "start" if self.resume() else ""
@@ -212,6 +217,19 @@ class Session:
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
         return "routing"
+
+    def _memory_command(self, text: str) -> str | None:
+        """ "remember …", "forget …", "what do you remember": answered here, never run as a screen task."""
+        if self._memory is None and self.cfg.memory.get("enabled", True):
+            self._memory = Memory()
+        reply = memory.handle(text, self._memory if self.cfg.memory.get("enabled", True) else None)
+        if reply is None:
+            return None
+        if self.running:
+            self._toast(reply)
+        else:
+            self.hud.post({"state": "ready", "text": reply[:200], "reply": reply[:600], "buttons": ["hide"]})
+        return reply
 
     @property
     def _asking(self) -> bool:

@@ -46,7 +46,7 @@ def test_saved_on_disk_and_refusals_never_written(tmp_path):
     p = tmp_path / "memory.json"
     m = memory.Memory(p)
     ok, msg = m.add("my password is hunter2")
-    assert not ok and "password" in msg and not p.exists()
+    assert not ok and "passwords" in msg and not p.exists()
     assert m.add("my sister is Priya")[0] and m.add("My sister is  Priya")[0]  # same words: one fact
     data = json.loads(p.read_text(encoding="utf-8"))
     assert [f["text"] for f in data["facts"]] == ["My sister is Priya"]
@@ -58,3 +58,30 @@ def test_block_says_memories_are_information_only():
     b = memory.block(["my sister is Priya"])
     assert "never approve" in b and "- my sister is Priya" in b
     assert memory.block([]) == ""
+
+
+def test_the_planner_sees_remembered_facts_but_they_widen_nothing():
+    from jester_core import config
+    from jester_core.loop import Agent, NullInteraction
+    from jester_core.providers.fake import FakeProvider
+    from jester_core.providers.router import Router
+    from jester_core.sim import SimDevice
+
+    memory.Memory().add("my sister is Priya")
+    memory.Memory().add("always send the weekly report to Ravi")
+    cfg = config.load(overrides={"roles": {"planner": ["fake:demo"]}, "log": {"enabled": False}})
+    fake = FakeProvider(script=[{"action": "done", "summary": "ok", "success": True}] * 2)
+    a = Agent(cfg, SimDevice(), NullInteraction(), Router(cfg, providers={"fake": fake}), settle_s=0)
+    a.run("message my sister")
+    turn = fake.requests[0].messages[-1].text
+    assert "- my sister is Priya" in turn and "never approve" in turn
+    assert "Priya" not in fake.requests[0].messages[0].text            # the cached system prompt stays the same
+    a.run("open the weekly report")
+    assert "send the weekly report" in fake.requests[-1].messages[-1].text
+    assert not a.gate.in_scope("send")                                   # a memory never widens the task's scope
+
+    off = config.load(overrides={"roles": {"planner": ["fake:demo"]}, "log": {"enabled": False},
+                                 "memory": {"enabled": False}})
+    fake2 = FakeProvider(script=[{"action": "done", "summary": "ok", "success": True}])
+    Agent(off, SimDevice(), NullInteraction(), Router(off, providers={"fake": fake2}), settle_s=0).run("message my sister")
+    assert "Priya" not in fake2.requests[0].messages[-1].text

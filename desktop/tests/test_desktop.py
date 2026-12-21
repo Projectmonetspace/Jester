@@ -710,3 +710,14 @@ def test_answer_goes_to_a_pending_question(monkeypatch):
     assert s.submit("the blue one") == "answer"
     assert s.ui.answers.get_nowait() == ("answer", "the blue one")
     s.thread.join()
+
+
+def test_session_answers_memory_commands_without_running_a_task(monkeypatch):
+    from jester_core.memory import Memory
+    s, hud, launched = _idle_session(monkeypatch)
+    assert s.submit("remember that my sister is Priya") == "answer" and launched == []
+    assert hud.docs[-1]["reply"] == "I'll remember: my sister is Priya"
+    assert s.submit("remember my PIN is 1234") == "answer" and "PINs" in hud.docs[-1]["reply"]
+    assert s.submit("what do you remember?") == "answer" and "my sister is Priya" in hud.docs[-1]["reply"]
+    assert [f["text"] for f in Memory().facts] == ["my sister is Priya"]
+    assert s.submit("forget that") == "start" and launched == ["forget that"]  # not a memory command

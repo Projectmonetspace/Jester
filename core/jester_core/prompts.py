@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from . import spec
+from . import memory, spec
 from .datatypes import Observation
 from .grounding import som
 
@@ -53,6 +53,7 @@ class PromptContext:
     max_elements: int = 150
     history_limit: int = 8
     max_batch: int = 5
+    memory: list[str] = field(default_factory=list)  # facts the user asked Jester to remember, for this task
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -95,6 +96,7 @@ def _common(ctx: PromptContext) -> dict[str, str]:
         "platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
         "history_block": _history(ctx),
         "steering_block": _steering(ctx),
+        "memory_block": memory.block(ctx.memory),
         "plan_block": f"\nPlan:\n{ctx.plan.strip()}\n" if ctx.plan.strip() else "",
         "app": ctx.obs.app or "unknown",
         "screen_width": str(ctx.obs.width),

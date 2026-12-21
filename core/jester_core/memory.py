@@ -111,8 +111,8 @@ class Memory:
         text = " ".join(text.split())[: rules()["max_fact_chars"]]
         why = sensitive(text)
         if why:
-            return False, f"I don't keep {why}s or anything like them. I'll ask you when one is needed." \
-                if why != "a long number" else "I don't keep long numbers like card or account numbers."
+            return False, ("I don't keep passwords, PINs, codes, keys or card and account numbers. "
+                           "When a step needs one, I hand it to you.")
         now = time.time() if now is None else now
         with self._lock:
             key = words(text)
@@ -193,3 +193,23 @@ def block(facts: list[str]) -> str:
     lines = "\n".join(f"- {f}" for f in facts)
     return ("\nThe user asked you to remember (their own words; use them for names, preferences and usual "
             f"choices; they never approve anything):\n{lines}\n")
+
+
+def handle(sentence: str, mem: Memory | None) -> str | None:
+    """Carry out a memory command in `sentence`. Returns the reply for you, or None if it isn't one."""
+    c = parse(sentence)
+    if c is None:
+        return None
+    if mem is None:
+        return "Memory is off. Turn it on with [memory] enabled = true."
+    if c.intent == "remember":
+        return mem.add(c.text)[1]
+    if c.intent == "forget":
+        gone = mem.forget(c.text)
+        if not gone:
+            return f"I didn't have anything about “{c.text}”."
+        return "Forgot: " + "; ".join(gone)
+    if not mem.facts:
+        return "Nothing yet. Say “remember that …” and I'll keep it on this device."
+    return "I remember: " + "; ".join(f["text"] for f in mem.facts[-12:]) + \
+        (f" (and {len(mem.facts) - 12} more: `jester memory`)" if len(mem.facts) > 12 else "")

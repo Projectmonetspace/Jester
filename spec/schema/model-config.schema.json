@@ -255,6 +255,15 @@
         }
       }
     },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
     "log": {
       "type": "object",
       "additionalProperties": false,

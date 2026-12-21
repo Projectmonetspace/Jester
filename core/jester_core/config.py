@@ -32,6 +32,8 @@ DEFAULTS: dict[str, Any] = {
               "hands_free": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30},
     # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
     "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7},
+    # Things you ask Jester to remember ("remember that …"), on this device only. Off: nothing is read or saved.
+    "memory": {"enabled": True},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
@@ -124,6 +126,7 @@ class Config:
     planner: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["planner"]))
     voice: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["voice"]))
     desktop: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["desktop"])))
+    memory: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["memory"]))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
@@ -297,7 +300,8 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
     return Config(providers=providers, roles=roles, limits=merged["limits"],
                   observation=merged["observation"], safety=merged["safety"], log=merged["log"],
                   mode=merged.get("mode", "act"), source=str(p) if p.is_file() else "", model_cache=cache,
-                  profile=name, planner=merged["planner"], voice=merged["voice"], desktop=merged["desktop"])
+                  profile=name, planner=merged["planner"], voice=merged["voice"], desktop=merged["desktop"],
+                  memory=merged["memory"])
 
 
 def expand_url(url: str) -> str:
@@ -367,6 +371,9 @@ stay_open = true       # after a task the pill waits for the next one (Hide or E
 [log]
 screenshots = false    # true saves each step's screenshot next to its log (password fields blacked out)
 keep_days = 7          # task logs older than this are deleted; 0 keeps them
+
+[memory]
+enabled = true         # "remember that …" saves a fact on this device; `jester memory` lists and forgets
 
 # Add or override a provider (any OpenAI-compatible server works):
 # [providers.myserver]

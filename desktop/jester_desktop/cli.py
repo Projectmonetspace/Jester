@@ -28,7 +28,8 @@ import time
 from typing import Any
 
 from jester_core import config as jconfig
-from jester_core import doctor, models, onboard, stats
+from jester_core import doctor, memory, models, onboard, stats
+from jester_core.memory import Memory
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.secrets import (
     get_secret,
@@ -36,7 +37,7 @@ from jester_core.secrets import (
     secret_source,
 )
 
-COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -219,6 +220,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("Tell me what to do, e.g.  jester run --sim \"email Sam about lunch\"")
         return 2
     cfg = _load(args)
+    reply = memory.handle(task, Memory() if cfg.memory.get("enabled", True) else None)
+    if reply is not None:  # "remember …" is kept here, not run on the screen
+        print(reply)
+        return 0
     router = None
     if args.dry_run:
         from jester_core.providers.fake import FakeProvider
@@ -676,6 +681,37 @@ def cmd_keys(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_memory(args: argparse.Namespace) -> int:
+    """What you asked Jester to remember, on this device."""
+    cfg = _load(args)
+    mem = Memory()
+    text = " ".join(args.text).strip()
+    if args.action == "list":
+        if not mem.facts:
+            print("Nothing yet. Say or type “remember that …”." + ("" if cfg.memory.get("enabled", True)
+                                                                    else " (Memory is off in config.toml.)"))
+        for i, f in enumerate(mem.facts, 1):
+            print(f"  {i:>3}. {f['text']}")
+        print(f"\n  File: {mem.path}")
+        return 0
+    if args.action == "add":
+        ok, msg = mem.add(text) if text else (False, "Usage: jester memory add \"my sister is Priya\"")
+        print(msg)
+        return 0 if ok else 1
+    if args.action == "forget":
+        if not text:
+            print("Usage: jester memory forget sister")
+            return 2
+        gone = mem.forget(text)
+        print("Forgot: " + "; ".join(gone) if gone else f"Nothing matched “{text}”.")
+        return 0 if gone else 1
+    if input(f"Forget all {len(mem.facts)} things? [y/N] ").strip().lower() != "y":
+        print("Kept everything.")
+        return 1
+    print(f"Forgot {mem.clear()} things.")
+    return 0
+
+
 def cmd_config(args: argparse.Namespace) -> int:
     path = jconfig.default_path()
     if args.action == "path":
@@ -784,6 +820,11 @@ def build_parser() -> argparse.ArgumentParser:
     keys.add_argument("--file", action="store_true",
                       help="store in a private .env file instead of the OS keychain (only if you have no keychain)")
     keys.set_defaults(func=cmd_keys)
+
+    mem = sub.add_parser("memory", help="what you asked Jester to remember", parents=[common])
+    mem.add_argument("action", choices=["list", "add", "forget", "clear"], nargs="?", default="list")
+    mem.add_argument("text", nargs="*")
+    mem.set_defaults(func=cmd_memory)
 
     cfg = sub.add_parser("config", help="config file", parents=[common])
     cfg.add_argument("action", choices=["init", "path", "show"])

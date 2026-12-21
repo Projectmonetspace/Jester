@@ -33,6 +33,7 @@ from .grounding.grounder import grounder_prompt, parse_point
 from .grounding.parse import ParseError, normalise, parse_action
 from .budget import BudgetExceeded
 from .log import StepLogger, new_task_id
+from .memory import Memory
 from .observe.frames import FrameGate, encode, hamming
 from .providers.base import Image, Message, ProviderError, Response
 from .providers.router import AllProvidersFailed, Cancelled, Router
@@ -326,6 +327,9 @@ class Agent:
         self.clock = clock
         self.settle_s = settle_s
         self.gate = RiskGate(cfg.safety.get("extra_risk_words") or None, cfg.safety)
+        # Facts you asked Jester to remember: information for the planner, never approvals or extra scope.
+        self.memory: Memory | None = Memory() if cfg.memory.get("enabled", True) else None
+        self._facts: list[str] = []
         obs_cfg = cfg.observation
         self.frames = FrameGate(int(obs_cfg.get("change_threshold", 6)))
         self.platform = device.platform
@@ -388,6 +392,11 @@ class Agent:
         task_id = task_id or new_task_id()
         self._task = task
         self._warning = ""
+        try:
+            self._facts = self.memory.recall(task.split("\n\n(Resuming:", 1)[0]) if self.memory else []
+        except Exception:  # memory is a help, never a reason to fail a task
+            log.warning("couldn't read memory", exc_info=True)
+            self._facts = []
         self._timing = {}
         lcfg = self.cfg.log
         logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", False)),
@@ -654,7 +663,8 @@ class Agent:
         send_image = self._want_image(st, obs, info)
         ctx = prompts.PromptContext(self._task, self.platform, obs, st.history,
                                     st.plan, st.steering, st.mode, send_image,
-                                    int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch)
+                                    int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch,
+                                    memory=self._facts)
         images: list[Image] = []
         if send_image:
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
