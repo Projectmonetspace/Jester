@@ -33,7 +33,7 @@ These projects shaped the design; Jester's code for these ideas is original:
 | Freefall | MIT | Fake/dry-run provider; per-step streaming of actions; acting on a spoken request as soon as it is complete |
 | OpenSkydive (ReallyFloppyPenguin) | MIT | Always-on microphone cut into sentences by loudness and a short pause; an optional wake word with a few seconds of follow-up without it |
 | opensky | MIT | Local fast path for trivial commands; "show numbers / click N" |
-| Jiwa (Aryabandhu, Yashu Developer; fork of opensky) | MIT | A tap whose target is known only from the screenshot gets the same safety check as a labelled one; Hindi and Hinglish fast-path commands with Devanagari app names; zooming in on a crop to refine a grounding point; ignoring transcripts that look invented (repeated phrases, more words than the audio can hold) and a higher bar before sound counts as speech |
+| Jiwa (Aryabandhu, Yashu Developer; fork of opensky) | MIT | A tap whose target is known only from the screenshot gets the same safety check as a labelled one; Hindi and Hinglish fast-path commands with Devanagari app names; zooming in on a crop to refine a grounding point; ignoring transcripts that look invented (repeated phrases, more words than the audio can hold) and a higher bar before sound counts as speech; listening with Windows' own speech recognition instead of recording audio |
 | DeskDive | Apache-2.0 | Takeover deadband; releasing held inputs on stop; physical-only approval |
 | Valen open-skydive | Apache-2.0 | Optional second-opinion coordinate check |
 | OmniParser | CC-BY-4.0 (code), MIT (v3 weights) | Set-of-marks prompting (not bundled) |

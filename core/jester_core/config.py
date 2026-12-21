@@ -28,7 +28,7 @@ DEFAULTS: dict[str, Any] = {
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
-              "hands_free": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30},
+              "hands_free": True, "hands_free_engine": "auto", "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30},
     "log": {"enabled": True, "dir": "", "screenshots": True},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,
@@ -336,6 +336,8 @@ engine = "auto"        # auto: local if installed, else a key you saved (OpenRou
 local_model = "base"   # base or small; int8 on CPU
 auto_send = true       # run what you said as soon as you let go (false: leave it in the box to edit)
 hands_free = true      # jester app: the mic stays open; just talk (silence is never sent)
+hands_free_engine = "auto"  # auto: Windows' own speech recognition on Windows (free, fast), else cloud
+                       # windows, or cloud (voice detector here + the speech model above)
 wake_word = "jester"   # say "Jester, …" when the pill isn't waiting for you ("" = every sentence counts)
 pause_s = 0.7          # a pause this long ends a sentence
 
