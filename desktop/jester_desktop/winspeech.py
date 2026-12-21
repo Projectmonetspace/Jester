@@ -10,6 +10,7 @@ line:
 
     {"stage": "types"}                     the recognizer's types loaded
     {"stage": "recognizer", "language": "en-IN"}
+    {"stage": "events", "state": true}     following its results (and when speech starts)
     {"ready": "en-IN"}                     listening
     {"speech": true}                       someone started talking
     {"quiet": true}                        the sound stopped
@@ -66,8 +67,6 @@ $lang = [string]$env:JESTER_SPEECH_LANGUAGE
 try {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $null = [Windows.Media.SpeechRecognition.SpeechRecognizer, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
-    $null = [Windows.Media.SpeechRecognition.SpeechRecognitionTopicConstraint, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
-    $null = [Windows.Media.SpeechRecognition.SpeechRecognitionScenario, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
     $null = [Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
     $null = [Windows.Media.SpeechRecognition.SpeechRecognitionResultStatus, Windows.Media.SpeechRecognition, ContentType = WindowsRuntime]
     $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
@@ -98,27 +97,20 @@ try {
     } else {
         $r = [Windows.Media.SpeechRecognition.SpeechRecognizer]::new()
     }
-    $scenario = [Windows.Media.SpeechRecognition.SpeechRecognitionScenario]::Dictation
-    $topic = [Windows.Media.SpeechRecognition.SpeechRecognitionTopicConstraint]::new($scenario, 'dictation')
-    $r.Constraints.Add($topic)
-    try { $r.Timeouts.EndSilenceTimeout = [TimeSpan]::FromMilliseconds($endMs) } catch {}
-    try { $r.Timeouts.BabbleTimeout = [TimeSpan]::FromSeconds(0) } catch {}
+    # No constraint added: the recognizer then uses Windows' dictation grammar (free-form speech).
+    # (PowerShell can't call Constraints.Add: the list comes back as a bare COM object.)
+    $pause = $true
+    try { $r.Timeouts.EndSilenceTimeout = [TimeSpan]::FromMilliseconds($endMs) } catch { $pause = $false }
     $s = $r.ContinuousRecognitionSession
-    try { $s.AutoStopSilenceTimeout = [TimeSpan]::FromMinutes(30) } catch {}
+    $long = $true
+    try { $s.AutoStopSilenceTimeout = [TimeSpan]::FromMinutes(30) } catch { $long = $false }
     $language = [string]$r.CurrentLanguage.LanguageTag
-    Say @{ stage = 'recognizer'; language = $language }
-    $comp = Await-Op ($r.CompileConstraintsAsync()) ([Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult]) 30000
-    if ([string]$comp.Status -ne 'Success') {
-        Say @{ fatal = ('Windows speech recognition is not available here (' + [string]$comp.Status + ')'); privacy = $false; stage = 'compile' }
-        exit 4
-    }
+    Say @{ stage = 'recognizer'; language = $language; pause = $pause; long = $long }
 } catch {
     $e = Inner $_.Exception
-    Say @{ fatal = $e.Message; hresult = (Hex $e.HResult); privacy = (Is-Privacy $e); stage = 'compile' }
+    Say @{ fatal = $e.Message; hresult = (Hex $e.HResult); privacy = (Is-Privacy $e); stage = 'recognizer' }
     exit 4
 }
-
-if ($check) { Say @{ ready = $language; check = $true }; exit 0 }
 
 try {
     Register-ObjectEvent -InputObject $s -EventName ResultGenerated -SourceIdentifier 'j.result' | Out-Null
@@ -133,6 +125,21 @@ try { Register-ObjectEvent -InputObject $r -EventName StateChanged -SourceIdenti
 if (-not $haveState) {
     try { Register-ObjectEvent -InputObject $r -EventName HypothesisGenerated -SourceIdentifier 'j.hypo' | Out-Null } catch {}
 }
+Say @{ stage = 'events'; state = $haveState }
+
+try {
+    $comp = Await-Op ($r.CompileConstraintsAsync()) ([Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult]) 30000
+    if ([string]$comp.Status -ne 'Success') {
+        Say @{ fatal = ('Windows speech recognition is not available here (' + [string]$comp.Status + ')'); privacy = $false; stage = 'compile' }
+        exit 4
+    }
+} catch {
+    $e = Inner $_.Exception
+    Say @{ fatal = $e.Message; hresult = (Hex $e.HResult); privacy = (Is-Privacy $e); stage = 'compile' }
+    exit 4
+}
+
+if ($check) { Say @{ ready = $language; check = $true }; exit 0 }
 
 function Stop-All {
     try { Await-Action ($s.StopAsync()) 3000 } catch {}
@@ -349,6 +356,8 @@ def check(timeout_s: float = 45.0) -> list[dict[str, Any]]:
     while ears.alive and time.monotonic() < deadline:
         time.sleep(0.05)
     ears.stop(0.5)
+    if any("ready" in e or "fatal" in e for e in events):
+        events = [e for e in events if "exit" not in e]   # it ends by itself after either
     if not events and ears.stderr_tail:
         events.append({"stderr": " | ".join(ears.stderr_tail[-5:])})
     return events

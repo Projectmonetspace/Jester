@@ -202,7 +202,13 @@ def test_the_real_helper_loads_windows_speech_recognition():
     print(events)
     assert {"stage": "types"} in events, events
     last = events[-1]
-    assert "ready" in last or ("fatal" in last and last.get("stage") in ("recognizer", "compile")), events
+    if "ready" in last:
+        return
+    assert "fatal" in last and last.get("stage") in ("recognizer", "compile"), events
+    if last["stage"] == "compile":             # it got as far as following the recognizer's events
+        assert any(e.get("stage") == "events" for e in events), events
+    else:                                      # no recognizer at all: only a missing language is fine
+        assert "Method invocation failed" not in last["fatal"], events
 
 
 def test_events_arrive_in_order_from_the_reader(tmp_path, monkeypatch):
