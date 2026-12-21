@@ -430,6 +430,18 @@ private fun SettingsScreen(onBack: () -> Unit) {
         }
         TextButton(onClick = { File(context.filesDir, "logs").deleteRecursively() }) { Text("Delete logs") }
 
+        Section("Voice replies")
+        var speak by remember { mutableStateOf(prefs.speak) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Read replies and questions aloud while hands-free is on (the phone's own voice, free). Talk over it to stop it.",
+                Modifier.weight(1f), fontSize = 14.sp)
+            Switch(speak != "never", { speak = if (it) "auto" else "never"; prefs.speak = speak })
+        }
+        if (speak != "never") Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Also when hands-free is off", Modifier.weight(1f), fontSize = 14.sp)
+            Switch(speak == "always", { speak = if (it) "always" else "auto"; prefs.speak = speak })
+        }
+
         Section("Memory")
         var mem by remember { mutableStateOf(prefs.memoryOn) }
         Row(verticalAlignment = Alignment.CenterVertically) {

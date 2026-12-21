@@ -84,6 +84,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean("keep_logs", true)
         set(v) = p.edit().putBoolean("keep_logs", v).apply()
 
+    /** Read replies aloud: "auto" (while hands-free is on), "always" or "never". */
+    var speak: String
+        get() = p.getString("speak", "auto") ?: "auto"
+        set(v) = p.edit().putString("speak", v).apply()
+
+    /** -10 (slow) to 10 (fast). */
+    var speakRate: Int
+        get() = p.getInt("speak_rate", 0)
+        set(v) = p.edit().putInt("speak_rate", v.coerceIn(-10, 10)).apply()
+
     /** "Remember that …" keeps a fact on this phone for later tasks. Off: nothing is read or saved. */
     var memoryOn: Boolean
         get() = p.getBoolean("memory_on", true)

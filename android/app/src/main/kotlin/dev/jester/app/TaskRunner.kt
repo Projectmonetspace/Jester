@@ -60,6 +60,7 @@ object TaskRunner {
      */
     fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? {
         if (!demo && handleMemory(task) != null) return null
+        Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
         val app = JesterApp.instance
         val service = JesterService.instance
@@ -138,7 +139,15 @@ object TaskRunner {
         val reply = if (JesterApp.instance.prefs.memoryOn) memory.handle(text) ?: return null
             else "Memory is off. Turn it on in Jester's settings."
         main.post { if (isRunning) note(reply) else message(reply, "done") }
+        say(reply)
         return reply
+    }
+
+    /** Read aloud: Settings → "Read replies aloud" (auto = while hands-free is on, always, never). */
+    fun say(text: String) {
+        val mode = JesterApp.instance.prefs.speak
+        if (mode == "never" || (mode == "auto" && !ListenService.active.value)) return
+        main.post { Talker.say(text) }
     }
 
     private fun note(text: String) { publish(_hud.value + ("note" to mapOf("text" to text.take(120), "ttl_ms" to 2600L))) }
@@ -147,6 +156,7 @@ object TaskRunner {
 
     private fun afterTask(res: TaskResult?) {
         lastReply = if (res != null && res.status == "done") res.summary else ""
+        if (res != null && res.status != "stopped" && res.summary.isNotBlank()) say(res.summary)
         if (!ListenService.active.value) return
         ListenService.instance?.reopenMic()                 // whatever the task did to the microphone, start clean
         if (res != null && res.status == "stopped") return  // you stopped it: the pill goes away, as asked
@@ -253,6 +263,7 @@ object TaskRunner {
     }
 
     fun stop(reason: String = "Stopped by you") {
+        main.post { Talker.stop() }
         control?.stop()
         answer?.complete(null)
     }
@@ -293,6 +304,7 @@ object TaskRunner {
 
         override fun approve(prompt: String, category: String, timeoutS: Double, control: AgentControl): Boolean {
             buzz(context)
+            say("$prompt Tap Approve if that's right.")  // only a tap approves, never a voice
             val ms = (maxOf(timeoutS, 15.0) * 1000).toLong() // a phone needs longer than a desktop key press
             return ask(Pending.Approve(prompt, category, System.currentTimeMillis() + ms), ms, control, false)
         }
@@ -304,6 +316,7 @@ object TaskRunner {
 
         override fun ask(question: String, control: AgentControl): String? {
             buzz(context)
+            say(question)
             context.startActivity(Intent(context, CommandActivity::class.java).putExtra(CommandActivity.EXTRA_QUESTION, question)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return ask<Any?>(Pending.Question(question), null, control, null) as? String

@@ -343,7 +343,14 @@ class ListenService : Service() {
     /** One phrase turned into text, by either engine: decide what it means and act on it. */
     private fun handle(text: String, seconds: Double, why: String = "") {
         if (!running) return
+        if (Talker.isEcho(text)) {  // Jester's own voice through the speaker
+            event("Ignored Jester's own voice: “${text.take(50)}”")
+            release(false)
+            main.post { TaskRunner.onHeard("ignored", "") }
+            return
+        }
         val heard = rules.hear(text, seconds)
+        if (heard.kind in setOf("stop", "wake", "sleep", "dismiss", "command")) main.post { Talker.stop() } // you talked over it
         event(when (heard.kind) {
             "empty" -> "Heard nothing clear" + if (why.isNotEmpty()) " ($why)" else ""
             "suspicious" -> "Ignored a made-up transcript: “${text.take(50)}”"
