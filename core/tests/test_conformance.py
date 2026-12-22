@@ -67,10 +67,14 @@ def test_risk(case):
     spec.validate("observation", {"platform": o["platform"], "timestamp": 0,
                                   "screen": {"width": o["width"], "height": o["height"]},
                                   "elements": o["elements"]})
-    obs = Observation(o["platform"], o["width"], o["height"], [Element.from_dict(e) for e in o["elements"]], app=o["app"])
+    obs = Observation(o["platform"], o["width"], o["height"], [Element.from_dict(e) for e in o["elements"]], app=o["app"],
+                      window_title=o.get("window_title", ""))
     gate = RiskGate()
     gate.set_task(case.get("task"))
-    d = gate.evaluate(case["action"], obs, case.get("last"))
+    extra = {"breaks": case["breaks"]} if "breaks" in case else {}
+    if "typed_in" in case:
+        extra["typed_in"] = obs.element(case["typed_in"])
+    d = gate.evaluate(case["action"], obs, case.get("last"), **extra)
     assert d.decision == case["decision"], d.reason
     if "category" in case:
         assert d.category == case["category"]

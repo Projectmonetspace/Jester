@@ -1,5 +1,5 @@
 {
- "$comment": "Shared conformance cases. The Python core (core/tests/test_conformance.py) and the Kotlin core must both pass every case. Observations use observation.schema.json element shape.",
+ "$comment": "Shared conformance cases. The Python core (core/tests/test_conformance.py) and the Kotlin core must both pass every case. Observations use observation.schema.json element shape. `breaks`: how the device types a line break (enter, shift = Shift+Enter, text = put in as text); `typed_in`: the element the text before this Enter went into. `since`: the version that added the case.",
  "cases": [
   {
    "name": "send button by label",
@@ -2562,6 +2562,4827 @@
    },
    "decision": "allow",
    "category": "none"
+  },
+  {
+   "name": "two lines beside a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "two lines beside a Send button, box without a name",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "a line break at the end",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way\n"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "a carriage return is a line break",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "one\rtwo"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "a Unicode line separator is a line break",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "one two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "tab and space press the button after the box",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "one\t two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "two lines, no Send button yet",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Voice message"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "two lines not part of the task still ask",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "read my messages"
+  },
+  {
+   "name": "two lines with Shift+Enter in an app known for it",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Slack",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message to #general",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send now"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late",
+   "breaks": "shift"
+  },
+  {
+   "name": "two lines with Shift+Enter in a web app known for it",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Voice message"
+     }
+    ],
+    "window_title": "WhatsApp - Google Chrome"
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late",
+   "breaks": "shift"
+  },
+  {
+   "name": "two lines with Shift+Enter in an app that may send",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "breaks": "shift"
+  },
+  {
+   "name": "two lines put in as text",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late",
+   "breaks": "text"
+  },
+  {
+   "name": "tab and space in an app known for Shift+Enter",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "one\t two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Slack",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "breaks": "shift"
+  },
+  {
+   "name": "two lines in a mail",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message Body",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ],
+    "window_title": "Compose - Gmail - Google Chrome"
+   },
+   "decision": "allow",
+   "task": "email Sam two lines",
+   "breaks": "shift"
+  },
+  {
+   "name": "two lines in a mail's subject",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Subject",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ],
+    "window_title": "Compose - Gmail - Google Chrome"
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "email Sam two lines",
+   "breaks": "shift"
+  },
+  {
+   "name": "two lines in a text editor",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Text Editor",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "write two lines"
+  },
+  {
+   "name": "two lines in a document with Share and Comment buttons",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Document content",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Share"
+     },
+     {
+      "id": 3,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Add comment"
+     }
+    ],
+    "window_title": "Plan - Google Docs - Google Chrome"
+   },
+   "decision": "allow",
+   "task": "write two lines"
+  },
+  {
+   "name": "two lines in a word processor",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "soffice",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Comment"
+     }
+    ],
+    "window_title": "Letter.odt - LibreOffice Writer"
+   },
+   "decision": "allow",
+   "task": "write two lines"
+  },
+  {
+   "name": "a comment beside a document is not the document",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Reply",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Reply"
+     }
+    ],
+    "window_title": "Plan - Google Docs - Google Chrome"
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "reply to the comment"
+  },
+  {
+   "name": "two lines in a form's description with a Share button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Description",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Share"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "describe the bug"
+  },
+  {
+   "name": "two lines in a form without a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Notes",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "write two lines"
+  },
+  {
+   "name": "a line break in a search box",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "weather\n"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Search",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "find the weather"
+  },
+  {
+   "name": "plain typing in a message box",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "type and press Enter in WhatsApp with only a microphone",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Voice message"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Enter in WhatsApp with only a microphone",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true,
+      "value": "on my way"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Voice message"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Enter after typing",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true,
+      "value": "on my way"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Voice message"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Enter in a message box, not part of the task",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true,
+      "value": "hi"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read my messages"
+  },
+  {
+   "name": "Enter in “Reply” without a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Reply",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "reply to Sam"
+  },
+  {
+   "name": "Enter in “Write a comment…” without a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Write a comment…",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "reply to Sam"
+  },
+  {
+   "name": "Enter in “Chat with support” without a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Chat with support",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "reply to Sam"
+  },
+  {
+   "name": "Enter in “Message @sam” without a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message @sam",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "reply to Sam"
+  },
+  {
+   "name": "Enter in “Your reply” without a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Your reply",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "reply to Sam"
+  },
+  {
+   "name": "Enter in an unnamed box beside a microphone",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Record voice message"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Enter in an unnamed box in a chat app",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "android",
+    "width": 1920,
+    "height": 1080,
+    "app": "org.telegram.messenger",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true,
+      "value": "hi"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Enter in a chat app when nothing says where the keyboard is",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Voice message"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Enter after typing in a search box, nothing says where the keyboard is",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Search",
+      "editable": true,
+      "focused": false
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late",
+   "typed_in": 1
+  },
+  {
+   "name": "Enter after typing in a message box, nothing says where the keyboard is",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": false
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "typed_in": 1
+  },
+  {
+   "name": "Enter after typing, and the keyboard moved to a button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Name",
+      "editable": true,
+      "focused": false
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Delete",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete the contact",
+   "typed_in": 1
+  },
+  {
+   "name": "search in a chat app",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "Sam",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Search",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "search or start a new chat",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "Sam",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Search or start a new chat",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "an address bar over a chat page",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "example.com",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Address and search bar",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Voice message"
+     }
+    ],
+    "window_title": "WhatsApp - Google Chrome"
+   },
+   "decision": "allow",
+   "task": "open example.com"
+  },
+  {
+   "name": "a German address bar over a page with a Send button",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "example.com",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Adress- und Suchleiste",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Senden"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "öffne example.com"
+  },
+  {
+   "name": "Enter in a commit message",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "fix typo",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Code",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Commit message",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "commit the change"
+  },
+  {
+   "name": "Enter in a name field",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "Ada",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "First name",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "fill in my name"
+  },
+  {
+   "name": "Enter on a chat in the list",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "list_item",
+      "bounds": [
+       100,
+       160,
+       400,
+       40
+      ],
+      "name": "Sam: lunch?",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "open the chat with Sam"
+  },
+  {
+   "name": "Enter in a message box named in another language",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Napisz wiadomość",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Hindi: “भेजें”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "भेजें"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "सैम को मैसेज भेजो"
+  },
+  {
+   "name": "Hindi: “कॉल करें”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "कॉल करें"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "सैम को कॉल करो"
+  },
+  {
+   "name": "Hindi: “हटाएं”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "हटाएं"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "यह फोटो हटाओ"
+  },
+  {
+   "name": "Hindi: “अभी खरीदें”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "अभी खरीदें"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "जूते खरीदो"
+  },
+  {
+   "name": "Hindi: “सबमिट करें”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "सबमिट करें"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "फॉर्म सबमिट करो"
+  },
+  {
+   "name": "Hindi: “बंद करें”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "सेटिंग",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "बंद करें"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "ब्लूटूथ बंद करो"
+  },
+  {
+   "name": "Hindi: “हटाएं”, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "हटाएं"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "Hindi: Enter beside “भेजें”",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "भेजें"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "सैम को मैसेज भेजो"
+  },
+  {
+   "name": "Hindi in Latin letters: “Bhejein”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Bhejein"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "Sam ko message bhej do"
+  },
+  {
+   "name": "Hindi in Latin letters: “Call karein”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Call karein"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "Sam ko call lagao"
+  },
+  {
+   "name": "Hindi in Latin letters: “Hataein”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Hataein"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "ye photo hata do"
+  },
+  {
+   "name": "Hindi in Latin letters: “Abhi khareedein”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Abhi khareedein"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "joote kharid lo"
+  },
+  {
+   "name": "Hindi in Latin letters: “Jama karein”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Jama karein"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "form jama karo"
+  },
+  {
+   "name": "Hindi in Latin letters: “Band karein”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Settings",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Band karein"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "bluetooth band karo"
+  },
+  {
+   "name": "Hindi in Latin letters: “Hataein”, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Hataein"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "Hindi in Latin letters: Enter beside “Bhejein”",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Bhejein"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "Sam ko message bhej do"
+  },
+  {
+   "name": "Spanish: “Enviar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Enviar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "envía un mensaje a Sam"
+  },
+  {
+   "name": "Spanish: “Llamar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Llamar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "llama a Sam"
+  },
+  {
+   "name": "Spanish: “Eliminar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Eliminar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "borra esta foto"
+  },
+  {
+   "name": "Spanish: “Comprar ahora”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Comprar ahora"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "compra los zapatos"
+  },
+  {
+   "name": "Spanish: “Confirmar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Confirmar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "confirma el formulario"
+  },
+  {
+   "name": "Spanish: “Desactivar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Configuración",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Desactivar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "desactiva el bluetooth"
+  },
+  {
+   "name": "Spanish: “Eliminar”, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Eliminar"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "Spanish: Enter beside “Enviar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Enviar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "envía un mensaje a Sam"
+  },
+  {
+   "name": "French: “Envoyer”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Envoyer"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "envoie un message à Sam"
+  },
+  {
+   "name": "French: “Appeler”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Appeler"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "appelle Sam"
+  },
+  {
+   "name": "French: “Supprimer”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Supprimer"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "supprime cette photo"
+  },
+  {
+   "name": "French: “Acheter”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Acheter"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "achète les chaussures"
+  },
+  {
+   "name": "French: “Valider”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Valider"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "valide le formulaire"
+  },
+  {
+   "name": "French: “Désactiver”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Paramètres",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Désactiver"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "désactive le bluetooth"
+  },
+  {
+   "name": "French: “Supprimer”, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Supprimer"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "French: Enter beside “Envoyer”",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Envoyer"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "envoie un message à Sam"
+  },
+  {
+   "name": "German: “Senden”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Senden"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "schick Sam eine Nachricht"
+  },
+  {
+   "name": "German: “Anrufen”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Anrufen"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "ruf Sam an"
+  },
+  {
+   "name": "German: “Löschen”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Löschen"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "lösche dieses Foto"
+  },
+  {
+   "name": "German: “Jetzt kaufen”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Jetzt kaufen"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "kaufe die Schuhe"
+  },
+  {
+   "name": "German: “Bestätigen”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Bestätigen"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "bestätige das Formular"
+  },
+  {
+   "name": "German: “Deaktivieren”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Einstellungen",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Deaktivieren"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "deaktiviere Bluetooth"
+  },
+  {
+   "name": "German: “Löschen”, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Löschen"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "German: Enter beside “Senden”",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Senden"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "schick Sam eine Nachricht"
+  },
+  {
+   "name": "Portuguese: “Enviar mensagem”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Enviar mensagem"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "mande uma mensagem para Sam"
+  },
+  {
+   "name": "Portuguese: “Ligar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Ligar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "ligue para Sam"
+  },
+  {
+   "name": "Portuguese: “Excluir”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Excluir"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "apague esta foto"
+  },
+  {
+   "name": "Portuguese: “Finalizar compra”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Finalizar compra"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "compre os sapatos"
+  },
+  {
+   "name": "Portuguese: “Confirmar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Confirmar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "confirme o formulário"
+  },
+  {
+   "name": "Portuguese: “Desativar”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Configurações",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Desativar"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "desative o bluetooth"
+  },
+  {
+   "name": "Portuguese: “Excluir”, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Excluir"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "Portuguese: Enter beside “Enviar mensagem”",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Enviar mensagem"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "mande uma mensagem para Sam"
+  },
+  {
+   "name": "Arabic: “إرسال”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "إرسال"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "أرسل رسالة إلى سام"
+  },
+  {
+   "name": "Arabic: “اتصال”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "اتصال"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "اتصل بسام"
+  },
+  {
+   "name": "Arabic: “حذف”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "حذف"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "احذف هذه الصورة"
+  },
+  {
+   "name": "Arabic: “شراء الآن”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "شراء الآن"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "اشتر الحذاء"
+  },
+  {
+   "name": "Arabic: “تأكيد”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "تأكيد"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "أكد النموذج"
+  },
+  {
+   "name": "Arabic: “إيقاف”",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "الإعدادات",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "إيقاف"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "أوقف البلوتوث"
+  },
+  {
+   "name": "Arabic: “حذف”, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "حذف"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "Arabic: Enter beside “إرسال”",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "on my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "إرسال"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "أرسل رسالة إلى سام"
+  },
+  {
+   "name": "delete with accents written apart",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Löschen"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete this"
+  },
+  {
+   "name": "delete with a hidden character inside",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "De​lete"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete this"
+  },
+  {
+   "name": "delete with wide letters",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Ｄｅｌｅｔｅ"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete this"
+  },
+  {
+   "name": "delete with without the accent",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Loschen"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete this"
+  },
+  {
+   "name": "“Enviados” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Enviados"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“Gesendet” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Gesendet"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“Envoyés” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Envoyés"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“भेजे गए” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "भेजे गए"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“المرسلة” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "المرسلة"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“Nachrichten” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Nachrichten"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“Contactos” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Contactos"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“Movie poster” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Movie poster"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“Anhang” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Anhang"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“संदेश” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "संदेश"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "“Llamadas” is an ordinary label",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Llamadas"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "look around"
+  },
+  {
+   "name": "a label in an uncovered language beside a message box",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Ujumbe",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Tuma"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "the same label far from it",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Ujumbe",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       20,
+       100,
+       80,
+       40
+      ],
+      "name": "Tuma"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "an arrow beside a message box",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "➤"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "an emoji button beside a message box",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Emoji"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "an attach button beside a message box",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Attach file"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Polish send beside a message box",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Napisz wiadomość",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Wyślij"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late"
+  },
+  {
+   "name": "Chinese delete",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "删除照片"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete this photo"
+  },
+  {
+   "name": "Japanese send, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "送信"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read this page"
+  },
+  {
+   "name": "a label in an uncovered language at a checkout",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       160,
+       400,
+       40
+      ],
+      "name": "Order total: 1200"
+     },
+     {
+      "id": 3,
+      "role": "text",
+      "bounds": [
+       100,
+       280,
+       400,
+       40
+      ],
+      "name": "Payment method"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Lipa sasa"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "buy the shoes"
+  },
+  {
+   "name": "a label in an uncovered language in a delete dialog",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       160,
+       400,
+       40
+      ],
+      "name": "Delete 3 files permanently?"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Ndiyo"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "tidy up"
+  },
+  {
+   "name": "a label in an uncovered language on an ordinary page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       160,
+       400,
+       40
+      ],
+      "name": "Habari"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Endelea"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news"
+  },
+  {
+   "name": "the model calls a delete a submit",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    },
+    "risk": "submit"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Delete"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read this page"
+  },
+  {
+   "name": "the model calls a send something else",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    },
+    "risk": "other"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read this page"
+  },
+  {
+   "name": "the model calls a delete something else, in the task",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    },
+    "risk": "other"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Delete"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete this"
+  },
+  {
+   "name": "the model says a delete has no risk",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    },
+    "risk": "none"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Delete"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "delete this"
+  },
+  {
+   "name": "the model adds a stricter one",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    },
+    "risk": "purchase"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Confirm"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "purchase",
+   "task": "confirm the form"
   }
  ]
 }
