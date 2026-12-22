@@ -163,6 +163,7 @@ class DesktopApp:
         self.speaker = Speaker(cfg=cfg)
         self.session.ui.say = self._say
         self.session.hush = self.speaker.stop
+        self._mic_lent = False           # "Test my voice" has the microphone
         self.handsfree = self._make_handsfree(cfg)
         b.notice.connect(self._notice)
         b.update.connect(self._told_update)
@@ -222,7 +223,9 @@ class DesktopApp:
     # ------------------------------------------------------------ voice
 
     def _mic_button(self, on: bool) -> None:
-        if on:
+        if on and self._mic_lent:
+            self.bar.set_listening(False)
+        elif on:
             self._voice_to = "bar"
             self.handsfree.muted = True
             if not self.ptt.start():
@@ -233,7 +236,7 @@ class DesktopApp:
 
     def _talk_key(self, down: bool) -> None:
         if down:
-            if self.ptt.active:
+            if self.ptt.active or self._mic_lent:
                 return
             self.handsfree.muted = True
             self._hf_shown = False
@@ -348,7 +351,7 @@ class DesktopApp:
 
     def start_hands_free(self, greet: bool = False) -> bool:
         """Open the microphone for hands-free use (jester app only). False if voice can't work yet."""
-        if not self.hands_free_wanted():
+        if not self.hands_free_wanted() or self._mic_lent:
             return False
         v = self.cfg.voice or {}
         try:
@@ -403,6 +406,16 @@ class DesktopApp:
             self._sync_tray()
             self.hud.post({"state": "error", "text": "Voice needs a key or a microphone", "buttons": [],
                            "auto_hide_ms": 2600})
+
+    def _lend_mic(self, on: bool) -> None:
+        """"Test my voice" has the microphone: hands-free and the talk key are off until it is done, so nothing is sent."""
+        self._mic_lent = on
+        if on:
+            self.ptt.cancel()
+            self.stop_hands_free()
+        elif not self._hf_user_off:
+            self.start_hands_free()
+        self._sync_tray()
 
     def _keep_hands_free(self, on: bool) -> None:
         from jester_core import onboard
@@ -612,7 +625,7 @@ class DesktopApp:
             self._setup.raise_()
             self._setup.activateWindow()
             return
-        self._setup = SetupWindow(self.cfg, on_saved=self.reload_config)
+        self._setup = SetupWindow(self.cfg, on_saved=self.reload_config, on_mic=self._lend_mic)
         self._setup.setWindowIcon(jester_icon())
         if page == "voice":
             self._setup.show_page(2)

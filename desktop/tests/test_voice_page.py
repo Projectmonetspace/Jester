@@ -21,7 +21,7 @@ def cloud(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     have = {"model": True}
     monkeypatch.setattr(wake, "lib_path", lambda: "lib")
-    monkeypatch.setattr(wake, "model_dir", lambda: "model" if have["model"] else None)
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if have["model"] else None)
     monkeypatch.setattr(wake, "problem", lambda word="jester": "" if have["model"] else "no files yet")
     return have
 

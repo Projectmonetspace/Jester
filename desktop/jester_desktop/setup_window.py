@@ -86,7 +86,7 @@ QScrollBar::handle:horizontal { background: rgba(255,255,255,0.22); border-radiu
 
 class SetupWindow(QDialog):
     def __init__(self, cfg: jconfig.Config | None = None, on_saved: Callable[[], None] | None = None,
-                 parent: QWidget | None = None) -> None:
+                 on_mic: Callable[[bool], None] = lambda on: None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         from .models_page import ModelsPage            # these use STYLE's names; imported late, tools_window reads STYLE
         from .providers_page import ProvidersPage
@@ -134,7 +134,7 @@ class SetupWindow(QDialog):
         self.pages = QStackedWidget()
         self.pages.addWidget(self.models)
         self.pages.addWidget(self.providers)
-        self.voice = VoicePage(lambda: self.cfg, self._saved, self.say)
+        self.voice = VoicePage(lambda: self.cfg, self._saved, self.say, on_mic)
         self.pages.addWidget(self.voice)
         self._ask_voice = onboard.needs_setup(self.cfg)     # a first setup also asks how you want to talk
 
