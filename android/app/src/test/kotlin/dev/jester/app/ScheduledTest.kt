@@ -143,6 +143,7 @@ class ScheduledTest {
 
     @Test fun countsDownAndCanBeSkipped() {
         connect()
+        val before = TaskRunner.lastResult.value
         due("task", "open the news")
         Scheduled.tick()
         assertEquals("Starting in 10 s: open the news", TaskRunner.hud.value.str("text"))
@@ -152,7 +153,7 @@ class ScheduledTest {
         Scheduled.skip()
         pass(20)
         assertEquals("hidden", TaskRunner.hud.value.str("state"))
-        assertNull(TaskRunner.lastResult.value)
+        assertEquals(before, TaskRunner.lastResult.value)
         assertEquals(emptyList<Any>(), Scheduled.schedules.items)
     }
 
@@ -182,17 +183,20 @@ class ScheduledTest {
 
     @Test fun startsByItselfAndTellsHowItWent() {
         connect()
-        due("task", "find the cheapest flight to Pune")
-        Scheduled.tick()
-        pass(11)
-        finishes()
+        FakeModel(mapOf("action" to "done", "summary" to "IndiGo, 3400 rupees", "success" to true)).use {
+            due("task", "find the cheapest flight to Pune")
+            Scheduled.tick()
+            pass(11)
+            finishes("Done, as scheduled")
+            assertEquals("IndiGo, 3400 rupees", notes.allNotifications.last().extras.getCharSequence("android.text").toString())
+        }
     }
 
-    /** There is no key on this phone: the task starts, fails, and says so. */
-    private fun finishes() {
+    /** Without a model on this phone the task starts, fails, and says so. */
+    private fun finishes(how: String = "A scheduled task didn't finish") {
         pass(1)
         val until = System.currentTimeMillis() + 20_000
-        while (titles.none { "scheduled task" in it } && System.currentTimeMillis() < until) { Thread.sleep(50); pass(0) }
-        assertTrue(titles.toString(), "A scheduled task didn't finish" in titles)
+        while (titles.none { "scheduled" in it } && System.currentTimeMillis() < until) { Thread.sleep(20); ShadowSystemClock.advanceBy(Duration.ofMillis(20)); pass(0) }  // a window that waits for its next frame holds up the rest
+        assertTrue("$titles ${TaskRunner.hud.value}", how in titles)
     }
 }

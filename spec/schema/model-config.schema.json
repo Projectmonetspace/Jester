@@ -213,7 +213,7 @@
         "approval_timeout_s": {
           "type": "number",
           "minimum": 1,
-          "maximum": 120
+          "maximum": 600
         },
         "background_approval_timeout_s": {
           "type": "number",
