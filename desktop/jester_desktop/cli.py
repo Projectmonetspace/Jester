@@ -550,7 +550,12 @@ def cmd_selftest(args: argparse.Namespace) -> int:
                 app.open_tools()
                 app.open_setup()
                 app.reload_tools()
-                app.qapp.processEvents()
+                app.session.show_ready()
+                for _ in range(10):
+                    app.qapp.processEvents()
+                    time.sleep(0.02)
+                if not app.hud.isVisible():
+                    raise RuntimeError("the pill doesn't show")
                 app._tools.close()
                 app._setup.close()
                 app.kit.close()
