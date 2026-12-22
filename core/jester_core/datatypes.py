@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-Platform = Literal["desktop", "android"]
+Platform = Literal["desktop", "browser", "android"]
 
 
 @dataclass
@@ -24,6 +24,7 @@ class Element:
     password: bool = False
     selected: bool = False
     native_id: str = ""
+    options: list[str] = field(default_factory=list)  # of a drop-down, where it can't be opened to see them
 
     @property
     def center(self) -> tuple[float, float]:
@@ -40,6 +41,8 @@ class Element:
                 d[k] = getattr(self, k)
         for k in ("enabled", "focused", "editable", "clickable", "password", "selected"):
             d[k] = getattr(self, k)
+        if self.options:
+            d["options"] = self.options
         if self.checked is not None:
             d["checked"] = self.checked
         return d

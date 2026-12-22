@@ -1,0 +1,475 @@
+"""Background tasks: a second task that works while you keep the mouse, the keyboard and the screen.
+
+"In the background, find the three cheapest flights to Goa on Friday." It works in a browser tab of its own (through
+the browser extension), with your files and connections, and never touches your tabs, your mouse or what is in front.
+A worker (workers.py) runs the same way, on another screen.
+
+- One background task at a time; more wait in line.
+- Nothing risky happens unseen: sending, buying, deleting and the rest still wait for your click. The card shows on
+  Jester's pill once no other task is using it, with a notification, and no answer in ten minutes means no.
+- Esc twice stops background tasks too.
+"""
+from __future__ import annotations
+
+import logging
+import queue
+import re
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+
+from jester_core.datatypes import ActionResult, Element, Observation
+from jester_core.loop import Agent, AgentControl, TaskResult
+from jester_core.paths import data_dir
+from jester_core.taskstore import TaskStore
+from jester_core.tools import ToolBox, ToolError
+from jester_core.tools.browser import Link
+
+from .page import UNSURE, _parse
+
+if TYPE_CHECKING:
+    from .runner import Session
+
+log = logging.getLogger(__name__)
+MAX_WAITING = 10
+KEEP_TABS = 3             # finished tabs left open for you to look at; the oldest are closed
+APPROVAL_S = 600.0
+SETTLED_S = 1.5           # the pill must have been free this long before a card takes it
+CLICK_GUARD_S = 0.7       # a click this soon after the card appeared was meant for something else
+
+_START = [re.compile(p, re.I) for p in (
+    r"^(?:(?:hey |ok )?jester,? )?(?:please )?in the background(?! of\b| music\b| noise\b| colou?r\b| image\b),? (?:please )?(.+)$",
+    r"^(?:please )?background (?:mein|me|main) (.+)$",
+    r"^बैकग्राउंड में (.+)$",
+    r"^(.+?),? (?:and )?(?:do|run) (?:it|this|that) in the background[.!]?$")]
+_STOP = re.compile(r"^(?:stop|cancel|end) (?:the |that |my |all )*background (?:tasks?|jobs?|work)[.!]?$", re.I)
+_WHAT = re.compile(r"^(?:what(?:'s|’s| is) (?:running|happening|going on) in the background"
+                   r"|(?:how is|how's) the background (?:task|job)(?: going)?)[?.]?$", re.I)
+
+
+def wanted(text: str) -> str | None:
+    """The task, if you asked for it to run in the background."""
+    return next((m[1].strip() for m in (p.match(text.strip()) for p in _START) if m), None)
+
+
+# ------------------------------------------------------------------------------ its screen: one browser tab
+
+class BackgroundDevice:
+    platform = "browser"
+
+    def __init__(self, link: Link | None, max_elements: int = 150) -> None:
+        self.link = link
+        self.max_elements = max_elements
+        self.tab: int | None = None
+        self.browser = ""
+        self.acted = False
+        self._els: dict[int, Element] = {}
+        self._names: dict[str, str] = {}
+
+    def ask(self, op: str, args: dict[str, Any] | None = None, timeout: float = 6.0,
+            cancel: threading.Event | None = None) -> Any:
+        """One question about our own tab. TimeoutError: it may or may not have been done."""
+        if self.link is None:
+            raise ToolError("the browser extension isn't connected")
+        if self.tab is None and op != "bg_open":
+            raise ToolError("no page is open yet; use browser.open")
+        p = self.link.post(op, {**(args or {}), "tab": self.tab}, self.browser if self.tab is not None else "")
+        if p is None:
+            raise ToolError("the browser isn't connected any more")
+        try:
+            got = p.result(timeout, cancel)
+        except TimeoutError:
+            if op in ("bg_click", "bg_type", "bg_enter"):
+                raise
+            raise ToolError("the page didn't answer in time") from None
+        except ToolError as e:
+            if "was closed" in str(e):
+                self.tab = None
+            raise
+        if op == "bg_open":
+            self.tab, self.browser = int(got["id"]), p.browser
+        return got
+
+    def observe(self) -> Observation:
+        def nothing(why: str) -> Observation:
+            self._els, self._names = {}, {}
+            return Observation("browser", 1280, 800, [], time.time(), "browser", f"({why})")
+
+        if self.tab is None:
+            return nothing("no page is open in your tab yet")
+        try:
+            raw = self.ask("bg_page", {}, 12)
+            page = _parse(raw)
+            width, height = max(1, int(page["view"]["w"])), max(1, int(page["view"]["h"]))
+        except ToolError as e:
+            return nothing(str(e))
+        except (KeyError, TypeError, ValueError):
+            log.debug("odd answer from the page", exc_info=True)
+            return nothing("the page couldn't be read")
+        els = []
+        for i, it in enumerate(page["items"], start=1):
+            secret = bool(it.get("password"))
+            role = it["role"]
+            els.append(Element(
+                id=i, role=role, bounds=tuple(it["box"]), name=it["name"], value="" if secret else it["value"],
+                enabled=it.get("enabled") is not False, focused=bool(it.get("focused")),
+                editable=bool(it.get("editable")), clickable=role not in ("text", "image"),
+                checked=it["checked"] if isinstance(it.get("checked"), bool) else None, password=secret,
+                selected=bool(it.get("selected")), native_id=it["ref"],
+                options=[str(o)[:40] for o in list(it.get("options") or [])[:25]]))
+        self._els = {e.id: e for e in els}
+        self._names = {it["ref"]: it["name"] for it in page["items"]}
+        host = urlsplit(str(page.get("url") or "")).hostname or ""
+        title = " ".join(str(page.get("title") or "").split())[:200]
+        return Observation("browser", width, height, els, time.time(), "browser",
+                           f"{title} — {host}" if host and host not in title else title)
+
+    def _ref(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> str | None:
+        t = action.get("target")
+        if isinstance(t, dict) and t.get("element") in self._els:
+            return self._els[t["element"]].native_id
+        if "target" in points:
+            x, y = points["target"]
+            here = [e for e in self._els.values() if e.bounds[0] <= x < e.bounds[0] + e.bounds[2]
+                    and e.bounds[1] <= y < e.bounds[1] + e.bounds[3]]
+            if here:
+                return min(here, key=lambda e: e.bounds[2] * e.bounds[3]).native_id
+        return None
+
+    def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+        name, ref = action["action"], self._ref(action, points)
+        if ref is None and "target" in action:
+            return ActionResult(False, "that isn't on the page now; look again")
+        if name == "type" and ref is None:
+            ref = next((e.native_id for e in self._els.values() if e.focused and e.editable), None)
+            if ref is None:
+                return ActionResult(False, "no field has the keyboard: say which one to type in (target)")
+        at = {} if ref is None else {"ref": ref, "name": self._names.get(ref)}
+        try:
+            if name == "click":
+                if action.get("button", "left") != "left":
+                    return ActionResult(False, "only plain clicks work in a background tab")
+                self.ask("bg_click", at)
+            elif name == "scroll":
+                r = self.ask("bg_scroll", {**at, "direction": action.get("direction", "down"),
+                                           "amount": int(action.get("amount", 3) or 3)})
+                return ActionResult(True) if r and r.get("moved") else ActionResult(False, "it doesn't scroll any further")
+            elif name == "type":
+                self.ask("bg_type", {**at, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})
+                if action.get("submit"):
+                    self.ask("bg_enter")
+            else:
+                return ActionResult(False, f"{name} doesn't work in a background tab")
+        except TimeoutError:
+            return UNSURE
+        except ToolError as e:
+            return ActionResult(False, str(e))
+        self.acted = True
+        return ActionResult(True)
+
+    def show(self) -> None:
+        """Bring our tab to the front (you pressed the button)."""
+        try:
+            self.ask("bg_show")
+        except (ToolError, TimeoutError) as e:
+            log.info("couldn't show the tab: %s", e)
+
+    def close(self) -> None:
+        """Close our tab, unless you are looking at it."""
+        try:
+            if self.tab is not None:
+                self.ask("bg_close")
+        except (ToolError, TimeoutError):
+            pass
+
+
+# ------------------------------------------------------------------------------ asking you
+
+class BackgroundInteraction:
+    """The loop's way to ask you something while the pill may belong to another task."""
+
+    def __init__(self, bg: Background, control: AgentControl, device: Any) -> None:
+        self.bg, self.control, self.device = bg, control, device
+        self.answers: queue.Queue[tuple[str, str]] = queue.Queue()
+        self.card: dict[str, Any] | None = None    # what you are being asked now
+        self._details = ""
+        self._shown_at = 0.0
+
+    def hud(self, state: dict[str, Any]) -> None:
+        self._details = str(state.get("reply") or "")
+        text = str(state.get("text") or "")
+        if text and state.get("state") in ("thinking", "acting"):
+            self.bg.doing = text
+
+    @property
+    def on_screen(self) -> bool:
+        """The card is what the pill shows now."""
+        m, c = self.bg.session.hud.view.model, self.card
+        return c is not None and not self.bg.session.running and (m.state, m.text) == (c["state"], c["text"])
+
+    def click(self, name: str, auto: bool = False) -> None:
+        """A button on the card. Only a real click gets here: a voice or a model never does."""
+        if name == "show":
+            self.device.show()
+        elif auto or name != "approve" or time.monotonic() - self._shown_at >= CLICK_GUARD_S:
+            self.answers.put((name, ""))
+
+    def _wait(self, card: dict[str, Any], accept: set[str], limit_s: float | None, say: str) -> tuple[str, str]:
+        s = self.bg.session
+        while not self.answers.empty():
+            self.answers.get_nowait()
+        end = None if limit_s is None else time.monotonic() + limit_s
+        before, busy_at, posted, spoken = "hidden", time.monotonic() - SETTLED_S, 0.0, False
+        self.card = card
+        s.notify("Jester needs you", str(card.get("reply") or card["text"])[:200])
+        if s.running:
+            s._toast(f"The background task needs you: {card['text']}"[:110])
+        try:
+            while not self.control.stopped:
+                now = time.monotonic()
+                if end is not None and now > end:
+                    return "timeout", ""
+                state = s.hud.view.model.state
+                if self.on_screen:
+                    busy_at = 0.0
+                elif s.running or state not in ("hidden", "ready", "done", "error"):
+                    busy_at = now
+                elif now - posted > 1.0 and now - busy_at >= (6.0 if state == "error" else SETTLED_S):
+                    before = state
+                    doc = {**card, "task": self.bg.current_text, "steps": [], "queue": s.queued_texts()}
+                    if card["state"] == "approval":
+                        left = 600.0 if end is None else end - now
+                        doc["approval"] = {**card["approval"], "timeout_ms": max(1000, int(left * 1000))}
+                    s.hud.post(doc)
+                    self._shown_at = posted = now
+                    if not spoken:
+                        spoken = True
+                        s.ui.say(say)
+                try:
+                    kind, text = self.answers.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if kind in accept or kind in ("stop", "cancel"):
+                    return kind, text
+            return "stop", ""
+        finally:
+            shown, self.card = self.on_screen, None
+            if shown:
+                s.card_done(before)
+
+    def approve(self, prompt: str, category: str, timeout_s: float, control: AgentControl) -> bool:
+        limit = float(self.bg.session.cfg.safety.get("background_approval_timeout_s", APPROVAL_S))
+        card = {"state": "approval", "text": prompt[:200], "buttons": ["approve", "cancel"],
+                "approval": {"prompt": prompt, "category": category},
+                "reply": (self._details or f"In the background: {self.bg.current_text}\n{prompt}")[:600]}
+        kind, _ = self._wait(card, {"approve"}, max(limit, timeout_s),
+                             f"The background task asks: {prompt} Click Approve if that's right.")
+        return kind == "approve"
+
+    def handoff(self, prompt: str, control: AgentControl) -> bool:
+        show = ["show"] if isinstance(self.device, BackgroundDevice) and self.device.tab is not None else []
+        card = {"state": "paused", "text": prompt[:200], "buttons": [*show, "resume", "stop"],
+                "reply": f"{prompt}\nThis is for the background task: {self.bg.current_text}"[:600]}
+        return self._wait(card, {"resume"}, None, prompt)[0] == "resume"
+
+    def ask(self, question: str, control: AgentControl) -> str | None:
+        card = {"state": "paused", "text": question[:200], "buttons": ["stop"], "ask": True, "reply": question[:600]}
+        kind, text = self._wait(card, {"answer"}, None, question)
+        return text if kind == "answer" else None
+
+    def point(self, point: tuple[int, int], label: str, shape: str, control: AgentControl) -> bool:
+        return True
+
+
+# ------------------------------------------------------------------------------ running them
+
+@dataclass
+class Job:
+    text: str
+    where: str = ""                                                      # "" = a browser tab; else a worker's name
+    on_end: Callable[[TaskResult | None, bool], None] | None = None      # (result, something you approved was done)
+    results: list[Any] = field(default_factory=list)                     # information that comes with it (new files)
+
+
+class Background:
+    def __init__(self, session: Session, store: TaskStore | None = None) -> None:
+        self.session = session
+        self.queue: list[Job] = []
+        self.current: Job | None = None
+        self.control: AgentControl | None = None
+        self.ui: BackgroundInteraction | None = None
+        self.doing = ""
+        self.device_for: Callable[[Job], tuple[Any, ToolBox | None]] = self._tab
+        self._lock = threading.RLock()
+        self._thread: threading.Thread | None = None
+        self._tabs: list[BackgroundDevice] = []
+        self.store = store if store is not None else TaskStore(data_dir() / "background.json") if session.resident else None
+        cut = (self.store.recover() or {}) if self.store is not None else {}
+        lost = [cut.get("task"), *(cut.get("queue") or [])]
+        self.cut_off = [str(t["text"]) for t in lost if t and t.get("text")]    # what a crash ended, to tell you once
+        if self.store is not None and cut:
+            self.store.forget_interrupted()
+
+    @property
+    def running(self) -> bool:
+        return self.current is not None
+
+    @property
+    def current_text(self) -> str:
+        return self.current.text if self.current else ""
+
+    def why_not(self) -> str:
+        """Why a background task can't run ("" = it can)."""
+        kit = self.session.kit
+        if kit is None:
+            return "Background tasks need Jester's tools, which are turned off."
+        if kit.browser is not None and kit.browser.connected:
+            return ""
+        if kit.background_box(lambda *a: None).all():
+            return ""
+        return ("Background tasks work in a browser tab of their own, so they need Jester's browser extension. "
+                "Set it up under Tools in the tray menu.")
+
+    def handle(self, text: str) -> str | None:
+        """ "In the background, …" and questions about it. The reply for you, or None if this is something else."""
+        if _STOP.match(text):
+            n = len(self.queue) + self.running
+            self.stop()
+            return "Stopped the background work." if n else "Nothing is running in the background."
+        if _WHAT.match(text):
+            if self.current is None:
+                return "Nothing is running in the background."
+            more = f" ({len(self.queue)} more waiting)" if self.queue else ""
+            return f"In the background: {self.current.text}{more}. {self.doing}".strip()
+        task = wanted(text)
+        return None if task is None else self.submit(Job(task))
+
+    def submit(self, job: Job) -> str:
+        why = "" if job.where else self.why_not()
+        if why:
+            return why
+        with self._lock:
+            if len(self.queue) >= MAX_WAITING:
+                return "There is already a lot waiting in the background."
+            self.queue.append(job)
+            waiting = len(self.queue) + self.running
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._work, name="jester-background", daemon=True)
+                self._thread.start()
+            else:
+                self._persist()
+        where = f"on {job.where}" if job.where else "in the background"
+        return f"Working on it {where}: {job.text}" if waiting == 1 else f"Next {where}: {job.text}"
+
+    def stop(self) -> None:
+        with self._lock:
+            dropped, self.queue = self.queue, []
+            if self.control is not None:
+                self.control.stop()
+        for job in dropped:
+            if job.on_end is not None:
+                job.on_end(None, False)
+
+    def click(self, name: str, auto: bool = False) -> bool:
+        """A click on the pill. True if it was for the background task's card."""
+        ui = self.ui
+        if ui is None or ui.card is None or self.session.running:
+            return False
+        ui.click(name, auto)
+        return True
+
+    @property
+    def asking(self) -> bool:
+        """Its question is what the pill shows: what you type or say next is the answer."""
+        ui = self.ui
+        return ui is not None and ui.card is not None and bool(ui.card.get("ask")) and ui.on_screen
+
+    def answer(self, text: str) -> None:
+        if self.ui is not None:
+            self.ui.answers.put(("answer", text))
+
+    # ---------------------------------------------------------------- the worker thread
+
+    def _persist(self) -> None:
+        if self.store is not None:
+            self.store.save_queue([(j.text, None) for j in self.queue])
+
+    def _work(self) -> None:
+        while True:
+            with self._lock:
+                if not self.queue:
+                    self._thread = None
+                    return
+                job = self.current = self.queue.pop(0)
+                control = self.control = AgentControl()
+                waiting: list[tuple[str, str | None]] = [(j.text, None) for j in self.queue]
+            approved: list[str] = []
+            res = None
+            self.doing = "Starting…"
+            if self.store is not None:
+                self.store.begin(job.text, None, waiting)
+            try:
+                res = self._one(job, control, approved)
+            except Exception as e:  # noqa: BLE001 - told below; the next one still runs
+                log.exception("background task crashed")
+                res = None if control.stopped else TaskResult("", "error", str(e)[:300], False, 0, None)  # type: ignore[arg-type]
+            finally:
+                if self.store is not None:
+                    self.store.end()
+                with self._lock:
+                    self.current, self.control, self.ui = None, None, None
+                    self.doing = ""
+            try:
+                if job.on_end is not None:
+                    job.on_end(res, bool(approved))
+                else:
+                    self.session.background_ended(job, res)
+            except Exception:
+                log.exception("after a background task")
+
+    def _tab(self, _job: Job) -> tuple[Any, ToolBox | None]:
+        kit = self.session.kit
+        assert kit is not None
+        dev = BackgroundDevice(kit.browser)
+        return dev, kit.background_box(dev.ask)
+
+    def _one(self, job: Job, control: AgentControl, approved: list[str]) -> TaskResult:
+        s = self.session
+        device, box = self.device_for(job)
+        ui = self.ui = BackgroundInteraction(self, control, device)
+        agent = Agent(s.cfg, device, ui, s.router, control=control,
+                      settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
+        agent.tools = box
+        agent.given = list(job.results)
+
+        def checkpoint(step: int, text: str, approved_as: str) -> None:
+            if approved_as:
+                approved.append(approved_as)
+            if self.store is not None:
+                self.store.checkpoint(step, text, approved_as)
+
+        agent.on_checkpoint = checkpoint
+        try:
+            res = agent.run(job.text, mode="act")
+            if isinstance(device, BackgroundDevice):
+                self._tidy(device, res)
+            return res
+        finally:
+            if s.router is None:
+                agent.router.close()
+            if not isinstance(device, BackgroundDevice):
+                device.close()
+
+    def _tidy(self, dev: BackgroundDevice, res: TaskResult) -> None:
+        """A tab that was only read is closed. One where something was filled in or clicked stays for you to see."""
+        if dev.tab is None:
+            return
+        if not dev.acted and res.success:
+            dev.close()
+            return
+        self._tabs.append(dev)
+        while len(self._tabs) > KEEP_TABS:
+            self._tabs.pop(0).close()

@@ -47,6 +47,7 @@ from .usage import UsageTracker
 log = logging.getLogger("jester.loop")
 
 Point = tuple[int, int]
+STALE_APPROVAL_S = 8.0   # an approval that took longer than this is checked against the screen again
 
 
 # --------------------------------------------------------------------------- interfaces
@@ -342,6 +343,7 @@ class Agent:
         self.said = ""   # your words for this task (a skill's name is swapped for the words it was saved with)
         self.tools: tools.ToolBox | None = None   # files, MCP connections, browser: whatever you turned on
         self._tools: dict[str, tools.Tool] = {}   # the ones offered in this task
+        self.given: list[tools.Result] = []       # information that came with the task (say, a new file's name)
         obs_cfg = cfg.observation
         self.frames = FrameGate(int(obs_cfg.get("change_threshold", 6)))
         self.platform = device.platform
@@ -426,6 +428,8 @@ class Agent:
         logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", False)),
                             bool(lcfg.get("enabled", True)), float(lcfg.get("keep_days", 7) or 0))
         st = _State(logger, Limits.from_config(self.cfg.limits, self.clock), mode)
+        for r in self.given:
+            st.results.add(r)
         self.frames.reset()
 
         # Your words are the scope of what this task may do (a resumed task: the original words only, not the
@@ -969,9 +973,18 @@ class Agent:
         # ---- gate
         decision = self.gate.evaluate(action, obs)
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
+        asked_at = time.monotonic()
         stop = self._gated(st, action, decision)
         if stop is not None:
             return stop
+        if decision.decision == "approve" and time.monotonic() - asked_at > STALE_APPROVAL_S:
+            # You took your time (a background task waits for minutes): what you approved must still be what is there.
+            fresh, _ = self._observe(st)
+            again = self._remap(action, True, obs, fresh)
+            if again is None or self.gate.evaluate(again, fresh).prompt != decision.prompt:
+                st.history.append(prompts.Step(action, "not done: the screen changed while waiting for the user's OK"))
+                return _END
+            action, obs = again, fresh
         approved_as = decision.category if decision.decision == "approve" else ""
 
         # ---- act / point
@@ -1061,6 +1074,8 @@ class Agent:
                                              "reason": decision.reason, "approved": approved})
             if details:
                 self._hud("thinking", "", reply="")
+            if not approved and self.control.stopped:
+                return _Finish("stopped", "Stopped by you", False)
             if not approved:
                 return _Finish("cancelled", f"Cancelled: you did not approve “{decision.prompt}”", False)
         return None

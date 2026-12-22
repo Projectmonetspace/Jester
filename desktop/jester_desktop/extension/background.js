@@ -62,15 +62,18 @@ async function loop() {
       }
       if (!cmd.op) continue;
       if (cmd.op === "reload") { chrome.runtime.reload(); return; }
-      let reply;
-      try {
-        const run = OPS[cmd.op];
-        if (!run) throw new Error(`this version of the extension can't do "${cmd.op}"`);
-        reply = { id: cmd.id, ok: true, data: await run(cmd.args || {}) };
-      } catch (e) {
-        reply = { id: cmd.id, ok: false, error: String(e && e.message || e).slice(0, 300) };
-      }
-      await send(s, "/reply", reply).catch(() => {});
+      const work = (async () => {
+        let reply;
+        try {
+          const run = OPS[cmd.op];
+          if (!run) throw new Error(`this version of the extension can't do "${cmd.op}"`);
+          reply = { id: cmd.id, ok: true, data: await run(cmd.args || {}) };
+        } catch (e) {
+          reply = { id: cmd.id, ok: false, error: String(e && e.message || e).slice(0, 300) };
+        }
+        await send(s, "/reply", reply).catch(() => {});
+      })();
+      if (!cmd.op.startsWith("bg_")) await work;  // a slow page in the background never holds up the one in front
     }
   } finally {
     running = false;
@@ -123,7 +126,49 @@ async function loaded(tabId, ms) {
   return { id: tab.id, title: tab.title || "", url: tab.url || tab.pendingUrl || "" };
 }
 
+// Background tasks work in tabs Jester opened itself, never in yours.
+const ours = async () => (await chrome.storage.session.get({ ours: [] })).ours;
+
+async function own(tab) {
+  if (!(await ours()).includes(tab)) throw new Error("that tab isn't Jester's");
+  try { return await chrome.tabs.get(tab); } catch { throw new Error("Jester's tab was closed"); }
+}
+
+async function onOurs(op, { tab, ...args }) {
+  await own(tab);
+  if (args.ref !== undefined && Number(String(args.ref).split(":")[0]) !== tab) throw new Error("that was in another tab; look again");
+  const r = await inPage(tab, op, { ...args, bg: true });
+  if (r && r.go) await chrome.tabs.update(tab, { url: r.go });
+  return r;
+}
+
 const OPS = {
+  async bg_open({ url, tab }) {
+    if (!/^https?:\/\//i.test(url)) throw new Error("only http and https addresses can be opened");
+    let t = null;
+    if (tab !== undefined && tab !== null) t = await own(tab).then(() => chrome.tabs.update(tab, { url }), () => null);
+    if (!t) {
+      const open = (await chrome.windows.getAll({ windowTypes: ["normal"] })).length > 0;
+      t = open ? await chrome.tabs.create({ url, active: false }) : (await chrome.windows.create({ url, focused: false })).tabs[0];
+      await chrome.storage.session.set({ ours: [...(await ours()).slice(-20), t.id] });
+    }
+    await new Promise((r) => setTimeout(r, 150));  // until then it still shows the old page as complete
+    return loaded(t.id, 12000);
+  },
+  async bg_page({ tab, ...args }) {
+    await own(tab);
+    const t = await loaded(tab, 4000);
+    const page = await inPage(tab, "page", { ...args, tab });
+    return { ...page, title: t.title, url: t.url };
+  },
+  bg_click: (args) => onOurs("click", args),
+  bg_type: (args) => onOurs("type", args),
+  bg_enter: (args) => onOurs("enter", args),
+  bg_scroll: (args) => onOurs("scroll", args),
+  bg_text: (args) => onOurs("text", args),
+  async bg_back({ tab }) { await own(tab); await inPage(tab, "back", {}); await new Promise((r) => setTimeout(r, 150)); return loaded(tab, 8000); },
+  async bg_show({ tab }) { const t = await own(tab); await chrome.tabs.update(tab, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); return {}; },
+  async bg_close({ tab }) { const t = await own(tab); if (!t.active) await chrome.tabs.remove(tab); return {}; },  // not while you look at it
   async page(args) {
     const tab = await front(true);
     const page = await inPage(tab.id, "page", { ...args, tab: tab.id });

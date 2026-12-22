@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Travel desk</title>
+<style>body{font:16px sans-serif;margin:20px} .row{margin:12px 0}</style>
+<h1>Find a train</h1>
+<form id="f" action="background_test.html" method="get">
+<div class="row"><label>Going to <input id="to" name="to"></label>
+<label>Day <input id="day" name="day" type="date"></label>
+<label>Class <select id="cls" name="cls"><option value="s">Sleeper</option><option value="3a">Third AC</option><option value="2a">Second AC</option></select></label>
+<label>PIN <input id="pin" type="password"></label></div>
+<div class="row"><textarea id="note" aria-label="Note"></textarea> <div id="rich" contenteditable aria-label="Remarks" style="border:1px solid;width:300px;min-height:24px">Hi</div></div>
+<div class="row"><button type="submit">Search trains</button></div></form>
+<div class="row"><a href="background_test.html?offers" target="_blank">Offers</a> <button id="b">Hold seat</button> <button id="dead">Dead button</button>
+<input type="file" id="file" aria-label="Ticket file"></div>
+<p id="out"></p>
+<p style="margin-top:1600px">Refunds take 7 days. Reference R-2291.</p>
+<script>
+const q = new URLSearchParams(location.search);
+if (q.has("to")) { document.title = "Results"; document.getElementById("out").textContent = `Trains to ${q.get("to")} on ${q.get("day")} in ${q.get("cls")}: 3 found`; }
+if (location.search === "?offers") document.title = "Offers page";
+window.events = [];
+for (const id of ["day", "cls"]) document.getElementById(id).addEventListener("change", () => events.push(id));
+document.getElementById("b").onclick = () => { document.getElementById("out").textContent = "Seat held"; };
+</script>

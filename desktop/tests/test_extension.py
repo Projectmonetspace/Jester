@@ -277,6 +277,107 @@ def test_moving_your_mouse_meanwhile_does_not_pause_it(rig):
         guard.stop_listening()
 
 
+# ------------------------------------------------------------------------------ background tasks, in a tab of their own
+
+def bg_look(dev, want=None):
+    for _ in range(25):
+        obs = dev.observe()
+        if obs.elements and (want is None or want in " ".join([obs.window_title, *(e.label() for e in obs.elements)])):
+            return obs
+        time.sleep(0.2)
+    raise AssertionError((want, obs.window_title, [e.label() for e in obs.elements]))
+
+
+def test_a_background_tab_never_touches_yours(rig):
+    from jester_core.tools import ToolError
+    from jester_core.tools.browser import own_tab_tools
+    from jester_desktop.background import BackgroundDevice
+
+    b, link, dev, url = rig
+    b.do("goto", url=url + "?mine")
+    look(dev)
+    b.js("document.getElementById('name').focus()")
+    dev.input.move(5, 5)
+    page = url.replace("page_test", "background_test")
+    bg = BackgroundDevice(link)
+    assert "no page is open" in bg.observe().window_title
+    t = {x.name: x for x in own_tab_tools(bg.ask, ["mybank"])}
+    with pytest.raises(ToolError, match="no page is open"):
+        t["browser.read"].run({}, None)
+    with pytest.raises(ToolError, match="blocked"):
+        t["browser.open"].run({"url": "https://mybank.example"}, None)
+    assert "Travel desk" in t["browser.open"].run({"url": page}, None)
+
+    def mine():  # your tab is still in front, with your cursor in the same field, and the mouse never moved
+        assert b.js("[document.visibilityState, document.activeElement.id, location.search]") == ["visible", "name", "?mine"]
+        assert dev.input.position() == (5.0, 5.0)
+
+    obs = bg_look(bg)
+    mine()
+    assert obs.image is None and obs.platform == "browser" and "127.0.0.1" in obs.window_title
+    assert el(obs, "Class").options == ["Sleeper", "Third AC", "Second AC"]
+    from jester_core.grounding import som
+    assert 'options="Sleeper | Third AC | Second AC"' in som.render(obs)
+
+    assert act(bg, obs, "Going to", "type", text="Goa").ok
+    r = act(bg, obs, "Day", "type", text="Friday")
+    assert not r.ok and "2026-12-31" in r.error
+    assert act(bg, obs, "Day", "type", text="2026-12-25").ok
+    r = act(bg, obs, "Class", "type", text="First")
+    assert not r.ok and "Third AC" in r.error
+    assert "use type" in act(bg, obs, "Class").error
+    assert act(bg, obs, "Class", "type", text="third ac").ok
+    r = act(bg, obs, "PIN", "type", text="1234")
+    assert not r.ok and "user must fill it in" in r.error
+    assert act(bg, obs, "Note", "type", text="window seat").ok
+    assert act(bg, obs, "Remarks", "type", text=" there").ok
+    obs = bg_look(bg)
+    assert el(obs, "Note").value == "window seat" and "Hi there" in el(obs, "Remarks").value
+    assert "screen" in act(bg, obs, "Ticket file").error
+    assert not bg.perform({"action": "hotkey", "keys": ["ctrl", "t"]}, {}).ok
+    mine()
+
+    # a click that does nothing says so in the end instead of taking the mouse
+    assert act(bg, obs, "Dead button").ok and act(bg, obs, "Dead button").ok
+    r = act(bg, obs, "Dead button")
+    assert not r.ok and "nothing" in r.error
+    assert act(bg, obs, "Hold seat").ok
+    bg_look(bg, "Seat held")
+
+    # Enter sends the form, like a real one
+    obs = bg_look(bg)
+    assert act(bg, obs, "Going to", "type", text="Goa", clear=True, submit=True).ok
+    obs = bg_look(bg, "Trains to Goa on 2026-12-25 in 3a: 3 found")
+    assert "Results" in obs.window_title
+    # reading all of it, scrolling, a link that wants a new tab stays in ours, and back
+    assert "Reference R-2291" in t["browser.read"].run({}, None)
+    assert bg.perform({"action": "scroll", "direction": "down", "amount": 20}, {}).ok
+    bg.perform({"action": "scroll", "direction": "up", "amount": 20}, {})
+    obs = bg_look(bg, "Offers")
+    assert act(bg, obs, "Offers").ok
+    bg_look(bg, "Offers page")
+    assert "Results" in t["browser.back"].run({}, None)
+    mine()
+
+    # it can only work in tabs Jester opened
+    from jester_core.tools.browser import tools
+    rows = {x.name: x for x in tools(link)}["browser.tabs"].run({}, None).splitlines()
+    front = int(next(r for r in rows if "on screen" in r).split(":")[0])
+    other = BackgroundDevice(link)
+    other.tab = front
+    assert "isn't Jester's" in other.observe().window_title
+    n = len(rows)
+    bg.close()
+    assert len({x.name: x for x in tools(link)}["browser.tabs"].run({}, None).splitlines()) == n - 1
+    assert "closed" in bg.observe().window_title or "isn't" in bg.observe().window_title
+    assert "Travel desk" in {x.name: x for x in own_tab_tools(bg.ask)}["browser.open"].run({"url": page}, None)
+    bg.show()
+    time.sleep(0.4)
+    assert "Travel desk" in look(dev).window_title
+    bg.close()  # you are looking at it: it stays
+    assert "Travel desk" in bg.observe().window_title
+
+
 def test_paused_by_unpairing(rig):
     b, link, dev, url = rig
     link.forget_all()

@@ -4,7 +4,8 @@
   "actions": {
     "click": {
       "platforms": [
-        "desktop"
+        "desktop",
+        "browser"
       ],
       "kind": "act",
       "expects_change": true,
@@ -22,7 +23,8 @@
     },
     "scroll": {
       "platforms": [
-        "desktop"
+        "desktop",
+        "browser"
       ],
       "kind": "act",
       "expects_change": true,
@@ -32,6 +34,7 @@
     "type": {
       "platforms": [
         "desktop",
+        "browser",
         "android"
       ],
       "kind": "act",
@@ -61,6 +64,7 @@
     "wait": {
       "platforms": [
         "desktop",
+        "browser",
         "android"
       ],
       "kind": "act",
@@ -144,7 +148,8 @@
     },
     "tool": {
       "platforms": [
-        "desktop"
+        "desktop",
+        "browser"
       ],
       "kind": "act",
       "expects_change": false,
@@ -165,6 +170,7 @@
     "ask_user": {
       "platforms": [
         "desktop",
+        "browser",
         "android"
       ],
       "kind": "control",
@@ -175,6 +181,7 @@
     "done": {
       "platforms": [
         "desktop",
+        "browser",
         "android"
       ],
       "kind": "control",

@@ -79,6 +79,13 @@
 
   function visibleText(el) { return clean(el.innerText !== undefined ? el.innerText : el.textContent).slice(0, 200); }
 
+  /** A label's words, without the options of a drop-down inside it. */
+  function labelText(l) {
+    let t = clean(l.innerText);
+    for (const s of l.querySelectorAll("select")) t = clean(t.replace(clean(s.innerText), " "));
+    return t;
+  }
+
   function name(el) {
     const by = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
       .map((i) => el.getRootNode().getElementById && el.getRootNode().getElementById(i)).filter(Boolean).map((e) => clean(e.textContent)).join(" ");
@@ -87,7 +94,7 @@
     if (aria) return aria.slice(0, 200);
     if (["input", "select", "textarea"].includes(tag(el))) {
       if (["button", "submit", "reset"].includes(type(el))) return clean(el.value) || (type(el) === "submit" ? "Submit" : type(el));
-      const label = el.labels && el.labels.length ? clean([...el.labels].map((l) => l.innerText).join(" ")) : "";
+      const label = el.labels && el.labels.length ? clean([...el.labels].map(labelText).join(" ")) : "";
       return (label || clean(el.placeholder) || clean(el.title) || clean(el.alt) || clean(el.name)).slice(0, 200);
     }
     if (el.isContentEditable) return clean(el.getAttribute("data-placeholder") || el.getAttribute("aria-placeholder") || el.title);
@@ -163,6 +170,7 @@
         if (secret(el)) item.password = true;
         else item.value = clean(el.value !== undefined ? el.value : el.innerText).slice(0, 200);
       } else if (tag(el) === "select") {
+        item.options = [...el.options].filter((o) => !o.disabled).slice(0, 25).map((o) => clean(o.text).slice(0, 40));
         item.value = clean([...el.selectedOptions].map((o) => o.text).join(", ")).slice(0, 200);
       }
       items.push(Object.assign(item, extra));
@@ -246,13 +254,25 @@
       || (a && a.target && !["_self", "_top", "_parent"].includes(a.target));
   }
 
-  function click({ ref, name: want }) {
+  /** bg: in a tab of Jester's own, behind yours. There is no mouse to fall back on. */
+  function click({ ref, name: want, bg }) {
     const el = find(ref);
     same(el, want);
     if (el.disabled || el.getAttribute("aria-disabled") === "true") throw new Error("it is greyed out right now");
     if (!shown(el)) throw new Error("it is hidden now; look again");
     const again = last && last.el.deref() === el && !last.changed;  // clicked before and nothing happened
-    if (needsMouse(el) || again) return { native: true };  // (still watching: a real click that works resets this)
+    if (bg && needsMouse(el)) {
+      const a = el.closest("a[href]");
+      if (a && /^https?:/i.test(a.href)) return { go: a.href };  // it would open another tab: stay in this one
+      if (tag(el) === "select" || (tag(el) === "input" && type(el) !== "file")) throw new Error("use type on it, with the option or value you want");
+      if (type(el) === "file" || tag(el) === "label") throw new Error("choosing a file needs the screen, not a background tab");
+    } else if (!bg && (needsMouse(el) || again)) return { native: true };  // (still watching: a real click that works resets this)
+    if (bg && again) {
+      if (last.tried) throw new Error("clicking it does nothing here; try another way");
+      last.tried = true;
+      el.click();
+      return {};
+    }
     if (last) last.stop();
     const view = el.ownerDocument.defaultView;
     const box = place(el, 0, 0);
@@ -298,15 +318,52 @@
   const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   const valueOf = (el) => (el.value !== undefined ? el.value : el.innerText || "");
 
-  async function write({ ref, name: want, text, clear }) {
+  /** Drop-downs, dates and sliders, where a background tab has no mouse to open them with. */
+  function choose(el, text) {
+    if (tag(el) === "select") {
+      const low = clean(text).toLowerCase(), all = [...el.options].filter((o) => !o.disabled);
+      const hit = all.find((o) => clean(o.text).toLowerCase() === low) || all.find((o) => o.value.toLowerCase() === low)
+        || (all.filter((o) => low && clean(o.text).toLowerCase().includes(low)).length === 1 && all.find((o) => clean(o.text).toLowerCase().includes(low)));
+      if (!hit) throw new Error(`no such option; there are: ${all.slice(0, 25).map((o) => clean(o.text).slice(0, 40)).join(", ")}`);
+      el.value = hit.value;
+      hit.selected = true;
+    } else {
+      const was = el.value;
+      Object.getOwnPropertyDescriptor(el.ownerDocument.defaultView.HTMLInputElement.prototype, "value").set.call(el, text);
+      if (el.value !== text && type(el) !== "range") {
+        el.value = was;
+        throw new Error({ date: "write the date as 2026-12-31", time: "write the time as 18:30", month: "write the month as 2026-12", week: "write the week as 2026-W52", "datetime-local": "write it as 2026-12-31T18:30", color: "write the colour as #ff8800" }[type(el)] || "it doesn't take that value");
+      }
+    }
+    for (const kind of ["input", "change"]) el.dispatchEvent(new Event(kind, { bubbles: true }));
+    return { typed: true };
+  }
+
+  /** The Enter key in a background tab, and what it does in a form. */
+  function enter() {
+    const el = deepActive();
+    if (!el || el === document.body) throw new Error("no field has the keyboard");
+    const key = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
+    const go = el.dispatchEvent(new KeyboardEvent("keydown", key)) && el.dispatchEvent(new KeyboardEvent("keypress", key));
+    if (go && el.isConnected && tag(el) === "input" && el.form) {
+      const b = [...el.form.elements].find((e) => e.type === "submit" && !e.disabled);
+      if (b) b.click(); else el.form.requestSubmit();
+    } else if (go && el.isConnected && (tag(el) === "textarea" || el.isContentEditable)) el.ownerDocument.execCommand("insertText", false, "\n");
+    if (el.isConnected) el.dispatchEvent(new KeyboardEvent("keyup", key));
+    return {};
+  }
+
+  async function write({ ref, name: want, text, clear, bg }) {
     let el = find(ref);
     same(el, want);
     if (secret(el)) throw new Error("that is a password, card or code field: the user must fill it in");
+    if (bg && !el.disabled && (tag(el) === "select" || (tag(el) === "input" && ["date", "time", "month", "week", "datetime-local", "range", "color"].includes(type(el))))) return choose(el, String(text || ""));
+    if (bg && (!editable(el) || el.readOnly || el.disabled)) throw new Error("that can't be typed into");
     if (!editable(el) || el.readOnly || el.disabled) return { native: true };
     const fresh = deepActive() !== el;
     el.focus({ preventScroll: false });
     await tick(30);
-    if (!document.hasFocus()) return { native: true };  // the address bar or another window has the keyboard
+    if (!bg && !document.hasFocus()) return { native: true };  // the address bar or another window has the keyboard
     const now = deepActive();
     if (now !== el) {  // some search boxes put another field in their place
       if (!now || !editable(now)) return { native: true };
@@ -325,7 +382,10 @@
     await tick(40);
     const after = valueOf(el);
     const squash = (s) => s.replace(/\s+/g, "");
-    if (text && !squash(after).includes(squash(text).slice(0, 40)) && after === before) return { native: true };  // nothing went in: use the keyboard
+    if (text && !squash(after).includes(squash(text).slice(0, 40)) && after === before) {  // nothing went in: use the keyboard
+      if (bg) throw new Error("the text didn't go in; it may need the screen");
+      return { native: true };
+    }
     return { typed: true };
   }
 
@@ -356,6 +416,12 @@
       text: parts.join("\n\n").replace(/[ \t\u00a0]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1_000_000) };
   }
 
-  const OPS = { page, click, type: write, scroll, text, hovered: ({ ref, name: want }) => { const el = find(ref); same(el, want); return el.matches(":hover") || !!(el.labels && [...el.labels].some((l) => l.matches(":hover"))); } };
+  const OPS = { page, click, type: write, enter, scroll, text,
+    back() {  // (the browser's own Back skips pages nobody clicked in)
+      if (history.length < 2) throw new Error("there is no page before this one");
+      setTimeout(() => history.back(), 0);
+      return {};
+    },
+    hovered: ({ ref, name: want }) => { const el = find(ref); same(el, want); return el.matches(":hover") || !!(el.labels && [...el.labels].some((l) => l.matches(":hover"))); } };
   globalThis.__jesterPage = (op, args) => OPS[op](args);
 })();

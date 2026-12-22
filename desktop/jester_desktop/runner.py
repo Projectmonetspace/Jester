@@ -22,6 +22,7 @@ from jester_core.skills import Skills
 from jester_core.taskstore import TaskStore, resume_text
 from jester_core.tools.kit import Kit
 
+from .background import Background, Job
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
 from .link import ScreenLink
@@ -173,6 +174,8 @@ class Session:
         self.thread: threading.Thread | None = None
         self.on_finished = on_finished or (lambda res: None)
         self.result: TaskResult | None = None
+        self.notify: Callable[[str, str], None] = lambda title, text: None   # a system notification (set by the app)
+        self.background = Background(self)
         hud.attach_link(self.link)
         hud.view.on_button = self.on_button
         hud.on_steer = self.on_steer
@@ -210,7 +213,12 @@ class Session:
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
+        if self.background.asking:
+            self.background.answer(text)
+            return "answer"
         reply = self._memory_command(text)
+        if reply is None and self.resident and (reply := self.background.handle(text)) is not None:
+            self._answer(reply)
         if reply is not None:
             return "answer"
         if self.store is not None and self.store.interrupted() and not self.running:
@@ -250,6 +258,31 @@ class Session:
             self.hud.post({"state": "ready", "text": reply[:200], "reply": reply[:600], "buttons": ["hide"]})
         self.ui.say(reply)
         return reply
+
+    def background_ended(self, job: Job, res: TaskResult | None) -> None:
+        """Tell you how a background task went, without getting in the way of what is on screen."""
+        if res is None or res.status == "stopped":
+            return
+        self.tell("Done in the background" if res.success else "A background task didn't finish",
+                  res.summary or job.text)
+
+    def tell(self, title: str, text: str) -> None:
+        """News that can come at any time: a notification, and on the pill if it is free."""
+        self.notify(title, text[:240])
+        if self.running or self.hud.view.model.state not in ("hidden", "ready", "done"):
+            self._toast(f"{title}: {text}")
+            return
+        self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": ["hide"]})
+        self.ui.say(text)
+
+    def card_done(self, before: str) -> None:
+        """You answered a background task's card: put the pill back as it was."""
+        if self.running:
+            return
+        if self.resident and before != "hidden":
+            self._ready(self._gen)
+        else:
+            self.hud.post({"state": "hidden"})
 
     @property
     def _asking(self) -> bool:
@@ -507,6 +540,7 @@ class Session:
 
     def stop(self) -> None:
         """Esc Esc / the Stop key: stop now and drop the queue."""
+        self.background.stop()
         with self._lock:
             self.queue.clear()
             self._gen += 1
@@ -542,6 +576,8 @@ class Session:
     # ---------------------------------------------------------------- events (GUI or listener threads)
 
     def on_button(self, name: str, auto: bool) -> None:
+        if name in ("approve", "cancel", "resume", "show", "stop") and self.background.click(name, auto):
+            return
         if name == "stop":
             self.stop()
         elif name == "hide":

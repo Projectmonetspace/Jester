@@ -59,8 +59,9 @@ def _mac(key: str, *parts: str) -> str:
 class Pending:
     """A question on its way to the browser."""
 
-    def __init__(self, op: str, args: dict[str, Any]) -> None:
+    def __init__(self, op: str, args: dict[str, Any], browser: str = "") -> None:
         self.id = secrets.token_hex(8)
+        self.browser = browser    # which of the paired browsers it went to
         self.op, self.args = op, args
         self.sent = False
         self.dropped = False
@@ -186,14 +187,14 @@ class Link:
 
     # ---------------------------------------------------------------- questions for the browser
 
-    def post(self, op: str, args: dict[str, Any] | None = None) -> Pending | None:
-        """Send a question without waiting. None if no browser is connected."""
+    def post(self, op: str, args: dict[str, Any] | None = None, browser: str = "") -> Pending | None:
+        """Send a question without waiting. None if no browser is connected (or not the one asked for)."""
         with self._cv:
-            live = self._live()
+            live = [(k, c) for k, c in self._live() if not browser or k == browser]
             if not live or self._stopping:
                 return None
-            _kid, client = max(live, key=lambda kc: kc[1].seen)
-            p = Pending(op, args or {})
+            kid, client = max(live, key=lambda kc: kc[1].seen)
+            p = Pending(op, args or {}, kid)
             client.queue.append(p)
             self._cv.notify_all()
             return p
@@ -420,20 +421,16 @@ def _ask_open(args: dict[str, Any]) -> Ask | None:
     return None
 
 
-def tools(link: Link, blocked: list[str] | None = None) -> list[Tool]:
-    """Offered only while a browser is connected."""
-    if not link.connected:
-        return []
-    never = [b.lower() for b in blocked or [] if b.strip()]
+def _allowed(never: list[str], url: str, title: str = "") -> None:
+    hit = next((b for b in never if b in f"{url} {title}".lower()), None)
+    if hit:
+        raise ToolError(f"“{hit}” is blocked in the user's settings; ask them to do this part")
 
-    def allowed(url: str, title: str = "") -> None:
-        hit = next((b for b in never if b in f"{url} {title}".lower()), None)
-        if hit:
-            raise ToolError(f"“{hit}” is blocked in the user's settings; ask them to do this part")
 
+def _reader(ask: Callable[..., Any], op: str, never: list[str]) -> Callable[[dict[str, Any], threading.Event | None], str]:
     def read(args: dict[str, Any], cancel: threading.Event | None) -> str:
-        page = link.ask("text", {}, 10, cancel)
-        allowed(str(page.get("url")), str(page.get("title")))
+        page = ask(op, {}, 10, cancel)
+        _allowed(never, str(page.get("url")), str(page.get("title")))
         text = str(page.get("text") or "")
         try:
             start = max(0, int(args.get("start") or 0))
@@ -442,6 +439,46 @@ def tools(link: Link, blocked: list[str] | None = None) -> list[Tool]:
         part = text[start:start + READ_CHARS]
         more = f"\n[{len(text)} characters in all; go on with start={start + len(part)}]" if start + len(part) < len(text) else ""
         return f"{page.get('title')}\n{page.get('url')}\n\n{part or '(nothing more)'}{more}"
+
+    return read
+
+
+_READ = {"type": "object", "properties": {"start": {"type": "integer"}}}
+_URL = {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}
+
+
+def own_tab_tools(ask: Callable[..., Any], blocked: list[str] | None = None) -> list[Tool]:
+    """For a background task: everything happens in the one tab that belongs to it. ask() adds which one."""
+    never = [b.lower() for b in blocked or [] if b.strip()]
+
+    def open_(args: dict[str, Any], cancel: threading.Event | None) -> str:
+        url = check_url(str(args.get("url") or ""))
+        _allowed(never, url)
+        page = ask("bg_open", {"url": url}, 20, cancel)
+        return f"Opened: {page.get('title') or url}\n{page.get('url') or url}"
+
+    def back(_args: dict[str, Any], cancel: threading.Event | None) -> str:
+        page = ask("bg_back", {}, 12, cancel)
+        return f"Back on: {page.get('title')}"
+
+    return [
+        Tool("browser.read", "Read the whole text of the page in your tab, also the part below the fold", _READ,
+             _reader(ask, "bg_text", never), source="Browser"),
+        Tool("browser.open", "Open a web address in your tab. To search, open a search engine's results address", _URL,
+             open_, _ask_open, source="Browser", writes=True),
+        Tool("browser.back", "Go back to the page before", {"type": "object", "properties": {}}, back,
+             source="Browser", writes=True),
+    ]
+
+
+def tools(link: Link, blocked: list[str] | None = None) -> list[Tool]:
+    """Offered only while a browser is connected."""
+    if not link.connected:
+        return []
+    never = [b.lower() for b in blocked or [] if b.strip()]
+
+    def allowed(url: str, title: str = "") -> None:
+        _allowed(never, url, title)
 
     def open_(args: dict[str, Any], cancel: threading.Event | None) -> str:
         url = check_url(str(args.get("url") or ""))
@@ -470,10 +507,8 @@ def tools(link: Link, blocked: list[str] | None = None) -> list[Tool]:
 
     return [
         Tool("browser.read", "Read the whole text of the web page on screen, also the part below the fold",
-             {"type": "object", "properties": {"start": {"type": "integer"}}}, read, source="Browser"),
-        Tool("browser.open", "Open a web address in a new tab",
-             {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}, open_, _ask_open,
-             source="Browser", writes=True),
+             _READ, _reader(link.ask, "text", never), source="Browser"),
+        Tool("browser.open", "Open a web address in a new tab", _URL, open_, _ask_open, source="Browser", writes=True),
         Tool("browser.tabs", "List the open browser tabs with their numbers",
              {"type": "object", "properties": {}}, tabs, source="Browser"),
         Tool("browser.switch", "Bring an open tab to the front",

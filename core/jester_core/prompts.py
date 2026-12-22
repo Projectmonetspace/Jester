@@ -10,7 +10,13 @@ from . import tools as toolbox
 from .datatypes import Observation
 from .grounding import som
 
-PLATFORM_NAMES = {"desktop": "computer", "android": "Android phone"}
+PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "android": "Android phone"}
+# A background task: its "screen" is one browser tab nobody is looking at (see desktop/background.py).
+BACKGROUND_RULES = (
+    "11. You work in the background, in a browser tab of your own, while the user does something else. The screen is that "
+    "tab: open pages in it with browser.open. There are no screenshots, no other apps and no keyboard shortcuts. For a "
+    "drop-down or a date use type with the option or date you want. Ask the user only when you really can't go on. The "
+    "user sees nothing but your summary, so put what you found in it.")
 
 
 @dataclass
@@ -116,7 +122,8 @@ def system_prompt(ctx: PromptContext) -> str:
     """The static part (rules, actions, reply format). Identical for every turn of a task, so providers can
     cache it: it holds nothing from the screen or the task."""
     v = {"platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
-         "mode_rules": spec.load_text("prompts/mode_point.md").strip() if ctx.mode == "point" else "",
+         "mode_rules": spec.load_text("prompts/mode_point.md").strip() if ctx.mode == "point" else
+         BACKGROUND_RULES if ctx.platform == "browser" else "",
          "actions": actions_block(ctx.platform, ctx.mode) + toolbox.block(ctx.tools).rstrip(),
          "max_batch": str(max(1, ctx.max_batch))}
     return fill(spec.load_text("prompts/system.md"), v).strip()
@@ -127,6 +134,8 @@ def actor_prompt(ctx: PromptContext) -> str:
     v = _common(ctx)
     if ctx.image_attached:
         v["image_note"] = "A screenshot of the screen is attached."
+    elif ctx.platform == "browser":
+        v["image_note"] = ""
     else:
         v["image_note"] = "(No screenshot: decide from the element list, or use look if it is not enough.)"
     return fill(spec.load_text("prompts/actor.md"), v).strip()

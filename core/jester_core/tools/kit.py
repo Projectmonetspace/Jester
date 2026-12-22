@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..config import Config
 from . import ToolBox, browser
 from .files import Files
@@ -27,6 +29,13 @@ class Kit:
             self.browser = link if link is not None and link.port == port else browser.Link(port)
         self._never = [str(a) for a in cfg.safety.get("blocked_apps") or []]
         self.box.add_source(lambda: browser.tools(self.browser, self._never) if self.browser else [])
+
+    def background_box(self, ask: Any) -> ToolBox:
+        """The tools of a background task: files (but nothing that opens a window), connections, its own browser tab."""
+        box = ToolBox(t for t in self.files.tools() if t.name != "files.open")
+        box.add_source(self._mcp_tools)
+        box.add_source(lambda: browser.own_tab_tools(ask, self._never) if self.browser and self.browser.connected else [])
+        return box
 
     def _mcp_tools(self) -> list:
         self.mcp.wait(self.wait_s)
