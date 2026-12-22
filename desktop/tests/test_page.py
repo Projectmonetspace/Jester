@@ -93,7 +93,7 @@ def device(link):
     d.cfg, d.link, d.pointer, d.on_wait, d.max_elements, d._refs, d.timings = {}, None, "share", None, 150, {}, {}
     d.map = None
     d.input, d.page = Mouse(), PageLink(link)
-    d.injected = type("I", (), {"user_idle_s": lambda s: 9.0})()
+    d.injected = type("I", (), {"user_idle_s": lambda s, keys_only=False: 9.0})()
     d.capturer = type("C", (), {"grab": lambda s: Frame(Image.new("RGB", (1280, 860)), ScreenMap(mon, 1280, 860), 0.0)})()
     d.a11y = type("A", (), {"snapshot": lambda s: Snapshot([], "chrome", "Shop")})()
     return d
@@ -124,6 +124,27 @@ def test_click_through_the_page_and_when_not():
     assert go(d, "type", "Name", text="Sam", submit=True).ok and d.input.did == [("hotkey", ["enter"])]
     d = device(FakeLink(page, type="that is a password, card or code field: the user must fill it in"))
     assert not go(d, "type", "Name", text="Sam").ok and d.input.did == []
+
+
+def test_your_mouse_is_yours_while_jester_works_in_the_page(monkeypatch):
+    from jester_desktop import device as dv
+    from jester_desktop.input import InjectionLog
+
+    monkeypatch.setattr(dv, "WAIT_FOR_YOU_S", 0.1)
+    page = web([BUY, ("text_field", "Name", [10, 60, 100, 20], {"editable": True})])
+    d = device(FakeLink(page, type={"typed": True}))
+    d.injected, hands = InjectionLog(), []
+    d.on_hands = hands.append
+    d.injected.user_input()                                                 # you are moving the mouse
+    assert go(d, "click").ok and go(d, "type", "Name", text="Sam").ok and hands == [False, False]
+    d.injected.user_input(key=True)                                         # you are typing
+    r = go(d, "type", "Name", text="Sam")
+    assert not r.ok and "kept typing" in r.error
+    assert go(d, "click").ok
+    d = device(FakeLink(page, click={"native": True}, hovered=True))
+    d.on_hands = hands.append
+    hands.clear()
+    assert go(d, "click").ok and hands == [False, True]                     # the real mouse: watch for you again
 
 
 def test_an_order_that_may_have_worked_is_not_repeated(monkeypatch):

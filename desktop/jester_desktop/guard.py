@@ -170,7 +170,7 @@ class Guard:
     def _on_press(self, key: Any, injected: bool = False) -> None:
         if key is None or self._ours(injected):
             return
-        self.injected.user_input()
+        self.injected.user_input(key=True)
         from pynput.keyboard import Key
         k = self._canon(key)
         self._pressed.add(k)

@@ -234,6 +234,48 @@ def test_a_whole_task_through_the_agent(rig):
     assert dev.input.position() == (5.0, 5.0)
 
 
+def test_moving_your_mouse_meanwhile_does_not_pause_it(rig):
+    from jester_desktop.guard import Guard, GuardCallbacks
+    from jester_desktop.runner import QtInteraction
+
+    b, link, dev, url = rig
+    b.do("goto", url=url + "?mine")
+    took = []
+    guard = Guard(dev.injected, GuardCallbacks(takeover=took.append))
+    assert guard.start()
+    ui = QtInteraction(lambda doc: None, guard, {"acting"})
+    stop = threading.Event()
+
+    def wiggle():
+        x = 0
+        while not stop.is_set():
+            x = (x + 40) % 900
+            subprocess.run(["xdotool", "mousemove", str(100 + x), "790"], check=True)
+            time.sleep(0.03)
+    t = threading.Thread(target=wiggle)
+    t.start()
+
+    def five_clicks():
+        for _ in range(5):
+            obs = look(dev)
+            ui.hud({"state": "acting"})
+            assert act(dev, obs, "Add to basket").ok
+            time.sleep(0.25)
+            ui.hud({"state": "thinking"})
+    try:
+        dev.on_hands = lambda using: guard.arm() if using else guard.disarm()
+        five_clicks()
+        assert took == [] and b.js("document.getElementById('count').textContent") == "5"
+        dev.on_hands = None                                          # and the mouse really was moving:
+        five_clicks()
+        assert took
+    finally:
+        dev.on_hands = None
+        stop.set()
+        t.join()
+        guard.stop_listening()
+
+
 def test_paused_by_unpairing(rig):
     b, link, dev, url = rig
     link.forget_all()

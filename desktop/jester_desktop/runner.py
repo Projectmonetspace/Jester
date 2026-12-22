@@ -166,6 +166,8 @@ class Session:
         strict = str(desk.get("pointer", "share")) == "strict"
         self.ui = QtInteraction(hud.post, self.guard, WATCH_STATES if strict else SHARE_WATCH_STATES)
         self.ui.queued = self.queued_texts
+        if not strict:  # while Jester works through the page, you can go on using the mouse without pausing it
+            self.device.on_hands = lambda using: self.guard.arm(_pointer()) if using else self.guard.disarm()
         self.device.on_wait = lambda text: hud.post({"state": "acting", "text": text})
         self.control: AgentControl | None = None
         self.thread: threading.Thread | None = None

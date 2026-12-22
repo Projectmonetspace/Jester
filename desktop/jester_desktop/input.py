@@ -51,12 +51,15 @@ class InjectionLog:
     keys_down: set[Any] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
     user_at: float = 0.0  # when you last moved, clicked, scrolled or typed (monotonic seconds)
+    key_at: float = 0.0   # the same, keyboard only
 
-    def user_input(self) -> None:
+    def user_input(self, key: bool = False) -> None:
         self.user_at = time.monotonic()
+        if key:
+            self.key_at = self.user_at
 
-    def user_idle_s(self) -> float:
-        return time.monotonic() - self.user_at
+    def user_idle_s(self, keys_only: bool = False) -> float:
+        return time.monotonic() - (self.key_at if keys_only else self.user_at)
 
     def mark(self, pos: tuple[float, float] | None = None, hold_s: float = 0.25) -> None:
         with self.lock:

@@ -26,6 +26,7 @@ INPUT_ACTIONS = POINTER_ACTIONS | {"hotkey", "open_app"}
 
 class DesktopDevice:
     platform = "desktop"
+    on_hands: Any = None              # set by the runner: True = using your mouse or keyboard now, False = not
     page: PageLink | None = None      # the browser extension, set by the runner while one may be connected
     _refs: dict[int, str] = {}        # element id → its place in the page, for the last look (replaced, never changed)
 
@@ -116,15 +117,19 @@ class DesktopDevice:
 
     # ---------------------------------------------------------------- sharing the mouse and keyboard
 
-    def _wait_for_you(self) -> bool:
-        """Wait until you've left the mouse and keyboard alone for a moment. False if you never did."""
-        if self.pointer == "strict" or self.injected.user_idle_s() >= USER_IDLE_S:
+    def _wait_for_you(self, keys_only: bool = False) -> bool:
+        """Wait until you've left the mouse and keyboard (or just the keyboard) alone for a moment. False if you
+        never did."""
+        def idle() -> bool:
+            return (self.injected.user_idle_s(True) if keys_only else self.injected.user_idle_s()) >= USER_IDLE_S
+
+        if self.pointer == "strict" or idle():
             return True
         if self.on_wait is not None:
-            self.on_wait("Waiting for you to let go of the mouse")
+            self.on_wait("Waiting for you to stop typing" if keys_only else "Waiting for you to let go of the mouse")
         deadline = time.monotonic() + WAIT_FOR_YOU_S
         while time.monotonic() < deadline:
-            if self.injected.user_idle_s() >= USER_IDLE_S:
+            if idle():
                 return True
             time.sleep(0.05)
         return False
@@ -133,17 +138,18 @@ class DesktopDevice:
         name = action["action"]
         target = action.get("target")
         ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None
-        if name in ("click", "scroll"):  # through the page: your mouse and keyboard are not touched, so no waiting
+        if name in ("click", "scroll") or (name == "type" and ref is not None):
+            # Through the page: your mouse is not touched, so there is no waiting for it. Typing needs the keyboard.
+            self._hands(False)
+            if name == "type" and self.page is not None and self.page.active and not self._wait_for_you(keys_only=True):
+                return ActionResult(False, "the user kept typing, so nothing was done; look again and retry")
             done = self._in_page(action, ref)
             if done is not None:
                 return done
+            self._hands(True)
         if name in INPUT_ACTIONS and not self._wait_for_you():
             return ActionResult(False, "the user kept using the mouse or keyboard, so nothing was done; "
                                        "look again and retry")
-        if name == "type" and ref is not None:
-            done = self._in_page(action, ref)
-            if done is not None:
-                return done
         home = None
         if self.pointer == "share" and points and name in POINTER_ACTIONS:
             try:
@@ -158,6 +164,10 @@ class DesktopDevice:
                     self.input.put_back(home)
                 except Exception:
                     log.debug("couldn't put the pointer back", exc_info=True)
+
+    def _hands(self, using: bool) -> None:
+        if self.on_hands is not None and self.page is not None and self.page.active:
+            self.on_hands(using)
 
     def _in_page(self, action: dict[str, Any], ref: str | None) -> ActionResult | None:
         """Do it through the browser extension. None: use the mouse and keyboard."""
