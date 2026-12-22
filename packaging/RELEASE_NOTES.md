@@ -1,11 +1,16 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.4.1
+
+- **Fixed: the desktop app of 0.4.0 closed with an error as soon as it was started.** If you have 0.4.0 on Windows,
+  macOS or Linux, replace it with this version. Your settings and keys stay. The Android app is not affected.
+
 ## What's new in 0.4.0
 
 - **Jester works inside your browser.** Connect Chrome or Edge once (tray → **Tools… → Browser**) and Jester uses
   the page itself: it clicks, types and scrolls without moving your mouse, reads whole pages, opens addresses and
   switches tabs. It talks only to Jester on your computer, only while a task runs, and never reads or fills
-  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.4.0/docs/TOOLS.md).
+  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.4.1/docs/TOOLS.md).
 - **Skills.** When a task went well, say "save this as a skill called weekly report". Next time just say "weekly
   report". On the desktop and on Android, in English, Hinglish and Hindi. Sending, buying and deleting still ask.
 - **Files.** Choose folders Jester may use (tray → **Tools… → Folders**): it finds, reads, writes and sorts files
@@ -97,7 +102,7 @@ these tools with a live model.
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.4.0/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.4.1/docs/SETUP.md).
 
 ## Downloads
 
