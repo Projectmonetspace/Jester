@@ -175,7 +175,8 @@ def test_pairing_then_everything_a_task_needs(rig):
     assert len(rows) == 2 and "← on screen" in rows[1]
     assert not act(dev, obs, "Add to basket").ok  # another tab is in front now
     t["browser.switch"].run({"tab": int(rows[0].split(":")[0])}, None)
-    assert "Add to basket" not in [e.label() for e in look(dev).elements]  # the scrolled one
+    names = [e.label() for e in look(dev).elements]                  # the scrolled one
+    assert "Add to basket" not in names and "Chat with us" in names  # a fixed button in a box that scrolled away
 
 
 def test_a_whole_task_through_the_agent(rig):

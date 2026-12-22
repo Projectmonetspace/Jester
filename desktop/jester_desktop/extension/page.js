@@ -129,11 +129,27 @@
 
   function shown(el) { return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true; }
 
+  /** Everything a fine grid of points hits, with its ancestors: a fixed bar inside a scrolled-away box still counts. */
+  function onScreen() {
+    const seen = new Set();
+    for (let y = 8; y < innerHeight; y += 16) for (let x = 8; x < innerWidth; x += 16) {
+      let hit = document.elementFromPoint(x, y);
+      for (let root = hit && shadow(hit); root && root.elementFromPoint; root = shadow(hit)) {
+        const inner = root.elementFromPoint(x, y);
+        if (!inner || inner === hit) break;
+        hit = inner;
+      }
+      for (let n = hit; n && !seen.has(n); n = n.assignedSlot || n.parentNode || n.host) seen.add(n);
+    }
+    return seen;
+  }
+
   function page({ tab, limit = 400 }) {
     const end = performance.now() + 250;
     const items = [], holes = [];
     let cut = false;
     const active = deepActive();
+    const near = onScreen();
 
     const add = (el, r, box, extra) => {
       const item = { ref: `${tab}:${DOC}:${idOf(el)}`, role: r, box, name: name(el) };
@@ -153,10 +169,15 @@
     };
 
     const walk = (node, ox, oy, inAction, inText) => {
-      if (items.length >= limit || performance.now() > end) { cut = true; return; }
+      if (items.length >= limit) return;
+      if (performance.now() > end) { cut = true; return; }
       if (node.nodeType !== 1) { for (const c of node.children || []) walk(c, ox, oy, inAction, inText); return; }
       const el = node, t = tag(el);
       if (["script", "style", "noscript", "template", "head", "meta", "link"].includes(t)) return;
+      if (!near.has(el) && el.ownerDocument === document) {  // far off screen, and nothing of it shows: skip it whole
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height && (r.bottom < -50 || r.top > innerHeight + 50 || r.right < -50 || r.left > innerWidth + 50)) return;
+      }
       const style = getComputedStyle(el);
       if (style.display === "none" || style.contentVisibility === "hidden") return;
       if (t === "iframe" || t === "frame") {

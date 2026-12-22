@@ -16,6 +16,7 @@
 <div class="row"><iframe id="fr" width="300" height="60" srcdoc="<button onclick='parent.framed=1'>Inside frame</button>"></iframe></div>
 <div class="box" id="box" aria-label="list"><div>Scroll me<br><button id="hidden-below" style="margin-top:600px">Far below</button></div></div>
 <button id="under">Covered</button><div id="cover">On top</div>
+<div style="position:absolute;top:0;left:900px;width:50px;height:20px"><button id="float" style="position:fixed;right:20px;bottom:60px">Chat with us</button></div>
 <p style="margin-top:1500px">The last line of the page: order 4417.</p>
 <script>
 const $ = (i) => document.getElementById(i);

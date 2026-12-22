@@ -50,6 +50,9 @@ def test_merge():
     pw = snap.nodes[-1]
     assert pw.password and pw.value == "" and snap.nodes[2].bounds == (110, 170, 100, 30)
     assert snap.app == "chrome.exe" and "shop.example" in snap.title and names["1:d:0"] == "Buy"
+    half = {**raw, "cut": True, "items": raw["items"][:1], "holes": []}
+    many = Snapshot([Node("button", (200 + i, 300, 50, 20), name=f"n{i}") for i in range(5)], "chrome.exe", "t")
+    assert merge(many, half, True) == (many, {})             # it ran out of time: accessibility's fuller list stays
     alone, _ = merge(None, raw, True)
     assert alone.app == "Google Chrome"
 

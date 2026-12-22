@@ -142,6 +142,8 @@ def merge(snap: Snapshot | None, raw: Any, device_scale: bool) -> tuple[Snapshot
         cx, cy = n.bounds[0] + n.bounds[2] / 2, n.bounds[1] + n.bounds[3] / 2
         return r[0] <= cx < r[0] + r[2] and r[1] <= cy < r[1] + r[3]
 
+    if page.get("cut") and sum(1 for n in nodes if inside(n, area)) > len(page["items"]):
+        return snap, {}                              # a huge page, not all of it listed in time: accessibility has more
     keep = [n for n in nodes if not inside(n, area) or any(inside(n, h) for h in holes)]
     names: dict[str, str] = {}
     for it in page["items"]:
