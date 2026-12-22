@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -19,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,25 +34,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jester.agent.CloudSpeech
+import dev.jester.agent.KeyCheck
 import dev.jester.agent.Picks
 import dev.jester.agent.Redact
+import dev.jester.agent.Slots
+import dev.jester.agent.Spec
+import dev.jester.agent.asMap
+import dev.jester.agent.map
+import dev.jester.agent.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 private val http: OkHttpClient by lazy { OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build() }
-
-/** Which key a pasted value is, from its prefix. */
-fun detectKey(v: String): String? = when {
-    v.startsWith("sk-or-") -> "OPENROUTER_API_KEY"
-    v.startsWith("AIza") -> "GEMINI_API_KEY"
-    v.startsWith("gsk_") -> "GROQ_API_KEY"
-    else -> null
-}
 
 /** Save a chosen OpenRouter model. Choosing the profile's own default clears the override. */
 fun applyModel(prefs: Prefs, id: String, hasCredits: Boolean) {
@@ -68,91 +68,152 @@ fun modelInUse(prefs: Prefs): String? {
     return ref?.takeIf { it.startsWith("openrouter:") }?.substringAfter(":")
 }
 
+/** "Clicker: X · Planner: Y · Voice: Z", from the settings and keys in force. */
+fun rolesLine(app: JesterApp): String = try {
+    val cfg = app.prefs.agentConfig(app.keys)
+    val phone = "this phone's speech recogniser"
+    val cloud = CloudSpeech(cfg).model?.let { Slots.display(it) }
+    Slots.line(cfg, if (app.prefs.handsFree) (if (app.prefs.handsFreeEngine == "cloud") cloud ?: "no key" else phone)
+        else (if (app.prefs.voiceEngine == "system") phone else cloud ?: "no key"))
+} catch (e: Exception) { Redact.apply(e.message ?: e.javaClass.simpleName) }
+
+/** The planner's new choice after a key was saved, when no model was chosen yet: Gemini's free tier for a Gemini key alone. */
+private fun afterSaving(pid: String, app: JesterApp): String = when {
+    pid == "gemini" && !app.keys.has("OPENROUTER_API_KEY") && app.prefs.plannerChain.isEmpty() -> {
+        app.prefs.plannerChain = "gemini:@free-flash"; app.prefs.grounderChain = "gemini:@free-flash"
+        "Saved. Jester will use Gemini Flash on the free tier for everything."
+    }
+    else -> "${KeyCheck.name(pid)} key saved. Your other keys stay as they are."
+}
+
 /**
- * Paste a key. An OpenRouter key is checked first and saved only if OpenRouter accepts it; the model list then
- * appears below. A Gemini key sets Gemini's free tier for everything.
+ * Paste a key. The button names the provider the key looks like, so pressing it is your say-so; the key is then
+ * checked with that provider and no other, and saved only if it isn't refused. Each provider keeps its own key.
  */
 @Composable
-fun KeyAndModels() {
+fun KeyAndModels(onChange: () -> Unit = {}) {
     val app = JesterApp.instance
     val keys = app.keys
-    val prefs = app.prefs
     val scope = rememberCoroutineScope()
     var value by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<Pair<String, Boolean>?>(null) }   // text, isError
     var busy by remember { mutableStateOf(false) }
     var keyVersion by remember { mutableIntStateOf(0) }
+    val pid = KeyCheck.guess(value)
 
     Spacer(Modifier.height(8.dp))
-    OutlinedTextField(value, { value = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-        label = { Text(keys.hint("OPENROUTER_API_KEY")?.let { "OpenRouter key saved ($it)" } ?: "OpenRouter (sk-or-…) or Gemini (AIza…) key") },
-        modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value, { value = it.trim(); message = null }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+        label = { Text("Paste a key (OpenRouter sk-or-…, Gemini AIza…)") }, modifier = Modifier.fillMaxWidth())
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Button(enabled = value.isNotBlank() && !busy, onClick = {
+        Button(enabled = pid != null && !busy, onClick = {
             val v = value
-            when (val name = detectKey(v)) {
-                "OPENROUTER_API_KEY" -> {
-                    busy = true; message = "Checking the key…" to false
-                    scope.launch {
-                        val info = withContext(Dispatchers.IO) { Picks.keyInfo(v, http) }
-                        busy = false
-                        if (!info.ok) { message = info.error to true; return@launch }
-                        keys.set(name, v); value = ""; keyVersion++
-                        message = "Key saved. Loading models…" to false
-                    }
-                }
-                "GEMINI_API_KEY" -> {
-                    busy = true; message = "Checking the key…" to false
-                    scope.launch {
-                        val ok = withContext(Dispatchers.IO) { geminiKeyWorks(v) }
-                        busy = false
-                        if (ok != null) { message = ok to true; return@launch }
-                        keys.set(name, v); value = ""
-                        if (!keys.has("OPENROUTER_API_KEY")) {
-                            prefs.plannerChain = "gemini:@free-flash"; prefs.grounderChain = "gemini:@free-flash"
-                            message = "Saved. Jester will use Gemini Flash on the free tier for everything." to false
-                        } else message = "Gemini key saved, as the last fallback." to false
-                    }
-                }
-                null -> message = "That doesn't look like an OpenRouter key (sk-or-…) or a Gemini key (AIza…)." to true
-                else -> { keys.set(name, v); value = ""; message = "Saved $name." to false }
+            val p = pid ?: return@Button
+            busy = true; message = "Checking the key with ${KeyCheck.name(p)}…" to false
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { KeyCheck.test(p, v, http) }
+                busy = false
+                if (!r.ok) { message = r.text to true; return@launch }
+                keys.set(keyEnv(p), v); value = ""; keyVersion++; onChange()
+                message = afterSaving(p, app) to false
             }
-        }) { Text("Save key") }
+        }) { Text(pid?.let { "Save as ${KeyCheck.name(it)} key" } ?: "Save key") }
         Spacer(Modifier.width(12.dp))
-        message?.let { (t, err) -> Text(t, fontSize = 13.sp, color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary) }
+        val hint = if (value.isNotEmpty() && pid == null) "This key's start doesn't say whose it is. Add it to its provider in Settings, under Providers." to true else message
+        hint?.let { (t, err) -> Text(t, fontSize = 13.sp, color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary) }
     }
-    if (keys.has("OPENROUTER_API_KEY")) ModelPicker(keyVersion) { message = null }
+    if (keys.has("OPENROUTER_API_KEY")) ModelPicker(keyVersion, onChange)
 }
 
-private fun geminiKeyWorks(key: String): String? = try {
-    http.newCall(Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
-        .header("x-goog-api-key", key).build()).execute().use { r ->
-        if (r.code in listOf(400, 401, 403)) "Google rejected this key. Copy it again from aistudio.google.com/apikey." else null
-    }
-} catch (e: Exception) { "Couldn't reach Google (${e.javaClass.simpleName})." }
+fun keyEnv(pid: String): String = Spec.catalog().map("providers").map(pid).str("key_env")
 
-/** Suggestions from OpenRouter's live list; Jester picks one, the user can choose another. */
+/** One row per provider: its key's last four characters, with Add or Replace, Test and Remove. */
 @Composable
-fun ModelPicker(keyVersion: Int = 0, onLoaded: () -> Unit = {}) {
+fun Providers(onChange: () -> Unit) {
+    val app = JesterApp.instance
+    val keys = app.keys
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf<Map<String, KeyCheck.Result>>(emptyMap()) }
+    var refresh by remember { mutableIntStateOf(0) }
+    fun changed() { refresh++; onChange() }
+    val more = Spec.catalog().map("providers").filter { (pid, p) -> pid !in KeyCheck.NAMES && p.asMap()?.get("key_env") != null }.keys
+
+    key(refresh) {
+        (KeyCheck.NAMES.keys + more.filter { keys.has(keyEnv(it)) }).forEach { pid ->
+            val saved = keys.hint(keyEnv(pid))
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(KeyCheck.name(pid), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(saved ?: "no key", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { editing = pid }) { Text(if (saved == null) "Add" else "Replace") }
+                    if (saved != null) {
+                        TextButton(onClick = {
+                            results = results - pid
+                            scope.launch {
+                                val r = withContext(Dispatchers.IO) { KeyCheck.test(pid, keys.get(keyEnv(pid)) ?: "", http) }
+                                results = results + (pid to r)
+                            }
+                        }) { Text("Test") }
+                        TextButton(onClick = { removing = pid }) { Text("Remove") }
+                    }
+                }
+                results[pid]?.let { Text(it.text, fontSize = 13.sp, color = if (it.ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+    editing?.let { pid ->
+        var v by remember(pid) { mutableStateOf("") }
+        val other = KeyCheck.guess(v.trim())?.takeIf { it != pid }
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text(KeyCheck.name(pid) + " key") },
+            text = { Column {
+                OutlinedTextField(v, { v = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    placeholder = { Text(if (keys.has(keyEnv(pid))) "Paste the new key" else "Paste the key") })
+                if (other != null) Text("This looks like a ${KeyCheck.name(other)} key. Save it here only if you're sure.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(enabled = v.isNotBlank(), onClick = { keys.set(keyEnv(pid), v); results = results - pid; editing = null; changed() }) {
+                Text(if (other != null) "Save anyway" else "Save") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+    }
+    removing?.let { pid ->
+        val uses = remember(pid) { runCatching { Slots.affected(app.prefs.agentConfig(keys), pid) }.getOrDefault(emptyList()) }
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Remove the ${KeyCheck.name(pid)} key?") },
+            text = { Text(uses.joinToString("\n").ifEmpty { "No job uses it right now." }) },
+            confirmButton = { TextButton(onClick = { keys.remove(keyEnv(pid)); results = results - pid; removing = null; changed() }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } })
+    }
+}
+
+/** Suggestions from OpenRouter's live list (free to read); Jester picks one, the user can choose another. Only the
+ *  "Measure speed" button asks models to answer. */
+@Composable
+fun ModelPicker(keyVersion: Int = 0, onChange: () -> Unit = {}) {
     val app = JesterApp.instance
     val prefs = app.prefs
     val key = app.keys.get("OPENROUTER_API_KEY") ?: return
     var models by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<Picks.Suggestion>>(emptyList()) }
-    var latency by remember { mutableStateOf<Map<String, Double?>>(emptyMap()) }
+    var speeds by remember { mutableStateOf(prefs.speeds) }
+    var measuring by remember { mutableStateOf(false) }
     var hasCredits by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf("Loading models…") }
     var inUse by remember { mutableStateOf(modelInUse(prefs)) }
     val scope = rememberCoroutineScope()
 
-    suspend fun time(list: List<Map<String, Any?>>) {
-        val ids = Picks.candidates(Picks.suggest(list), models = list)
-        status = "Measuring speed: one tiny request to each of ${ids.size} models…"
-        latency = withContext(Dispatchers.IO) { Picks.measure(key, ids, http) }
-        suggestions = Picks.suggest(list, latency = latency)
-        val fast = suggestions.firstOrNull { "fastest" in it.labels }
-        status = fast?.let { "Fastest on your connection: ${it.name} (" + String.format(Locale.US, "%.2f", it.latencyS) + " s). Tap a model to use it." }
-            ?: "No model answered the speed test. Check your OpenRouter credits."
+    fun known() = speeds.mapValues { it.value.first }.ifEmpty { null }
+
+    suspend fun time(ids: List<String>) {
+        measuring = true; status = "Measuring speed: one tiny request to each of ${ids.size} models…"
+        val now = System.currentTimeMillis()
+        val got = withContext(Dispatchers.IO) {
+            Picks.measure(key, ids, http).also { r -> r.values.forEach { app.ledger.add(it.costUsd ?: 0.0) } } }
+        prefs.speeds = prefs.speeds + got.mapValues { it.value.seconds to now }
+        speeds = prefs.speeds
+        suggestions = Picks.suggest(models, latency = known())
+        measuring = false
+        status = if (got.values.any { it.seconds != null }) "Measured on your connection. Tap a model to use it."
+            else "No model answered the speed test. Check your OpenRouter credits."
     }
 
     LaunchedEffect(keyVersion) {
@@ -162,14 +223,13 @@ fun ModelPicker(keyVersion: Int = 0, onLoaded: () -> Unit = {}) {
             hasCredits = info.hasCredits
             val list = withContext(Dispatchers.IO) { Picks.fetchModels(http) }
             models = list
-            suggestions = Picks.suggest(list)
-            onLoaded()
+            suggestions = Picks.suggest(list, latency = known())
             val current = if (prefs.plannerChain.isEmpty()) null else modelInUse(prefs)  // null: never chosen
             val keep = current != null && current in suggestions.map { it.id } && (hasCredits || current.endsWith(":free"))
             if (!keep) Picks.defaultChoice(suggestions, hasCredits)?.let { applyModel(prefs, it, hasCredits) }
             inUse = modelInUse(prefs)
-            if (!hasCredits) status = "This OpenRouter account has no credits, so Jester chose a free model (daily request limit). Add credits at openrouter.ai/credits for the others."
-            time(list)
+            status = if (!hasCredits) "This OpenRouter account has no credits, so Jester chose a free model (daily request limit). Add credits at openrouter.ai/credits for the others."
+                else "Tap a model to make it the planner."
         } catch (e: Exception) {
             status = Redact.apply("Couldn't load models: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -181,22 +241,26 @@ fun ModelPicker(keyVersion: Int = 0, onLoaded: () -> Unit = {}) {
         val selected = s.id == inUse
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Jester will use ${s.name}." }
+            .clickable { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Planner: ${s.name}."; onChange() }
             .padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected, { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Jester will use ${s.name}." })
+            RadioButton(selected, { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Planner: ${s.name}."; onChange() })
             Column(Modifier.weight(1f)) {
-                Text(s.labels.joinToString(" · ") { it.replaceFirstChar(Char::uppercase) } + if (selected) "  ✓ in use" else "",
+                Text(s.labels.joinToString(" · ") { it.replaceFirstChar(Char::uppercase) } + if (selected) "  ✓ planner" else "",
                     fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(s.name, fontSize = 14.sp)
                 val cost = if (s.free) "free (daily limit)" else s.costTask?.let { "from $" + String.format(Locale.US, "%.4f", it) + " per 20-step task" } ?: "price unknown"
-                val speed = s.latencyS?.let { " · " + String.format(Locale.US, "%.2f", it) + " s reply" } ?: if (s.id in latency) " · no answer" else ""
+                val speed = speeds[s.id]?.let { (sec, at) ->
+                    val day = java.text.SimpleDateFormat("d MMM", Locale.getDefault()).format(java.util.Date(at))
+                    if (sec == null) " · no answer on $day" else " · " + String.format(Locale.US, "%.2f", sec) + " s measured on $day" } ?: ""
                 Text(cost + speed, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
     if (suggestions.isNotEmpty()) {
-        TextButton(onClick = { scope.launch { time(models) } }) { Text("Measure speed again") }
-        Text("Cost is an estimate at OpenRouter's lowest listed price; speed is measured on your key (a tiny request to each model, well under a cent in total).",
+        val ids = suggestions.map { it.id }.take(Picks.MAX_TESTS)
+        TextButton(enabled = !measuring, onClick = { scope.launch { time(ids) } }) {
+            Text("Measure speed (${ids.size} models, ${Picks.testCostText(Picks.testCost(ids, models))})") }
+        Text("Cost is an estimate at OpenRouter's lowest listed price. Speeds are measured only when you press the button and kept for 7 days.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

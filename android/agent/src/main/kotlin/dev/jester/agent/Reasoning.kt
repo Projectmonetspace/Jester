@@ -12,7 +12,7 @@ object Reasoning {
     val EFFORT_ORDER = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
     /** The `reasoning` field to send, or null to send nothing. [meta] is the model's `reasoning` block.
-     *  Off is OpenRouter's `{"enabled": false}`, never effort "none" (some hosts refuse it with a 400). */
+     *  Off is effort "none" where the model lists it, else OpenRouter's `{"enabled": false}`. */
     fun param(meta: Map<String, Any?>?, setting: String = "off"): Map<String, Any?>? {
         if (setting == "default") return null
         val m = meta ?: emptyMap()
@@ -29,7 +29,7 @@ object Reasoning {
         }
         if (setting == "off") {
             if (m.isNotEmpty() && m["default_enabled"] != true) return null
-            return linkedMapOf("enabled" to false)
+            return if ("none" in efforts) linkedMapOf("effort" to "none") else linkedMapOf("enabled" to false)
         }
         val atMostLow = usable.lastOrNull { EFFORT_ORDER.indexOf(it) <= EFFORT_ORDER.indexOf("low") } ?: usable.firstOrNull() ?: "low"
         return linkedMapOf("effort" to atMostLow, "exclude" to true)
@@ -37,7 +37,7 @@ object Reasoning {
 
     /** What to retry with when a host refuses the reasoning field: off becomes a low effort; anything else is dropped. */
     fun softer(sent: Map<String, Any?>?): Map<String, Any?>? =
-        if (sent?.get("enabled") == false) linkedMapOf("effort" to "low", "exclude" to true) else null
+        if (sent?.get("enabled") == false || sent?.get("effort") == "none") linkedMapOf("effort" to "low", "exclude" to true) else null
 
     @Volatile private var meta: Map<String, Map<String, Any?>>? = null
     @Volatile private var retryAt = 0L
@@ -45,7 +45,13 @@ object Reasoning {
     /** Loads OpenRouter's model list; the app sets it (tests leave it null, so nothing is fetched). */
     @Volatile var loader: (() -> List<Map<String, Any?>>)? = null
 
+    @Volatile private var names: Map<String, String> = emptyMap()
+
+    /** What OpenRouter calls a model, or null before its list has been read. */
+    fun nameOf(id: String): String? = names[id]
+
     fun remember(models: List<Map<String, Any?>>) {
+        names = models.mapNotNull { m -> (m["id"] as? String)?.let { id -> (m["name"] as? String)?.takeIf { it.isNotBlank() }?.let { id to it } } }.toMap()
         meta = models.mapNotNull { m -> (m["id"] as? String)?.let { id -> id to ((m["reasoning"] as? Map<*, *>)
             ?.entries?.associate { (k, v) -> k.toString() to v } ?: emptyMap()) } }.toMap()
     }
@@ -61,5 +67,5 @@ object Reasoning {
         }
     }
 
-    fun reset() { meta = null; retryAt = 0L; loader = null }
+    fun reset() { meta = null; names = emptyMap(); retryAt = 0L; loader = null }
 }

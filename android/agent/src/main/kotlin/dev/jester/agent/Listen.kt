@@ -262,6 +262,14 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
         try { client.newCall(Request.Builder().url(base(pid)).head().build()).execute().close() } catch (_: Exception) {}
     }
 
+    /** The model your next sentence goes to, or null without a key. */
+    val model: String? get() = when (engine) {
+        "openrouter" -> "openrouter:" + OPENROUTER.first()
+        "gemini" -> "gemini:" + cfg.resolveModel("gemini", AgentConfig.FREE_FLASH)
+        "groq" -> "groq:$GROQ"
+        else -> null
+    }
+
     /** The model's last reply before cleaning ("NONE", a transcript…), for the hands-free log. */
     @Volatile var lastRaw = ""; private set
 
@@ -305,6 +313,9 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
             raiseForStatus(r.code, text, "openrouter", r.header("retry-after"))
             val msg = Json.parseOrNull(text).asMap()?.list("choices")?.firstOrNull().asMap()?.map("message")
                 ?: throw ProviderError("openrouter: unexpected response shape", "openrouter")
+            val d = Json.parseOrNull(text).asMap()!!
+            val u = d.map("usage")
+            noteUse("openrouter", d.str("model").ifEmpty { model }, model, u.num("prompt_tokens"), u.num("completion_tokens"), u.num("cost"))
             lastRaw = msg["content"] as? String ?: ""
             return clean(lastRaw)
         }
@@ -323,6 +334,9 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
             raiseForStatus(r.code, text, "gemini", r.header("retry-after"))
             val parts = Json.parseOrNull(text).asMap()?.list("candidates")?.firstOrNull().asMap()?.map("content")?.list("parts")
                 ?: throw ProviderError("gemini: unexpected response shape", "gemini")
+            val u = Json.parseOrNull(text).asMap()!!.map("usageMetadata")
+            noteUse("gemini", model, model, u.num("promptTokenCount"), u.num("candidatesTokenCount"),
+                if (cfg.providers["gemini"]?.get("billing") == "free") 0.0 else null)
             lastRaw = parts.mapNotNull { it.asMap() }.filter { it["thought"] != true }.joinToString("") { it.str("text") }
             return clean(lastRaw)
         }
@@ -330,18 +344,32 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
 
     private fun groq(pcm: ByteArray): String {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("model", "whisper-large-v3-turbo").addFormDataPart("response_format", "json")
+            .addFormDataPart("model", GROQ).addFormDataPart("response_format", "json")
             .addFormDataPart("file", "speech.wav", wav(pcm).toRequestBody("audio/wav".toMediaType())).build()
         val req = Request.Builder().url("${base("groq")}/audio/transcriptions").header("Authorization", "Bearer ${key("groq")}").post(body).build()
         client.newCall(req).execute().use { r ->
             val text = r.body?.string() ?: ""
             raiseForStatus(r.code, text, "groq", r.header("retry-after"))
+            noteUse("groq", GROQ, GROQ, null, null, if (cfg.providers["groq"]?.get("billing") == "free") 0.0 else null)
             lastRaw = Json.parseOrNull(text).asMap()?.str("text")?.trim() ?: ""
             return lastRaw
         }
     }
 
     companion object {
+        const val GROQ = "whisper-large-v3-turbo"
+        private val uses = LinkedHashMap<String, Ran>()
+
+        private fun noteUse(pid: String, model: String, asked: String, tokensIn: Double?, tokensOut: Double?, cost: Double?) = synchronized(uses) {
+            uses.getOrPut("$pid:$model") { Ran("stt", pid, model, asked) }.let { r ->
+                r.calls++; r.tokensIn += (tokensIn ?: 0.0).toLong(); r.tokensOut += (tokensOut ?: 0.0).toLong()
+                r.costUsd += cost ?: 0.0; r.unknownCost = r.unknownCost || cost == null
+            }
+        }
+
+        /** The speech requests since the last time this was asked, for "the models that ran". */
+        fun takeUses(): List<Ran> = synchronized(uses) { uses.values.toList().also { uses.clear() } }
+
         /** Worst case per second of audio on a paid speech model (Gemini Flash-Lite is about a third of this). */
         private const val USD_PER_S = 0.00003
         /** 2.5 Flash-Lite first: no hidden reasoning (answers sooner) and cheaper audio than 3.1 Flash-Lite. */

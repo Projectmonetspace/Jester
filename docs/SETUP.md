@@ -295,18 +295,35 @@ Jester finds `adb` on your PATH, in the Android SDK, or wherever `JESTER_ADB` po
 
 ## 8. Picking a model
 
-After you paste an OpenRouter key, the setup window lists five suggestions with an estimated cost per
-20-step task:
+*Models and keys…* in the tray menu opens the picker. At the top it says which model does which job
+(**Clicker · Planner · Voice**, and the pixel finder and spoken replies), each with a **Change** button. Under
+that are the Top picks, then every model OpenRouter lists, plus your installed Ollama models and the models of any
+other provider whose key you saved.
 
-- **Recommended:** the default, a good balance of speed, cost and accuracy (DeepSeek V4.1 Flash).
-- **Fastest:** the quickest to answer *on your connection*. Jester measures this with one tiny request to
-  each suggestion when you open setup (well under a cent in total). **Measure speed again** repeats it.
-- **Cheapest:** the lowest estimated cost.
-- **Smartest:** the most capable of the suggestions, at a higher price; try it when a task keeps failing.
-- **Free:** costs nothing, slower, with daily limits.
+- **Tabs:** All, Favourites, Frontier, Open, Uncensored, Decision, Local.
+- **Filters** add up: *Smartest*, *Fastest* and *Cheapest* each mean the best quarter of the tab. *Sees screen* is
+  on by default; the list says how many models it hides. When no model is in both the smartest and the cheapest
+  quarter, *Smartest + Cheapest* shows the best intelligence for the price instead, and says so.
+- **Speed** is labelled by where it comes from: "0.56 s measured on your connection" or "Speed rank #12 on
+  OpenRouter".
+- **Not rated** means OpenRouter publishes no intelligence score for the model. **Price varies** is a router.
+- **Uncensored** models follow the same safety rules as every other model: Jester asks before sending, buying or
+  deleting, and never types passwords.
 
-Click a model and **Use this model** to switch; you can come back any time through the tray menu →
-*Models and keys…* (on Android, *Settings → Model*).
+Reading the list is free. Only two buttons ask a model to answer and cost money, a tiny amount shown first:
+**Measure speed** (the Top picks, at most five) and **Test this model** in a model's details. Results are kept for
+seven days. The list itself is kept for a day; **Refresh list** loads it again.
+
+**Presets** (Instant, Fast-cheap, Instant free, Max quality, Local free) fill in the jobs. Change one job and it
+becomes *Custom*, which you can name and save. After a task, Jester shows the models that really ran, with calls,
+tokens and cost, and why if a fallback stepped in.
+
+**Keys.** The *Providers* page has one row per provider, so adding a second key never touches the first. **Test**
+is free and asks only that provider. In a terminal: `jester keys list`, `jester keys set groq`,
+`jester keys test groq`, `jester keys remove groq`.
+
+On Android, *Settings* shows the same line of models, the Top picks with **Measure speed**, and one row per provider.
+The full searchable list is on the computer only for now.
 
 **Thinking time.** Some models, DeepSeek and Qwen among them, "think" at length before every answer unless
 told not to. Jester switches thinking off (or, where a model can't switch it off, keeps it to low effort),
@@ -324,9 +341,9 @@ reasoning_effort = "low"   # off (default), low, high, or default (let the model
 ```
 
 **Profiles.** The default, **instant**, lets a small decision model (Liquid d1.3 on OpenRouter, a few
-hundredths of a cent per step) pick most clicks, and asks DeepSeek V4.1 Flash only for planning, typing
+hundredths of a cent per step) pick most clicks, and asks the planner only for planning, typing
 and anything unusual. It uses the same OpenRouter key. `profile = "fast-cheap"` in the config (or
-`jester --profile fast-cheap`; on Android, *Settings → Profile*) has DeepSeek do every step, as before. `instant-free` uses free models
+`jester --profile fast-cheap`; on Android, *Settings → Profile*) has the planner do every step. `instant-free` uses free models
 for trying it out; they are rate-limited. `jester models --refresh` checks each profile model's price and
 whether it can see images against OpenRouter's live list.
 
@@ -336,7 +353,7 @@ whether it can see images against OpenRouter's live list.
 
 | Problem | Try |
 |---|---|
-| Each step takes many seconds | Update to the latest Jester (older builds let models think at length). Then pick **Fastest** in setup. |
+| Each step takes many seconds | Update to the latest Jester (older builds let models think at length). Then press **Measure speed** in *Models and keys…* and pick the quickest. |
 | *No model is set up yet* | Open *Models and keys…* from the tray and paste a key. |
 | *OpenRouter rejected this key* | Copy the key again from openrouter.ai/keys; make sure nothing else was pasted with it. |
 | Setup says the account has no credits and picks the free model | Add credit at openrouter.ai/credits, then reopen setup. |

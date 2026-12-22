@@ -251,19 +251,25 @@ speech-to-text only: faster-whisper locally (`pip install 'jester[voice]'`) or G
 Keys: `OPENROUTER_API_KEY` for the default profile (planner and chooser), `GEMINI_API_KEY` for the free-tier fallback and
 max-quality, or none at all with Ollama. `jester setup` (or the setup screen) stores them in the OS
 keychain. With no keychain (some Linux setups), a key is kept only until Jester closes unless you choose to save
-it in a private `.env` file (`jester keys set NAME --file`, or the link in the setup window); keys found in that
+it in a private `.env` file (`jester keys set PROVIDER --file`, or the link in the setup window); keys found in that
 file move to the keychain as soon as one works. A `.env` file you write yourself (see `.env.example`) works too.
 
-**How setup suggests models.** The rules are in `openrouter_picks` in
+**Picking models.** *Models and keys…* lists every OpenRouter model, your Ollama models and those of any other
+provider with a saved key, with tabs, filters and sorting. Each job (clicker, planner, pixel finder, voice, spoken
+replies) has its own model and fallbacks. Loading the list is free; only **Measure speed** and **Test this model**
+ask a model to answer. Models known to be uncensored are listed in
+[spec/models/uncensored.json](spec/models/uncensored.json); Jester's safety rules are the same for all of them.
+
+The rules for the pinned Top picks are in `openrouter_picks` in
 [the catalogue](spec/models/catalog.json):
 
 - **Recommended:** the default profile's first model that OpenRouter lists today.
 - **Cheapest:** the lowest estimated cost per 20-step task, at OpenRouter's listed price. Only models
   that take images, reply in JSON, have at least 64K context and don't force reasoning are considered.
-- **Smartest:** hand-picked, because OpenRouter publishes no quality score. Today that is Gemini 3.8
-  Flash, the max-quality planner.
+- **Smartest:** hand-picked for screen work. Today that is Gemini 3.8 Flash, the max-quality planner. (The
+  *Smartest* filter uses the Artificial Analysis index that OpenRouter publishes for some models.)
 - **Free:** a hand-picked free vision model.
-- **Fastest:** measured, never guessed.
+- **Fastest:** your own measurement when you have one, else OpenRouter's speed ranking (desktop).
 
 The desktop and Android apps share these rules and are tested against the same fixture.
 

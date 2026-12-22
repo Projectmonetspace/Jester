@@ -29,7 +29,8 @@ class ModelRequest(
     val extraBody: Map<String, Any?>? = null,
 )
 
-class TokenUsage(val tokensIn: Long = 0, val tokensOut: Long = 0, val costUsd: Double? = null)
+/** [reasoning]: hidden thinking, billed as output (part of [tokensOut]). */
+class TokenUsage(val tokensIn: Long = 0, val tokensOut: Long = 0, val costUsd: Double? = null, val reasoning: Long = 0)
 
 class ModelResponse(
     val text: String,
@@ -217,7 +218,8 @@ class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, 
     }
 
     private fun usage(u: Map<String, Any?>) = TokenUsage((u.num("prompt_tokens") ?: 0.0).toLong(),
-        (u.num("completion_tokens") ?: 0.0).toLong(), (u["cost"] as? Number)?.takeIf { it !is Boolean }?.toDouble())
+        (u.num("completion_tokens") ?: 0.0).toLong(), (u["cost"] as? Number)?.toDouble(),
+        (u.map("completion_tokens_details").num("reasoning_tokens") ?: 0.0).toLong())
 
     private fun servedBy(d: Map<String, Any?>) = (d["provider"] as? String)?.ifEmpty { null }
 

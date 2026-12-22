@@ -4,6 +4,8 @@ import android.content.Context
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.Json
 import dev.jester.agent.asList
+import dev.jester.agent.asMap
+import dev.jester.agent.num
 
 /** Plain settings (no secrets): profile, limits, voice, task history. */
 class Prefs(context: Context) {
@@ -113,6 +115,15 @@ class Prefs(context: Context) {
     var approveElsewhere: Boolean
         get() = p.getBoolean("approve_elsewhere", true)
         set(v) = p.edit().putBoolean("approve_elsewhere", v).apply()
+
+    /** Speeds you measured, for a week: {model id: seconds (null: no answer) and when}. */
+    var speeds: Map<String, Pair<Double?, Long>>
+        get() = (Json.parseOrNull(p.getString("speeds", "{}")!!).asMap() ?: emptyMap()).mapNotNull { (id, v) ->
+            val m = v.asMap() ?: return@mapNotNull null
+            val at = m.num("at")?.toLong() ?: return@mapNotNull null
+            if (System.currentTimeMillis() - at < 7 * 24 * 3600_000L) id to (m.num("s") to at) else null
+        }.toMap()
+        set(v) = p.edit().putString("speeds", Json.write(v.mapValues { (_, x) -> mapOf("s" to x.first, "at" to x.second) })).apply()
 
     val history: List<String>
         get() = Json.parseOrNull(p.getString("history", "[]")!!).asList()?.map { it.toString() } ?: emptyList()

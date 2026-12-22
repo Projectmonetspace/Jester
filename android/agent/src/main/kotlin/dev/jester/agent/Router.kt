@@ -123,17 +123,21 @@ class Router(
         precheck(role, ref, info, messages.map { it.text }, messages.sumOf { it.images.size }, maxOut)
 
     /** Record a finished call; [est] (the worst case) is counted when nobody can say what it cost. */
-    internal fun cost(resp: ModelResponse, info: ModelInfo, est: Double, cut: Boolean = false): Double? {
+    internal fun cost(resp: ModelResponse, info: ModelInfo, est: Double, cut: Boolean = false, role: String = "",
+                      attempts: List<Attempt> = emptyList()): Double? {
+        val skipped = attempts.filter { it.outcome != "ok" }.associate { it.ref to it.outcome }
         val c = synchronized(usage) {
             val (pin, pout) = if (cut) null to null else prices(info, resp.servedBy)
-            usage.add(resp, pin, pout) ?: if (est > 0) { usage.addEstimate(est); est } else null
+            usage.add(resp, pin, pout, role, info.model, skipped) ?: if (est > 0) { usage.addEstimate(est); est } else null
         }
         if (c != null) budget.record(c)
         return c
     }
 
-    private fun allFailed(role: String, attempts: List<Attempt>) =
-        AllProvidersFailed("all models for '$role' failed (" + attempts.joinToString("; ") { "${it.ref}: ${it.outcome}" } + ")")
+    private fun allFailed(role: String, attempts: List<Attempt>): AllProvidersFailed {
+        synchronized(usage) { usage.failed[role] = attempts.associate { it.ref to it.outcome } }
+        return AllProvidersFailed("all models for '$role' failed (" + attempts.joinToString("; ") { "${it.ref}: ${it.outcome}" } + ")")
+    }
 
     fun complete(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,
                  cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedResponse {
@@ -142,7 +146,7 @@ class Router(
             val est = precheck(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
             val resp = try { call(provider, req, cancel) } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
-            val c = cost(resp, info, est)
+            val c = cost(resp, info, est, role = role, attempts = attempts)
             attempts += Attempt(ref, "ok")
             return RoutedResponse(resp, info, c, attempts, info.vision && messages.any { it.images.isNotEmpty() })
         }
@@ -156,7 +160,7 @@ class Router(
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             val est = precheck(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
-            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, est)
+            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, est, role)
             try { st.start() } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
             attempts += Attempt(ref, "ok")
             return st
@@ -190,7 +194,7 @@ class Router(
                     out
                 }
             } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
-            val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info, est)
+            val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info, est, role = role, attempts = attempts)
             attempts += Attempt(ref, "ok")
             return RoutedDecision(d, info, c, attempts, hasImages && info.vision)
         }
@@ -229,7 +233,7 @@ class Router(
 class RoutedStream internal constructor(
     private val router: Router, val provider: Provider, val req: ModelRequest, val info: ModelInfo,
     val attempts: MutableList<Attempt>, private val cancel: (() -> Boolean)?, val sentImages: Boolean,
-    private val estimate: Double = 0.0,
+    private val estimate: Double = 0.0, private val role: String = "",
 ) : Iterable<String> {
     @Volatile var response: ModelResponse? = null; private set
     var costUsd: Double? = null; private set
@@ -256,7 +260,7 @@ class RoutedStream internal constructor(
                 if (response == null) {
                     // Cut off mid-reply: tokens may still be billed, so count the worst case instead of dropping it.
                     val r = ModelResponse("", provider.id, req.model)
-                    costUsd = router.cost(r, info, estimate, cut = true)
+                    costUsd = router.cost(r, info, estimate, cut = true, role = role, attempts = attempts)
                     response = r
                 }
             }
@@ -305,7 +309,7 @@ class RoutedStream internal constructor(
         if (resp.latencyMs == 0.0) resp.latencyMs = (System.nanoTime() - t0) / 1e6
         if (resp.ttftMs == null) resp.ttftMs = ttftMs
         response = resp
-        costUsd = router.cost(resp, info, estimate)
+        costUsd = router.cost(resp, info, estimate, role = role, attempts = attempts)
     }
 
     /**

@@ -242,7 +242,8 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         Spacer(Modifier.height(8.dp))
-        StatusLine(connected, if (connected) "Ready · " + prefs.plannerChain.split(",").first().trim().substringAfter(":").ifEmpty { prefs.profile } else "Accessibility is off: Jester can't see the screen")
+        val roles = remember { rolesLine(JesterApp.instance) }
+        StatusLine(connected, if (connected) "Ready · " + roles else "Accessibility is off: Jester can't see the screen")
         if (!connected) TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Turn it on") }
         Spacer(Modifier.height(16.dp))
         CommandBox { text, mode -> error = activity.run(text, mode); history = prefs.history }
@@ -268,6 +269,7 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
                     fontWeight = FontWeight.SemiBold, color = if (r.success) JColors.stateColor("done") else MaterialTheme.colorScheme.onSurface)
                 if (r.summary.isNotEmpty()) Text(r.summary, fontSize = 14.sp)
                 Text("${r.steps} steps · ${r.usage.summary()}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                r.models.forEach { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
 
@@ -378,7 +380,6 @@ internal fun SettingsScreen(onBack: () -> Unit) {
     val keys = app.keys
     val context = LocalContext.current
     var profile by remember { mutableStateOf(prefs.profile) }
-    var editing by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
@@ -388,8 +389,10 @@ internal fun SettingsScreen(onBack: () -> Unit) {
         }
 
         Section("Model")
-        Note("Paste a key and Jester loads OpenRouter's models and picks one. Tap another to switch.")
-        KeyAndModels()
+        val roles = remember(refresh, profile) { rolesLine(app) }
+        Text(roles, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Note("Paste a key and Jester loads OpenRouter's models and picks a planner. Tap another to switch.")
+        KeyAndModels { refresh++ }
 
         Section("Profile")
         AgentConfig.profiles().forEach { (name, p) ->
@@ -399,19 +402,9 @@ internal fun SettingsScreen(onBack: () -> Unit) {
             }
         }
 
-        Section("API keys")
-        Note("Encrypted with the Android Keystore, kept out of backups, never logged.")
-        val providers = Spec.catalog().map("providers")
-        val envs = providers.values.mapNotNull { it.asMap()?.get("key_env") as? String }.distinct()
-            .sortedBy { listOf("OPENROUTER_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY").indexOf(it).let { i -> if (i < 0) 99 else i } }
-        key(refresh) {
-            envs.forEach { env ->
-                Row(Modifier.fillMaxWidth().clickable { editing = env }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(env, Modifier.weight(1f), fontSize = 14.sp)
-                    Text(keys.hint(env) ?: "not set", fontSize = 13.sp, color = if (keys.has(env)) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
+        Section("Providers")
+        Note("One key per provider. Encrypted with the Android Keystore, kept out of backups, never logged.")
+        Providers { refresh++ }
 
         Section("Local model server")
         var local by remember { mutableStateOf(prefs.localServer) }
@@ -534,20 +527,6 @@ internal fun SettingsScreen(onBack: () -> Unit) {
         Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
         UpdateCheck()
         Spacer(Modifier.height(40.dp))
-    }
-
-    editing?.let { env ->
-        var value by remember(env) { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text(env) },
-            text = { OutlinedTextField(value, { value = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                placeholder = { Text(if (keys.has(env)) "Replace the saved key" else "Paste the key") }) },
-            confirmButton = { TextButton(onClick = { keys.set(env, value); editing = null; refresh++ }, enabled = value.isNotBlank()) { Text("Save") } },
-            dismissButton = {
-                Row {
-                    if (keys.has(env)) TextButton(onClick = { keys.remove(env); editing = null; refresh++ }) { Text("Remove") }
-                    TextButton(onClick = { editing = null }) { Text("Cancel") }
-                }
-            })
     }
 }
 

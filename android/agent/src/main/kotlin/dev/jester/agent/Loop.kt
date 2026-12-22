@@ -92,6 +92,7 @@ class TaskResult(
     val timings: List<Map<String, Double>> = emptyList(),
     val chooserSteps: Int = 0, // steps whose tap a decision model picked (the rest were the planner's)
     val verified: Boolean? = null, // Jester's own check of "done" on the screen; null = there was nothing to check
+    val models: List<String> = emptyList(), // what really ran: a line per model, from the replies
 )
 
 private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null)
@@ -234,8 +235,9 @@ class Agent(
         fun finish(f: Finish): TaskResult {
             hudStep("", if (f.success) "done" else "failed")
             for ((s, t) in timing) log.write(s, "verify", "timing" to t, "message" to "timing")
+            val models = Slots.ranLines(usage, CloudSpeech.takeUses()).ifEmpty { listOf("No model was needed for this one.") }
             log.write(st.step, "task_end", "message" to f.summary, "result" to mapOf("ok" to f.success, "verified" to f.verified),
-                "action" to mapOf("status" to f.status, "usage" to usage.summary()))
+                "action" to mapOf("status" to f.status, "usage" to usage.summary(), "models" to models))
             log.close()
             val summary = if (f.success && f.verified == false) (f.summary + " " + UNCONFIRMED).trim() else f.summary
             when {
@@ -248,7 +250,7 @@ class Agent(
             }
             val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
             return TaskResult(id, f.status, summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings,
-                st.chooserSteps, f.verified)
+                st.chooserSteps, f.verified, models)
         }
 
         var queued = if (m == "act") Fastpath.match(task, platform) else null
