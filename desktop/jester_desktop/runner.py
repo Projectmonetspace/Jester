@@ -25,6 +25,7 @@ from jester_core.tools.kit import Kit
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
 from .link import ScreenLink
+from .page import PageLink
 
 log = logging.getLogger(__name__)
 
@@ -376,6 +377,14 @@ class Session:
             return False
         return self._launch(task, mode)
 
+    def _use_browser(self, link: Any) -> None:
+        if not isinstance(self.device, DesktopDevice):
+            return
+        if link is None:
+            self.device.page = None
+        elif self.device.page is None or self.device.page.link is not link:
+            self.device.page = PageLink(link)
+
     def _start_next(self) -> bool:
         with self._lock:
             if not self.queue:
@@ -393,6 +402,7 @@ class Session:
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
         if self.kit is not None:
             agent.tools = self.kit.box
+            self._use_browser(self.kit.browser)
         if self.resident:
             agent.done_hide_ms = 0
         if self.store is not None:

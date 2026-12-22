@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Shop test page</title>
+<style>body{font:16px sans-serif;margin:20px} .row{margin:12px 0} #cover{position:fixed;left:600px;top:200px;width:200px;height:80px;background:#ccc}
+#under{position:fixed;left:650px;top:220px} .box{height:120px;width:300px;overflow:auto;border:1px solid} .box div{height:900px}</style>
+<h1>Weekly basket</h1>
+<p>Fresh <a href="#deals" id="deals">deals today</a> for everyone.</p>
+<div class="row"><button id="add">Add to basket</button> <span id="count">0</span>
+<button id="trusted">Trusted only</button> <button id="off" disabled>Sold out</button>
+<button id="swap">Cancel order</button></div>
+<div class="row"><label>Name <input id="name"></label> <label>Search <input id="q" value="old words"></label>
+<label>Password <input id="pw" type="password" value="hunter2"></label> <label>Card number <input id="cc" value="4111111111111111"></label></div>
+<div class="row"><div id="rich" contenteditable aria-label="Message" style="border:1px solid;width:400px;min-height:30px">Hi</div></div>
+<div class="row"><select id="size" aria-label="Size"><option>Small<option>Large</select>
+<label><input type="checkbox" id="gift"> Gift wrap</label>
+<label for="hid" id="fancy" style="cursor:pointer">☐ Fancy box</label><input type="checkbox" id="hid" style="opacity:0;position:absolute;width:1px;height:1px"></div>
+<div class="row" id="host"></div>
+<div class="row"><iframe id="fr" width="300" height="60" srcdoc="<button onclick='parent.framed=1'>Inside frame</button>"></iframe></div>
+<div class="box" id="box" aria-label="list"><div>Scroll me<br><button id="hidden-below" style="margin-top:600px">Far below</button></div></div>
+<button id="under">Covered</button><div id="cover">On top</div>
+<p style="margin-top:1500px">The last line of the page: order 4417.</p>
+<script>
+const $ = (i) => document.getElementById(i);
+let n = 0; window.log = [];
+$("add").onclick = () => { $("count").textContent = ++n; };
+$("trusted").addEventListener("click", (e) => { window.log.push(e.isTrusted); if (e.isTrusted) document.body.dataset.trusted = "1"; });
+$("swap").onclick = () => window.log.push("swap");
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") window.entered = [$("q").value, e.isTrusted]; });
+const s = $("host").attachShadow({ mode: "closed" }); s.innerHTML = "<button>Shadow button</button>";
+s.querySelector("button").onclick = () => { window.shadowed = 1; };
+</script>

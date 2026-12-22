@@ -137,7 +137,7 @@ class ToolBox:
             have = memory.words(re.sub(r"[._-]", " ", t.name)) * 3 + memory.words(t.doc)
             return sum(1 for w in have if w in want or any(len(x) > 3 and w[:4] == x[:4] for x in want))
 
-        ranked = sorted(tools.values(), key=lambda t: (t.source != "Jester", -score(t)))
+        ranked = sorted(tools.values(), key=lambda t: (t.source not in ("Jester", "Browser"), -score(t)))
         return {t.name: t for t in ranked[:limit]}
 
 

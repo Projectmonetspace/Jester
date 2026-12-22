@@ -499,10 +499,12 @@ class DesktopApp:
 
     def reload_tools(self) -> None:
         """Folders, connections or the browser changed: use the new set from the next task on."""
-        old, self.kit = self.kit, Kit(self.cfg, wait_s=2.0)
+        old, self.kit = self.kit, Kit(self.cfg, wait_s=2.0, link=self.kit.browser)
+        if old.browser is not None and old.browser is not self.kit.browser:
+            old.browser.stop()  # free the port before the new one asks for it
         self.kit.start()
         self.session.kit = self.kit
-        threading.Thread(target=old.close, name="jester-tools-close", daemon=True).start()
+        threading.Thread(target=old.close, args=(self.kit.browser,), name="jester-tools-close", daemon=True).start()
 
     def quit(self) -> None:
         self.session.stop()

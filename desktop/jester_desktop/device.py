@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import logging
+import sys
 import time
 from typing import Any
 
 from jester_core.datatypes import ActionResult, Observation
+from jester_core.tools import ToolError
 
 from . import a11y, launcher
 from .capture import Capturer, ScreenMap, mask_rects
 from .hud.platform import capture_exclusion_supported
 from .input import InjectionLog, InputDriver
 from .link import ScreenLink
+from .page import PREFIX, UNSURE, PageLink, Unsure
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +42,8 @@ class DesktopDevice:
         # share (default): wait until you let go of the mouse and keyboard, act, then put your pointer back.
         # stay: wait, but leave the pointer where Jester clicked. strict: no waiting (any input pauses Jester).
         self.pointer = str(cfg.get("pointer", "share"))
+        self.page: PageLink | None = None      # the browser extension, set by the runner while one may be connected
+        self._refs: dict[int, str] = {}        # element id → its place in the page, for the last look
         self.on_wait: Any = None  # set by the runner: shows "waiting for you" text on the HUD
 
     # ---------------------------------------------------------------- task lifecycle
@@ -57,6 +62,7 @@ class DesktopDevice:
     def observe(self) -> Observation:
         t0 = time.monotonic()
         masked = False
+        page = self.page.begin() if self.page is not None else None
         if self.link is not None and not capture_exclusion_supported():
             with self.link.hidden_for_capture() as gone:
                 frame = self.capturer.grab()
@@ -70,7 +76,10 @@ class DesktopDevice:
         if self.link is not None:
             self.link.publish_map(frame.map)
         snap = self.a11y.snapshot()
+        if self.page is not None:
+            snap = self.page.join(page, snap, sys.platform != "darwin")
         elements = a11y.to_elements(snap, frame.map, self.max_elements) if snap else []
+        self._refs = {e.id: e.native_id[len(PREFIX):] for e in elements if e.native_id.startswith(PREFIX)}
         self.timings = {"grab_ms": (t1 - t0) * 1000, "a11y_ms": (time.monotonic() - t1) * 1000}
         if masked:
             log.debug("HUD painted over in the screenshot")
@@ -122,9 +131,19 @@ class DesktopDevice:
 
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name = action["action"]
+        target = action.get("target")
+        ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None
+        if name in ("click", "scroll"):  # through the page: your mouse and keyboard are not touched, so no waiting
+            done = self._in_page(action, ref)
+            if done is not None:
+                return done
         if name in INPUT_ACTIONS and not self._wait_for_you():
             return ActionResult(False, "the user kept using the mouse or keyboard, so nothing was done; "
                                        "look again and retry")
+        if name == "type" and ref is not None:
+            done = self._in_page(action, ref)
+            if done is not None:
+                return done
         home = None
         if self.pointer == "share" and points and name in POINTER_ACTIONS:
             try:
@@ -132,7 +151,7 @@ class DesktopDevice:
             except Exception:
                 home = None
         try:
-            return self._perform(action, points)
+            return self._perform(action, points, ref)
         finally:
             if home is not None:
                 try:
@@ -140,18 +159,62 @@ class DesktopDevice:
                 except Exception:
                     log.debug("couldn't put the pointer back", exc_info=True)
 
-    def _perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+    def _in_page(self, action: dict[str, Any], ref: str | None) -> ActionResult | None:
+        """Do it through the browser extension. None: use the mouse and keyboard."""
+        page, name = self.page, action["action"]
+        if page is None or not page.active:
+            return None
+        args: dict[str, Any] = {} if ref is None else {"ref": ref, "name": page.names.get(ref)}
         try:
-            return self._perform_inner(action, points)
+            if name == "click":
+                if ref is None or action.get("button", "left") != "left" or int(action.get("count", 1) or 1) != 1:
+                    return None
+                r = page.do("click", args)
+                return None if r is None or r.get("native") else ActionResult(True)
+            if name == "scroll":
+                if ref is None and "target" in action:
+                    return None
+                r = page.do("scroll", {**args, "direction": action.get("direction", "down"),
+                                       "amount": int(action.get("amount", 3) or 3)})
+                return ActionResult(True) if r and r.get("moved") else None
+            r = page.do("type", {**args, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})
+            if r is None or r.get("native"):
+                return None
+            if action.get("submit"):
+                self.input.hotkey(["enter"])  # the field has the keyboard: the page made sure of it
+            return ActionResult(True)
+        except Unsure:
+            return UNSURE
+        except ToolError as e:
+            return ActionResult(False, str(e))
+
+    def _on_it(self, points: dict[str, tuple[int, int]], ref: str | None) -> tuple[float, float] | None:
+        """The target in input coordinates. For an element of the page: only once the page says the pointer is on it."""
+        x, y = self._pt(points, "target")
+        if ref is not None and self.page is not None and self.page.link.connected:
+            self.input.move(x, y)
+            if not self.page.hovered(ref):
+                return None
+        return x, y
+
+    def _perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]], ref: str | None = None
+                 ) -> ActionResult:
+        try:
+            return self._perform_inner(action, points, ref)
         finally:
             if self.link is not None:
                 self.link.release()
 
-    def _perform_inner(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+    def _perform_inner(self, action: dict[str, Any], points: dict[str, tuple[int, int]], ref: str | None
+                       ) -> ActionResult:
+        missed = ActionResult(False, "the pointer didn't land on that part of the page; look again")
         name = action["action"]
         try:
             if name == "click":
-                self.input.click(*self._pt(points, "target"), button=action.get("button", "left"),
+                at = self._on_it(points, ref)
+                if at is None:
+                    return missed
+                self.input.click(*at, button=action.get("button", "left"),
                                  count=int(action.get("count", 1) or 1))
             elif name == "drag":
                 a, b = self._pt(points, "from"), self._pt(points, "to")
@@ -161,7 +224,10 @@ class DesktopDevice:
                 self.input.scroll(action.get("direction", "down"), int(action.get("amount", 3) or 3), at)
             elif name == "type":
                 if "target" in points:
-                    self.input.click(*self._pt(points, "target"))
+                    at = self._on_it(points, ref)
+                    if at is None:
+                        return missed
+                    self.input.click(*at)
                     time.sleep(0.12)
                 text = str(action.get("text", ""))
                 self.input.type_text(text, clear=bool(action.get("clear")), submit=bool(action.get("submit")))

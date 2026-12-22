@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..config import Config
-from . import ToolBox
+from . import ToolBox, browser
 from .files import Files
 from .mcp import Connections
 
@@ -11,7 +11,8 @@ from .mcp import Connections
 class Kit:
     """The tools you turned on. start() connects in the background; close() ends every server it started."""
 
-    def __init__(self, cfg: Config, wait_s: float = 2.0, connections: Connections | None = None) -> None:
+    def __init__(self, cfg: Config, wait_s: float = 2.0, connections: Connections | None = None,
+                 link: "browser.Link | None" = None) -> None:
         self.on = bool(cfg.tools.get("enabled", True))
         self.wait_s = wait_s     # how long a task may wait for servers that are still starting
         self.box = ToolBox()
@@ -19,6 +20,13 @@ class Kit:
         self.box.add(*self.files.tools())
         self.mcp = connections if connections is not None else Connections(None if self.on else {})
         self.box.add_source(self._mcp_tools)
+        self.browser: browser.Link | None = None
+        port = int(cfg.browser.get("port", 47831))
+        if self.on and cfg.browser.get("enabled", True):
+            # The link outlives a settings change: a browser stays connected through it.
+            self.browser = link if link is not None and link.port == port else browser.Link(port)
+        self._never = [str(a) for a in cfg.safety.get("blocked_apps") or []]
+        self.box.add_source(lambda: browser.tools(self.browser, self._never) if self.browser else [])
 
     def _mcp_tools(self) -> list:
         self.mcp.wait(self.wait_s)
@@ -26,6 +34,10 @@ class Kit:
 
     def start(self) -> None:
         self.mcp.start()
+        if self.browser is not None:
+            self.browser.start()
 
-    def close(self) -> None:
+    def close(self, keep: "browser.Link | None" = None) -> None:
+        if self.browser is not None and self.browser is not keep:
+            self.browser.stop()
         self.mcp.close()

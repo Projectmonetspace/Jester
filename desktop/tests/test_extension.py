@@ -1,0 +1,186 @@
+"""The browser extension in a real Chromium on a virtual screen, driven through DesktopDevice the way a task does.
+Skipped where Chromium, Playwright or a window manager is missing (CI): run it on a machine that has them."""
+import functools
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+
+
+def _can_run() -> bool:
+    if not sys.platform.startswith("linux") or not os.environ.get("DISPLAY") or not shutil.which("openbox"):
+        return False
+    try:
+        return subprocess.run(["node", "-e", "require('fs').accessSync(require('playwright').chromium.executablePath())"],
+                              capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _can_run(), reason="needs Chromium, Playwright and openbox on an X display")
+
+
+class Browser:
+    def __init__(self, ext, profile):
+        self.p = subprocess.Popen(["node", str(HERE / "browser_driver.js"), str(ext), str(profile)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        assert json.loads(self.p.stdout.readline()).get("ready")
+
+    def do(self, what, **kw):
+        self.p.stdin.write(json.dumps({"do": what, **kw}) + "\n")
+        self.p.stdin.flush()
+        r = json.loads(self.p.stdout.readline())
+        assert "error" not in r, r
+        return r["ok"]
+
+    def js(self, code):
+        return self.do("eval", js=code)
+
+
+@pytest.fixture(scope="module")
+def rig(tmp_path_factory):
+    from jester_core.tools.browser import Link
+    from jester_desktop.device import DesktopDevice
+    from jester_desktop.page import PageLink, shipped_extension
+
+    tmp = tmp_path_factory.mktemp("browser")
+    wm = subprocess.Popen(["openbox"], stderr=subprocess.DEVNULL)
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+    handler = functools.partial(Quiet, directory=str(HERE))
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    link = Link(0, store=tmp / "browser.json")
+    assert link.start()
+    b = Browser(shipped_extension(), tmp / "profile")
+    dev = DesktopDevice({"pointer": "share"})
+    dev.page = PageLink(link)
+    dev.begin_task()
+    try:
+        yield b, link, dev, f"http://127.0.0.1:{web.server_address[1]}/page_test.html"
+    finally:
+        b.do("close")
+        link.stop()
+        web.shutdown()
+        wm.terminate()
+
+
+def look(dev, want=True):
+    for _ in range(20):
+        obs = dev.observe()
+        if dev.page.active == want:
+            return obs
+        time.sleep(0.2)
+    raise AssertionError("the page never showed up")
+
+
+def el(obs, name, role=None):
+    hits = [e for e in obs.elements if e.label() == name and (role is None or e.role == role)]
+    assert len(hits) == 1, (name, [(e.role, e.label()) for e in obs.elements])
+    return hits[0]
+
+
+def act(dev, obs, name, action="click", role=None, **kw):
+    e = el(obs, name, role)
+    return dev.perform({"action": action, "target": {"element": e.id}, **kw}, {"target": tuple(map(int, e.center))})
+
+
+def test_pairing_then_everything_a_task_needs(rig):
+    b, link, dev, url = rig
+    assert not link.connected
+    link.new_code()
+    assert "Wrong" in b.do("pair", code="000000" if link._code != "000000" else "111111", port=link.port)["error"]
+    assert b.do("pair", code=link.new_code(), port=link.port) == {"error": "", "state": "Connected"}
+    assert link.connected and link.paired
+    b.do("goto", url=url)
+
+    t0 = time.monotonic()
+    obs = look(dev)
+    print("one look:", round((time.monotonic() - t0) * 1000), "ms", dev.timings)
+    names = [e.label() for e in obs.elements]
+    assert {"deals today", "Add to basket", "Inside frame", "Shadow button", "On top", "Weekly basket"} <= set(names)
+    assert "Covered" not in names and "Far below" not in names and "The last line of the page: order 4417." not in names
+    assert not el(obs, "Sold out").enabled
+    pw, cc = el(obs, "Password"), el(obs, "Card number")
+    assert pw.password and cc.password and "hunter2" not in str(obs.to_dict()) and "4111" not in str(obs.to_dict())
+    assert "127.0.0.1" in obs.window_title
+
+    # where it says things are is where they are on screen
+    x, y = dev.map.to_input(*el(obs, "Add to basket").center)
+    dev.input.move(x, y)
+    time.sleep(0.2)
+    assert b.js("document.getElementById('add').matches(':hover')")
+
+    # clicks leave the mouse alone
+    dev.input.move(5, 5)
+    for name, check in (("Add to basket", "document.getElementById('count').textContent === '1'"),
+                        ("Shadow button", "window.shadowed === 1"), ("Inside frame", "window.framed === 1"),
+                        ("Gift wrap", "document.getElementById('gift').checked"),
+                        ("deals today", "location.hash === '#deals'")):
+        assert act(dev, obs, name).ok, name
+        assert b.js(check), name
+    fancy = [e for e in obs.elements if "Fancy box" in e.label()]
+    assert fancy and fancy[0].role == "checkbox"
+    assert dev.input.position() == (5.0, 5.0)
+
+    # typing: replaces, appends, presses a real Enter, works in rich editors; secrets are refused
+    assert act(dev, obs, "Search", "type", text="नमस्ते two  words", clear=True, submit=True).ok
+    time.sleep(0.2)
+    assert b.js("window.entered") == ["नमस्ते two  words", True]
+    assert act(dev, obs, "Message", "type", text=" there").ok
+    assert b.js("document.getElementById('rich').innerText.trim()") == "Hi there"
+    r = act(dev, obs, "Password", "type", text="x")
+    assert not r.ok and "user must fill it in" in r.error
+    assert b.js("document.getElementById('pw').value") == "hunter2"
+    assert dev.input.position() == (5.0, 5.0)
+
+    # a click that did nothing is done with the real mouse the next time, once the page confirms where it is
+    dev.injected.user_at = 0
+    assert act(dev, obs, "Trusted only").ok
+    assert b.js("window.log") == [False]
+    r = act(dev, obs, "Trusted only")  # the page has scrolled since that look: the pointer would land elsewhere
+    assert not r.ok and "didn't land" in r.error and b.js("window.log") == [False]
+    obs = look(dev)
+    assert act(dev, obs, "Trusted only").ok
+    time.sleep(0.2)
+    assert b.js("window.log") == [False, True]
+
+    # a button that turned into another one is not clicked
+    b.js("document.getElementById('swap').textContent = 'Pay now'")
+    r = act(dev, obs, "Cancel order")
+    assert not r.ok and "look again" in r.error and "swap" not in b.js("window.log")
+
+    # scrolling, and reading what isn't on screen
+    was = b.js("scrollY")
+    assert dev.perform({"action": "scroll", "direction": "down", "amount": 5}, {}).ok
+    assert b.js("scrollY") == was + 500
+    from jester_core.tools.browser import tools
+    t = {x.name: x for x in tools(link, ["mybank"])}
+    assert "order 4417" in t["browser.read"].run({}, None) and "hunter2" not in t["browser.read"].run({}, None)
+
+    # tabs
+    assert "Shop test page" in t["browser.open"].run({"url": url + "?two"}, None)
+    rows = t["browser.tabs"].run({}, None).splitlines()
+    assert len(rows) == 2 and "← on screen" in rows[1]
+    assert not act(dev, obs, "Add to basket").ok  # another tab is in front now
+    t["browser.switch"].run({"tab": int(rows[0].split(":")[0])}, None)
+    assert "Add to basket" not in [e.label() for e in look(dev).elements]  # the scrolled one
+
+
+def test_paused_by_unpairing(rig):
+    b, link, dev, url = rig
+    link.forget_all()
+    assert not link.connected
+    obs = look(dev, want=False)
+    assert obs.image is not None and dev.page.do("click", {"ref": "1:x:1"}) is None
