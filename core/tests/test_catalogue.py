@@ -191,7 +191,7 @@ def test_filters_combine_with_and(cat):
     assert got("sees", "quiet", "new") == {"qwen/q4"}
     assert got("smartest") == {"big/closed"}                     # best 25% of the three that are rated
     assert got("smartest", tab="open") == {"deep/flash"}         # ... within the tab
-    assert got("smartest", "cheapest") == set()
+    assert got("smartest", "cheapest") == {"qwen/q4"}            # nothing is in both quarters: the best value instead
     assert got(q="qwen q4") == {"qwen/q4", "qwen/q4:free"} and got(q="big/closed") == {"big/closed"}
 
 
