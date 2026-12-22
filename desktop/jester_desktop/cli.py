@@ -14,6 +14,7 @@
   jester keys set OPENROUTER_API_KEY      store a key in the OS keychain
   jester keys list                        show where each key comes from
   jester tools [allow FOLDER | add SERVER]  what Jester may use besides the screen: files, MCP connections
+  jester skills [add NAME "what to do" | import SKILL.md | export NAME | remove NAME]
   jester config init|path|show
 """
 
@@ -33,6 +34,7 @@ from jester_core import config as jconfig
 from jester_core import doctor, memory, models, onboard, stats
 from jester_core.memory import Memory
 from jester_core.loop import Agent, AgentControl, NullInteraction
+from jester_core.skills import Skills
 from jester_core.secrets import (
     get_secret,
     install_log_redaction,
@@ -40,7 +42,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "skills", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -223,7 +225,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("Tell me what to do, e.g.  jester run --sim \"email Sam about lunch\"")
         return 2
     cfg = _load(args)
-    reply = memory.handle(task, Memory() if cfg.memory.get("enabled", True) else None)
+    reply = Skills().handle(task) if cfg.skills.get("enabled", True) else None
+    if reply is None:
+        reply = memory.handle(task, Memory() if cfg.memory.get("enabled", True) else None)
     if reply is not None:  # "remember …" is kept here, not run on the screen
         print(reply)
         return 0
@@ -717,6 +721,44 @@ def cmd_memory(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_skills(args: argparse.Namespace) -> int:
+    """Tasks you saved under a name."""
+    from jester_core import skills
+
+    store, rest = Skills(), args.args
+    if args.action == "list":
+        for s in store.items:
+            how = f"{len(s.get('steps') or [])} steps" + (", from a file" if s.get("guide") else "")
+            print(f"  {s['name']:<28} {(s.get('task') or '(asks for nothing by itself)')[:70]}  ({how})")
+        print(f"{'' if store.items else store._names()}\n  File: {store.path}")
+        return 0
+    if not rest:
+        print(f"Usage: jester skills {args.action} " + {"add": 'NAME "what to do, in your words"', "import": "SKILL.md"}
+              .get(args.action, "NAME"))
+        return 2
+    if args.action == "add":
+        ok, msg = store.save(rest[0], " ".join(rest[1:]))
+    elif args.action == "import":
+        p = Path(rest[0]).expanduser()
+        p = p / "SKILL.md" if p.is_dir() else p
+        try:
+            d = skills.from_markdown(p.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"Couldn't read {p}: {e}")
+            return 1
+        ok, msg = store.save(d["name"] or p.parent.name, "", guide=d["body"])
+        msg += (" It came from a file, so it only guides Jester: say what you want along with its name"
+                f" (“run the {d['name'] or p.parent.name} skill and email Sam the result”).") if ok else ""
+    elif args.action == "export":
+        s = store._find(" ".join(rest))
+        ok, msg = s is not None, skills.to_markdown(s) if s else "No skill with that name."
+    else:
+        gone = store.forget(" ".join(rest))
+        ok, msg = gone is not None, f"Deleted “{gone}”." if gone else "No skill with that name."
+    print(msg)
+    return 0 if ok else 1
+
+
 def cmd_tools(args: argparse.Namespace) -> int:
     """What Jester can use besides the screen: folders and MCP connections."""
     from jester_core.tools import mcp
@@ -916,6 +958,11 @@ def build_parser() -> argparse.ArgumentParser:
     mem.add_argument("action", choices=["list", "add", "forget", "clear"], nargs="?", default="list")
     mem.add_argument("text", nargs="*")
     mem.set_defaults(func=cmd_memory)
+
+    skl = sub.add_parser("skills", help="tasks you saved under a name", parents=[common])
+    skl.add_argument("action", choices=["list", "add", "import", "export", "remove"], nargs="?", default="list")
+    skl.add_argument("args", nargs="*")
+    skl.set_defaults(func=cmd_skills)
 
     tls = sub.add_parser("tools", help="folders and MCP connections Jester may use", parents=[common])
     tls.add_argument("action", choices=["list", "allow", "add", "remove", "readonly"], nargs="?", default="list")

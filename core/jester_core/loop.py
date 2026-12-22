@@ -38,8 +38,9 @@ from .observe.frames import FrameGate, encode, hamming
 from .providers.base import Image, Message, ProviderError, Response
 from .providers.router import AllProvidersFailed, Cancelled, Router
 from .safety import injection
-from .safety.gate import GateDecision, RiskGate
+from .safety.gate import GateDecision, RiskGate, target_element
 from .safety.limits import Limits
+from .skills import Skills
 from .stats import TIMING_KEYS
 from .usage import UsageTracker
 
@@ -336,6 +337,9 @@ class Agent:
         # Facts you asked Jester to remember: information for the planner, never approvals or extra scope.
         self.memory: Memory | None = Memory() if cfg.memory.get("enabled", True) else None
         self._facts: list[str] = []
+        self.skills: Skills | None = Skills() if cfg.skills.get("enabled", True) else None
+        self._skill: dict[str, Any] | None = None
+        self.said = ""   # your words for this task (a skill's name is swapped for the words it was saved with)
         self.tools: tools.ToolBox | None = None   # files, MCP connections, browser: whatever you turned on
         self._tools: dict[str, tools.Tool] = {}   # the ones offered in this task
         obs_cfg = cfg.observation
@@ -398,16 +402,25 @@ class Agent:
     def _run(self, task: str, *, mode: str | None, task_id: str | None) -> TaskResult:
         mode = mode or self.cfg.mode
         task_id = task_id or new_task_id()
+        said, mark, note = task.partition("\n\n(Resuming:")
+        self._skill = None
+        if self.skills is not None:
+            try:
+                said, self._skill = self.skills.resolve(said)  # a skill's name stands for the words you saved it with
+            except Exception:
+                log.warning("couldn't read skills", exc_info=True)
+        task = said + mark + note
+        self.said = said
         self._task = task
         self._warning = ""
         try:
-            self._facts = self.memory.recall(task.split("\n\n(Resuming:", 1)[0]) if self.memory else []
+            self._facts = self.memory.recall(said) if self.memory else []
         except Exception:  # memory is a help, never a reason to fail a task
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
         self._tools = {}
         if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
-            self._tools = self.tools.pick(task.split("\n\n(Resuming:", 1)[0])
+            self._tools = self.tools.pick(said)
         self._timing = {}
         lcfg = self.cfg.log
         logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", False)),
@@ -417,7 +430,7 @@ class Agent:
 
         # Your words are the scope of what this task may do (a resumed task: the original words only, not the
         # recovery note, which names send/delete to forbid repeating them).
-        self.gate.set_task(task.split("\n\n(Resuming:", 1)[0])
+        self.gate.set_task(said)
         logger.write(0, "task_start", message=task,
                      action={"mode": mode, "platform": self.platform, "profile": self.cfg.profile})
         self._hud("thinking", "Starting…")
@@ -678,7 +691,7 @@ class Agent:
         ctx = prompts.PromptContext(self._task, self.platform, obs, st.history,
                                     st.plan, st.steering, st.mode, send_image,
                                     int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch,
-                                    memory=self._facts, tools=self._tools, results=st.results)
+                                    memory=self._facts, skill=self._skill, tools=self._tools, results=st.results)
         images: list[Image] = []
         if send_image:
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
@@ -1002,7 +1015,8 @@ class Agent:
             st.history.append(prompts.Step(action, f"failed: {result.error}"))
             st.force_image = True
             return _END
-        st.history.append(prompts.Step(action, "ok"))
+        el = target_element(obs, action.get("target")) if name != "drag" else None
+        st.history.append(prompts.Step(action, "ok", el.label()[:60] if el is not None and not el.password else ""))
         if self.on_checkpoint is not None:
             try:
                 self.on_checkpoint(step, text, approved_as)

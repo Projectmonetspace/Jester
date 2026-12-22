@@ -136,6 +136,8 @@ class Agent(
     /** Called after every action that worked (step, description, category you approved or ""), so [TaskStore] can
      *  checkpoint it; a crash then never repeats a finished step. */
     private val onCheckpoint: ((Int, String, String) -> Unit)? = null,
+    /** Tasks you saved under a name: saying the name runs the words it was saved with. */
+    private val skills: Skills? = null,
 ) {
     val ui: Interaction = interaction ?: NullInteraction()
     val router: Router = router ?: Router(cfg)
@@ -154,6 +156,9 @@ class Agent(
     private var hudSteps = mutableListOf<MutableMap<String, String>>()
     private var task = ""
     private var facts: List<String> = emptyList()
+    private var skill: Map<String, Any?>? = null
+    /** Your words for this task (a skill's name is swapped for the words it was saved with). */
+    var said = ""; private set
     private var model = ""
     private var warning = ""
     private val timing = sortedMapOf<Int, MutableMap<String, Double>>()
@@ -197,11 +202,16 @@ class Agent(
 
     // ------------------------------------------------------------------ run
 
-    fun run(task: String, mode: String? = null, taskId: String? = null): TaskResult {
+    fun run(task0: String, mode: String? = null, taskId: String? = null): TaskResult {
+        val words = task0.substringBefore(TaskStore.RESUME_MARK)
+        val found = try { skills?.resolve(words) } catch (e: Exception) { null }
+        said = found?.first ?: words
+        skill = found?.second
+        val task = said + task0.substring(words.length)
         val m = mode ?: cfg.mode
         val id = taskId ?: StepLog.newTaskId()
         this.task = task
-        facts = try { memory?.recall(task.substringBefore(TaskStore.RESUME_MARK)) ?: emptyList() } catch (e: Exception) { emptyList() }
+        facts = try { memory?.recall(said) ?: emptyList() } catch (e: Exception) { emptyList() }
         warning = ""
         timing.clear()
         hudSteps = mutableListOf()
@@ -210,7 +220,7 @@ class Agent(
         frames.reset()
         // Your words are the scope. A resumed task: the original words only, not the recovery note, which names
         // send/delete to forbid repeating them.
-        gate.setTask(task.substringBefore(TaskStore.RESUME_MARK))
+        gate.setTask(said)
         log.write(0, "task_start", "message" to task, "action" to mapOf("mode" to m, "platform" to platform, "profile" to cfg.profile))
         hud("thinking", "Starting…")
 
@@ -445,7 +455,7 @@ class Agent(
         var info = router.firstAvailable("planner") ?: return Finish("error", "No model available. Add a key in Settings.", false)
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
-            (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts)
+            (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)
@@ -777,7 +787,8 @@ class Agent(
             st.forceImage = true
             return End
         }
-        st.history += Step(action, "ok")
+        val el = if (name != "drag") RiskGate.targetElement(obs, action["target"].asMap()) else null
+        st.history += Step(action, "ok", el?.takeIf { !it.password }?.label()?.take(60) ?: "")
         try { onCheckpoint?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         if (spec["expects_change"] == true) st.pendingVerify = step to nowMs() else st.failures = 0
         control.sleep(settleS)

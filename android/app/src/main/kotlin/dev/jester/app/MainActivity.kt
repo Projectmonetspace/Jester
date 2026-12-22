@@ -484,6 +484,21 @@ private fun SettingsScreen(onBack: () -> Unit) {
             Text(if (memCount > 0) "Forget all ($memCount)" else "Nothing remembered yet")
         }
 
+        Section("Skills")
+        Note("When a task went well, say “save this as a skill called morning music”. Then just say “morning music”. " +
+            "Sending, buying and deleting still ask you every time.")
+        var skillList by remember { mutableStateOf(TaskRunner.skills.items) }
+        skillList.forEach { s ->
+            val name = s["name"].toString()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontSize = 14.sp)
+                    Text(s["task"].toString(), fontSize = 12.sp, maxLines = 2)
+                }
+                TextButton(onClick = { TaskRunner.skills.forget(name); skillList = TaskRunner.skills.items }) { Text("Delete") }
+            }
+        }
+
         Section("About")
         Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
         Spacer(Modifier.height(40.dp))

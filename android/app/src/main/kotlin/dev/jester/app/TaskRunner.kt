@@ -16,6 +16,8 @@ import dev.jester.agent.TaskStore
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.FakeProvider
 import dev.jester.agent.Memory
+import dev.jester.agent.Skills
+import dev.jester.agent.Step
 import dev.jester.agent.Json
 import dev.jester.agent.AgentControl
 import dev.jester.agent.Interaction
@@ -103,13 +105,16 @@ object TaskRunner {
         val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, OverlayInteraction(context.applicationContext), router, control = ctl,
             settleS = if (demo) 0.2 else 0.4, logDir = logDir, memory = if (app.prefs.memoryOn && !demo) memory else null,
-            onCheckpoint = store?.let { it::checkpoint })
+            onCheckpoint = store?.let { it::checkpoint }, skills = if (demo) null else skills)
         service?.overlay?.taskStarted(ctl)
         notify(context, words)
         readyOpen = false; readySeq++; shown = false
         thread = Thread({
             var res: TaskResult? = null
-            try { res = agent.run(task, mode) } finally {
+            try {
+                res = agent.run(task, mode)
+                if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = agent.said to res.history
+            } finally {
                 agent.router.close()
                 store?.end()
                 _pending.value = null
@@ -160,10 +165,16 @@ object TaskRunner {
     /** What you asked Jester to remember, in filesDir/memory.json. */
     val memory: Memory by lazy { Memory(File(JesterApp.instance.filesDir, "memory.json")) }
 
-    /** "remember …", "forget …", "what do you remember": answered here and shown, never run as a screen task. */
+    /** Tasks you saved under a name, in filesDir/skills.json. */
+    val skills: Skills by lazy { Skills(File(JesterApp.instance.filesDir, "skills.json")) }
+    private var lastGood: Pair<String, List<Step>>? = null  // the last task that worked, to save as a skill
+
+    /** "remember …", "save this as a skill called …", "what do you remember": answered here and shown, never run
+     *  as a screen task. */
     fun handleMemory(text: String): String? {
-        if (Memory.parse(text) == null) return null
-        val reply = if (JesterApp.instance.prefs.memoryOn) memory.handle(text) ?: return null
+        val done = skills.handle(text, lastGood, busy = isRunning)
+        if (done == null && Memory.parse(text) == null) return null
+        val reply = done ?: if (JesterApp.instance.prefs.memoryOn) memory.handle(text) ?: return null
             else "Memory is off. Turn it on in Jester's settings."
         main.post { if (isRunning) note(reply) else message(reply, "done") }
         say(reply)

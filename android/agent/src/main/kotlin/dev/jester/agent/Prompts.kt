@@ -3,7 +3,12 @@ package dev.jester.agent
 import java.util.Locale
 
 /** One past step, as shown to the model in the history block. */
-class Step(val action: Map<String, Any?>, var outcome: String = "") {
+class Step(
+    val action: Map<String, Any?>,
+    var outcome: String = "",
+    /** What the target was called, for a skill made from this task. */
+    val label: String = "",
+) {
     fun line(): String {
         val a = action
         val bits = mutableListOf(a["action"] as? String ?: "?")
@@ -39,6 +44,7 @@ class PromptContext(
     val historyLimit: Int = 8,
     val maxBatch: Int = 5,
     val memory: List<String> = emptyList(),  // facts the user asked Jester to remember, for this task
+    val skill: Map<String, Any?>? = null,    // the saved skill that guides this task
 )
 
 /** Renders the shared prompt templates in spec/prompts for each prompt style. */
@@ -74,7 +80,7 @@ object Prompts {
         "platform_name" to (PLATFORM_NAMES[ctx.platform] ?: ctx.platform),
         "history_block" to history(ctx),
         "steering_block" to steering(ctx),
-        "memory_block" to Memory.block(ctx.memory),
+        "memory_block" to Memory.block(ctx.memory) + Skills.block(ctx.skill),
         "plan_block" to if (ctx.plan.isNotBlank()) "\nPlan:\n${ctx.plan.trim()}\n" else "",
         "app" to ctx.obs.app.ifEmpty { "unknown" },
         "screen_width" to ctx.obs.width.toString(),

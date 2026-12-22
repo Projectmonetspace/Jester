@@ -18,6 +18,7 @@ from jester_core import conductor, memory
 from jester_core.config import Config
 from jester_core.loop import Agent, AgentControl, TaskResult
 from jester_core.memory import Memory
+from jester_core.skills import Skills
 from jester_core.taskstore import TaskStore, resume_text
 from jester_core.tools.kit import Kit
 
@@ -133,6 +134,8 @@ class Session:
                  store: TaskStore | None = None, kit: Kit | None = None) -> None:
         self.cfg = cfg
         self._memory: Memory | None = None
+        self._skills: Skills | None = None
+        self._last_good: tuple[str, list[Any]] | None = None  # the last task that worked, to save as a skill
         self.kit = kit   # files, MCP connections, browser: what you turned on besides the screen
         self.hush: Callable[[], None] = lambda: None   # stop talking (set by the app with a voice)
         self.resident = resident
@@ -225,12 +228,19 @@ class Session:
         return "routing"
 
     def _memory_command(self, text: str) -> str | None:
-        """ "remember …", "forget …", "what do you remember": answered here, never run as a screen task."""
+        """ "remember …", "save this as a skill called …", "what do you remember": answered here, never run as a
+        screen task."""
+        if self.cfg.skills.get("enabled", True):
+            self._skills = Skills()  # read again: the Tools window and the CLI change it too
+            reply = self._skills.handle(text, self._last_good, busy=self.running)
+            if reply is not None:
+                return self._answer(reply)
         if self._memory is None and self.cfg.memory.get("enabled", True):
             self._memory = Memory()
         reply = memory.handle(text, self._memory if self.cfg.memory.get("enabled", True) else None)
-        if reply is None:
-            return None
+        return None if reply is None else self._answer(reply)
+
+    def _answer(self, reply: str) -> str:
         if self.running:
             self._toast(reply)
         else:
@@ -402,6 +412,8 @@ class Session:
             try:
                 self.device.begin_task()
                 res = agent.run(task, mode=mode)
+                if res.status == "done" and res.success and res.steps:
+                    self._last_good = (agent.said, list(res.history))
             except Exception as e:  # never leave the HUD stuck
                 log.exception("task crashed")
                 self.hud.post({"state": "error", "text": f"Crashed: {e}"[:200], "buttons": ["retry"]})

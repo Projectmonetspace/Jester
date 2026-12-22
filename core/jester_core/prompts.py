@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from . import memory, spec
+from . import memory, skills, spec
 from . import tools as toolbox
 from .datatypes import Observation
 from .grounding import som
@@ -19,6 +19,7 @@ class Step:
 
     action: dict
     outcome: str = ""
+    label: str = ""  # what the target was called, for a skill made from this task
 
     def line(self) -> str:
         a = self.action
@@ -57,6 +58,7 @@ class PromptContext:
     history_limit: int = 8
     max_batch: int = 5
     memory: list[str] = field(default_factory=list)  # facts the user asked Jester to remember, for this task
+    skill: dict | None = None  # the saved skill that guides this task (see skills.py)
     tools: dict[str, toolbox.Tool] = field(default_factory=dict)  # offered in this task (see tools/)
     results: toolbox.Results = field(default_factory=toolbox.Results)
 
@@ -101,7 +103,7 @@ def _common(ctx: PromptContext) -> dict[str, str]:
         "platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
         "history_block": _history(ctx) + ctx.results.block(),
         "steering_block": _steering(ctx),
-        "memory_block": memory.block(ctx.memory),
+        "memory_block": memory.block(ctx.memory) + skills.block(ctx.skill),
         "plan_block": f"\nPlan:\n{ctx.plan.strip()}\n" if ctx.plan.strip() else "",
         "app": ctx.obs.app or "unknown",
         "screen_width": str(ctx.obs.width),

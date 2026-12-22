@@ -1,0 +1,49 @@
+{
+ "$comment": "Shared skill cases: core/tests/test_skills.py and SkillsTest.kt must both pass every case. parse: intent null means not a skill command.",
+ "parse": [
+  {"say": "Save this as a skill called weekly report.", "intent": "save", "name": "weekly report"},
+  {"say": "save that as skill morning music", "intent": "save", "name": "morning music"},
+  {"say": "Jester, remember this as my invoice skill", "intent": "save", "name": "invoice"},
+  {"say": "make this a skill named clean downloads", "intent": "save", "name": "clean downloads"},
+  {"say": "isko subah ka gaana naam se skill bana do", "intent": "save", "name": "subah ka gaana"},
+  {"say": "इसे सुबह का गाना नाम से स्किल बना दो", "intent": "save", "name": "सुबह का गाना"},
+  {"say": "run the weekly report skill", "intent": "run", "name": "weekly report", "extra": ""},
+  {"say": "Use my weekly report skill for Priya", "intent": "run", "name": "weekly report", "extra": "for Priya"},
+  {"say": "run skill weekly report", "intent": "run", "name": "weekly report", "extra": ""},
+  {"say": "weekly report wali skill chalao", "intent": "run", "name": "weekly report", "extra": ""},
+  {"say": "सुबह का गाना स्किल चलाओ", "intent": "run", "name": "सुबह का गाना", "extra": ""},
+  {"say": "delete the weekly report skill", "intent": "forget", "name": "weekly report"},
+  {"say": "what skills do you have?", "intent": "list", "name": ""},
+  {"say": "show my skills", "intent": "list", "name": ""},
+  {"say": "save this as report.pdf", "intent": null},
+  {"say": "save it as a draft", "intent": null},
+  {"say": "remember that my sister is Priya", "intent": null},
+  {"say": "open LinkedIn and add a skill", "intent": null},
+  {"say": "run the weekly report", "intent": null}
+ ],
+ "skills": [
+  {"name": "weekly report", "task": "email Sam the sales numbers from Excel", "steps": ["open_app Excel", "click “Copy”"]},
+  {"name": "invoice", "task": "open Acme billing and download the latest invoice", "steps": []},
+  {"name": "lead research", "task": "", "guide": "Look on LinkedIn, then the company site.", "steps": []}
+ ],
+ "resolve": [
+  {"task": "run the weekly report skill", "skill": "weekly report", "becomes": "email Sam the sales numbers from Excel"},
+  {"task": "use my weekly report skill for Priya", "skill": "weekly report", "becomes": "email Sam the sales numbers from Excel\nThis time: for Priya"},
+  {"task": "Weekly report!", "skill": "weekly report", "becomes": "email Sam the sales numbers from Excel"},
+  {"task": "do the weekly report now", "skill": "weekly report", "becomes": "do the weekly report now"},
+  {"task": "invoice", "skill": "invoice", "becomes": "open Acme billing and download the latest invoice"},
+  {"task": "find the invoice from Acme in my mail", "skill": null, "becomes": "find the invoice from Acme in my mail"},
+  {"task": "run the lead research skill on Acme", "skill": "lead research", "becomes": "run the lead research skill on Acme"},
+  {"task": "run the tax skill", "skill": null, "becomes": "run the tax skill"},
+  {"task": "email Sam the sales numbers from Excel", "skill": "weekly report", "becomes": "email Sam the sales numbers from Excel"}
+ ],
+ "describe": [
+  {"action": {"action": "open_app", "name": "Excel", "reason": "Opening Excel"}, "label": "", "text": "open_app Excel"},
+  {"action": {"action": "click", "target": {"element": 4}, "reason": "Copying"}, "label": "Copy", "text": "click “Copy”"},
+  {"action": {"action": "tap", "target": {"x": 0.5, "y": 0.2}, "reason": "Opening the red bar"}, "label": "", "text": "tap: Opening the red bar"},
+  {"action": {"action": "type", "text": "Hi Sam", "submit": true}, "label": "Message", "text": "type “Hi Sam” in “Message”, then Enter"},
+  {"action": {"action": "type", "text": "my password is hunter2"}, "label": "", "text": "type what the task says"},
+  {"action": {"action": "hotkey", "keys": ["ctrl", "s"], "reason": "Saving"}, "label": "", "text": "hotkey ctrl+s"},
+  {"action": {"action": "scroll", "direction": "down"}, "label": "", "text": "scroll down"}
+ ]
+}

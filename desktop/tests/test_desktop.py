@@ -739,3 +739,35 @@ def test_session_reads_out_answers_questions_and_memory_replies(monkeypatch):
     assert s.ui.ask("Which file?", AgentControl()) == "the blue one" and said[-1] == "Which file?"
     s.submit("open the downloads folder")
     assert launched[-1] == "open the downloads folder"
+
+
+def test_a_finished_task_becomes_a_skill(monkeypatch):
+    from jester_core.prompts import Step
+    s, hud, launched = _idle_session(monkeypatch)
+    assert s.submit("save this as a skill called morning music") == "answer" and "Do the task" in hud.docs[-1]["reply"]
+    s._last_good = ("play lofi on YouTube", [Step({"action": "open_app", "name": "Chrome"}, "ok")])
+    assert s.submit("save this as a skill called morning music") == "answer" and "Saved" in hud.docs[-1]["reply"]
+    assert s.submit("what skills do you have") == "answer" and "morning music" in hud.docs[-1]["reply"]
+    assert s.submit("run the morning music skill") == "start" and launched == ["run the morning music skill"]
+
+
+def test_the_session_hands_its_tools_to_the_agent(monkeypatch):
+    from jester_core import loop
+    from jester_core.tools.kit import Kit
+    from jester_desktop import runner
+    monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))
+    seen = {}
+
+    def run(self, task, mode=None):
+        seen["tools"] = self.tools
+        self.said = "play lofi"
+        return loop.TaskResult("t", "done", "ok", True, 2, self.usage, "", ["h"])
+    monkeypatch.setattr(runner.Agent, "run", run)
+    cfg = load(None)
+    kit = Kit(cfg)
+    dev = _FakeDevice()
+    dev.begin_task = dev.end_task = lambda: None
+    s = runner.Session(cfg, _FakeHud(), device=dev, kit=kit)
+    s.start("play lofi")
+    s.wait(5)
+    assert seen["tools"] is kit.box and s._last_good == ("play lofi", ["h"])

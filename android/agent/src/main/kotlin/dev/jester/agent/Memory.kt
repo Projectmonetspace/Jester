@@ -120,7 +120,7 @@ class Memory(private val file: File) {
 
         private fun wordy(c: Char): Boolean = WORD.matches(c.toString())
 
-        private fun keyword(w: String, stop: Set<String>): Boolean = w !in stop && (w.length > 1 || w.all { it.isDigit() })
+        internal fun keyword(w: String, stop: Set<String>): Boolean = w !in stop && (w.length > 1 || w.all { it.isDigit() })
 
         /** A memory command in your words, or null. "remember it" and the like are not facts. */
         fun parse(sentence: String): Command? {

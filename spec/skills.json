@@ -1,0 +1,32 @@
+{
+ "$comment": "Skills: a finished task saved under a name, in the user's own words, so it can be run again. Shared by the Python and Kotlin cores (fixtures/skills.json). Patterns are matched case-insensitively against the whole sentence. The word skill (स्किल) is required to save, so \"save this as report.pdf\" stays an ordinary task.",
+ "save": [
+  "^(?:please |jester,? )?(?:save|remember|keep) (?:this|that|it|the last task) as (?:a |my )?skill(?: called| named)?[,:]? (.+)$",
+  "^(?:please |jester,? )?(?:save|remember|keep) (?:this|that|it|the last task) as (?:the |my )?(.+) skill$",
+  "^(?:please |jester,? )?make (?:this|that|it) (?:into )?a skill(?: called| named)?[,:]? (.+)$",
+  "^(?:isko|ise|isse|usko|use) (.+?) (?:naam (?:se|ki|ka) )?skill (?:bana ?do|banao|save karo|save kar do)$",
+  "^(?:इसको|इसे|उसको|उसे) (.+?) (?:नाम (?:से|की|का) )?(?:skill|स्किल) (?:बना दो|बनाओ|सेव करो|सेव कर दो)$"
+ ],
+ "run": [
+  "^(?:please |jester,? )?(?:run|use|do|start) (?:the |my )?skill[,:]? (.+?)()$",
+  "^(?:please |jester,? )?(?:run|use|do|start) (?:the |my )?(.+?) skill(?:[,:]? (.+))?$",
+  "^(.+?) (?:wali |waali )?skill (?:chalao|chala do|run karo)()$",
+  "^(.+?) (?:वाली )?(?:skill|स्किल) (?:चलाओ|चला दो)()$"
+ ],
+ "forget": [
+  "^(?:please |jester,? )?(?:delete|forget|remove) (?:the |my )?skill[,:]? (.+)$",
+  "^(?:please |jester,? )?(?:delete|forget|remove) (?:the |my )?(.+) skill$",
+  "^(.+?) skill (?:hatao|hata do|delete karo)$",
+  "^(.+?) (?:skill|स्किल) (?:हटाओ|हटा दो)$"
+ ],
+ "list": [
+  "^(?:jester,? )?(?:what|which) skills do (?:you|i) have\\??$",
+  "^(?:jester,? )?(?:show|list) (?:me )?(?:my |your |the )?(?:saved )?skills$"
+ ],
+ "max_skills": 100,
+ "max_name_chars": 60,
+ "max_task_chars": 600,
+ "max_steps": 25,
+ "max_step_chars": 160,
+ "max_guide_chars": 2500
+}
