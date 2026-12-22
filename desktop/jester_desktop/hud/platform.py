@@ -24,6 +24,9 @@ def exclude_from_capture(win_id: int) -> bool:
         if sys.platform == "win32":
             return bool(ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(win_id), 0x11))  # type: ignore[attr-defined]
         if sys.platform == "darwin":
+            from PySide6.QtGui import QGuiApplication
+            if QGuiApplication.platformName() != "cocoa":
+                return False  # tests run without real windows: win_id is a number then, not an NSView
             objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
             objc.sel_registerName.restype = ctypes.c_void_p
             objc.sel_registerName.argtypes = [ctypes.c_char_p]
