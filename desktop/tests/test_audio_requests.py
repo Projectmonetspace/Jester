@@ -145,6 +145,24 @@ def test_talk_right_after_a_false_wake_stays_here_too(net, room, monkeypatch):
     assert len(net.audio) == 1
 
 
+def test_a_window_opened_later_does_not_free_what_began_before_it(net, room):
+    """You once said "Jester"; minutes later the pill opens in the middle of someone's sentence."""
+    net.text = "Jester, open my email"
+    r = room(WAKE)
+    assert r.say()[0] == "command"
+    r.now += 60
+    sent = len(net.requests)
+    for b in _blocks(0.6, 40) + _blocks(0.6, 4000):
+        r.mic.q.put(b)
+    for _ in range(300):
+        if r.hf.segmenter.speaking and r.mic.q.empty():
+            break
+        time.sleep(0.01)
+    r.now += 1
+    r.hf.open_window(20)
+    assert r._play(_blocks(1.0, 40)) == ("ignored", "") and len(net.requests) == sent
+
+
 def test_follow_up_time_sends_each_sentence_until_it_is_over(net, room):
     net.text = "Jester, open my email"
     r = room(WAKE)

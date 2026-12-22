@@ -254,6 +254,7 @@ class HandsFree:
         self.clock = clock
         self.open_until = 0.0
         self._called = False          # the window is open because the wake word was heard here
+        self._called_at = 0.0
         self._calls = 0               # sentences taken as "Jester, …" here, until the speech model answered
         self._false_call = -1         # the last of them that wasn't you after all
         self._crashes = 0             # times in a row that the detector broke
@@ -261,7 +262,7 @@ class HandsFree:
         self.active = False
         self.muted = False   # push-to-talk has the mic, or Jester is typing your words
         self._gen = 0
-        self._sentences: queue.Queue[tuple[int, bytes, bool | None, int]] = queue.Queue()
+        self._sentences: queue.Queue[tuple[int, bytes, bool | None, int, float]] = queue.Queue()
         self._tx_lock = threading.Lock()
 
     # ---------------------------------------------------------------- lifecycle
@@ -327,7 +328,7 @@ class HandsFree:
             return
         self.active = False
         self._gen += 1
-        self._sentences.put((-1, b"", False, 0))
+        self._sentences.put((-1, b"", False, 0, 0.0))
         if self.mic is not None:
             self.mic.stop()
         self.segmenter.reset()
@@ -369,7 +370,7 @@ class HandsFree:
 
     def _listen(self, gen: int) -> None:
         was = free = False
-        call = 0                      # the call that let this sentence go without the wake word, if one did
+        call, began = 0, 0.0          # the call that let this sentence go without the wake word, if one did
         while self.active and gen == self._gen:
             block = self.mic.read(0.2)
             if block is None:
@@ -387,6 +388,7 @@ class HandsFree:
                 was = speaking
                 if speaking:
                     free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
+                    began = self.clock()
                     call = self._calls if self._called and not self.engaged() else 0
                 if speaking and free and self.clock() - self._warmed_at > 20:
                     self._warmed_at = self.clock()  # the connection is ready by the time you stop talking
@@ -398,22 +400,22 @@ class HandsFree:
             if speaking:
                 self.on_level(self.segmenter.level)
             if sentence:
-                self._sentences.put((gen, sentence, free, call))
+                self._sentences.put((gen, sentence, free, call, began))
             elif speaking != was_before and not speaking and self.clouds and self.segmenter.short and self.busy():
-                self._sentences.put((gen, self.segmenter.short, None, 0))    # a quick "Stop!"? Only this computer listens to it
+                self._sentences.put((gen, self.segmenter.short, None, 0, 0.0))    # a quick "Stop!"? Only this computer listens to it
             elif speaking != was_before and not speaking:
                 self._release(False)
                 self.on_ignored("")  # a cough, a click or a hum: not a sentence
 
     def _transcribe_loop(self, gen: int) -> None:
         while self.active and gen == self._gen:
-            g, pcm, free, call = self._sentences.get()
+            g, pcm, free, call, began = self._sentences.get()
             if g != self._gen or not self.active:
                 return
             local, before = Heard(""), self.open_until
             if free and call and call == self._false_call:
                 free = False     # it came after what sounded like "Jester" but wasn't: it stays here
-            if free is not None and self._called and self.clock() < self.open_until:
+            if free is not None and self._called and began <= self._called_at and self.clock() < self.open_until:
                 free = True      # it came right after "Jester", before that was understood
             if self.clouds:
                 try:
@@ -440,7 +442,7 @@ class HandsFree:
                     self._release(False)
                     continue
                 if not free:
-                    self._called = True
+                    self._called, self._called_at = True, self.clock()
                     self._calls += 1
                     self.open_window()                    # you may go on talking right after "Jester"
                     pcm = pcm[int(local.start * SAMPLE_RATE) * 2:]

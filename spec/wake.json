@@ -56,6 +56,7 @@
   "name": "vosk-android 0.3.75",
   "licence": "Apache-2.0",
   "url": "https://repo1.maven.org/maven2/com/alphacephei/vosk-android/0.3.75/vosk-android-0.3.75.aar",
+  "mirror": "https://maven-central.storage-download.googleapis.com/maven2/com/alphacephei/vosk-android/0.3.75/vosk-android-0.3.75.aar",
   "bytes": 13472638,
   "sha256": "ab2f8b91ac8051561aa325546b35fed9a68b36b8121bac5c6fb927525c4adfad",
   "files": {
