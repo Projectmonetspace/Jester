@@ -74,7 +74,7 @@ Change any row and I'll build to that.
 
 | Setting | Current value | Where it lives | Allowed range | Edit? | Now | Phone |
 |---|---|---|---|---|---|---|
-| Hands-free | on | `voice.hands_free`; `A/Prefs.kt` `handsFree` | on, off | Yes | app | ✓ |
+| Hands-free | off (0.6.2 and earlier: on, kept when upgrading) | `voice.hands_free`; `A/Prefs.kt` `handsFree` | on, off | Yes | app | ✓ |
 | Wake word | "jester" | `voice.wake_word` | a word, or none | Yes | config | ✓ (on/off) |
 | Phone's own recogniser or cloud | phone when it has one | `A/Prefs.kt` `handsFreeEngine`, `voiceEngine` | phone, cloud | Yes; one setting instead of today's two | app | ✓ |
 | Silence that ends a sentence | 0.7 s | `voice.pause_s`; `A/ListenService.kt` `PAUSE_S` | 0.3–3 s | Yes | config | + |

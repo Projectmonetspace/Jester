@@ -87,7 +87,7 @@ Nothing real is touched. Without a key it replays a scripted model, so you can s
 |---|---|
 | Type a task in the app, or in the quick sheet, and tap **Go** | Jester steps aside and works on the app you were in |
 | **Do it / Show me** | *Show me* never taps: it puts a marker on the screen with an instruction, and you tap **Done** |
-| **Hands-free voice** (home screen) | just talk, no taps: the microphone stays open (a foreground service with a *Jester is listening* notification) and each sentence becomes a task, a correction or "stop". After a task the pill takes your next sentence for 30 s; otherwise start with "Jester, …". Talking while it works holds its next tap, and "stop" or "ruko" anywhere in a short sentence stops it (or **Stop task** in the notification). "Thanks" hides the pill, "stop listening" turns the mic off. A loudness detector on the phone finds sentences; only those are transcribed (OpenRouter, Gemini or Groq key) |
+| **Hands-free voice** (off until you choose it in setup or on the home screen) | just talk, no taps: the microphone stays open (a foreground service with a *Jester is listening* notification) and each sentence becomes a task, a correction or "stop". After a task the pill takes your next sentence for 30 s; otherwise start with "Jester, …". Talking while it works holds its next tap, and "stop" or "ruko" anywhere in a short sentence stops it (or **Stop task** in the notification). "Thanks" hides the pill, "stop listening" turns the mic off. Who turns speech into text: see *Voice* under the limits below |
 | 🎙 | talk instead of typing. *System* uses the phone's recogniser (on-device when the phone offers it); *Groq* uses Whisper (needs `GROQ_API_KEY`) |
 | Open the quick sheet while a task runs | tell it something new ("use my work account"); it reaches the model on its next step |
 | "save this as a skill called morning music" (after a task) | next time just say "morning music": the same task, guided by the steps that worked. *Settings → Skills* lists and deletes them ([more](TOOLS.md#skills)) |
@@ -151,8 +151,11 @@ step or a takeover, or when the model asks to look.
 - **Hands-free:** Android only lets an app open the microphone from the foreground, so listening starts
   when you open Jester (and again after a restart). Calls take the microphone away while they last.
   Approvals are tap-only: a voice from a video or a call can't approve anything.
-- **Voice:** the system recogniser may send audio to Google unless the phone offers on-device recognition
-  (Android 12+ on many phones). Groq sends audio to Groq. whisper.cpp on-device is not bundled yet (it
+- **Voice:** the system recogniser may send audio over the internet (to Google on most phones) unless the phone offers
+  on-device recognition for your language (Android 12+ on many phones). With hands-free on, that includes what is said before
+  the wake word. Setup, the home screen, the notification and the pill say when it can happen. With hands-free set to your
+  OpenRouter, Gemini or Groq key, every sentence is sent, also without the wake word. The desktop's on-device wake word is not
+  in the app: its engine and model would add about 30 MB. Groq sends audio to Groq. whisper.cpp on-device is not bundled yet (it
   would add 40–80 MB).
 - **Tested:** the Kotlin core runs on the JVM in CI. The release APK has been run on an
   Android 11 emulator: onboarding, the Keystore (keys stored encrypted), the demo with approve and

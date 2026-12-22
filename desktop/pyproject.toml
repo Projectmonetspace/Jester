@@ -18,6 +18,12 @@ dependencies = [
 [project.optional-dependencies]
 keyring = ["jester-core[keyring]"]
 voice = ["jester-core[voice]", "sounddevice>=0.5", "numpy>=1.26"]
+# Hands-free: the wake word is heard on this computer (Vosk; 0.3.44 is the last version with a macOS wheel).
+handsfree = [
+  "sounddevice>=0.5",
+  "vosk==0.3.45; sys_platform != 'darwin'",
+  "vosk==0.3.44; sys_platform == 'darwin'",
+]
 
 [project.scripts]
 jester = "jester_desktop.cli:main"

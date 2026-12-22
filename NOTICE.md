@@ -50,6 +50,7 @@ These are installed separately and are not included in this repository:
 | fastjsonschema | BSD-3-Clause |
 | keyring (optional) | MIT |
 | faster-whisper (optional, `voice` extra) | MIT; bundles the Silero VAD model (MIT) |
+| Vosk 0.3.45 (macOS: 0.3.44), the on-device wake word for hands-free (`handsfree` extra, and in the desktop downloads) | Apache-2.0, Alpha Cephei Inc.; its library contains Kaldi and OpenFst (Apache-2.0) and OpenBLAS (BSD-3-Clause) |
 | pytest, jsonschema (development only) | MIT |
 | PySide6-Essentials / Qt 6 (desktop HUD) | LGPL-3.0; used unmodified as dynamically linked libraries, replaceable by the user |
 | mss (desktop capture and HUD backdrop) | MIT |
@@ -69,6 +70,19 @@ External programs that ADB mode runs if you install them (not bundled, no code c
 | scrcpy (optional `--view` mirror) | Apache-2.0 |
 | numpy (`voice` extra) | BSD-3-Clause |
 
+OpenBLAS, inside Vosk's library: Copyright (c) 2011-2014, The OpenBLAS Project. All rights reserved. Redistribution and use in
+source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the distribution. 3. Neither the name of the OpenBLAS project nor the
+names of its contributors may be used to endorse or promote products derived from this software without specific prior written
+permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN
+NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 #### Android app (bundled into the APK, minified by R8)
 
 | Package | Licence |
@@ -85,6 +99,9 @@ mark, pill, panel, ghost cursor) is Jester's own and is drawn in code; no third-
 
 ### Models
 
-Jester calls models over their public APIs or a local Ollama server; no model weights are included.
+Jester calls models over their public APIs or a local Ollama server. One small model is included in the desktop downloads, or
+fetched when you turn on hands-free: `vosk-model-small-en-us-0.15` (Apache-2.0, Copyright 2020 Alpha Cephei Inc.,
+https://alphacephei.com/vosk/models), used only to hear the wake word and "stop". Changed by Jester: its general language graph
+is left out and its word list is stored as text.
 Qwen4-35B-A3B is Apache-2.0 (Qwen team, Alibaba). Qwen-UI-Agent (Tongyi-MAI, Apache-2.0) is listed in the
 catalogue's watch list only; it has no public weights yet.

@@ -2,6 +2,7 @@
 # Output: dist/Jester/ (Windows, Linux) or dist/Jester.app (macOS), each with two programs:
 #   Jester      the app: double-click it (no console window on Windows/macOS)
 #   jester-cli  the same `jester` command for a terminal
+import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -20,6 +21,16 @@ datas = [(str(p), str(Path("jester_core/_spec") / p.parent.relative_to(SPEC)))
 # The browser extension: Jester copies it to its data folder, and Chrome or Edge loads it from there.
 datas += [(str(p), "jester_desktop/extension") for p in (ROOT / "desktop" / "jester_desktop" / "extension").iterdir()]
 
+datas += [(str(ROOT / "LICENSE"), "."), (str(ROOT / "NOTICE.md"), ".")]      # the licences of what is inside
+
+# The on-device wake word: Vosk's library (only the library: jester_core.wake calls it directly) and its slimmed model.
+vosk = Path(importlib.util.find_spec("vosk").submodule_search_locations[0])
+binaries = [(str(p), "vosk") for p in vosk.iterdir() if p.suffix in (".dll", ".so", ".dyld")]
+MODEL = ROOT / "build" / "wake-model"
+if not (MODEL / "graph" / "words.txt").is_file():
+    raise SystemExit("No wake word files: run  python packaging/fetch_wake_model.py build/wake-model  first.")
+datas += [(str(p), str(Path("wake-model") / p.parent.relative_to(MODEL))) for p in MODEL.rglob("*") if p.is_file()]
+
 hidden = collect_submodules("jester_core") + collect_submodules("jester_desktop") + collect_submodules("keyring.backends")
 hidden += ["sounddevice", "_cffi_backend"]  # the microphone (PortAudio ships inside on Windows and macOS)
 if sys.platform == "win32":
@@ -29,8 +40,9 @@ elif sys.platform == "darwin":
 else:
     hidden += ["pynput.keyboard._xorg", "pynput.mouse._xorg", "keyring.backends.SecretService"]
 
-a = Analysis([str(ROOT / "packaging" / "jester_main.py")], datas=datas, hiddenimports=hidden,
-             excludes=["tkinter", "faster_whisper", "numpy", "pytest", "jsonschema"])
+a = Analysis([str(ROOT / "packaging" / "jester_main.py")], datas=datas, binaries=binaries, hiddenimports=hidden,
+             excludes=["tkinter", "faster_whisper", "numpy", "pytest", "jsonschema", "vosk", "requests", "tqdm", "srt",
+                       "websockets"])
 pyz = PYZ(a.pure)
 icon = str(ICONS / ("jester.ico" if sys.platform == "win32" else "jester.icns")) if sys.platform != "linux" else None
 
@@ -45,7 +57,7 @@ if sys.platform == "darwin":
                "CFBundleName": "Jester", "CFBundleDisplayName": "Jester",
                "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
                "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
-               "NSMicrophoneUsageDescription": "Jester listens while you hold the talk hotkey.",
+               "NSMicrophoneUsageDescription": "Jester listens while you hold the talk key, or all the time if you turn on hands-free.",
                "NSLocalNetworkUsageDescription": "Jester connects to your own phone, if you pair one.",
                "NSAppleEventsUsageDescription": "Jester opens apps you ask it to.",
            })

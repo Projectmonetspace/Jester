@@ -107,7 +107,7 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 
 | Do this | And Jester |
 |---|---|
-| **just talk** | hands-free: the microphone stays open while Jester runs. When the pill is waiting for you, say the task; any other time start with "Jester, …" (or end with ", Jester"). No key, no click |
+| **just talk** (hands-free, off until you turn it on) | the microphone stays open while Jester runs. Start with "Jester, …"; when the pill is waiting for your next task, just say it. No key, no click |
 | **Ctrl+Alt+J** | opens the command bar. Type a task, **Enter** runs it. **Tab** switches between *Do it* and *Show me* (it points instead of acting) |
 | hold **Ctrl+Alt+V**, speak, let go | runs what you said, straight away (also from the command bar's mic) |
 | type or say something **while it works** | Jester decides what you meant: a correction for the current task ("use the cheaper one"), a new task for after ("then email it to Sam": it waits its turn), or a stop ("stop", "don't do that", "no, open Spotify instead") |
@@ -115,24 +115,39 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 | **Hide** on the pill | puts the pill and Jester's notes away until the next task |
 | **Ctrl+Alt+H** | shows or hides the step panel |
 
-**Hands-free, like a conversation.** Start Jester and it says *I'm listening*. Speak a task and pause:
-about 0.7 s of quiet ends your sentence and Jester starts. No key to hold, no Enter, no click. After a
+**Hands-free, like a conversation.** It is off on a new install. Turn it on in setup, on the *Voice* page, or with
+**Hands-free listening** in the tray menu. (If you had Jester before hands-free became a choice, it stays as you had it.)
+Say "Jester, …", a task, and pause: about 0.7 s of quiet ends your sentence and Jester starts. No key to hold, no Enter, no click. After a
 task the pill says *Listening for your next task*, so just say the next one. After 30 s of quiet it
 switches to *Say "Jester, …"*, so a song or video it started can't be taken for a task. From then on,
 and while it works, start with the wake word: "Jester, open my email", "Hey Jester, play some music",
-or "open YouTube, Jester". "Jester" on its own makes it listen ("Yes? I'm listening"). For a few seconds
+or "open YouTube, Jester" (say the name first if you use an online speech model). "Jester" on its own makes it listen ("Yes? I'm listening"). For a few seconds
 after you speak to it, follow-ups need no wake word ("and search for flights to Goa").
 
 **Interrupting.** The moment you start talking while Jester works, it holds its next click until it knows
 what you said. "Stop", "wait", "no no", "ruko" or "band karo" anywhere in a short sentence ("Jester, that's
 wrong, stop") stops it, wake word or not. **Esc Esc** always works too. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
 turn it back on from the tray icon (**Hands-free listening**) or hold **Ctrl+Alt+V** to talk.
-Silence is never sent anywhere: a small detector on your computer finds your sentences (a steady fan or
-hum is recognised and left out), and only those are turned into text. Anything that reads like a made-up
+
+**Who hears you.** Turning speech into text is usually done by an online model, with your OpenRouter, Gemini or Groq key.
+Jester listens for its name on your computer, without that model: until it hears "Jester", no sound leaves the computer.
+Then that one sentence is sent, without what was said before the name. After that, follow-ups are sent without the name
+while the conversation goes on: for `follow_s` (20 s) after you speak to it, while it asks you something, and while the
+pill waits for your next task (30 s). Whenever sound can go out, the pill and the tray menu say *What you say goes to
+OpenRouter* (or whoever it is). A task you type, or one from a schedule, doesn't open that window. "Stop" is also heard on
+your computer, without the name and without sending anything. If another sentence sounds like "Jester", it is sent once,
+found not to be for Jester, and ignored; in our tests that was about 1 in 250 ordinary sentences. A stop word can also be
+missed, most often a single short Hindi word: say it twice ("ruko ruko"), or use **Esc Esc**. Another `wake_word` must be an
+English word or name. The desktop downloads include what this needs. With Python: `pip install 'jester[handsfree]'`, and setup
+fetches the wake word files (41 MB) once. With speech-to-text on your own computer (`pip install 'jester[voice]'`), nothing is
+sent at all.
+
+A steady fan or hum is recognised and left out. Anything that reads like a made-up
 transcript (subtitle boilerplate, the same words over and over, more words than fit the audio) is ignored (about $0.00001 a second of speech with OpenRouter, so even an hour of talking
 costs a few cents). Approvals stay click-only on purpose: a voice from a video or a call must never
-approve a payment or a send. In `[voice]` you can set `wake_word = ""` (every sentence counts),
-`pause_s` (how long a pause ends a sentence) or `hands_free = false` (hold-to-talk only).
+approve a payment or a send. In `[voice]` you can set `wake_word`, `pause_s` (how
+long a pause ends a sentence), `follow_s`, `ready_listen_s` and `hands_free`. `wake_word = ""` (every sentence counts) works
+only with speech-to-text on your own computer.
 
 **It stays with you.** After a task the pill doesn't close: Jester's answer appears on the screen under
 it, then the pill waits for the next task. Speak, click it to type, or hold **Ctrl+Alt+V** to talk.
@@ -248,7 +263,7 @@ its settings and keys, so have your model key at hand.
 Touch the screen to pause Jester; press **Stop** on the pill or in the notification, or press Volume-down
 twice, to stop it.
 
-**Hands-free on the phone.** On Jester's home screen, turn on **Hands-free voice** and allow the microphone.
+**Hands-free on the phone.** It is off until you choose it in setup. Later, on Jester's home screen, turn on **Hands-free voice** and allow the microphone.
 Then go back to any app and just talk: "Jester, open WhatsApp and message Mum that I'm on my way". A
 notification, *Jester is listening*, stays while it listens; Android's green microphone dot shows too.
 It works like the computer: after a task the pill says *Listening for your next task* for 30 s, so just
@@ -257,9 +272,13 @@ say the next one. Any other time start with "Jester, …". Talking while it work
 pill away, and "stop listening" (or **Stop listening** in the notification) turns the microphone off.
 Approvals still need a tap.
 Hands-free uses the phone's own speech recognition, the way Google's Voice Access listens: free and with no
-key (on the phone where it can, otherwise Google's speech service). In *Settings → Hands-free* you can switch
-to your OpenRouter, Gemini or Groq key instead: then Jester finds your sentences itself, silence never leaves
-the phone, and an hour of talking costs a few cents. Android only lets an app open the microphone while it
+key. If the phone has your language on it (Android 12 or later), what you say stays on the phone. If not, Android's usual
+recogniser (Google's on most phones) listens, and it may send everything said near the phone over the internet, also before
+the wake word. Jester says so in setup, on the home screen, in the notification and on the pill. To keep speech on the phone,
+download your language in Android's speech recognition settings. In *Settings → Hands-free* you can switch
+to your OpenRouter, Gemini or Groq key instead. Careful: on the phone, **every sentence** then goes to that service, also those
+without "Jester"; only silence stays on the phone. (The wake word detector of the desktop isn't in the Android app: it would
+make the app about ten times larger.) An hour of talking costs a few cents. Android only lets an app open the microphone while it
 is on screen, so after a restart, or if Android closed Jester, open Jester once and it starts listening
 again. For the same reason, set *App info → Battery → Unrestricted* (step 5 above).
 

@@ -45,7 +45,7 @@ jobs:
       - name: Install
         run: |
           uv sync --all-packages --locked
-          uv pip install pyinstaller keyring sounddevice
+          uv pip install pyinstaller keyring sounddevice "vosk==${{ runner.os == 'macOS' && '0.3.44' || '0.3.45' }}"
 
       - name: Version
         shell: bash
@@ -57,6 +57,7 @@ jobs:
         shell: bash
         run: |
           uv run python packaging/make_icons.py build/icons
+          uv run python packaging/fetch_wake_model.py build/wake-model
           ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run pyinstaller packaging/jester.spec --noconfirm --distpath dist --workpath build/pyi
 
       - name: Self-test both programs in the build
@@ -68,11 +69,12 @@ jobs:
             *)       DIR=dist/Jester; RUN="xvfb-run -a" ;;
           esac
           export JESTER_HOME="$RUNNER_TEMP/jester-home"
-          $RUN "$DIR/jester-cli" selftest --out selftest-cli.txt
+          $RUN "$DIR/jester-cli" selftest --out selftest-cli.txt --hear desktop/tests/data/wake.wav desktop/tests/data/stop.wav desktop/tests/data/talk.wav
           $RUN "$DIR/Jester" selftest --out selftest-app.txt || true   # windowed: output only in the file
           for i in $(seq 1 90); do grep -qE '^(PASS|FAIL)$' selftest-app.txt 2>/dev/null && break; sleep 1; done
           cat selftest-cli.txt selftest-app.txt
           grep -q '^PASS$' selftest-cli.txt
+          grep -q 'heard wake, stop, nothing' selftest-cli.txt     # the wake word works in the build itself
           grep -q '^PASS$' selftest-app.txt
 
       - name: Archive
