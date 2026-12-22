@@ -1,5 +1,5 @@
 ; The Windows installer (Inno Setup). For your own user: no administrator rights, nothing outside your profile.
-;   iscc /DVersion=0.6.1 packaging\jester.iss   -> out\jester-0.6.1-windows-x64-setup.exe
+;   iscc /DVersion=0.6.2 packaging\jester.iss   -> out\jester-0.6.2-windows-x64-setup.exe
 #ifndef Version
   #define Version "0.0.0"
 #endif

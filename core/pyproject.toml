@@ -1,6 +1,6 @@
 [project]
 name = "jester-core"
-version = "0.6.1"
+version = "0.6.2"
 description = "Jester agent core: loop, providers, grounding and safety (no GUI)"
 readme = "README.md"
 license = "Apache-2.0"
