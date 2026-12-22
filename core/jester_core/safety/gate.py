@@ -1,7 +1,11 @@
 """Risk gate: decides whether an action runs, needs approval, or must be handed to the user.
 
 Every check uses spec/risk-rules.json so desktop and Android behave the same. The gate does not trust the
-model: a declared risk always counts, but an undeclared one is still caught by labels, keys and text.
+model: a declared risk can add an approval, never remove one or make it weaker, and an undeclared one is still
+caught by labels, keys and text.
+
+A line break in typed text is an Enter: where Enter sends, the device types Shift+Enter or puts the text in without
+keys (GateDecision.breaks), and unless that is certain not to send, it needs your approval.
 
 Deterministic permissions, checked before any approval card:
 - `never` categories are refused outright, even if you would approve;
@@ -14,8 +18,9 @@ Deterministic permissions, checked before any approval card:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from functools import cache
+import unicodedata
+from dataclasses import dataclass, replace
+from functools import cache, lru_cache
 from typing import Any, Literal
 
 from .. import spec
@@ -33,6 +38,15 @@ _SELECT_ALL = ({"ctrl", "a"}, {"cmd", "a"}, {"ctrl", "shift", "end"}, {"ctrl", "
                {"cmd", "shift", "down"}, {"cmd", "shift", "up"})
 _REMOVES = ({"delete"}, {"backspace"}, {"ctrl", "x"}, {"cmd", "x"})
 OVERWRITES = "it replaces a file that is already there"
+REPLACES = "it replaces a whole text"
+LINE_BREAKS = "a line break here may send what was typed"
+_BREAKS = re.compile(r"[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]")
+_TAB_PRESS = re.compile(r"\t[ \t]*[ \r\n]")   # Tab leaves the box; Space or Enter then presses what it landed on
+_BUTTONS = ("button", "image_button")
+# Marks that only decorate a letter: accents (after NFKD), Arabic vowel signs and hamza, the Arabic stretch sign.
+_DROP = [(0x300, 0x36F), (0x610, 0x61A), (0x640, 0x640), (0x64B, 0x65F), (0x670, 0x670)]
+# Scripts written without spaces (Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese): a word matches anywhere.
+_NO_SPACES = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3040-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af]")
 
 
 @dataclass
@@ -42,18 +56,32 @@ class GateDecision:
     reason: str = ""
     prompt: str = ""
     element: Element | None = None
+    breaks: str = ""   # how the device must type the line breaks: "shift" (Shift+Enter), "text" (without keys)
 
 
+@lru_cache(4096)
 def _norm(text: str) -> str:
-    return " ".join(re.sub(r"[^\w\s']", " ", text.lower()).split())
+    """Lower case, words only, one space between them. Accents, vowel signs, hidden characters and wide letters
+    make no difference: "Löschen", "Lo\u0308schen" and "Loschen" are the same word."""
+    out = []
+    for c in unicodedata.normalize("NFKD", text.replace("’", "'").lower()):
+        kind = unicodedata.category(c)
+        if kind == "Cf" or any(a <= ord(c) <= b for a, b in _DROP):
+            continue
+        out.append("\u0902" if c == "\u0901" else c if kind[0] in "LMN" or c in "_'" else " ")
+    return " ".join("".join(out).split())
 
 
 @cache
 def _phrase_re(phrase: str) -> re.Pattern[str]:
-    return re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, _norm(phrase).split())) + r"(?!\w)")
+    words = re.escape(_norm(phrase))
+    if _NO_SPACES.search(phrase):
+        return re.compile(words)
+    return re.compile(rf"^{words}$" if phrase.startswith("=") else rf"(?<![^\s']){words}(?![^\s'])")
 
 
 def _has_phrase(text: str, phrases: list[str]) -> str | None:
+    """The first of `phrases` that is in the text as whole words. "=word" has to be the whole text."""
     t = _norm(text)
     if not t:
         return None
@@ -61,6 +89,13 @@ def _has_phrase(text: str, phrases: list[str]) -> str | None:
         if _phrase_re(p).search(t):
             return p
     return None
+
+
+def _next_to(a: Element, b: Element, obs: Observation) -> bool:
+    """On the same row, close by, or right above or below."""
+    (ax, ay, aw, ah), (bx, by, bw, bh) = a.bounds, b.bounds
+    across, down = max(bx - ax - aw, ax - bx - bw), max(by - ay - ah, ay - by - bh)
+    return across <= 0.08 * obs.width and down <= 0.06 * obs.height and (across <= 0 or down <= 0)
 
 
 def _combo(action: dict[str, Any]) -> set[str]:
@@ -101,6 +136,20 @@ def target_element(obs: Observation, target: dict[str, Any] | None) -> Element |
     return hit_test(obs, float(target["x"]), float(target["y"]))
 
 
+UNREAD = "Jester doesn't know the word on this button:"
+NAMELESS = "nothing says what this button beside a message box does"
+
+
+@cache
+def _known_words() -> frozenset[str]:
+    """Every word of the rules' lists (and whole phrases of scripts without spaces), to tell a label it can read."""
+    rules, other = spec.risk_rules(), spec.risk_rules()["other_languages"]
+    lists = [*rules["labels"].values(), *other["labels"].values(), rules["settings_any_app"], rules["overwrite"]["labels"],
+             rules["enter_only_searches"]["labels"], rules["message_fields"]["labels"], other["known_words"]]
+    phrases = [p for words in lists for p in words]
+    return frozenset(w for p in phrases for w in ([p] if _NO_SPACES.search(p) else _norm(p).split()))
+
+
 class RiskGate:
     def __init__(self, extra_words: dict[str, list[str]] | None = None, safety: dict[str, Any] | None = None) -> None:
         self.rules = spec.risk_rules()
@@ -114,8 +163,11 @@ class RiskGate:
         self.out_of_scope.update(safety.get("out_of_scope") or {})
         self.scope: str | None = None  # your own words for this task; None: no scope check (unknown task)
         self.labels: dict[str, list[str]] = {k: list(v) for k, v in self.rules["labels"].items()}
+        for cat, words in self.rules["other_languages"]["labels"].items():
+            self.labels[cat].extend(words)
         for cat, words in (extra_words or {}).items():
             self.labels.setdefault(cat, []).extend(words)
+        self.known = _known_words()
         cred = self.rules["credential"]
         self.cred_words: list[str] = cred["field_words"]
         self.card_re = re.compile(cred["text_patterns"]["card_number"])
@@ -145,11 +197,11 @@ class RiskGate:
             return True
         # ^word: only as the first word of a sentence ("email Sam the notes", not "read my email")
         starts = [_norm(w[1:]) for w in words if w.startswith("^")]
-        for sentence in re.split(r"[.!?\n;]+", self.scope):
+        for sentence in re.split(r"[.!?\n;।؟]+", self.scope):
             s = _norm(sentence)
             if s and any(s == w or s.startswith(w + " ") for w in starts):
                 return True
-            for lead in ("please ", "can you ", "could you ", "jester "):
+            for lead in ("please ", "can you ", "could you ", "jester ", "hey jester ", "por favor ", "bitte "):
                 if s.startswith(lead) and any(s[len(lead):].startswith(w + " ") for w in starts):
                     return True
         return False
@@ -176,7 +228,19 @@ class RiskGate:
         return (len(text) > rule["shown"] and "\n" in text) or (len(text) >= rule["cut"] and " " in text)
 
     def evaluate(self, action: dict[str, Any], obs: Observation, last: dict[str, Any] | None = None,
-                 last_label: str = "") -> GateDecision:
+                 last_label: str = "", *, typed_in: Element | None = None, breaks: str = "enter") -> GateDecision:
+        """`typed_in`: the field the text before this Enter went into, in case the screen doesn't say where the
+        keyboard is. `breaks`: how this device can type a line break: as the Enter key, as Shift+Enter ("shift"), or
+        by putting the text in without any key ("text")."""
+        lines = ""
+        if action["action"] == "type":
+            field = target_element(obs, action.get("target")) or obs.focused()
+            lines = self._line_breaks(str(action.get("text") or ""), field, obs, breaks)
+        d = self._evaluate(action, obs, last, last_label, typed_in, lines)
+        return replace(d, breaks={"ask": "shift"}.get(lines, lines)) if lines else d
+
+    def _evaluate(self, action: dict[str, Any], obs: Observation, last: dict[str, Any] | None, last_label: str,
+                  typed_in: Element | None, lines: str) -> GateDecision:
         name = action["action"]
         declared = action.get("risk", "none") or "none"
         el = target_element(obs, action.get("target"))
@@ -197,25 +261,38 @@ class RiskGate:
             if why:
                 return self._handoff(why, field)
 
-        if self._replaces_long_text(name, action, obs, el, last, last_label):
-            if not self.in_scope("replace_text"):
-                return GateDecision("block", "delete", self.rules["long_text"]["advice"], element=el)
-            return GateDecision("approve", "delete", "it replaces a whole text", "Replace all of this text?", el)
+        long_text = self._replaces_long_text(name, action, obs, el, last, last_label)
+        if long_text and not self.in_scope("replace_text"):
+            return GateDecision("block", "delete", self.rules["long_text"]["advice"], element=el)
 
+        if name == "type" and action.get("submit") and not action.get("text"):  # only the Enter after a text
+            typed_in = el or typed_in
+            action, name, el = {**action, "action": "hotkey", "keys": ["enter"]}, "hotkey", None
         if name == "hotkey" and action.get("keys") in (["enter"], ["return"], ["space"]):
             on = obs.focused()
-            if on is not None and on.role in ("button", "image_button", "menu_item", "link"):
+            if on is not None and on.role in (*_BUTTONS, "menu_item", "link"):
                 el, name = on, "click"  # it presses what has the keyboard
-        category, why = self._detect(name, action, obs, el)
-        if declared not in ("none", "credential"):
-            category, why = declared, why or f"the model marked this step as {declared}"
-        if category == "none":
-            return GateDecision("allow", element=el)
+        found = [self._detect(name, action, obs, el, typed_in, lines)]
+        if long_text:
+            found.append(("delete", REPLACES))
+        if declared not in ("none", found[0][0]):  # what the model says only ever adds a reason to ask or refuse
+            found.append((declared, f"the model marked this step as {declared}"))
+        judged = [self._judge(cat, why, action, el, obs) for cat, why in found if cat != "none"]
+        return next((d for d in judged if d.decision == "block"), judged[0] if judged else GateDecision("allow", element=el))
+
+    def _judge(self, category: str, why: str, action: dict[str, Any], el: Element | None, obs: Observation) -> GateDecision:
         verb = _VERBS.get(category, "Continue")
         if category in self.never:
             return GateDecision("block", category, f"the user has set Jester never to do this ({verb.lower()}), "
                                 "not even with approval; tell them it's theirs to do", element=el)
+        if why == REPLACES:
+            return GateDecision("approve", category, why, "Replace all of this text?", el)
+        if why == LINE_BREAKS:  # nothing asked for it to be sent, but typing isn't sending either: you decide
+            extra = "" if self.in_scope(category) else "Not part of your task. "
+            return GateDecision("approve", category, why, extra + "A line break here may send the text. Type it?", el)
         prompt = "Replace the file that is already there?" if why == OVERWRITES else \
+            "This button has no name. Press it?" if why == NAMELESS else \
+            f"Jester can't read this button. Press “{el.label()[:30]}”?" if el is not None and why.startswith(UNREAD) else \
             self._prompt(category, action, el, self.is_terminal(obs))
         if not self.in_scope(category):
             policy = self.out_of_scope.get(category, self.out_of_scope.get("other", "ask"))
@@ -290,7 +367,8 @@ class RiskGate:
             return "the text looks like a one-time code"
         return None
 
-    def _detect(self, name: str, action: dict[str, Any], obs: Observation, el: Element | None) -> tuple[str, str]:
+    def _detect(self, name: str, action: dict[str, Any], obs: Observation, el: Element | None,
+                typed_in: Element | None = None, lines: str = "") -> tuple[str, str]:
         settings_app = self.is_settings_app(obs)
         if name in _POINTER_ACTIONS and el is not None:
             label = el.label()
@@ -306,9 +384,13 @@ class RiskGate:
             if settings_app and el.role in ("switch", "checkbox", "radio", "slider"):
                 return "settings", "toggling a control in system settings"
             over = self.rules["overwrite"]
-            if el.role in ("button", "image_button") and _has_phrase(label, over["labels"]) and \
+            if el.role in _BUTTONS and _has_phrase(label, over["labels"]) and \
                     any(_has_phrase(e.label(), over["signs"]) for e in obs.elements):
                 return "other", OVERWRITES
+            if el.role in _BUTTONS and not self._reads(label):
+                where = self._risky_place(el, obs)
+                if where:
+                    return "other", f"{UNREAD} “{label[:40]}”, {where}"
         if name in _POINTER_ACTIONS and (el is None or not el.label().strip()):
             # Nothing on screen names the target (a canvas app, or a point from the vision grounder), so the
             # step's own reason is the only description of what it hits.
@@ -320,6 +402,8 @@ class RiskGate:
                     return cat, f"the target has no label and the step says “{reason[:40]}”"
             if _has_phrase(reason, self.rules["settings_any_app"]):
                 return "settings", f"the target has no label and the step says “{reason[:40]}”"
+            if el is not None and el.role in _BUTTONS and self._by_message_box(el, obs):
+                return "other", NAMELESS
         if name == "hotkey":
             combo = frozenset(_KEY_ALIASES.get(k, k) for k in action.get("keys", []))
             for cat, combos in self.hotkeys.items():
@@ -335,11 +419,10 @@ class RiskGate:
                 name == "hotkey" and ("enter" in keys or (len(keys) > 1 and keys & {"j", "m", "o", "v", "insert"})))
             if runs:  # a command can do anything, and no label or key says what
                 return "other", "it runs a command in a terminal"
-        if self._enter_may_send(name, action, obs, el):
-            send_button = next((e for e in obs.elements if e.role in ("button", "image_button")
-                                and _has_phrase(e.label(), self.labels.get("send", []))), None)
-            if send_button is not None:
-                return "send", "pressing Enter here probably sends the message"
+        if self._enter_sends(name, action, obs, el, typed_in):
+            return "send", "pressing Enter here probably sends the message"
+        if lines == "ask":
+            return "send", LINE_BREAKS
         if name == "drag":
             drop = target_element(obs, action.get("to"))
             if drop is not None and _has_phrase(drop.label(), self.labels.get("delete", [])):
@@ -351,19 +434,103 @@ class RiskGate:
         name and description say so, never what is typed in it (some apps repeat that as the name)."""
         if field is None or not (field.editable or field.role in self.rules["submit_on_enter_roles"]):
             return False
-        rule, typed = self.rules["enter_only_searches"], field.value.strip()
-        says = [t for t in (field.name.strip(), field.description.strip()) if t and not typed.startswith(t)]
-        return any(_has_phrase(t, rule["labels"]) for t in says) and not any(_has_phrase(t, rule["but_not"]) for t in says)
+        rule, says = self.rules["enter_only_searches"], self._says(field)
+        return any(_has_phrase(t, rule["labels"]) for t in says) and (
+            any(_norm(t) == _norm(a) for t in says for a in rule["always"])
+            or not any(_has_phrase(t, rule["but_not"] + self.rules["message_fields"]["labels"]) for t in says))
 
-    def _enter_may_send(self, name: str, action: dict[str, Any], obs: Observation, el: Element | None) -> bool:
-        """Enter, with the text or as a key of its own, where it sends what was typed if there is a Send button."""
-        if name == "type":
-            return bool(action.get("submit")) and not self._only_searches(el or obs.focused())
-        keys = _combo(action) if name == "hotkey" else set()
-        if "enter" not in keys or "shift" in keys:      # Shift+Enter starts a new line
+    @staticmethod
+    def _says(field: Element | None) -> list[str]:
+        """The field's own name and description, without a name that is only what was typed in it."""
+        if field is None:
+            return []
+        typed = field.value.strip()
+        return [t for t in (field.name.strip(), field.description.strip()) if t and not typed.startswith(t)]
+
+    def _writes_to_people(self, field: Element | None, obs: Observation) -> bool:
+        """A message, reply, comment or chat box, whether or not a Send button is there yet."""
+        rule, says = self.rules["message_fields"], self._says(field)
+        if any(_has_phrase(t, rule["not"]) for t in says):
             return False
-        on = obs.focused()
-        return not (on is not None and on.role in self.rules["enter_not_typing"]["roles"]) and not self._only_searches(on)
+        if any(_has_phrase(t, rule["labels"]) for t in says):
+            return True
+        if any(_has_phrase(t, self.rules["documents"]["fields"]) for t in says):
+            return False
+        if _has_phrase(obs.app, rule["apps"]):
+            return True
+        if any(self._reads(t) for t in says):   # it has a name, and that isn't a message box's
+            return False
+        return self._site(obs, rule["sites"]) is not None or any(
+            e.role in _BUTTONS and _has_phrase(e.label(), rule["signs"]) for e in obs.elements)
+
+    def _site(self, obs: Observation, sites: list[str]) -> str | None:
+        """Which of these web apps a browser shows, by the end of the window title ("Inbox - Gmail - Google Chrome")."""
+        if not _has_phrase(obs.app, self.rules["message_fields"]["browsers"]):
+            return None
+        parts = [p for p in re.split(r"\s+[-–—|·]\s+", obs.window_title or "")
+                 if not _has_phrase("=" + p, [f"={b}" for b in self.rules["message_fields"]["browsers"]])]
+        return _has_phrase(" ".join(parts[-2:]), sites)
+
+    def _send_button(self, obs: Observation, but: list[str] | None = None) -> bool:
+        words = [w for w in self.labels.get("send", []) if w not in (but or [])]
+        return any(e.role in _BUTTONS and _has_phrase(e.label(), words) for e in obs.elements)
+
+    def _enter_sends(self, name: str, action: dict[str, Any], obs: Observation, el: Element | None,
+                     typed_in: Element | None) -> bool:
+        """Enter, with the text or as a key of its own, where it sends what was typed."""
+        if name == "type":
+            if not action.get("submit"):
+                return False
+            on = el or obs.focused()
+        else:
+            keys = _combo(action) if name == "hotkey" else set()
+            if "enter" not in keys or "shift" in keys:      # Shift+Enter starts a new line
+                return False
+            on = obs.focused() or typed_in
+            if on is not None and on.role in self.rules["enter_not_typing"]["roles"]:
+                return False
+        return not self._only_searches(on) and (self._writes_to_people(on, obs) or self._send_button(obs))
+
+    def _line_breaks(self, text: str, field: Element | None, obs: Observation, breaks: str) -> str:
+        """What to do about the line breaks in a text. "": nothing, they can be typed as Enter. "shift", "text": type
+        them that way, and nothing is sent. "ask": type them with Shift+Enter, but that may send it here."""
+        tab = _TAB_PRESS.search(text)
+        if not (tab or _BREAKS.search(text)) or self._only_searches(field):
+            return ""
+        people, docs = self._writes_to_people(field, obs), self.rules["documents"]
+        if not people and (any(_has_phrase(t, docs["fields"]) for t in self._says(field))
+                           or _has_phrase(obs.app, docs["apps"]) or self._site(obs, docs["sites"])
+                           or not self._send_button(obs, docs["not_posting"])):
+            return ""
+        if breaks == "text":
+            return "text"
+        safe = self.rules["message_fields"]["shift_enter"]
+        known = _has_phrase(obs.app, safe) or self._site(obs, safe)
+        return "shift" if breaks == "shift" and people and known and not tab else "ask"
+
+    def _reads(self, label: str) -> bool:
+        """Does it have a word Jester knows, in any language of the rules? Arrows and ticks don't count as words."""
+        words = _norm(label).split()
+        if not any(c.isalpha() for w in words for c in w):
+            return not any(s in label for s in self.rules["other_languages"]["symbols"])
+        if _NO_SPACES.search(label):
+            return any(_has_phrase(label, [p]) for p in self.known if _NO_SPACES.search(p))
+        return any(w in self.known for w in words)
+
+    def _by_message_box(self, el: Element, obs: Observation) -> bool:
+        return any(e.editable and e is not el and _next_to(el, e, obs) and not self._only_searches(e)
+                   and self._writes_to_people(e, obs) for e in obs.elements)
+
+    def _risky_place(self, el: Element, obs: Observation) -> str | None:
+        """Where a button whose label says nothing to Jester could send, buy or delete."""
+        if self._by_message_box(el, obs):
+            return "beside a message box"
+        other = self.rules["other_languages"]
+        for place, words in other["signs"].items():
+            if any(e is not el and e.role not in other["not_a_sign"][place] and _has_phrase(e.label(), words)
+                   for e in obs.elements):
+                return f"on a {place} screen"
+        return None
 
     def _handoff(self, why: str, el: Element | None) -> GateDecision:
         return GateDecision("handoff", "credential", why,
