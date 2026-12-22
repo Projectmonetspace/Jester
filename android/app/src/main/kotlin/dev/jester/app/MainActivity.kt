@@ -242,7 +242,8 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         Spacer(Modifier.height(8.dp))
-        val roles = remember { rolesLine(JesterApp.instance) }
+        val listening by ListenService.active.collectAsState()
+        val roles = remember(listening) { rolesLine(JesterApp.instance) }
         StatusLine(connected, if (connected) "Ready · " + roles else "Accessibility is off: Jester can't see the screen")
         if (!connected) TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Turn it on") }
         Spacer(Modifier.height(16.dp))
@@ -389,7 +390,8 @@ internal fun SettingsScreen(onBack: () -> Unit) {
         }
 
         Section("Model")
-        val roles = remember(refresh, profile) { rolesLine(app) }
+        val listening by ListenService.active.collectAsState()
+        val roles = remember(refresh, profile, listening, prefs.voiceEngine, prefs.handsFreeEngine) { rolesLine(app) }
         Text(roles, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Note("Paste a key and Jester loads OpenRouter's models and picks a planner. Tap another to switch.")
         KeyAndModels { refresh++ }
@@ -443,6 +445,7 @@ internal fun SettingsScreen(onBack: () -> Unit) {
         }
 
         Section("Voice")
+        Note("For the microphone button. Hands-free has its own setting below.")
         var engine by remember { mutableStateOf(prefs.voiceEngine) }
         listOf("system" to "Phone's speech recogniser (on-device when available)", "groq" to "Groq Whisper (needs GROQ_API_KEY)").forEach { (v, label) ->
             Row(Modifier.fillMaxWidth().clickable { engine = v; prefs.voiceEngine = v }, verticalAlignment = Alignment.CenterVertically) {

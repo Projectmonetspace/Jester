@@ -360,7 +360,7 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
         const val GROQ = "whisper-large-v3-turbo"
         private val uses = LinkedHashMap<String, Ran>()
 
-        private fun noteUse(pid: String, model: String, asked: String, tokensIn: Double?, tokensOut: Double?, cost: Double?) = synchronized(uses) {
+        fun noteUse(pid: String, model: String, asked: String, tokensIn: Double?, tokensOut: Double?, cost: Double?) = synchronized(uses) {
             uses.getOrPut("$pid:$model") { Ran("stt", pid, model, asked) }.let { r ->
                 r.calls++; r.tokensIn += (tokensIn ?: 0.0).toLong(); r.tokensOut += (tokensOut ?: 0.0).toLong()
                 r.costUsd += cost ?: 0.0; r.unknownCost = r.unknownCost || cost == null

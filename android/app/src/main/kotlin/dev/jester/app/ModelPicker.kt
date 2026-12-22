@@ -72,9 +72,9 @@ fun modelInUse(prefs: Prefs): String? {
 fun rolesLine(app: JesterApp): String = try {
     val cfg = app.prefs.agentConfig(app.keys)
     val phone = "this phone's speech recogniser"
-    val cloud = CloudSpeech(cfg).model?.let { Slots.display(it) }
-    Slots.line(cfg, if (app.prefs.handsFree) (if (app.prefs.handsFreeEngine == "cloud") cloud ?: "no key" else phone)
-        else (if (app.prefs.voiceEngine == "system") phone else cloud ?: "no key"))
+    // Hands-free and the microphone button each have their own setting; name the one that is listening.
+    Slots.line(cfg, if (ListenService.active.value) (if (app.prefs.handsFreeEngine == "cloud") CloudSpeech(cfg).model?.let { Slots.display(it) } ?: "no key" else phone)
+        else if (app.prefs.voiceEngine == "groq" && app.keys.has("GROQ_API_KEY")) CloudSpeech.GROQ else phone)
 } catch (e: Exception) { Redact.apply(e.message ?: e.javaClass.simpleName) }
 
 /** The planner's new choice after a key was saved, when no model was chosen yet: Gemini's free tier for a Gemini key alone. */

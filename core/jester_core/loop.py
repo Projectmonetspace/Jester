@@ -26,7 +26,7 @@ from typing import Any, Callable, Protocol
 
 from . import chooser, fastpath, prompts, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo
-from .datatypes import ActionResult, DeviceLost, Element, Observation
+from .datatypes import ActionResult, DeviceLost, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
 from .grounding import som
 from .grounding.coords import to_pixels
