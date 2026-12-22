@@ -1,19 +1,21 @@
 """Hear the wake word and "stop" on this computer, so hands-free sends no audio before you say it.
 
-The engine is Vosk (Apache-2.0) with a slimmed copy of its small US English model (Apache-2.0). It is not used to
-write down what you say: it only looks for the wake word and the stop words among everyday words, one sentence at a
-time, and nothing it hears is kept. The model leaves out Vosk's language graph, which is only needed for free
-dictation: that saves a third of the download and of the memory.
+The engine is Vosk (Apache-2.0) with a slimmed copy of its small US English model (Apache-2.0), and of its small Hindi one
+if you choose "I also speak Hindi" (Hindi stop words). It is not used to write down what you say: it only looks for the
+wake word and the stop words among everyday words, one sentence at a time, and nothing it hears is kept. The models leave
+out Vosk's language graph, which is only needed for free dictation: that saves a third of the download and of the memory.
 
-The library is called directly (ctypes), so the Vosk package's other needs (requests, tqdm, srt…) are not loaded.
+What is downloaded, its fingerprints and the words are in spec/wake.json, shared with the phone. Every file is checked
+again each time before it is loaded. The library is called directly (ctypes), so the Vosk package's other needs (requests,
+tqdm, srt…) are not loaded.
 """
 from __future__ import annotations
 
 import contextlib
 import ctypes
-import hashlib
 import importlib.util
 import json
+import logging
 import os
 import re
 import shutil
@@ -22,56 +24,35 @@ import sys
 import tempfile
 import threading
 import zipfile
+from array import array
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import spec
+from .fetch import BadDownload, fetch, intact
 from .paths import data_dir
 
+log = logging.getLogger("jester.wake")
+
 SAMPLE_RATE = 16_000
-MODEL_NAME = "vosk-model-small-en-us-0.15"
-MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL_NAME}.zip"
-MODEL_SHA256 = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498"
-MODEL_BYTES = 41_205_931
-FOLDER = "wake-model"
 INSTALL_HINT = "Hands-free needs the on-device wake word: pip install 'jester[handsfree]'"
+SPEC = spec.load_json("wake.json")
+MODELS: dict[str, dict[str, Any]] = SPEC["models"]
 
-# How the small English model hears "Jester" when it opens a sentence. Anywhere else these are ordinary words.
-_NEAR = {"jester": ["tester", "gesture", "esther", "chester", "nestor", "lester"]}
-_GREET = {"hey", "hello", "hi", "okay", "ok", "oh", "yo", "hay", "he", "air"}          # "he", "air": a short "hey"
-_FILL = {"the", "a", "oh", "please", "now", "it", "that", "this", "just", "jest", "yes", "guest", "[unk]"}
-_ECHOES = {"rue", "co", "go", "could", "who", "good", "roko"}      # the rest of a repeated "ruko ruko"
-
-# Stop words, as English words. Hindi ones are spelled the way the English model hears them.
-_STOP = ("stop", "halt", "cancel", "abort", "wait", "pause", "enough", "no no", "not that", "leave it", "wrong",
-         # ruko, roko
-         "rico", "rocco", "roko", "rue co", "rue could", "who could", "rue caro",
-         # band karo; bas; nahi nahi
-         "bunt caro", "bund caro", "banned caro", "band caro", "bun caro", "bun girl", "bas", "buss",
-         "nah he", "nay he", "no he")
-
-# Everyday words, so that ordinary speech has something better to match than the wake word or a stop word.
-_EVERYDAY = """
-the of and to in is you that it he was for on are as with his they i at be have from or one had by word but what all
-were we when your can said there use an each which she do how their if will up other about out many then them these so
-some her would make like him into time has look two more write go see number way could people my than first water been
-call who oil its find long down day did get come made may part over new sound take only little work know place year
-live me back give most very after thing our name good sentence man think say great where help through much before line
-right too mean old any same tell boy follow came want show also around form three small set put end does another well
-large must big even such because turn here why ask went men read need land different home us move try kind hand picture
-again change off play spell air away animal house point page letter mother answer found study still learn should world
-high every near add food between own below country plant last school father keep tree never start city earth eye light
-thought head under story saw left don't few while along might close something seem next hard open example begin life
-always those both paper together got group often run important until children side feet car mile night walk white sea
-began grow took river four carry state once book hear without second later miss idea eat face watch far really almost
-let above girl sometimes mountain cut young talk soon list song being family it's yesterday register suggest suggested
-best rest chest chess jessica investor semester sister master disaster december minister yet jet chapter chatter jazz
-adjust justice western eastern festival digest gently general easter assume offer rude thinking weather
-minute sorry thanks today tomorrow message email music video screen window button search
-""".split()
-_PHRASES = ("just a second", "just a minute", "just a", "yes to her", "said yes to", "suggest a", "chest of drawers",
-            "bus stop", "stopped at", "waited for", "waiting for", "no one", "no i", "wait for me to", "can't wait")
+_EN = SPEC["english"]
+_NEAR: dict[str, list[str]] = _EN["near"]           # how the English model hears "Jester" when it opens a sentence
+_GREET = set(_EN["greet"])                          # "he", "air": a short "hey"
+_FILL = set(_EN["fill"])
+_ECHOES = set(_EN["echoes"])                        # the rest of a repeated "ruko ruko"
+_STOP: list[str] = _EN["stop"]
+_EVERYDAY: list[str] = _EN["everyday"].split()      # so that ordinary speech has something better to match
+_PHRASES: list[str] = _EN["phrases"]
+_SOUNDS: list[str] = _EN["hindi_sounds"]            # Hindi stop words, spelled the way the English model hears them
+_SOUND_SET = set(_SOUNDS)
+_HI = SPEC["hindi"]                                 # for the Hindi model: stop words, and everyday words to tell them from
+_SURE = set(_HI["sure"])
 
 
 class WakeUnavailable(RuntimeError):
@@ -104,13 +85,33 @@ def lib_path() -> Path | None:
     return next((p / name for p in places if p is not None and (p / name).is_file()), None)
 
 
-def _complete(d: Path | None) -> bool:
-    return d is not None and all((d / f).is_file() for f in ("am/final.mdl", "graph/HCLr.fst", "graph/words.txt"))
+def _complete(d: Path | None, files: Iterable[str]) -> bool:
+    return d is not None and all((d / f).is_file() for f in files)
 
 
-def model_dir() -> Path | None:
+def model_dir(lang: str = "en") -> Path | None:
     """The slimmed model: inside the downloads, or fetched once into Jester's data folder."""
-    return next((d for d in (_bundled(FOLDER), data_dir() / FOLDER) if _complete(d)), None)
+    m = MODELS[lang]
+    return next((d for d in (_bundled(m["folder"]), data_dir() / m["folder"]) if _complete(d, m["files"])), None)
+
+
+def checked_model(lang: str = "en") -> Path:
+    """The model's folder, after checking every file in it. Changed files are never loaded; a downloaded copy is thrown away."""
+    d = model_dir(lang)
+    if d is None:
+        raise WakeUnavailable(f"Hands-free needs its {'Hindi stop word' if lang == 'hi' else 'on-device wake word'} files "
+                              f"({megabytes(lang)} MB, once).")
+    if intact(d, MODELS[lang]["files"]):
+        return d
+    if d == data_dir() / MODELS[lang]["folder"]:
+        shutil.rmtree(d, ignore_errors=True)
+        raise WakeUnavailable("The wake word files on this computer were changed or damaged, so Jester deleted them. "
+                              "Get them again in Setup → Voice.")
+    raise WakeUnavailable("The wake word files in this installation were changed or damaged. Install Jester again.")
+
+
+def megabytes(lang: str = "en") -> int:
+    return round(MODELS[lang]["bytes"] / 1_000_000)
 
 
 def problem(word: str = "jester") -> str:
@@ -118,46 +119,40 @@ def problem(word: str = "jester") -> str:
     if lib_path() is None:
         return INSTALL_HINT
     if model_dir() is None:
-        return "Hands-free needs its on-device wake word files (41 MB, once)."
+        return f"Hands-free needs its on-device wake word files ({megabytes()} MB, once)."
     return ""
 
 
-def fetch_model(on_progress: Callable[[float], None] = lambda part: None, dest: Path | None = None,
-                url: str = MODEL_URL, sha256: str = MODEL_SHA256) -> Path:
-    """Download Vosk's small English model, check it, and keep the parts the wake word needs."""
-    import httpx
-
-    dest = dest or data_dir() / FOLDER
+def fetch_model(on_progress: Callable[[float], None] = lambda part: None, dest: Path | None = None, lang: str = "en",
+                client: Any = None) -> Path:
+    """Download one of Vosk's small models, check it, and keep the parts the wake word needs."""
+    m = MODELS[lang]
+    dest = dest or data_dir() / m["folder"]
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix="wake-") as tmp:
-        z, digest, got = Path(tmp) / "model.zip", hashlib.sha256(), 0
         try:
-            with httpx.stream("GET", url, timeout=30, follow_redirects=True) as r, open(z, "wb") as f:
-                r.raise_for_status()
-                total = int(r.headers.get("content-length") or MODEL_BYTES)
-                for chunk in r.iter_bytes(1 << 16):
-                    f.write(chunk)
-                    digest.update(chunk)
-                    got += len(chunk)
-                    on_progress(min(1.0, got / total))
-        except httpx.HTTPError as e:
-            raise WakeUnavailable(f"Couldn't download the wake word files: {e}") from e
-        if digest.hexdigest() != sha256:
-            raise WakeUnavailable("The wake word files didn't arrive intact, so Jester threw them away. Try again.")
-        return slim(z, dest)
+            z = fetch(m["url"], Path(tmp) / "model.zip", sha256=m["sha256"], size=m["bytes"], on_progress=on_progress,
+                      client=client)
+        except BadDownload as e:
+            raise WakeUnavailable(str(e)) from e
+        ready = slim(z, Path(tmp) / "ready", m["name"])
+        if not intact(ready, m["files"]):
+            raise WakeUnavailable("The wake word files didn't unpack as expected, so Jester didn't use them. Try again.")
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.move(str(ready), str(dest))
+    return dest
 
 
-def slim(archive: Path, dest: Path) -> Path:
-    """Unpack Vosk's model without its language graph (24 of 68 MB), keeping the word list that is inside it."""
+def slim(archive: Path, dest: Path, name: str) -> Path:
+    """Unpack Vosk's model without its language graph (a third of it), keeping the word list that is inside it."""
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix="wake-") as tmp:
         with zipfile.ZipFile(archive) as z:
             z.extractall(tmp)                             # zipfile drops absolute paths and ".."
-        src = Path(tmp) / MODEL_NAME
+        src = Path(tmp) / name
         graph = src / "graph" / "Gr.fst"
         (src / "graph" / "words.txt").write_bytes(_words(graph.read_bytes()))
         graph.write_bytes(_EMPTY_FST)
-        if dest.exists():
-            shutil.rmtree(dest)
         shutil.move(str(src), str(dest))
     return dest
 
@@ -212,6 +207,7 @@ class _Vosk:
                                 ("vosk_model_find_word", i, [p, s]),
                                 ("vosk_recognizer_new_grm", p, [p, ctypes.c_float, s]),
                                 ("vosk_recognizer_set_words", None, [p, i]),
+                                ("vosk_recognizer_set_max_alternatives", None, [p, i]),
                                 ("vosk_recognizer_accept_waveform", i, [p, s, i]),
                                 ("vosk_recognizer_final_result", s, [p]), ("vosk_recognizer_reset", None, [p]),
                                 ("vosk_recognizer_free", None, [p]), ("vosk_model_free", None, [p])):
@@ -226,21 +222,32 @@ class _Vosk:
     def knows(self, word: str) -> bool:
         return self.c.vosk_model_find_word(self.model, word.encode()) >= 0
 
-    def recognizer(self, phrases: Iterable[str]) -> Any:
+    def recognizer(self, phrases: Iterable[str], guesses: int = 0) -> Any:
         known = [ph for ph in phrases if all(self.knows(w) for w in ph.split())]
-        rec = self.c.vosk_recognizer_new_grm(self.model, SAMPLE_RATE, json.dumps([*known, "[unk]"]).encode())
+        rec = self.c.vosk_recognizer_new_grm(self.model, SAMPLE_RATE, json.dumps([*known, "[unk]"], ensure_ascii=False).encode())
         self.c.vosk_recognizer_set_words(rec, 1)
+        if guesses:
+            self.c.vosk_recognizer_set_max_alternatives(rec, guesses)
         return rec
 
-    def words(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
+    def _final(self, rec: Any, pcm16: bytes) -> dict[str, Any]:
         self.c.vosk_recognizer_reset(rec)
         self.c.vosk_recognizer_accept_waveform(rec, pcm16, len(pcm16))
-        doc = json.loads(self.c.vosk_recognizer_final_result(rec))
-        return [(w["word"], float(w["start"])) for w in doc.get("result", [])]
+        return dict(json.loads(self.c.vosk_recognizer_final_result(rec)))
 
-    def close(self, rec: Any) -> None:
+    def words(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
+        return [(w["word"], float(w["start"])) for w in self._final(rec, pcm16).get("result", [])]
+
+    def guesses(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
+        """What it may have been, best first, with a score each."""
+        return [(a["text"], float(a["confidence"])) for a in self._final(rec, pcm16).get("alternatives", [])]
+
+    def free(self, rec: Any) -> None:
         if rec:
             self.c.vosk_recognizer_free(rec)
+
+    def close(self, rec: Any) -> None:
+        self.free(rec)
         if self.model:
             self.c.vosk_model_free(self.model)
             self.model = None
@@ -258,40 +265,101 @@ def _native_path(p: Path) -> bytes:
     return s.encode("mbcs", "replace")
 
 
-class LocalEars:
-    """Listens for the wake word and stop words in one sentence of 16 kHz mono audio. Nothing leaves the computer."""
+# A stop is short. Longer than STOP_S (the pause around it included) isn't one, and only in a GUESS_S one do the
+# engine's second guesses count: for a word as short as "bas" its first guess is often "nothing".
+STOP_S, GUESS_S = 4.0, 2.0
+EN_LEAD, HI_LEAD = 2.0, 3.0                          # how far behind the first guess a second one may be
 
-    def __init__(self, word: str = "jester", *, engine: Any = None) -> None:
+
+class LocalEars:
+    """Listens for the wake word and stop words in one sentence of 16 kHz mono audio. Nothing leaves the computer.
+
+    hindi: also listen for stop words with the Hindi model ("I also speak Hindi")."""
+
+    def __init__(self, word: str = "jester", *, hindi: bool = False, engine: Any = None, hindi_engine: Any = None) -> None:
         self.word = " ".join(re.findall(r"[a-z']+", word.lower())) or "jester"
         self._lock = threading.Lock()
-        if engine is None:
-            lib, model = lib_path(), model_dir()
-            if lib is None or model is None:
-                raise WakeUnavailable(problem(word))
-            engine = _Vosk(lib, model)
+        self._recs: list[tuple[Any, Any]] = []         # (engine, recogniser), to close
+        engine = engine or _load("en")
         self.engine = engine
         missing = [w for w in self.word.split() if not engine.knows(w)]
         if missing or not re.fullmatch(r"[a-z' ]+", word.strip().lower()):
-            self.engine.close(None)
+            engine.close(None)
             raise WakeUnavailable(f"This computer can't listen for “{word.strip()}”: it isn't in the on-device word list. "
                                   "Choose an English word or name, such as “Jester”.")
         self.near = [w for w in _NEAR.get(self.word, []) if engine.knows(w)]
         used = set(self.word.split())
         phrases = [self.word, *(f"{g} {self.word}" for g in ("hey", "okay", "hello")), *self.near, *_STOP,
                    *(w for w in _EVERYDAY if w not in used), *_PHRASES]
-        self._rec = engine.recognizer(dict.fromkeys(phrases))
+        self._rec = self._open(engine, phrases)
+        self._stop_rec = self._open(engine, [*phrases, *_SOUNDS], guesses=10)
+        self.hindi = self._hindi_rec = None
+        if hindi or hindi_engine is not None:
+            try:
+                self.hindi = hindi_engine or _load("hi")
+            except WakeUnavailable:
+                self.close()
+                raise
+            self._hindi_rec = self._open(self.hindi, [*_HI["stop"], *_HI["everyday"].split()], guesses=10)
+
+    def _open(self, engine: Any, phrases: list[str], guesses: int = 0) -> Any:
+        rec = engine.recognizer(dict.fromkeys(phrases), guesses)
+        self._recs.append((engine, rec))
+        return rec
 
     def hear(self, pcm16: bytes) -> Heard:
         with self._lock:
-            if self._rec is None:
+            if not self._recs:
                 return Heard("")
-            return decide(self.engine.words(self._rec, pcm16), self.word, self.near)
+            heard = decide(self.engine.words(self._rec, pcm16), self.word, self.near)
+            return Heard("stop") if not heard.kind and self._short_stop(pcm16) else heard
+
+    def _short_stop(self, pcm16: bytes) -> bool:
+        """A stop word the first look missed, most of all the Hindi ones."""
+        seconds = len(pcm16) / 2 / SAMPLE_RATE
+        if seconds > STOP_S:
+            return False
+        pcm, short = louder(pcm16), seconds <= GUESS_S
+        if guessed(self.engine.guesses(self._stop_rec, pcm), sounds_like_stop, _SOUND_SET, EN_LEAD if short else 0.0):
+            return True
+        if self.hindi is None:
+            return False
+        if guessed(self.hindi.guesses(self._hindi_rec, pcm), hindi_stop, _SURE, HI_LEAD if short else 0.0):
+            return True
+        # One short word is easier to recognise when the same sound comes twice in a row.
+        return short and guessed(self.hindi.guesses(self._hindi_rec, pcm + pcm),
+                                 lambda t: hindi_stop(t, 12) and "नहीं" not in t, _SURE, HI_LEAD)
 
     def close(self) -> None:
         with self._lock:
-            rec, self._rec = self._rec, None
-            if rec is not None:
-                self.engine.close(rec)
+            recs, self._recs = self._recs, []
+            for engine, rec in recs:
+                engine.free(rec)
+            for engine in {id(e): e for e, _ in recs}.values():
+                engine.close(None)
+
+
+def louder(pcm16: bytes, peak: int = 14_000, most: float = 12.0) -> bytes:
+    """The same sound at a normal level: quiet speech is recognised better."""
+    a = array("h", pcm16[:len(pcm16) // 2 * 2])
+    top = max(max(a, default=0), -min(a, default=0), 1)
+    gain = min(most, peak / top)
+    return array("h", [int(x * gain) for x in a]).tobytes()
+
+
+def guessed(guesses: list[tuple[str, float]], is_stop: Callable[[list[str]], bool], sure: set[str], lead: float) -> bool:
+    """The engine's first guess is a stop, or one of the `sure` words is at most `lead` behind it."""
+    if not guesses:
+        return False
+    best = guesses[0][1]
+    return is_stop(guesses[0][0].split()) or (lead > 0 and any(t in sure and best - c <= lead for t, c in guesses))
+
+
+def _load(lang: str) -> _Vosk:
+    lib = lib_path()
+    if lib is None:
+        raise WakeUnavailable(INSTALL_HINT)
+    return _Vosk(lib, checked_model(lang))
 
 
 def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[str] = ()) -> Heard:
@@ -321,14 +389,30 @@ def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[
     return Heard("wake", 0.0 if begin <= 1 else max(0.0, words[begin][1] - 0.25), True)   # leave the talk before it out
 
 
-def _is_stop(texts: list[str]) -> bool:
+def _is_stop(texts: list[str], more: Iterable[str] = ()) -> bool:
     """The whole sentence is a stop: "stop", "no no wait", "ruko ruko". A longer one could be a video talking."""
     if not 0 < len(texts) <= 6:
         return False
     if len(texts) <= 2 and texts[-1] in ("stop", "wait", "cancel"):
         return True                                       # "stop, stop" heard as "saw stop"
     t, found, odd = f" {' '.join(texts)} ", False, "[unk]" in texts and "stop" not in texts
-    for ph in sorted(_STOP, key=len, reverse=True):
+    for ph in sorted([*_STOP, *more], key=len, reverse=True):
         while f" {ph} " in t:
             t, found = t.replace(f" {ph} ", "  ", 1), True
     return found and not odd and not set(t.split()) - _FILL - {"no", "nah", "nay"} - _GREET - _ECHOES
+
+
+def sounds_like_stop(texts: list[str]) -> bool:
+    """The same with the Hindi stop words as the English model hears them."""
+    return _is_stop(texts, _SOUNDS)
+
+
+def hindi_stop(texts: list[str], most: int = 6) -> bool:
+    """The same for the Hindi model: nothing but stop words, a filler or two, and the wake word."""
+    if not 0 < len(texts) <= most or "[unk]" in texts:
+        return False
+    t, found = f" {' '.join(texts)} ", False
+    for ph in sorted(_HI["stop"], key=len, reverse=True):
+        while f" {ph} " in t:
+            t, found = t.replace(f" {ph} ", "  ", 1), True
+    return found and not set(t.split()) - set(_HI["fill"])

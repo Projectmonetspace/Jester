@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import struct
 import wave
 import zipfile
+from array import array
 from pathlib import Path
 
 import pytest
@@ -20,40 +22,51 @@ def heard(text: str, step: float = 0.5) -> wake.Heard:
     return wake.decide([(w, i * step) for i, w in enumerate(text.split())], "jester", NEAR)
 
 
-@pytest.mark.parametrize("text", ["jester", "jester open my email", "hey jester play music", "he jester open you to",
-                                  "tester open my email", "gesture", "open the settings jester", "the jester open mail"])
-def test_a_call(text):
-    h = heard(text)
-    assert h.kind == "wake" and h.named and h.start == 0.0
+CASES = json.loads((Path(__file__).parents[2] / "spec" / "fixtures" / "wake.json").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("text", ["", "[unk]", "he said yes to jester offer now", "she made a rude gesture at the river",
-                                  "my friend chester lives here", "just a second i will call", "what a gesture"])
-def test_not_a_call(text):
-    assert heard(text) == wake.Heard("")
+@pytest.mark.parametrize("c", CASES["heard"], ids=lambda c: c["said"] or "nothing")
+def test_what_a_sentence_was(c):
+    h = heard(c["said"])
+    assert (h.kind, h.named, h.start) == (c["kind"], c["named"], pytest.approx(c["start"]))
 
 
-@pytest.mark.parametrize("text", ["stop", "stop it", "no no wait", "saw stop", "rue co rue co", "rico", "bunt caro", "nah he nay he",
-                                  "cancel that", "wait wait"])
-def test_stop_without_the_wake_word(text):
-    h = heard(text)
-    assert h.kind == "stop" and not h.named
+class Guesses:
+    """An engine that heard nothing at the first look, and then guesses."""
+
+    def __init__(self, *said):
+        self.said, self.rec = list(said), 0
+
+    def knows(self, word):
+        return True
+
+    def recognizer(self, phrases, guesses=0):
+        self.rec += 1
+        return self.rec
+
+    def words(self, rec, pcm):
+        return []
+
+    def guesses(self, rec, pcm):
+        return [tuple(g) for g in (self.said.pop(0) if self.said else [])]
+
+    def free(self, rec):
+        pass
+
+    def close(self, rec):
+        pass
 
 
-def test_stop_with_the_wake_word_is_also_a_call():
-    assert heard("jester stop") == wake.Heard("stop", 0.0, True)
-    assert heard("tester wait") == wake.Heard("stop", 0.0, True)
+@pytest.mark.parametrize("c", CASES["short_stop"], ids=lambda c: c["name"])
+def test_a_short_stop(c):
+    ears = wake.LocalEars(engine=Guesses(c["en"]), hindi_engine=Guesses(c["hi"], c["twice"]) if c["hindi"] else None)
+    assert (ears.hear(b"\1\0" * int(c["seconds"] * 16000)).kind == "stop") is c["stop"]
 
 
-@pytest.mark.parametrize("text", ["he stopped at the bus and waited", "stop the video and open my email please now", "he abort [unk]",
-                                  "no i can't", "right"])
-def test_talk_with_a_stop_word_in_it_is_not_a_stop(text):
-    assert heard(text).kind == ""
-
-
-def test_talk_before_the_wake_word_is_cut_off():
-    h = heard("we watch the game tonight hey jester open mail")
-    assert h.kind == "wake" and h.start == pytest.approx(5 * 0.5 - 0.25)      # from just before "hey"
+def test_louder_leaves_silence_and_loud_speech_alone():
+    assert wake.louder(b"\0\0" * 10) == b"\0\0" * 10
+    assert max(array("h", wake.louder(array("h", [100, -1000, 0]).tobytes()))) == 1200         # at most 12 times
+    assert min(array("h", wake.louder(array("h", [100, -28000, 0]).tobytes()))) == -14000
 
 
 # --------------------------------------------------------------------------- files
@@ -66,36 +79,81 @@ def _fst(words: list[bytes]) -> bytes:
             + b"".join(s(w) + struct.pack("<q", i) for i, w in enumerate(words)) + b"the graph itself")
 
 
+NAME = wake.MODELS["en"]["name"]
+
+
 def _archive(tmp_path: Path) -> Path:
     z = tmp_path / "m.zip"
     with zipfile.ZipFile(z, "w") as f:
-        f.writestr(f"{wake.MODEL_NAME}/am/final.mdl", b"am")
-        f.writestr(f"{wake.MODEL_NAME}/graph/HCLr.fst", b"hcl")
-        f.writestr(f"{wake.MODEL_NAME}/graph/Gr.fst", _fst([b"<eps>", b"jester", b"stop"]))
+        f.writestr(f"{NAME}/am/final.mdl", b"am")
+        f.writestr(f"{NAME}/graph/HCLr.fst", b"hcl")
+        f.writestr(f"{NAME}/graph/Gr.fst", _fst([b"<eps>", b"jester", b"stop"]))
     return z
 
 
 def test_the_slim_model_keeps_the_word_list_and_drops_the_graph(tmp_path):
-    d = wake.slim(_archive(tmp_path), tmp_path / "wake-model")
+    d = wake.slim(_archive(tmp_path), tmp_path / "wake-model", NAME)
     assert (d / "graph" / "words.txt").read_bytes() == b"<eps> 0\njester 1\nstop 2\n"
-    assert (d / "graph" / "Gr.fst").stat().st_size < 100 and wake._complete(d)
+    assert (d / "graph" / "Gr.fst").stat().st_size < 100
     assert sorted(p.name for p in tmp_path.iterdir()) == ["m.zip", "wake-model"]     # nothing left behind
 
 
-def test_a_download_that_was_changed_is_thrown_away(tmp_path, monkeypatch):
+@pytest.fixture
+def small(tmp_path, monkeypatch):
+    """A tiny model in place of the real one, and what the web answers when Jester asks for it."""
     import httpx
-    body = _archive(tmp_path).read_bytes()
+    monkeypatch.setenv("JESTER_HOME", str(tmp_path / "home"))
+    z = _archive(tmp_path)
+    ready = wake.slim(z, tmp_path / "ready", NAME)
+    files = {p.relative_to(ready).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in ready.rglob("*") if p.is_file()}
+    pack = {**wake.MODELS["en"], "sha256": hashlib.sha256(z.read_bytes()).hexdigest(), "bytes": z.stat().st_size, "files": files}
+    monkeypatch.setitem(wake.MODELS, "en", pack)
+    body = [z.read_bytes()]
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=body[0])))
+    return pack, body, client
 
-    def stream(method, url, **kw):
-        kw.pop("follow_redirects", None)
-        return httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=body))).stream(method, url)
-    monkeypatch.setattr(httpx, "stream", stream)
-    with pytest.raises(wake.WakeUnavailable, match="intact"):
-        wake.fetch_model(dest=tmp_path / "a", sha256="0" * 64)
-    assert not (tmp_path / "a").exists()
-    seen: list[float] = []
-    wake.fetch_model(seen.append, dest=tmp_path / "a", sha256=hashlib.sha256(body).hexdigest())
-    assert wake._complete(tmp_path / "a") and seen[-1] == 1.0
+
+def test_a_good_download_is_kept_and_checked_again_before_it_is_loaded(small):
+    pack, body, client = small
+    d = wake.fetch_model(client=client)
+    assert wake.model_dir() == d == wake.checked_model() and [p.name for p in d.parent.iterdir()] == ["wake-model"]
+
+
+def test_a_changed_download_is_not_kept(small):
+    pack, body, client = small
+    body[0] = body[0][:-1] + b"X"
+    with pytest.raises(wake.WakeUnavailable, match="not the one Jester expects"):
+        wake.fetch_model(client=client)
+    assert wake.model_dir() is None and list(wake.data_dir().iterdir()) == []
+
+
+def test_a_failed_download_keeps_the_good_files_you_had(small):
+    pack, body, client = small
+    d = wake.fetch_model(client=client)
+    body[0] = b"no"
+    with pytest.raises(wake.WakeUnavailable):
+        wake.fetch_model(client=client)
+    assert wake.checked_model() == d
+
+
+def test_a_file_that_unpacks_differently_is_not_used(small):
+    pack, body, client = small
+    pack["files"]["am/final.mdl"] = "0" * 64
+    with pytest.raises(wake.WakeUnavailable, match="unpack"):
+        wake.fetch_model(client=client)
+    assert wake.model_dir() is None
+
+
+def test_a_file_changed_later_is_never_loaded(small, monkeypatch):
+    pack, body, client = small
+    loaded = []
+    monkeypatch.setattr(wake, "lib_path", lambda: Path("libvosk"))
+    monkeypatch.setattr(wake, "_Vosk", lambda lib, model: loaded.append(model))
+    d = wake.fetch_model(client=client)
+    (d / "am" / "final.mdl").write_bytes(b"something else")
+    with pytest.raises(wake.WakeUnavailable, match="changed or damaged"):
+        wake.LocalEars()
+    assert loaded == [] and not d.exists() and "once" in wake.problem()             # so setup offers the download again
 
 
 class _Engine:
@@ -107,9 +165,17 @@ class _Engine:
     def knows(self, w):
         return w in self.known
 
-    def recognizer(self, phrases):
+    said = ()                        # what the stop recogniser guesses, best first
+
+    def recognizer(self, phrases, guesses=0):
         self.phrases = list(phrases)
         return "rec"
+
+    def guesses(self, rec, pcm):
+        return list(self.said)
+
+    def free(self, rec):
+        pass
 
     def words(self, rec, pcm):
         return [("maria", 0.1)]
@@ -134,7 +200,7 @@ def test_another_wake_word_must_be_in_the_word_list():
 @pytest.mark.skipif(not os.environ.get("JESTER_TEST_WAKE_MODEL") or wake.lib_path() is None,
                     reason="needs vosk and JESTER_TEST_WAKE_MODEL (a folder made by packaging/fetch_wake_model.py)")
 def test_the_real_engine_on_recordings(monkeypatch):
-    monkeypatch.setattr(wake, "model_dir", lambda: Path(os.environ["JESTER_TEST_WAKE_MODEL"]))
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": Path(os.environ["JESTER_TEST_WAKE_MODEL"]))
     ears = wake.LocalEars()
 
     def hear(name: str) -> str:
