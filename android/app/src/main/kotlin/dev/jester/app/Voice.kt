@@ -45,7 +45,7 @@ interface Voice {
             if (app.prefs.voiceEngine == "groq" && app.keys.has("GROQ_API_KEY")) return GroqVoice(context)
             // Phones without a working recogniser for your language (Xiaomi: "failed (12)") fall back to the
             // cloud speech model your key already pays for, the same one hands-free uses.
-            val cloud = runCatching { CloudSpeech(app.prefs.agentConfig(app.keys)) }.getOrNull()?.takeIf { it.engine != null }
+            val cloud = runCatching { app.prefs.agentConfig(app.keys).let { CloudSpeech(it, budget = app.speechBudget(it)) } }.getOrNull()?.takeIf { it.engine != null }
             return SystemVoice(context, cloud?.let { { CloudVoice(it) } })
         }
     }

@@ -91,9 +91,10 @@ class TaskResult(
     val history: List<Step> = emptyList(),
     val timings: List<Map<String, Double>> = emptyList(),
     val chooserSteps: Int = 0, // steps whose tap a decision model picked (the rest were the planner's)
+    val verified: Boolean? = null, // Jester's own check of "done" on the screen; null = there was nothing to check
 )
 
-private class Finish(val status: String, val summary: String, val success: Boolean)
+private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null)
 
 private object End   // stop the batch, plan again
 private object Next  // carry on with the batch
@@ -116,6 +117,7 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var chooserStreak = 0                  // taps the decision model chose in a row
     var chooserLast: Pair<String, String>? = null // (role, label) of its last pick
     var chooserSteps = 0
+    var verifyRetries = 0                  // times "done" was sent back because the screen didn't show it
 }
 
 class Agent(
@@ -131,6 +133,9 @@ class Agent(
     private val logKeepDays: Double = 7.0,
     /** Facts you asked Jester to remember: information for the planner, never approvals or extra scope. */
     private val memory: Memory? = null,
+    /** Called after every action that worked (step, description, category you approved or ""), so [TaskStore] can
+     *  checkpoint it; a crash then never repeats a finished step. */
+    private val onCheckpoint: ((Int, String, String) -> Unit)? = null,
 ) {
     val ui: Interaction = interaction ?: NullInteraction()
     val router: Router = router ?: Router(cfg)
@@ -196,34 +201,37 @@ class Agent(
         val m = mode ?: cfg.mode
         val id = taskId ?: StepLog.newTaskId()
         this.task = task
-        facts = try { memory?.recall(task.substringBefore("\n\n(Resuming:")) ?: emptyList() } catch (e: Exception) { emptyList() }
+        facts = try { memory?.recall(task.substringBefore(TaskStore.RESUME_MARK)) ?: emptyList() } catch (e: Exception) { emptyList() }
         warning = ""
         timing.clear()
         hudSteps = mutableListOf()
         val log = StepLog(id, logDir, logScreenshots, logDir != null, logKeepDays)
         val st = LoopState(log, Limits.from(cfg.limits, clock), m)
         frames.reset()
-        gate.setTask(task)
+        // Your words are the scope. A resumed task: the original words only, not the recovery note, which names
+        // send/delete to forbid repeating them.
+        gate.setTask(task.substringBefore(TaskStore.RESUME_MARK))
         log.write(0, "task_start", "message" to task, "action" to mapOf("mode" to m, "platform" to platform, "profile" to cfg.profile))
         hud("thinking", "Starting…")
 
         fun finish(f: Finish): TaskResult {
             hudStep("", if (f.success) "done" else "failed")
             for ((s, t) in timing) log.write(s, "verify", "timing" to t, "message" to "timing")
-            log.write(st.step, "task_end", "message" to f.summary, "result" to mapOf("ok" to f.success),
+            log.write(st.step, "task_end", "message" to f.summary, "result" to mapOf("ok" to f.success, "verified" to f.verified),
                 "action" to mapOf("status" to f.status, "usage" to usage.summary()))
             log.close()
+            val summary = if (f.success && f.verified == false) (f.summary + " " + UNCONFIRMED).trim() else f.summary
             when {
-                f.status == "done" && f.success -> if (f.summary.isNotEmpty())
-                    hud("done", f.summary, "auto_hide_ms" to doneHideMs, "reply" to f.summary.take(600))
+                f.status == "done" && f.success -> if (summary.isNotEmpty())
+                    hud("done", summary, "auto_hide_ms" to doneHideMs, "reply" to summary.take(600))
                     else hud("done", "Done", "auto_hide_ms" to doneHideMs)
                 f.status == "stopped" -> hud("hidden", "Stopped")
-                f.summary.length > 40 -> hud("error", f.summary, "buttons" to listOf("retry"), "reply" to f.summary.take(600))
-                else -> hud("error", f.summary, "buttons" to listOf("retry"))
+                summary.length > 40 -> hud("error", summary, "buttons" to listOf("retry"), "reply" to summary.take(600))
+                else -> hud("error", summary, "buttons" to listOf("retry"))
             }
             val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
-            return TaskResult(id, f.status, f.summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings,
-                st.chooserSteps)
+            return TaskResult(id, f.status, summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings,
+                st.chooserSteps, f.verified)
         }
 
         var queued = if (m == "act") Fastpath.match(task, platform) else null
@@ -240,7 +248,7 @@ class Agent(
                     queued = null
                     model = "local fast path"
                     log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to batch))
-                    runBatch(st, obs, captureMs, batch.map { it to false }.iterator(), null, trusted = true)
+                    runBatch(st, obs, captureMs, batch.map { (if (it["action"] == "done") it + ("_local" to true) else it) to false }.iterator(), null, trusted = true)
                 } else {
                     val c = chooserTurn(st, obs, captureMs)
                     if (c === Plan) plannerTurn(st, obs, captureMs) else c
@@ -252,6 +260,40 @@ class Agent(
             return finish(Finish("error", "Internal error: ${e.message}", false))
         }
     }
+
+    // ------------------------------------------------------------------ checking the result
+
+    /**
+     * The model says it's done and names something now on the screen ("evidence"): look for it. Same rules as
+     * Python's Agent._verify_done. True: it's there. False: it isn't, even after one more turn. Null: nothing to
+     * check (no evidence given, nothing was done, or a screen with no readable text), which costs nothing extra.
+     * [retry] is called when the model should get that extra turn.
+     */
+    private fun verifyDone(st: LoopState, action: Map<String, Any?>, retry: () -> Unit): Boolean? {
+        val acted = st.history.any { s ->
+            Spec.actions().map(s.action.str("action")).str("kind") == "act" &&
+                listOf("failed", "blocked", "not allowed", "screenshot").none { s.outcome.startsWith(it) }
+        }
+        val evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
+        if (!acted || evidence.isEmpty()) return null
+        val obs = try { device.observe() } catch (e: Exception) { return null }
+        if (obs.elements.isEmpty() && obs.windowTitle.isEmpty()) return null
+        val texts = listOf(obs.windowTitle, obs.app) + obs.elements.flatMap { listOf(it.name, it.value, it.description) }
+        val found = fold(evidence) in fold(texts.filter { it.isNotEmpty() }.joinToString(" "))
+        st.log.write(st.step, "verify", "result" to mapOf("ok" to found, "changed" to found),
+            "message" to "done check: ${if (found) "found" else "not found"} ${pyRepr(evidence.take(80))}")
+        if (!found && st.verifyRetries++ < 1) {
+            st.history += Step(action, "not finished: “${evidence.take(60)}” is not on the screen now. Check what is " +
+                "missing and do it, or finish again with evidence that is visible")
+            st.forceImage = true
+            retry()
+        }
+        return found
+    }
+
+    /** Lower-case, quotes unified, punctuation and spacing collapsed. Combining marks (Hindi vowels) stay. */
+    private fun fold(text: String): String =
+        text.lowercase().replace(Regex("[’‘]"), "'").replace(Regex("[^\\p{L}\\p{M}\\p{N}_']+"), " ").trim()
 
     // ------------------------------------------------------------------ per-turn pieces
 
@@ -431,6 +473,9 @@ class Agent(
             }
         } catch (e: Cancelled) {
             return null
+        } catch (e: BudgetExceeded) {
+            st.log.write(st.step, "error", "message" to e.message)
+            return Finish("limit", "Stopped at the spending limit: " + (e.message ?: "").take(200), false)
         } catch (e: AllProvidersFailed) {
             st.log.write(st.step, "error", "message" to e.message)
             return Finish("error", "All models failed: " + (e.message ?: "").take(150), false)
@@ -604,7 +649,10 @@ class Agent(
         when (name) {
             "done" -> {
                 val ok = action["success"] as? Boolean ?: true
-                return Finish(if (ok) "done" else "failed", action.str("summary"), ok)
+                var again = false
+                val verified = if (ok && st.mode == "act" && raw["_local"] != true) verifyDone(st, action) { again = true } else null
+                if (again) return End
+                return Finish(if (ok) "done" else "failed", action.str("summary"), ok, verified)
             }
             "look" -> {
                 st.look = true
@@ -690,6 +738,7 @@ class Agent(
             }
         }
 
+        val approvedAs = if (decision.decision == "approve") decision.category else ""
         val points = try {
             listOf("target", "from", "to").filter { it in action }.associateWith { resolve(action[it].asMap()!!, obs) }
         } catch (e: LookupException) {
@@ -729,6 +778,7 @@ class Agent(
             return End
         }
         st.history += Step(action, "ok")
+        try { onCheckpoint?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         if (spec["expects_change"] == true) st.pendingVerify = step to nowMs() else st.failures = 0
         control.sleep(settleS)
         return if (risky) End else Next
@@ -826,6 +876,7 @@ class Agent(
     }
 
     companion object {
+        private const val UNCONFIRMED = "(Jester couldn't confirm this on the screen.)"
         val TIMING_KEYS = listOf("capture_ms", "model_ms", "ttft_ms", "ground_ms", "action_ms", "verify_ms")
 
         fun sig(obs: Observation): List<Any?> = obs.elements.map { e ->

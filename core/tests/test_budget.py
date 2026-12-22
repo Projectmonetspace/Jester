@@ -96,3 +96,13 @@ def test_budget_exceeded_is_not_a_reason_to_try_the_next_model(tmp_path):
 
 def test_shared_ledger_is_one_per_file(tmp_path):
     assert budget.ledger(tmp_path / "a.json") is budget.ledger(tmp_path / "a.json")
+
+
+def test_a_reply_cut_off_by_stop_counts_as_the_worst_case(tmp_path):
+    p = _Priced("paid", script=["ok"])
+    r = _router(tmp_path, {"max_cost_usd": 1.0}, {"paid": p}, {"planner": ["paid:m"]})
+    info = r.cfg.model_info("paid", "m")
+    info.price_in = info.price_out = 1.0   # a known price, but the size of a cut-off reply is not known
+    from jester_core.providers.base import Response
+    assert r._cost(Response("", "paid", "m"), info, 0.02, cut=True) == pytest.approx(0.02)
+    assert r.usage.estimated_usd == pytest.approx(0.02)

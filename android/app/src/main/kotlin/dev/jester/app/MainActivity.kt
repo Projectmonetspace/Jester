@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.Spec
 import dev.jester.agent.asMap
+import dev.jester.agent.list
 import dev.jester.agent.map
 import dev.jester.agent.str
 import java.io.File
@@ -98,6 +99,8 @@ class MainActivity : ComponentActivity() {
         if (err == null && !demo) moveTaskToBack(true)
         return err
     }
+
+    fun resumeTask(): String? = TaskRunner.resumeInterrupted(this).also { if (it == null) moveTaskToBack(true) }
 }
 
 @Composable
@@ -220,6 +223,7 @@ private fun Home(onSettings: () -> Unit) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(12.dp))
         CrashCard()
+        if (!TaskRunner.isRunning) UnfinishedCard { error = activity.resumeTask() }
         Spacer(Modifier.height(12.dp))
         HandsFreeCard()
 
@@ -270,6 +274,25 @@ private fun CrashCard() {
         Row {
             TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(crash)) }) { Text("Copy") }
             TextButton(onClick = { prefs.lastCrash = ""; crash = "" }) { Text("Dismiss") }
+        }
+    }
+}
+
+/** A task that was cut off (a crash, or the phone closed Jester): offered back, never re-run by itself. */
+@Composable
+private fun UnfinishedCard(onResume: () -> Unit) {
+    val tasks = JesterApp.instance.tasks
+    var rec by remember { mutableStateOf(tasks.interrupted()) }
+    val task = rec ?: return
+    val n = task.list("done").size
+    Spacer(Modifier.height(12.dp))
+    Card {
+        Text("Unfinished task", fontWeight = FontWeight.SemiBold)
+        Text("“${task.str("text").take(120)}” was cut off after $n step${if (n == 1) "" else "s"}. Jester will look at the " +
+            "screen first and not repeat what was done.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row {
+            TextButton(onClick = { onResume(); rec = tasks.interrupted() }) { Text("Resume") }
+            TextButton(onClick = { tasks.takeInterrupted(); rec = null }) { Text("Forget it") }
         }
     }
 }
@@ -381,6 +404,13 @@ private fun SettingsScreen(onBack: () -> Unit) {
         var cost by remember { mutableStateOf(prefs.maxCostUsd) }
         Text("Up to $" + "%.2f".format(cost))
         Slider(cost, { cost = (it * 100).toInt() / 100f; prefs.maxCostUsd = cost }, valueRange = 0.01f..0.5f)
+
+        Section("Limit per day")
+        var daily by remember { mutableStateOf(prefs.maxDailyUsd) }
+        val spent = remember { app.ledger.spentToday() }
+        Text(if (daily > 0) "Up to $" + "%.2f".format(daily) + " a day" else "No daily limit")
+        Slider(daily, { daily = (it * 10).toInt() / 10f; prefs.maxDailyUsd = daily }, valueRange = 0f..5f)
+        Note("Tasks and cloud speech together, checked before every request. Spent today: $" + "%.4f".format(spent) + ".")
 
         Section("Screenshots to the model")
         var send by remember { mutableStateOf(prefs.sendImage) }

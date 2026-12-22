@@ -184,10 +184,10 @@ class Router:
     def _precheck(self, role: str, ref: str, est: float) -> None:
         self.budget.check(est, self.usage.cost_usd, f"a {role} call to {ref}")
 
-    def _cost(self, resp: Response, info: ModelInfo, est: float = 0.0) -> float | None:
+    def _cost(self, resp: Response, info: ModelInfo, est: float = 0.0, cut: bool = False) -> float | None:
         """Record a finished call. When nobody can say what it cost, the worst-case estimate is counted instead,
-        so an unknown price can never slip past the caps."""
-        pin, pout = self._prices(info)
+        so an unknown price can never slip past the caps. cut: the reply was cut off, so its size is unknown too."""
+        pin, pout = (None, None) if cut else self._prices(info)
         cost = self.usage.add(resp, pin, pout)
         if cost is None and est > 0:
             self.usage.cost_usd += est
@@ -345,7 +345,7 @@ class RoutedStream:
                     # Cut off mid-reply (the user pressed Stop): tokens may still be billed, so count the call
                     # as one with an unknown price instead of silently dropping it.
                     cut = Response("", self.provider.id, self.req.model)
-                    self.cost_usd = self.router._cost(cut, self.info, self.estimate)
+                    self.cost_usd = self.router._cost(cut, self.info, self.estimate, cut=True)
                     self.response = cut
         except BaseException as e:  # noqa: BLE001 - handed to the consumer thread
             self._q.put(("error", e))

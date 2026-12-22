@@ -41,6 +41,11 @@ class Prefs(context: Context) {
         get() = p.getFloat("max_cost_usd", 0.05f)
         set(v) = p.edit().putFloat("max_cost_usd", v.coerceAtLeast(0f)).apply()
 
+    /** Everything Jester may spend in a day (tasks and cloud speech), checked before every call. 0 = no limit. */
+    var maxDailyUsd: Float
+        get() = p.getFloat("max_daily_usd", 1f)
+        set(v) = p.edit().putFloat("max_daily_usd", v.coerceAtLeast(0f)).apply()
+
     /** auto | always | on_change | never */
     var sendImage: String
         get() = p.getString("send_image", "auto")!!
@@ -112,6 +117,7 @@ class Prefs(context: Context) {
     fun agentConfig(keys: Keys): AgentConfig {
         val user = linkedMapOf<String, Any?>(
             "limits" to mapOf("max_steps" to maxSteps.toLong(), "max_cost_usd" to maxCostUsd.toDouble(),
+                "max_daily_usd" to maxDailyUsd.toDouble(),
                 "cost_warn_usd" to (maxCostUsd * 0.6).toDouble()),
             "observation" to mapOf("send_image" to sendImage),
         )

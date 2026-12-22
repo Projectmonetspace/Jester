@@ -24,14 +24,7 @@ class Memory(private val file: File) {
     }
 
     private fun write() {
-        try {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(Json.write(mapOf("facts" to facts)))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        } catch (e: Exception) {
-            // memory is a help, never a reason to fail
-        }
+        writeAtomically(file, Json.write(mapOf("facts" to facts)))  // a help, never a reason to fail
     }
 
     /** Save a fact. Returns (saved, message for you). */

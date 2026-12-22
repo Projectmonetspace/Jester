@@ -11,6 +11,8 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import dev.jester.agent.Agent
+import dev.jester.agent.Budget
+import dev.jester.agent.TaskStore
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.FakeProvider
 import dev.jester.agent.Memory
@@ -22,6 +24,9 @@ import dev.jester.agent.Router
 import dev.jester.agent.SimDevice
 import dev.jester.agent.TaskResult
 import dev.jester.agent.Wake
+import dev.jester.agent.asMap
+import dev.jester.agent.list
+import dev.jester.agent.num
 import dev.jester.agent.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +63,17 @@ object TaskRunner {
      * Start a task. mode is "act" (do it) or "point" (show me). demo = true runs on the built-in pretend phone
      * instead of the real screen, so people can see how it works without giving it a real app.
      */
-    fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? {
+    fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? = launch(context, task, mode, demo, null)
+
+    /** Finish the task a crash cut off, told what was already done. */
+    fun resumeInterrupted(context: Context): String? {
+        if (isRunning) return "A task is already running"
+        if (JesterService.instance == null) return "Turn on Jester in Accessibility settings first"
+        val rec = JesterApp.instance.tasks.interrupted() ?: return "Nothing to resume"  // dropped only once it really starts
+        return launch(context, TaskStore.resumeText(rec) ?: return "Nothing to resume", rec.str("mode", "act"), false, rec)
+    }
+
+    private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?): String? {
         if (!demo && handleMemory(task) != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
@@ -66,7 +81,7 @@ object TaskRunner {
         val service = JesterService.instance
         if (!demo && service == null) return "Turn on Jester in Accessibility settings first"
         var cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { return "Settings problem: ${e.message}" }
-        var router = Router(cfg)
+        var router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
         if (demo && router.firstAvailable("planner") == null) {
             // No key yet: the demo replays a scripted model so the approval flow can still be seen.
             router.close()
@@ -76,19 +91,27 @@ object TaskRunner {
         }
         val ctl = AgentControl()
         control = ctl
-        lastTask = task to mode
-        app.prefs.remember(task)
+        val words = task.substringBefore(TaskStore.RESUME_MARK)  // your own words, without the note a resumed task carries
+        lastTask = words to mode
+        app.prefs.remember(words)
+        val store = if (demo) null else app.tasks
+        store?.takeInterrupted()  // you moved on to something else: the unfinished task is no longer offered
+        store?.begin(words, mode)
+        if (resumed != null) resumed.list("done").mapNotNull { it.asMap() }.forEach {  // a second crash still knows the first steps
+            store?.checkpoint(it.num("step")?.toInt() ?: 0, it.str("did"), it.str("approved")) }
         val device = if (demo) SimDevice("android") else service!!
         val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, OverlayInteraction(context.applicationContext), router, control = ctl,
-            settleS = if (demo) 0.2 else 0.4, logDir = logDir, memory = if (app.prefs.memoryOn && !demo) memory else null)
+            settleS = if (demo) 0.2 else 0.4, logDir = logDir, memory = if (app.prefs.memoryOn && !demo) memory else null,
+            onCheckpoint = store?.let { it::checkpoint })
         service?.overlay?.taskStarted(ctl)
-        notify(context, task)
+        notify(context, words)
         readyOpen = false; readySeq++; shown = false
         thread = Thread({
             var res: TaskResult? = null
             try { res = agent.run(task, mode) } finally {
                 agent.router.close()
+                store?.end()
                 _pending.value = null
                 service?.overlay?.taskEnded()
                 cancelNotification(context)
@@ -123,6 +146,10 @@ object TaskRunner {
         if (t.isEmpty()) return null
         if (_pending.value is Pending.Question) { reply(t); return null }
         if (handleMemory(t) != null) return null
+        if (!isRunning && JesterApp.instance.tasks.interrupted() != null) {
+            if (TaskStore.isResume(t)) return resumeInterrupted(context)
+            if (TaskStore.isForget(t)) { JesterApp.instance.tasks.takeInterrupted(); message("Forgot the unfinished task", "done"); return null }
+        }
         if (isRunning) {
             if (Wake.isStop(t)) stop() else { steer(t); note("Noted: $t") }
             return null

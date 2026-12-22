@@ -17,9 +17,9 @@ from __future__ import annotations
 import json
 import logging
 import queue
-import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -194,7 +194,9 @@ class TaskResult:
 def _fold(text: str) -> str:
     """Lower-case, quotes unified, punctuation and spacing collapsed: for matching evidence against the screen."""
     t = text.lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
-    return " ".join(re.sub(r"[^\w'\s]", " ", t).split())
+    # combining marks count as letters: without them every Hindi vowel sign is lost
+    return " ".join("".join(c if c.isalnum() or c in "_'" or unicodedata.category(c)[0] == "M" else " "
+                            for c in t).split())
 
 
 def _sig(obs: Observation) -> tuple:

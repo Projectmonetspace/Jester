@@ -6,6 +6,8 @@ class UsageTracker {
     var tokensOut = 0L; private set
     var costUsd = 0.0; private set
     var unknownCostCalls = 0; private set
+    /** The part of [costUsd] that is a worst-case estimate (calls with no known price). */
+    var estimatedUsd = 0.0; private set
     var calls = 0; private set
     val byModel = LinkedHashMap<String, MutableMap<String, Double>>()
 
@@ -28,11 +30,16 @@ class UsageTracker {
         return cost
     }
 
+    /** Nobody could say what a call cost: count the worst case, so an unknown price never slips past a limit. */
+    fun addEstimate(usd: Double) { costUsd += usd; estimatedUsd += usd }
+
     val tokens: Long get() = tokensIn + tokensOut
 
     fun summary(): String {
         var cost = "$" + "%.4f".format(java.util.Locale.ROOT, costUsd)
-        if (unknownCostCalls > 0) cost += " (+$unknownCostCalls call(s) with unknown price)"
+        if (unknownCostCalls > 0) cost += if (estimatedUsd > 0)
+            " (incl. $" + "%.4f".format(java.util.Locale.ROOT, estimatedUsd) + " estimated for $unknownCostCalls call(s) with unknown price)"
+            else " (+$unknownCostCalls call(s) with unknown price)"
         return "$calls model call(s), $tokensIn in / $tokensOut out tokens, $cost"
     }
 }

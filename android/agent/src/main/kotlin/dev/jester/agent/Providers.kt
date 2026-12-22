@@ -414,7 +414,9 @@ class AnthropicProvider(id: String, baseUrl: String, apiKey: String? = null, hea
  *  from [decisions] (answer maps or exceptions), then [decider]; with neither, every choice is "other". */
 class FakeProvider(id: String = "fake", script: List<Any> = emptyList(), val responder: ((ModelRequest) -> String)? = null,
                    decisions: List<Any> = emptyList(),
-                   val decider: ((String, Any, Map<String, Any?>) -> Map<String, Any?>)? = null) : Provider(id) {
+                   val decider: ((String, Any, Map<String, Any?>) -> Map<String, Any?>)? = null,
+                   /** What every reply claims it used; null = counted from the text, at no cost. */
+                   private val usage: TokenUsage? = null) : Provider(id) {
     val script = ArrayDeque(script)
     val requests = mutableListOf<ModelRequest>()
     val decisions = ArrayDeque(decisions)
@@ -447,6 +449,6 @@ class FakeProvider(id: String = "fake", script: List<Any> = emptyList(), val res
             else -> Json.write(mapOf("action" to "done", "summary" to "Demo finished", "success" to true))
         }
         val tokensIn = req.messages.sumOf { it.text.length / 4 + 500 * it.images.size }.toLong()
-        return ModelResponse(text, id, req.model, TokenUsage(tokensIn, maxOf(1, text.length / 4).toLong(), 0.0))
+        return ModelResponse(text, id, req.model, usage ?: TokenUsage(tokensIn, maxOf(1, text.length / 4).toLong(), 0.0))
     }
 }

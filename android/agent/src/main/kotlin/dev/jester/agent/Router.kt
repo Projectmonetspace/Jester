@@ -9,7 +9,7 @@ import java.util.concurrent.TimeoutException
 /** The user stopped the task while a model call was in flight. */
 class Cancelled : Exception("cancelled")
 
-class AllProvidersFailed(message: String) : ProviderError(message)
+open class AllProvidersFailed(message: String) : ProviderError(message)
 
 data class Attempt(val ref: String, val outcome: String)
 
@@ -26,6 +26,7 @@ class Router(
     providers: Map<String, Provider> = emptyMap(),
     private val clock: () -> Double = ::monotonicSeconds,
     private val client: okhttp3.OkHttpClient? = null,
+    val budget: Budget = Budget(cfg.limits),
 ) {
     private val providers = HashMap(providers)
     private val cooldown = HashMap<String, Double>()
@@ -103,9 +104,32 @@ class Router(
         }
     }
 
-    internal fun cost(resp: ModelResponse, info: ModelInfo): Double? = synchronized(usage) {
-        val (pin, pout) = info.priceFor(resp.servedBy)
-        usage.add(resp, pin, pout)
+    /** Known price per 1M tokens, 0 for free and local models, null where nobody knows. */
+    private fun prices(info: ModelInfo, servedBy: String? = null): Pair<Double?, Double?> {
+        val p = cfg.providers[info.provider] ?: emptyMap()
+        if (info.free || truthy(p["local"]) || p["billing"] == "free" || info.provider == "fake") return 0.0 to 0.0
+        return info.priceFor(servedBy)
+    }
+
+    /** The most this call could cost; refuses it (before anything is sent) if that could pass a limit. */
+    private fun precheck(role: String, ref: String, info: ModelInfo, texts: List<String>, images: Int, maxOut: Int): Double {
+        val (pin, pout) = prices(info)
+        val est = budget.worstCase(Budget.estimateTokens(texts, if (info.vision) images else 0), maxOut, pin, pout)
+        budget.check(est, synchronized(usage) { usage.costUsd }, "a $role call to $ref")
+        return est
+    }
+
+    private fun precheck(role: String, ref: String, info: ModelInfo, messages: List<Message>, maxOut: Int) =
+        precheck(role, ref, info, messages.map { it.text }, messages.sumOf { it.images.size }, maxOut)
+
+    /** Record a finished call; [est] (the worst case) is counted when nobody can say what it cost. */
+    internal fun cost(resp: ModelResponse, info: ModelInfo, est: Double, cut: Boolean = false): Double? {
+        val c = synchronized(usage) {
+            val (pin, pout) = if (cut) null to null else prices(info, resp.servedBy)
+            usage.add(resp, pin, pout) ?: if (est > 0) { usage.addEstimate(est); est } else null
+        }
+        if (c != null) budget.record(c)
+        return c
     }
 
     private fun allFailed(role: String, attempts: List<Attempt>) =
@@ -115,9 +139,10 @@ class Router(
                  cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedResponse {
         val attempts = mutableListOf<Attempt>()
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
+            val est = precheck(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
             val resp = try { call(provider, req, cancel) } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
-            val c = cost(resp, info)
+            val c = cost(resp, info, est)
             attempts += Attempt(ref, "ok")
             return RoutedResponse(resp, info, c, attempts, info.vision && messages.any { it.images.isNotEmpty() })
         }
@@ -129,8 +154,9 @@ class Router(
                cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedStream {
         val attempts = mutableListOf<Attempt>()
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
+            val est = precheck(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
-            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() })
+            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, est)
             try { st.start() } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
             attempts += Attempt(ref, "ok")
             return st
@@ -146,6 +172,8 @@ class Router(
         val hasImages = state is List<*> && state.any { it is Map<*, *> }
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             val sent: Any = if (hasImages && !info.vision) (state as List<*>).filterIsInstance<String>().joinToString("\n") else state
+            val parts = sent as? List<*> ?: listOf(sent)
+            val est = precheck(role, ref, info, parts.filterIsInstance<String>() + Json.write(questions), parts.count { it is Map<*, *> }, 64)
             val d = try {
                 if (cancel == null) provider.decide(info.model, sent, questions, timeoutS)
                 else {
@@ -162,7 +190,7 @@ class Router(
                     out
                 }
             } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
-            val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info)
+            val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info, est)
             attempts += Attempt(ref, "ok")
             return RoutedDecision(d, info, c, attempts, hasImages && info.vision)
         }
@@ -201,6 +229,7 @@ class Router(
 class RoutedStream internal constructor(
     private val router: Router, val provider: Provider, val req: ModelRequest, val info: ModelInfo,
     val attempts: MutableList<Attempt>, private val cancel: (() -> Boolean)?, val sentImages: Boolean,
+    private val estimate: Double = 0.0,
 ) : Iterable<String> {
     @Volatile var response: ModelResponse? = null; private set
     var costUsd: Double? = null; private set
@@ -225,9 +254,9 @@ class RoutedStream internal constructor(
         } catch (e: Cancelled) {
             synchronized(lock) {
                 if (response == null) {
-                    // Cut off mid-reply: tokens may still be billed, so count it as a call with an unknown price.
+                    // Cut off mid-reply: tokens may still be billed, so count the worst case instead of dropping it.
                     val r = ModelResponse("", provider.id, req.model)
-                    synchronized(router.usage) { router.usage.add(r, null, null) }
+                    costUsd = router.cost(r, info, estimate, cut = true)
                     response = r
                 }
             }
@@ -276,7 +305,7 @@ class RoutedStream internal constructor(
         if (resp.latencyMs == 0.0) resp.latencyMs = (System.nanoTime() - t0) / 1e6
         if (resp.ttftMs == null) resp.ttftMs = ttftMs
         response = resp
-        costUsd = router.cost(resp, info)
+        costUsd = router.cost(resp, info, estimate)
     }
 
     /**

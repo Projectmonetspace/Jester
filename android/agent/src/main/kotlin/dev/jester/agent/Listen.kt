@@ -246,7 +246,7 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
  * seconds), then Gemini, then Groq. Silence never reaches it: only sentences the [Segmenter] found.
  */
 class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient = OkHttpClient.Builder()
-    .callTimeout(30, TimeUnit.SECONDS).build()) {
+    .callTimeout(30, TimeUnit.SECONDS).build(), private val budget: Budget? = null) {
 
     val engine: String? = listOf("openrouter", "gemini", "groq").firstOrNull { pid ->
         val env = cfg.providers[pid]?.get("key_env") as? String
@@ -266,13 +266,18 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
     @Volatile var lastRaw = ""; private set
 
     fun transcribe(pcm: ByteArray): String {
+        // The daily spending cap is asked before the audio leaves the phone; free engines cost nothing.
+        val est = if (cfg.providers[engine]?.get("billing") == "free") 0.0 else pcm.size / 2 / 16000.0 * USD_PER_S
+        budget?.check(est, 0.0, "sending speech to transcribe")
         val audio = normalize(pcm)
-        return when (engine) {
+        val text = when (engine) {
             "openrouter" -> openRouter(audio)
             "gemini" -> gemini(audio)
             "groq" -> groq(audio)
             else -> throw ProviderError("Voice needs an OpenRouter, Gemini or Groq key in Settings")
         }
+        budget?.record(est)
+        return text
     }
 
     private fun openRouter(pcm: ByteArray): String {
@@ -337,6 +342,8 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
     }
 
     companion object {
+        /** Worst case per second of audio on a paid speech model (Gemini Flash-Lite is about a third of this). */
+        private const val USD_PER_S = 0.00003
         /** 2.5 Flash-Lite first: no hidden reasoning (answers sooner) and cheaper audio than 3.1 Flash-Lite. */
         val OPENROUTER = listOf("google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "mistralai/voxtral-small-24b-2507")
         private val JSON = "application/json".toMediaType()

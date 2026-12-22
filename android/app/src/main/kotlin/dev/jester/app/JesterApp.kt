@@ -3,14 +3,28 @@ package dev.jester.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.jester.agent.AgentConfig
+import dev.jester.agent.Budget
+import dev.jester.agent.Ledger
 import dev.jester.agent.Picks
 import dev.jester.agent.Reasoning
+import dev.jester.agent.TaskStore
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 class JesterApp : Application() {
     lateinit var keys: Keys; private set
     lateinit var prefs: Prefs; private set
+
+    /** What Jester spent per day, shared by tasks and cloud speech so the daily limit covers both. */
+    val ledger by lazy { Ledger(File(filesDir, "spend.json")) }
+
+    /** The running task on disk: one that was cut off (a crash, a killed app) is offered back, never re-run by itself. */
+    val tasks by lazy { TaskStore(File(filesDir, "tasks.json")).also { it.recover() } }
+
+    /** The spending limits for cloud speech: only the daily one applies. */
+    fun speechBudget(cfg: AgentConfig) = Budget(cfg.limits, ledger, taskLimited = false)
 
     override fun onCreate() {
         super.onCreate()

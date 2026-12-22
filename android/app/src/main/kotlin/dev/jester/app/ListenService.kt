@@ -73,7 +73,7 @@ class ListenService : Service() {
         if (running) return START_NOT_STICKY
         val app = JesterApp.instance
         val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
-        speech = CloudSpeech(cfg)
+        speech = CloudSpeech(cfg, budget = JesterApp.instance.speechBudget(cfg))
         phone = app.prefs.handsFreeEngine == "phone" && SpeechRecognizer.isRecognitionAvailable(this)
         if ((!phone && speech.engine == null) ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
