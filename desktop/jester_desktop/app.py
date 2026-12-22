@@ -20,6 +20,7 @@ from typing import Any
 
 from jester_core.config import Config
 from jester_core.loop import TaskResult
+from jester_core.tools.kit import Kit
 from jester_core.voice import engine_for, listening_text
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap

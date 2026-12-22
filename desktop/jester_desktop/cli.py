@@ -537,6 +537,28 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         return f"Qt {__import__('PySide6').__version__}: HUD, command bar, setup and tools windows"
     check("windows", windows)
 
+    def whole_app() -> str:  # everything `jester app` puts together, on an empty data folder so yours stays as it is
+        import tempfile
+
+        from .app import DesktopApp
+        before = os.environ.get("JESTER_HOME")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            os.environ["JESTER_HOME"] = d
+            try:
+                app = DesktopApp(jconfig.load(), resident=True)
+                app.add_tray()
+                app.open_tools()
+                app.open_setup()
+                app.reload_tools()
+                app.qapp.processEvents()
+                app._tools.close()
+                app._setup.close()
+                app.kit.close()
+            finally:
+                os.environ.pop("JESTER_HOME") if before is None else os.environ.__setitem__("JESTER_HOME", before)
+        return "starts, with its tray menu and windows"
+    check("the app", whole_app)
+
     def extension() -> str:
         from .page import extension_version, install_extension
         folder = install_extension()
@@ -922,7 +944,7 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jester", description="Jester: sees your screen and does what you ask.")
-    ap.add_argument("--version", action="version", version="jester 0.4.0")
+    ap.add_argument("--version", action="version", version="jester 0.4.1")
     ap.add_argument("--config", help="path to config.toml")
     ap.add_argument("--profile", help="model profile: instant (default), fast-cheap, instant-free, local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")

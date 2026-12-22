@@ -41,6 +41,9 @@ jobs:
       - name: Install
         run: uv sync --all-packages --locked
 
+      - name: Names that don't exist
+        run: uvx ruff check --isolated --select F821,F823 core desktop packaging bench
+
       - name: Tests
         shell: bash
         # On Linux, a virtual X server so the input-guard tests run instead of skipping.
