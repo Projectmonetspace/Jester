@@ -31,6 +31,7 @@ from jester_core.usage import UsageTracker
 
 from . import workers
 from .page import UNSURE, _parse
+from .together import RemoteAsk, also
 
 if TYPE_CHECKING:
     from .runner import Session
@@ -197,11 +198,15 @@ class BackgroundInteraction:
         self.bg, self.control, self.device = bg, control, device
         self.answers: queue.Queue[tuple[str, str]] = queue.Queue()
         self.card: dict[str, Any] | None = None    # what you are being asked now
-        self._details = ""
+        self.details = ""
+        self.place = "In the background"
+        self.remote: RemoteAsk | None = None       # your phone may answer too
         self._shown_at = 0.0
 
     def hud(self, state: dict[str, Any]) -> None:
-        self._details = str(state.get("reply") or "")
+        self.details = str(state.get("reply") or "")
+        if self.remote is not None:
+            self.remote.hud(state)
         text = str(state.get("text") or "")
         if text and state.get("state") in ("thinking", "acting"):
             self.bg.doing = text
@@ -228,7 +233,19 @@ class BackgroundInteraction:
         self.card = card
         s.notify("Jester needs you", str(card.get("reply") or card["text"])[:200])
         if s.running:
-            s._toast(f"The background task needs you: {card['text']}"[:110])
+            s._toast(f"{self.who} needs you: {card['text']}"[:110])
+        with also(self.remote, "approve" if card["state"] == "approval" else "ask" if card.get("ask") else "handoff",
+                  str(card["text"]), str((card.get("approval") or {}).get("category") or ""), limit_s,
+                  lambda kind, text: self.answers.put((kind, text))):
+            return self._answered(card, accept, end, say, before, busy_at, posted, spoken)
+
+    @property
+    def who(self) -> str:
+        return "The background task" if self.place == "In the background" else f"The task {self.place[0].lower()}{self.place[1:]}"
+
+    def _answered(self, card: dict[str, Any], accept: set[str], end: float | None, say: str, before: str,
+                  busy_at: float, posted: float, spoken: bool) -> tuple[str, str]:
+        s = self.bg.session
         try:
             while not self.control.stopped:
                 now = time.monotonic()
@@ -254,7 +271,7 @@ class BackgroundInteraction:
                     kind, text = self.answers.get(timeout=0.1)
                 except queue.Empty:
                     continue
-                if kind in accept or kind in ("stop", "cancel"):
+                if kind in accept or kind in ("stop", "cancel", "elsewhere"):
                     return kind, text
             return "stop", ""
         finally:
@@ -266,9 +283,9 @@ class BackgroundInteraction:
         limit = float(self.bg.session.cfg.safety.get("background_approval_timeout_s", APPROVAL_S))
         card = {"state": "approval", "text": prompt[:200], "buttons": ["approve", "cancel"],
                 "approval": {"prompt": prompt, "category": category},
-                "reply": (self._details or f"In the background: {self.bg.current_text}\n{prompt}")[:600]}
+                "reply": (self.details or f"{self.place}: {self.bg.current_text}\n{prompt}")[:600]}
         kind, _ = self._wait(card, {"approve"}, max(limit, timeout_s),
-                             f"The background task asks: {prompt} Click Approve if that's right.")
+                             f"{self.who} asks: {prompt} Click Approve if that's right.")
         return kind == "approve"
 
     def handoff(self, prompt: str, control: AgentControl) -> bool:
@@ -276,7 +293,7 @@ class BackgroundInteraction:
             return False            # nobody can sit down at a virtual screen
         show = ["show"] if isinstance(self.device, BackgroundDevice) and self.device.tab is not None else []
         card = {"state": "paused", "text": prompt[:200], "buttons": [*show, "resume", "stop"],
-                "reply": f"{prompt}\nThis is for the background task: {self.bg.current_text}"[:600]}
+                "reply": f"{prompt}\n{self.place}: {self.bg.current_text}"[:600]}
         return self._wait(card, {"resume"}, None, prompt)[0] == "resume"
 
     def ask(self, question: str, control: AgentControl) -> str | None:
@@ -296,6 +313,9 @@ class Job:
     where: str = ""                                                      # "" = a browser tab; else a worker's name
     on_end: Callable[[TaskResult | None, bool], None] | None = None      # (result, something you approved was done)
     results: list[Any] = field(default_factory=list)                     # information that comes with it (new files)
+    phone: str = ""                                                      # it runs on this paired phone (together.py)
+    done: list[Any] = field(default_factory=list)                        # what was already done, if you passed it on
+    remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
 
 
 class Background:
@@ -388,6 +408,21 @@ class Background:
             if job.on_end is not None:
                 job.on_end(None, False)
 
+    def drop(self, which: Callable[[Job], bool]) -> int:
+        """Take jobs that haven't begun out of the line."""
+        with self._lock:
+            gone = [j for j in self.queue if which(j)]
+            self.queue = [j for j in self.queue if j not in gone]
+        for job in gone:
+            if job.on_end is not None:
+                job.on_end(None, False)
+        return len(gone)
+
+    def stop_current(self, job: Job) -> None:
+        with self._lock:
+            if self.current is job and self.control is not None:
+                self.control.stop()
+
     def click(self, name: str, auto: bool = False) -> bool:
         """A click on the pill. True if it was for the background task's card."""
         ui = self.ui
@@ -465,8 +500,15 @@ class Background:
 
     def _one(self, job: Job, control: AgentControl, approved: list[str]) -> TaskResult:
         s = self.session
+        if job.phone:
+            ui = self.ui = BackgroundInteraction(self, control, None)
+            ui.place = f"On {job.where}"
+            if s.together is None:
+                raise DeviceLost("your phone isn't connected any more")
+            return s.together.run(job, control, ui)
         device, box = self._worker(job, control) if job.where else self._tab(job)
         ui = self.ui = BackgroundInteraction(self, control, device)
+        ui.remote = job.remote or (s.together.ask_away(job.text) if s.together is not None else None)
         agent = Agent(s.cfg, device, ui, s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
         agent.tools = box

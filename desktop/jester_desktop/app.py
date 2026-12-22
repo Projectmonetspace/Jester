@@ -32,10 +32,12 @@ from .hud.theme import BALLS
 from .hud.window import HudWindow
 from .listen import HandsFree
 from .page import prepare
+from .peer import Peers
 from .ptt import PushToTalk
 from .runner import Session
 from .scheduler import Scheduler
 from .speak import Speaker
+from .together import Together
 
 log = logging.getLogger(__name__)
 
@@ -149,6 +151,10 @@ class DesktopApp:
         self.handsfree = self._make_handsfree(cfg)
         b.notice.connect(self._notice)
         self.session.notify = b.notice.emit
+        self.together: Together | None = None
+        if resident and cfg.devices.get("enabled", True):
+            self.together = self.session.together = Together(self.session, Peers(int(cfg.devices.get("port", 47832))))
+            self.kit.extra = self.together.tools
         self.session.typing = lambda: self.ptt.active or self.bar.isVisible()
         self.scheduler: Scheduler | None = None
         on_button = self.hud.view.on_button
@@ -510,7 +516,7 @@ class DesktopApp:
         from .tools_window import ToolsWindow
 
         if getattr(self, "_tools", None) is None:
-            self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools)
+            self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together)
             self._tools.setWindowIcon(jester_icon())
         self._tools.on_schedules = lambda: self.scheduler.wake() if self.scheduler is not None else None
         self._tools.refresh()
@@ -553,6 +559,8 @@ class DesktopApp:
         if old.browser is not None and old.browser is not self.kit.browser:
             old.browser.stop()  # free the port before the new one asks for it
             prepare(self.kit.browser)
+        if self.together is not None:
+            self.kit.extra = self.together.tools
         self.kit.start()
         self.session.kit = self.kit
         threading.Thread(target=old.close, args=(self.kit.browser,), name="jester-tools-close", daemon=True).start()
@@ -561,6 +569,8 @@ class DesktopApp:
         if self.scheduler is not None:
             self.scheduler.close()
         self.session.stop()
+        if self.together is not None:
+            self.together.close()
         self.kit.close()
         self.ptt.cancel()
         self.handsfree.stop()
@@ -638,6 +648,8 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     if note:  # a crash cut a task off last time: offer it back, never re-run it on its own
         say(note)
         QTimer.singleShot(1800, lambda: app.session.show_card("Unfinished from last time", note, ["hide"]))
+    if app.together is not None:
+        QTimer.singleShot(1500, app.together.start)
     QTimer.singleShot(12_000 if note else 4000, app.start_schedules)    # let what is said at the start be read first
     hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
     if hands_free:

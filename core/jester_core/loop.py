@@ -23,7 +23,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, prompts, spec, tools
+from . import chooser, fastpath, prompts, spec, taskstore, tools
 from .config import Config, ModelInfo
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, BatchStreamParser, parse_batch
@@ -404,7 +404,7 @@ class Agent:
     def _run(self, task: str, *, mode: str | None, task_id: str | None) -> TaskResult:
         mode = mode or self.cfg.mode
         task_id = task_id or new_task_id()
-        said, mark, note = task.partition("\n\n(Resuming:")
+        said, mark, note = task.partition(taskstore.MARK)
         self._skill = None
         if self.skills is not None:
             try:

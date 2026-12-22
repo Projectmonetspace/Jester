@@ -21,7 +21,7 @@ from jester_core.loop import Agent, AgentControl, TaskResult
 from jester_core.memory import Memory
 from jester_core.schedule import Schedules, parse
 from jester_core.skills import Skills
-from jester_core.taskstore import TaskStore, resume_text
+from jester_core.taskstore import MARK, TaskStore, handover_text, resume_text
 from jester_core.tools.kit import Kit
 from jester_core.usage import UsageTracker
 
@@ -30,6 +30,7 @@ from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
 from .link import ScreenLink
 from .page import PageLink
+from .together import RemoteAsk, Together, also
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ class QtInteraction:
         self.asking = False
         self.say: Callable[[str], None] = lambda text: None  # read aloud (the app decides whether to)
         self.needs_you: Callable[[str], None] | None = None  # a scheduled task: you may not be looking, so notify
+        self.remote: RemoteAsk | None = None   # your phone may answer too
 
     # ---------------------------------------------------------------- loop → HUD
 
@@ -68,6 +70,11 @@ class QtInteraction:
                 self.guard.disarm()
         state.setdefault("queue", self.queued())
         self.post(state)
+        if self.remote is not None:
+            self.remote.hud(state)
+
+    def _also(self, kind: str, prompt: str, category: str = "", limit_s: float | None = None) -> also:
+        return also(self.remote, kind, prompt, category, limit_s, lambda k, text: self.answers.put((k, text)))
 
     def _drain(self) -> None:
         while True:
@@ -99,13 +106,15 @@ class QtInteraction:
         self._drain()
         self._call(prompt)
         self.say(f"{prompt} Click Approve if that's right.")  # only a click approves, never a voice
-        kind, _ = self._wait(control, {"approve", "cancel"}, timeout_s + 0.5)  # the HUD ring cancels at timeout_s
+        with self._also("approve", prompt, category, timeout_s):
+            kind, _ = self._wait(control, {"approve", "cancel"}, timeout_s + 0.5)  # the HUD ring cancels at timeout_s
         return kind == "approve"
 
     def handoff(self, prompt: str, control: AgentControl) -> bool:
         self._drain()
         self._call(prompt)
-        kind, _ = self._wait(control, {"resume"})
+        with self._also("handoff", prompt):
+            kind, _ = self._wait(control, {"resume"})
         return kind == "resume"
 
     def ask(self, question: str, control: AgentControl) -> str | None:
@@ -116,7 +125,8 @@ class QtInteraction:
             self.post({"state": "paused", "text": question[:200], "buttons": ["stop"], "ask": True,
                        "reply": question[:600]})
             self.say(question)
-            kind, text = self._wait(control, {"answer"})
+            with self._also("ask", question):
+                kind, text = self._wait(control, {"answer"})
         finally:
             self.asking = False
             self.post({"_keep": True, "reply": ""})
@@ -190,6 +200,9 @@ class Session:
         self.schedules = Schedules() if resident and cfg.schedules.get("enabled", True) else None
         self.typing: Callable[[], bool] = lambda: False   # you are writing or saying something (set by the app)
         self.scheduler: Any = None
+        self.together: Together | None = None   # your phone, once the app has set it up
+        self._left: dict[str, Any] | None = None   # the last task if it wasn't finished: "continue this on my phone"
+        self._handed = False
         hud.attach_link(self.link)
         hud.view.on_button = self.on_button
         hud.on_steer = self.on_steer
@@ -231,7 +244,8 @@ class Session:
             self.background.answer(text)
             return "answer"
         reply = self._memory_command(text)
-        if reply is None and self.resident and (reply := self._later(text) or self.background.handle(text)) is not None:
+        if reply is None and self.resident and (reply := (self.together.handle(text) if self.together is not None else None)
+                                                or self._later(text) or self.background.handle(text)) is not None:
             self._answer(reply)
         if reply is not None:
             return "answer"
@@ -251,6 +265,29 @@ class Session:
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
         return "routing"
+
+    def aside(self, text: str) -> str | None:
+        """What a task from the phone may ask for that needs no screen: "remind me at 6 …", "what is scheduled"."""
+        return self._later(text)
+
+    def hand_over(self) -> dict[str, Any] | None:
+        """The task that is running (it stops here) or that wasn't finished, to go on on another device."""
+        with self._lock:
+            rec, self._left = self._left, None
+            if self.running and self.store is not None:
+                rec, self._handed = self.store.current(), True
+                self._stop_current()
+        if rec is None and self.store is not None and (old := self.store.interrupted()) and old.get("task"):
+            rec = old["task"]
+            self.store.take_interrupted()
+            self.recovered = None
+        return rec
+
+    def stop_task(self, text: str) -> None:
+        """Stop the task on screen if it is this one; what waits after it goes on."""
+        with self._lock:
+            if self.running and self.current == text:
+                self._stop_current()
 
     def _later(self, text: str) -> str | None:
         """ "Every morning at 9 …", "remind me at 6 to …", "what is scheduled"."""
@@ -279,10 +316,14 @@ class Session:
             self.ready_open = False
         self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": buttons, "steps": []})
 
-    def start_scheduled(self, text: str, given: list[Any], on_end: Callable[[TaskResult | None, bool], None]) -> bool:
-        """A scheduled task takes the screen now. False if something else was quicker."""
+    def start_scheduled(self, text: str, given: list[Any], on_end: Callable[[TaskResult | None, bool], None],
+                        remote: RemoteAsk | None = None, done: list[Any] | None = None) -> bool:
+        """A scheduled task, or one from your phone, takes the screen now. False if something else was quicker."""
         with self._lock:
-            return self.free() and self._launch(text, "act", given, on_end)
+            if not self.free():
+                return False
+            task = handover_text({"text": text, "done": done}, "phone") if done else text
+            return self._launch(task, "act", given, on_end, remote, done)
 
     def _memory_command(self, text: str) -> str | None:
         """ "remember …", "save this as a skill called …", "what do you remember": answered here, never run as a
@@ -309,12 +350,21 @@ class Session:
         """Tell you how a background task went, without getting in the way of what is on screen."""
         if res is None or (res.status == "stopped" and res.summary == "Stopped by you"):
             return
+        if job.phone:
+            self.tell(f"Done on {job.where}" if res.success else f"It didn't finish on {job.where}", res.summary or job.text, False)
+            return
         self.tell("Done in the background" if res.success else "A background task didn't finish",
                   res.summary or job.text)
 
-    def tell(self, title: str, text: str) -> None:
-        """News that can come at any time: a notification, and on the pill if it is free."""
+    def news(self, title: str, text: str, elsewhere: bool = True) -> None:
+        """A notification here and, if you aren't at the computer, on your phone."""
         self.notify(title, text[:240])
+        if elsewhere and self.together is not None:
+            self.together.news(title, text)
+
+    def tell(self, title: str, text: str, elsewhere: bool = True) -> None:
+        """News that can come at any time: a notification, and on the pill if it is free."""
+        self.news(title, text, elsewhere)
         if self.running or self.hud.view.model.state not in ("hidden", "ready", "done"):
             self._toast(f"{title}: {text}")
             return
@@ -421,7 +471,7 @@ class Session:
             self._persist()
             return self._start_next()
         mode = ((rec.get("task") or {}).get("mode")) or None
-        return self._launch(text, mode)
+        return self._launch(text, mode, done=(rec.get("task") or {}).get("done"))
 
     def recovery_note(self) -> str:
         """What to say at start-up about work a crash cut off ("" if nothing)."""
@@ -479,8 +529,11 @@ class Session:
         return self._launch(task, mode)
 
     def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
-                on_end: Callable[[TaskResult | None, bool], None] | None = None) -> bool:
-        """on_end: this is a scheduled task; it is called with the result and whether something you approved was done."""
+                on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
+                done: list[Any] | None = None) -> bool:
+        """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
+        something you approved was done. done: the steps of an earlier run that `task` tells about."""
+        words = task.partition(MARK)[0]
         self.ready_open = False
         self.hush()  # a new task: stop reading the last answer
         self.control = AgentControl()
@@ -491,6 +544,8 @@ class Session:
             cfg = replace(cfg, safety={**cfg.safety, "approval_timeout_s":
                                        float(cfg.safety.get("background_approval_timeout_s", APPROVAL_S))})
         self.ui.needs_you = None if on_end is None else (lambda text: self.notify("Jester needs you", text[:240]))
+        self.ui.remote = remote or (self.together.ask_away(words) if on_end is not None and self.together is not None else None)
+        self._left, self._handed = None, False
         agent = Agent(cfg, self.device, self.ui, self.router, control=self.control,
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
         if self.kit is not None:
@@ -503,7 +558,9 @@ class Session:
         if store is not None:
             with self._lock:
                 waiting = list(self.queue)
-            store.begin(task, mode, waiting)
+            store.begin(words, mode, waiting)
+            for d in done or []:            # cut off again, it still knows the first steps
+                store.checkpoint(int(d.get("step") or 0), str(d.get("did") or ""), str(d.get("approved") or ""))
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:
             if approved_as:
@@ -513,10 +570,10 @@ class Session:
 
         agent.on_checkpoint = checkpoint
         with self._lock:
-            self.current = task
+            self.current = words
             self._gen += 1
             gen = self._gen
-        self.hud.post({"state": "thinking", "text": "Starting…", "task": task, "clear_notes": True,
+        self.hud.post({"state": "thinking", "text": "Starting…", "task": words, "clear_notes": True,
                        "queue": self.queued_texts()})
 
         def work() -> None:
@@ -535,6 +592,8 @@ class Session:
                 if self.router is None:
                     agent.router.close()
                 if store is not None:
+                    if (res is None or not res.success) and not self._handed:
+                        self._left = store.current()
                     store.end()  # finished, failed or stopped: nothing to recover
                 self.result = res
                 if on_end is not None:
@@ -614,6 +673,8 @@ class Session:
     def stop(self) -> None:
         """Esc Esc / the Stop key: stop now and drop the queue."""
         self.background.stop()
+        if self.together is not None:
+            self.together.drop_waiting()
         with self._lock:
             self.queue.clear()
             self._gen += 1

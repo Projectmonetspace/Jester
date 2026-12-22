@@ -589,7 +589,7 @@ def _idle_session(monkeypatch, resident=True):
     s = runner.Session(load(None), hud, device=dev, resident=resident)
     launched = []
 
-    def fake_launch(task, mode):
+    def fake_launch(task, mode, **_):
         launched.append(task)
         s.current = task
         return True

@@ -129,3 +129,44 @@ def test_schedules(win, monkeypatch, tmp_path):
     monkeypatch.setattr(autostart, "turn", turned.append)
     win.at_login.toggle()
     assert turned == [win.at_login.isChecked()]
+
+
+def test_connecting_a_phone(win, qapp, tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    from fake_phone import Phone
+    from jester_core import devices
+    from jester_desktop import peer
+    from jester_desktop.together import Together, outbox
+
+    monkeypatch.setattr(peer, "addresses", lambda: ["192.168.1.20"])
+    win.refresh()
+    assert not win.phone_connect.isEnabled()               # `jester tools` in a terminal: the app does the pairing
+    peers = peer.Peers(port=0, folder=tmp_path / "link", name="My PC")
+    session = SimpleNamespace(cfg=win.state["cfg"], tell=lambda *a: None, kit=win.state["kit"])
+    win.together = Together(session, peers)
+    win.together._start_next = win.together._share_memory = lambda: None
+    win.phone_connect.setEnabled(True)
+    try:
+        win.connect_phone()
+        shown = win.phone_code.text()
+        assert not win.phone_code.isHidden() and len(devices.clean_code(shown)) == 10
+        assert "192.168.1.20" in win.phone_note.text() and win.phone_connect.text() == "Cancel"
+        phone = Phone(peers.port)
+        assert phone.pair(shown.lower()) == "" and phone.connect() == ""
+        end = time.monotonic() + 5
+        while not peers.connected() and time.monotonic() < end:
+            time.sleep(0.02)
+        win.refresh()
+        assert win.phone_code.isHidden() and "Pixel 8 is connected" in win.phone_note.text()
+        assert "Pixel 8" in win.phone_list.item(0).text() and "● connected" in win.phone_list.item(0).text()
+        win.phone_boxes["share_memory"].setChecked(False)
+        assert win.state["cfg"].devices["share_memory"] is False and win.state["cfg"].devices["approve_from_phone"] is True
+        win.phone_list.setCurrentRow(0)
+        win.forget_phone()
+        assert win.phone_list.count() == 0 and not peers.phones and not win.phone_forget.isEnabled()
+        assert not outbox().exists()
+        phone.close()
+    finally:
+        win.together.close()

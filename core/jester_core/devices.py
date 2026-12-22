@@ -19,7 +19,7 @@ import json
 import re
 import secrets
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
@@ -139,6 +139,7 @@ class There:
     intent: str          # do | continue | send | stop
     text: str = ""       # the task, or the file
     where: str = ""      # the name you used, if you used one
+    leading: bool = field(default=False, compare=False)   # it began with the device, so it can mean nothing else
 
 
 def parse(sentence: str, side: str, names: list[str]) -> There | None:
@@ -159,5 +160,6 @@ def parse(sentence: str, side: str, names: list[str]) -> There | None:
             if intent in ("do", "send") and (not text or text.lower() in r["not_a_task"]):
                 continue
             said = re.sub(r"^my ", "", got["where"], flags=re.IGNORECASE).lower()
-            return There(intent, text, next((n for n in names if n.lower() == said), ""))
+            return There(intent, text, next((n for n in names if n.lower() == said), ""),
+                         m.start("where") < 24 and m.start("where") <= max(0, m.start("task") if "task" in got else 0))
     return None

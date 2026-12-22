@@ -44,6 +44,8 @@ DEFAULTS: dict[str, Any] = {
     "browser": {"enabled": True, "port": 47831},
     # Tasks and reminders for later. countdown_s: how long the pill warns you before a scheduled task takes the screen.
     "schedules": {"enabled": True, "countdown_s": 10},
+    # Your phone, once you have paired it (Tools → Phone). Nothing listens before that. It is a direct, encrypted link.
+    "devices": {"enabled": True, "port": 47832, "share_memory": True, "approve_from_phone": True, "notify_phone": True},
     # Other screens a task can run on: [workers.box] command = "ssh me@box jester worker --virtual"
     "workers": {},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
@@ -145,6 +147,7 @@ class Config:
     browser: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["browser"])))
     workers: dict[str, Any] = field(default_factory=dict)
     schedules: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["schedules"]))
+    devices: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["devices"]))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
@@ -321,7 +324,7 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
                   profile=name, planner=merged["planner"], voice=merged["voice"], desktop=merged["desktop"],
                   memory=merged["memory"], tools=merged["tools"], files=merged["files"],
                   skills=merged["skills"], browser=merged["browser"], workers=merged["workers"],
-                 schedules=merged["schedules"])
+                 schedules=merged["schedules"], devices=merged["devices"])
 
 
 def expand_url(url: str) -> str:

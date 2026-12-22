@@ -160,6 +160,13 @@ def save_folders(folders: list[str], path: str | Path | None = None) -> Path:
     return _write(p, out)
 
 
+def save_devices(path: str | Path | None = None, **values: bool) -> Path:
+    """Set what the paired phone may do."""
+    p, out, _ = _save_table("devices", "# Your phone, once you have paired it.",
+                            {k: "true" if v else "false" for k, v in values.items()}, path)
+    return _write(p, out)
+
+
 # What v0.1's first run wrote into config.toml. A file that still has these exact lines never chose fast-cheap:
 # it got it as the default of the day, so it moves to today's default (instant). A hand-written profile stays.
 _OLD_DEFAULT = ('# fast-cheap (default): DeepSeek V4.1 Flash on OpenRouter plans and picks elements, Qwen4 grounds pixels.\n'

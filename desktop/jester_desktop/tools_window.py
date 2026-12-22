@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from jester_core import onboard, schedule, skills
+from jester_core import devices, onboard, schedule, skills
 from jester_core.config import Config
 from jester_core.tools import mcp
 from jester_core.tools.kit import Kit
@@ -31,10 +31,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import autostart
+from . import autostart, peer
 from .hud.theme import BALLS
 from .page import install_extension
 from .setup_window import STYLE
+from .together import Together
 
 log = logging.getLogger(__name__)
 
@@ -88,10 +89,11 @@ def plain_command(server: dict[str, Any]) -> str:
 
 class ToolsWindow(QDialog):
     def __init__(self, cfg: Callable[[], Config], kit: Callable[[], Kit], reload: Callable[[], None],
-                 parent: QWidget | None = None) -> None:
+                 parent: QWidget | None = None, together: Together | None = None) -> None:
         """cfg and kit give the current ones (they change when something is saved); reload applies what was saved."""
         super().__init__(parent)
         self.cfg, self.kit, self.reload = cfg, kit, reload
+        self.together = together
         self._filling = False
         self._adding: dict[str, dict[str, Any]] = {}
         self._shown: Any = None
@@ -108,7 +110,7 @@ class ToolsWindow(QDialog):
         self.tabs = QTabWidget()
         for name, build in (("Browser", self._browser_tab), ("Folders", self._folders_tab),
                             ("Connections", self._mcp_tab), ("Skills", self._skills_tab),
-                            ("Schedule", self._schedule_tab)):
+                            ("Schedule", self._schedule_tab), ("Phone", self._phone_tab)):
             page = QWidget()
             page.setObjectName("pane")
             lay = QVBoxLayout(page)
@@ -409,6 +411,94 @@ class ToolsWindow(QDialog):
             rows.append((i["id"], line.removesuffix(" (off)") + how[:160], bool(i["on"])))
         return rows
 
+    # ------------------------------------------------------------ phone
+
+    def _phone_tab(self, lay: QVBoxLayout) -> None:
+        lay.addWidget(_label("Connect the Jester app on your Android phone. Then say <b>“on my phone, …”</b> here or "
+                             "<b>“on my computer, …”</b> there, <b>“continue this on my phone”</b>, or <b>“send report.pdf to my "
+                             "phone”</b>. The two talk directly on your own network, encrypted; nothing goes through a server."))
+        self.phone_list = QListWidget()
+        self.phone_list.setAccessibleName("Phones")
+        lay.addWidget(self.phone_list, 1)
+        self.phone_code = _label("", "code")
+        self.phone_code.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.phone_code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.phone_code.hide()
+        lay.addWidget(self.phone_code)
+        self.phone_note = _label("", "dim")
+        lay.addWidget(self.phone_note)
+        self.phone_boxes: dict[str, QCheckBox] = {}
+        for key, text in (("share_memory", "Share what I ask Jester to remember"),
+                          ("approve_from_phone", "I can approve steps from the phone"),
+                          ("notify_phone", "Tell me on the phone when I'm not at the computer")):
+            box = self.phone_boxes[key] = QCheckBox(text)
+            box.setChecked(bool(self.cfg().devices.get(key, True)))
+            box.toggled.connect(lambda on, k=key: self._set_device(k, on))
+            lay.addWidget(box)
+        self.phone_connect = _button("Connect a phone", self.connect_phone, primary=True)
+        self.phone_forget = _button("Forget", self.forget_phone)
+        self.phone_send = _button("Send a file…", self.send_to_phone)
+        lay.addLayout(_row(self.phone_forget, self.phone_send, None, self.phone_connect))
+
+    def connect_phone(self) -> None:
+        t = self.together
+        if t is None:
+            return
+        if t.peers.pairing:
+            t.peers.close_pairing()
+            self.refresh()
+            return
+        t.start()
+        self._phones_before = set(t.peers.phones)
+        code = t.peers.open_pairing()
+        self.phone_code.setText(devices.show_code(code))
+        self.phone_note.setText(f"Can't do that: {t.peers.error}." if not code else "")
+        self.refresh()
+
+    def forget_phone(self) -> None:
+        item = self.phone_list.currentItem()
+        if item is not None and self.together is not None:
+            self.together.peers.forget(item.data(Qt.ItemDataRole.UserRole))
+            self.refresh()
+
+    def send_to_phone(self) -> None:
+        if self.together is None:
+            return
+        got, _ = QFileDialog.getOpenFileName(self, "Send to your phone", str(Path.home()))
+        if got:
+            item = self.phone_list.currentItem()
+            self.phone_note.setText(self.together.send_file(Path(got), item.data(Qt.ItemDataRole.UserRole) if item else ""))
+
+    def _set_device(self, key: str, on: bool) -> None:
+        try:
+            onboard.save_devices(self.cfg().source or None, **{key: on})
+        except (OSError, ValueError) as e:
+            self.phone_note.setText(f"Couldn't save: {e}")
+            return
+        self.reload()
+
+    def _phone_rows(self) -> list[tuple[str, str]]:
+        t = self.together
+        if t is None:
+            self.phone_connect.setEnabled(False)
+            self.phone_note.setText("Off: [devices] is disabled in config.toml, or this isn't the running Jester app.")
+            return []
+        left = t.peers.pairing
+        phones = t.peers.phones
+        was, self._pairing = getattr(self, "_pairing", False), bool(left)
+        if left:
+            where = " or ".join(peer.addresses()[:2]) or "this computer's address"
+            self.phone_note.setText(f"On the phone, open Jester → Your computer → Connect, and type this code. If it doesn't find the "
+                                    f"computer by itself, its address is {where}. The code lasts {int(left // 60)}:{int(left % 60):02d}.")
+        elif was:
+            new = [n for k, n in phones.items() if k not in getattr(self, "_phones_before", set())]
+            self.phone_note.setText(f"✓ {new[0]} is connected." if new else "The code is no longer valid.")
+        self.phone_code.setVisible(bool(left))
+        self.phone_connect.setText("Cancel" if left else "Connect a phone")
+        self.phone_forget.setEnabled(bool(phones))
+        self.phone_send.setEnabled(bool(phones))
+        return [(k, f"{n}   " + ("● connected" if t.peers.connected(k) else "○ not connected now")) for k, n in phones.items()]
+
     # ------------------------------------------------------------ keeping it current
 
     def refresh(self) -> None:
@@ -439,12 +529,13 @@ class ToolsWindow(QDialog):
         plans = self._schedule_rows()
         self.pause_btn.setText("Resume all" if self.plan.paused else "Pause all")
         self.pause_btn.setEnabled(bool(plans))
-        now = (servers, saved, folders, plans)
+        phones = self._phone_rows()
+        now = (servers, saved, folders, plans, phones)
         if now == self._shown:
             return  # leave the selection alone
         self._shown = now
         self._filling = True
-        for box, rows in ((self.servers, servers), (self.skill_list, saved), (self.folders, folders),
+        for box, rows in ((self.phone_list, phones), (self.servers, servers), (self.skill_list, saved), (self.folders, folders),
                           (self.schedule_list, [(i, text) for i, text, _ in plans])):
             keep = box.currentItem().data(Qt.ItemDataRole.UserRole) if box.currentItem() else None
             box.clear()

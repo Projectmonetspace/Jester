@@ -104,10 +104,35 @@ class TaskStore:
                 {"step": step, "did": redact(did)[:160], **({"approved": approved} if approved else {})}]
             self._write()
 
+    def current(self) -> dict[str, Any] | None:
+        """The running task so far."""
+        with self._lock:
+            cur = self.state.get("current")
+            return {**cur, "done": list(cur.get("done") or [])} if cur else None
+
     def end(self) -> None:
         with self._lock:
             self.state["current"] = None
             self._write()
+
+
+MARK = "\n\n(Resuming:"     # splits your own words from the note: only your words set what a task may do
+
+
+def _steps(done: list[Any]) -> str:
+    return "\n".join(f"- {d.get('did', '')}" + (f"  [you approved this: {d['approved']}]" if d.get("approved") else "")
+                     for d in done if isinstance(d, dict))
+
+
+def handover_text(rec: dict[str, Any], device: str) -> str:
+    """A task that was begun on your phone (or computer) and goes on here."""
+    text = str(rec.get("text") or "").strip()
+    if not rec.get("done"):
+        return text
+    return (f"{text}{MARK} the user began this task on their {device} and wants it finished here. These steps were already "
+            f"done there:\n{_steps(rec['done'])}\nThis is another screen: apps, pages and drafts that were open on the {device} "
+            "aren't open here. Look first, and carry on from what was already achieved. Never send, submit, buy or delete "
+            "anything a second time. If you can't tell whether a step happened, ask.)")
 
 
 def resume_text(rec: dict[str, Any]) -> str | None:
@@ -119,11 +144,7 @@ def resume_text(rec: dict[str, Any]) -> str | None:
     done = task.get("done") or []
     if not done:
         return text
-    lines = []
-    for d in done:
-        mark = f"  [you approved this: {d['approved']}]" if d.get("approved") else ""
-        lines.append(f"- {d.get('did', '')}{mark}")
-    return (f"{text}\n\n(Resuming: Jester stopped unexpectedly part-way through this task. These steps were "
-            "already done:\n" + "\n".join(lines) + "\nLook at the screen first and carry on from where it stopped. "
+    return (f"{text}{MARK} Jester stopped unexpectedly part-way through this task. These steps were "
+            "already done:\n" + _steps(done) + "\nLook at the screen first and carry on from where it stopped. "
             "Do not repeat a step that is already done, and never send, submit, buy or delete anything a second "
             "time. If you can't tell whether a step happened, ask.)")

@@ -183,7 +183,7 @@ class Scheduler:
             text += f" ({', '.join(d.files[:5])})"
         if d.late > timedelta(minutes=2):
             text += f" (this was due {_ago(d.late)} ago)"
-        self.session.notify("Reminder", text[:240])
+        self.session.news("Reminder", text)
         if not self.session.free():
             self.session._toast(f"Reminder: {text}")
         self.session.ui.say(f"Reminder: {text}")

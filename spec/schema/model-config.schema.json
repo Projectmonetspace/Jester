@@ -563,6 +563,33 @@
         }
       }
     },
+    "devices": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Your phone, once you have paired it.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "share_memory": {
+          "type": "boolean",
+          "description": "What you ask Jester to remember or forget on one device holds on both."
+        },
+        "approve_from_phone": {
+          "type": "boolean",
+          "description": "A tap on the phone may approve a step of a task on this computer."
+        },
+        "notify_phone": {
+          "type": "boolean",
+          "description": "Reminders and results go to the phone too when you aren't at the computer."
+        }
+      }
+    },
     "schedules": {
       "type": "object",
       "additionalProperties": false,

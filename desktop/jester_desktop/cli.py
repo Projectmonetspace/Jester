@@ -15,6 +15,7 @@
   jester keys list                        show where each key comes from
   jester tools [allow FOLDER | add SERVER]  what Jester may use besides the screen: files, MCP connections
   jester browser [connect|status|forget]
+  jester send FILE                        send a file to your paired phone (jester phone lists them)
   jester skills [add NAME "what to do" | import SKILL.md | export NAME | remove NAME]
   jester config init|path|show
 """
@@ -44,7 +45,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "skills", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "skills", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -910,6 +911,37 @@ def cmd_browser(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_phone(args: argparse.Namespace) -> int:
+    """The phones paired with this computer."""
+    from .peer import Peers, addresses
+
+    phones = Peers().phones
+    print("Paired: " + (", ".join(phones.values()) or "none yet") + f"\nThis computer: {', '.join(addresses()) or 'no network'}")
+    print("Connect or forget one in the running app: tray icon → Tools → Phone.")
+    return 0
+
+
+def cmd_send(args: argparse.Namespace) -> int:
+    """Send files to your phone. The running app does it, now or as soon as the phone connects."""
+    from .peer import Peers
+    from .together import queue_file
+
+    peers = Peers()
+    who = peers.pick(args.to)
+    if not who:
+        print(f"No paired phone is called {args.to}." if args.to else "No phone is connected yet: tray icon → Tools → Phone.")
+        return 1
+    files = [Path(f).expanduser().resolve() for f in args.files]
+    bad = [str(f) for f in files if not f.is_file()]
+    if bad:
+        print("Not a file: " + ", ".join(bad))
+        return 1
+    for f in files:
+        queue_file(f, who)
+    print(f"{', '.join(f.name for f in files)} → {peers.phones[who]}, as soon as it is connected (Jester must be open).")
+    return 0
+
+
 def cmd_skills(args: argparse.Namespace) -> int:
     """Tasks you saved under a name."""
     from jester_core import skills
@@ -1166,6 +1198,14 @@ def build_parser() -> argparse.ArgumentParser:
     brw = sub.add_parser("browser", help="connect Chrome or Edge, so Jester uses pages directly", parents=[common])
     brw.add_argument("action", choices=["connect", "status", "forget"], nargs="?", default="connect")
     brw.set_defaults(func=cmd_browser)
+
+    phn = sub.add_parser("phone", help="the phones paired with this computer", parents=[common])
+    phn.set_defaults(func=cmd_phone)
+
+    snd = sub.add_parser("send", help="send files to your phone", parents=[common])
+    snd.add_argument("files", nargs="+")
+    snd.add_argument("--to", default="", help="which phone, by name")
+    snd.set_defaults(func=cmd_send)
 
     skl = sub.add_parser("skills", help="tasks you saved under a name", parents=[common])
     skl.add_argument("action", choices=["list", "add", "import", "export", "remove"], nargs="?", default="list")

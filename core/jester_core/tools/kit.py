@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from ..config import Config
-from . import ToolBox, browser
+from . import Tool, ToolBox, browser
 from .files import Files
 from .mcp import Connections
 
@@ -22,6 +23,8 @@ class Kit:
         self.box.add(*self.files.tools())
         self.mcp = connections if connections is not None else Connections(None if self.on else {})
         self.box.add_source(self._mcp_tools)
+        self.extra: Callable[[], Iterable[Tool]] = lambda: []    # what the app adds (sending a file to your phone)
+        self.box.add_source(lambda: self.extra())
         self.browser: browser.Link | None = None
         port = int(cfg.browser.get("port", 47831))
         if self.on and cfg.browser.get("enabled", True):
@@ -34,6 +37,7 @@ class Kit:
         """The tools of a background task: files (but nothing that opens a window), connections, its own browser tab."""
         box = ToolBox(t for t in self.files.tools() if t.name != "files.open")
         box.add_source(self._mcp_tools)
+        box.add_source(lambda: self.extra())
         box.add_source(lambda: browser.own_tab_tools(ask, self._never) if self.browser and self.browser.connected else [])
         return box
 

@@ -94,6 +94,11 @@ class Guard:
             except ValueError:
                 log.warning("bad hotkey %s = %r", name, spec)
 
+    @property
+    def listening(self) -> bool:
+        """It hears your mouse and keyboard (not on every desktop: see Wayland in the README)."""
+        return bool(self._listeners)
+
     def stop_listening(self) -> None:
         for lst in self._listeners:
             try:
