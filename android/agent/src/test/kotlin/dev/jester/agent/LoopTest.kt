@@ -126,6 +126,54 @@ class LoopTest {
         assertTrue("no visible change" in s.fake.prompt(s.fake.requests.size - 1))
     }
 
+    private fun grey(vararg boxes: List<Int>, hidden: List<Int>? = null): Grey {
+        val px = IntArray(320 * 700) { 255 }
+        fun fill(b: List<Int>, v: Int) { for (y in b[1] until b[3]) for (x in b[0] until b[2]) px[y * 320 + x] = v }
+        boxes.forEach { fill(it, 120) }
+        hidden?.let { fill(it, -1) }
+        return Grey(320, 700, px)
+    }
+
+    @Test fun smallChangesCountButNotTheCursorOrTheClock() {
+        val blank = grey()
+        assertTrue(FrameGate.smallChange(blank, grey(listOf(100, 300, 116, 316))))    // a file left the folder
+        assertFalse(FrameGate.smallChange(blank, grey()))
+        assertFalse(FrameGate.smallChange(blank, grey(listOf(100, 300, 104, 304))))   // 16 pixels: nothing
+        assertFalse(FrameGate.smallChange(blank, grey(listOf(100, 300, 103, 324))))   // the text cursor blinks: 72 pixels
+        val bar = listOf(0, 0, 320, 12)
+        assertFalse(FrameGate.smallChange(grey(hidden = bar), grey(listOf(20, 2, 40, 10), hidden = bar))) // the clock
+        assertFalse(FrameGate.smallChange(blank, grey(listOf(20, 2, 40, 10), hidden = bar)))              // hidden in one is enough
+        assertTrue(FrameGate.smallChange(blank, Grey(700, 320, IntArray(700 * 320) { 255 })))             // turned round
+        assertFalse(FrameGate.smallChange(null, blank))
+    }
+
+    /** A folder that names nothing in it, and shows a moved file only at the [late]-th look after the drag. */
+    private inner class SlowFolder(val late: Int) : SimDevice("android") {
+        var looks = -1
+        override fun observe(): Observation {
+            val o = super.observe()
+            if (looks >= 0) looks++
+            val now = if (looks < late) grey(listOf(200, 400, 216, 420)) else grey()
+            return Observation(o.platform, o.width, o.height, o.elements, app = o.app,
+                image = object : ScreenImage by o.image!! { override fun grey() = now })
+        }
+        override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult {
+            if (action["action"] == "swipe") looks = 0
+            return super.perform(action, points)
+        }
+    }
+
+    /** "No visible change" after a move that worked made the model do it again until the step limit. */
+    @Test fun aSmallOrLateChangeIsSeen() {
+        for ((late, said) in listOf(1 to "→ ok", 2 to "worked, a moment later")) {
+            val s = agent(listOf(act("action" to "swipe", "from" to mapOf("x" to 0.6, "y" to 0.6), "to" to mapOf("x" to 0.8, "y" to 0.8)),
+                act("action" to "look"), done), device = SlowFolder(late))
+            s.agent.run("move the file")
+            val last = s.fake.prompt(s.fake.requests.size - 1)
+            assertTrue(said in last && "no visible change" !in last, "$late: $last")
+        }
+    }
+
     @Test fun invalidReplyIsFedBack() {
         val s = agent(listOf("I will click the mail button", done))
         assertTrue(s.agent.run("x").success)

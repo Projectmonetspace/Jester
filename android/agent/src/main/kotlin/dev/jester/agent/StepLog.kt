@@ -90,6 +90,25 @@ class FrameGate(val threshold: Int = 6) {
     fun reset() { lastHash = "" }
 
     companion object {
+        private const val SMALL_CHANGE = 20 // pixels, as in jester_core.observe.frames
+        private const val CURSOR_WIDE = 4   // a phone's blinking text cursor: over 20 pixels, but never wider than this
+
+        /** Something small changed that the fingerprint can't see: a file left a folder, a tick appeared. */
+        fun smallChange(a: Grey?, b: Grey?): Boolean {
+            if (a == null || b == null) return false
+            if (a.width != b.width || a.height != b.height) return true
+            var n = 0; var left = a.width; var right = -1
+            for (i in a.px.indices) {
+                val p = a.px[i]; val q = b.px[i]
+                if (p < 0 || q < 0 || kotlin.math.abs(p - q) < 25) continue
+                n++
+                val x = i % a.width
+                if (x < left) left = x
+                if (x > right) right = x
+            }
+            return n >= SMALL_CHANGE && right - left + 1 > CURSOR_WIDE
+        }
+
         fun hamming(a: String, b: String): Int {
             if (a.isEmpty() || b.isEmpty() || a.length != b.length) return 1_000_000
             var n = 0

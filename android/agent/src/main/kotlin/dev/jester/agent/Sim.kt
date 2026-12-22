@@ -32,7 +32,7 @@ class SimImage(override val width: Int, override val height: Int, private val co
     }
 }
 
-class SimDevice(override val platform: String = "desktop", screens: Map<String, SimScreen>? = null, var current: String = "home",
+open class SimDevice(override val platform: String = "desktop", screens: Map<String, SimScreen>? = null, var current: String = "home",
                 size: Pair<Int, Int>? = null, val a11y: Boolean = true) : Device {
     val size = size ?: if (platform == "desktop") 1920 to 1080 else 1080 to 2400
     val screens: Map<String, SimScreen> = screens ?: demoScreens(platform)

@@ -5,10 +5,12 @@ import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Display
 import android.view.KeyEvent
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -20,6 +22,8 @@ import dev.jester.agent.list
 import dev.jester.agent.num
 import dev.jester.agent.str
 import dev.jester.agent.truthy
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -79,6 +83,11 @@ class JesterService : AccessibilityService(), Device {
         return b.width() to b.height()
     }
 
+    private fun statusBar(): Int = runCatching {
+        getSystemService(WindowManager::class.java).currentWindowMetrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+    }.getOrDefault(0)
+
     override fun observe(): Observation {
         val (w, h) = screenSize()
         val snap = tree.read()
@@ -119,8 +128,13 @@ class JesterService : AccessibilityService(), Device {
             })
             latch.await(3, TimeUnit.SECONDS)
             result?.let { bmp ->
-                BitmapImage.mask(bmp, overlay.captureRects(), bmp.width.toFloat() / screenW, bmp.height.toFloat() / screenH)
-                return BitmapImage(bmp)
+                val sx = bmp.width.toFloat() / screenW; val sy = bmp.height.toFloat() / screenH
+                val ours = overlay.captureRects()
+                BitmapImage.mask(bmp, ours, sx, sy)
+                // The clock, battery and network speed change by themselves: no sign that a step did something.
+                return BitmapImage(bmp, (ours + Rect(0, 0, screenW, statusBar())).map {
+                    Rect(floor(it.left * sx).toInt(), floor(it.top * sy).toInt(), ceil(it.right * sx).toInt(), ceil(it.bottom * sy).toInt())
+                })
             }
             if (error != ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT || attempt == 1) return null
             Thread.sleep(400)

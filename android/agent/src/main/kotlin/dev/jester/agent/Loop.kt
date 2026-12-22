@@ -115,6 +115,7 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var turn = 0
     var prevObs: Observation? = null
     var pendingVerify: Pair<Int, Double>? = null // (step, time acted)
+    var noChange: Triple<Int, Step, Observation>? = null // the last action, if nothing was seen to happen yet
     var forceImage = false
     var look = false
     var lastSentSig: Any? = null
@@ -321,6 +322,7 @@ class Agent(
             while (control.paused && !control.stopped) control.sleep(0.1)
             if (control.stopped) return Finish("stopped", "Stopped by you", false)
             st.forceImage = true
+            st.noChange = null
             st.history += Step(mapOf("action" to "wait", "reason" to "user took over"), "the user used the device; re-check the screen")
         }
         st.limits.exceeded(st.step, usage, st.failures)?.let { return Finish("limit", "Stopped: $it", false) }
@@ -340,12 +342,15 @@ class Agent(
         }
         val pv = st.pendingVerify
         val prev = st.prevObs
+        val late = st.noChange
         if (pv != null && prev != null) {
             val (vstep, actedAt) = pv
             val t1 = nowMs()
             val moved = changed(prev, obs, frames.threshold)
+            st.noChange = null
             if (moved) st.failures = 0
             else {
+                st.noChange = Triple(vstep, st.history.last(), prev)
                 st.history.last().outcome = "no visible change"
                 st.failures++
                 st.forceImage = st.forceImage || obs.changed || st.lastSentSig == null
@@ -353,6 +358,12 @@ class Agent(
             time(vstep, "verify_ms", (t0 - actedAt) + (nowMs() - t1))
             st.log.write(vstep, "verify", "result" to mapOf("ok" to moved, "changed" to moved))
             st.pendingVerify = null
+        } else if (late != null && changed(late.third, obs, frames.threshold)) {
+            // Slow apps show it only now. Left at "no visible change", the model would do it again or undo it.
+            late.second.outcome = "worked, a moment later"
+            st.failures = 0
+            st.noChange = null
+            st.log.write(late.first, "verify", "result" to mapOf("ok" to true, "changed" to true), "message" to "late")
         }
         for ((el, marker) in Injection.scan(obs)) st.log.write(st.step, "observe", "message" to "possible injection in [${el.id}]: ${pyRepr(marker)}")
         val shot = st.log.screenshot(st.step + 1, obs.image)
@@ -909,7 +920,9 @@ class Agent(
         fun changed(before: Observation, after: Observation, threshold: Int): Boolean {
             if (before.frameHash.isNotEmpty() && after.frameHash.isNotEmpty() &&
                 FrameGate.hamming(before.frameHash, after.frameHash) > threshold) return true
-            return sig(before) != sig(after) || before.app != after.app
+            if (sig(before) != sig(after) || before.app != after.app) return true
+            // A file moved in a window that doesn't tell what's in it: too small for the hash, but it did happen.
+            return FrameGate.smallChange(before.image?.grey(), after.image?.grey())
         }
 
         const val ZOOM_MIN_SHRINK = 2.0 // auto zoom when the screenshot was sent at half size or less

@@ -58,6 +58,14 @@ interface ScreenImage {
 
     /** The part of the screenshot at ([x], [y]) sized [w] x [h], for a zoomed second look; null if unsupported. */
     fun crop(x: Int, y: Int, w: Int, h: Int): ScreenImage? = null
+
+    /** The screenshot small and in grey, for changes the fingerprint can't see; null if unsupported. */
+    fun grey(): Grey? = null
+}
+
+/** Brightness 0..255 per pixel, row by row; -1 = not the app's (the status bar, Jester's own panel): never compared. */
+class Grey(val width: Int, val height: Int, val px: IntArray) {
+    companion object { const val WIDTH = 320 }
 }
 
 class EncodedImage(val base64: String, val mime: String, val width: Int, val height: Int)

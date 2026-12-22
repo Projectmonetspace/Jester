@@ -4,14 +4,20 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Base64
 import dev.jester.agent.EncodedImage
+import dev.jester.agent.Grey
 import dev.jester.agent.ScreenImage
 import java.io.ByteArrayOutputStream
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** A screenshot as the agent sees it. [bitmap] is a software ARGB_8888 copy (hardware bitmaps cannot be read). */
-class BitmapImage(val bitmap: Bitmap) : ScreenImage {
+/**
+ * A screenshot as the agent sees it. [bitmap] is a software ARGB_8888 copy (hardware bitmaps cannot be read);
+ * [notTheApp] are the parts that change by themselves (the clock) or are Jester's own.
+ */
+class BitmapImage(val bitmap: Bitmap, private val notTheApp: List<Rect> = emptyList()) : ScreenImage {
     override val width: Int get() = bitmap.width
     override val height: Int get() = bitmap.height
 
@@ -31,6 +37,22 @@ class BitmapImage(val bitmap: Bitmap) : ScreenImage {
     }
 
     override fun crop(x: Int, y: Int, w: Int, h: Int): ScreenImage = BitmapImage(Bitmap.createBitmap(bitmap, x, y, w, h))
+
+    override fun grey(): Grey {
+        val w = Grey.WIDTH
+        val h = max(1, (height.toDouble() * w / width).roundToInt())
+        val small = Bitmap.createScaledBitmap(bitmap, w, h, true)
+        val px = IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }
+        if (small !== bitmap) small.recycle()
+        for (i in px.indices) px[i] = luma(px[i])
+        val s = w.toDouble() / width
+        for (r in notTheApp) {
+            val left = max(0, floor(r.left * s).toInt()); val right = min(w, ceil(r.right * s).toInt())
+            for (y in max(0, floor(r.top * s).toInt()) until min(h, ceil(r.bottom * s).toInt()))
+                if (left < right) px.fill(-1, y * w + left, y * w + right)
+        }
+        return Grey(w, h, px)
+    }
 
     /**
      * Same fingerprint as jester_core.observe.frames.dhash: a 16x16 difference hash (edges, layout) then an 8x8
