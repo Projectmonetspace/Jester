@@ -40,7 +40,8 @@ or buy button in another language, without asking you.
   line break.
 - Enter in an online document that shows a Share, Reply or Comment button may ask for approval, or be refused.
 - The model decides the steps, so a task that worked once can still go differently the next time.
-- Tested automatically, on simulated screens and a virtual Linux desktop; not yet by hand in the real WhatsApp, Slack or Gmail.
+- Tested automatically, and with two real AI models on simulated screens and a virtual Linux desktop; not yet by hand in the
+  real WhatsApp, Slack, Outlook or Gmail.
 
 ## What's new in 0.6.1
 
