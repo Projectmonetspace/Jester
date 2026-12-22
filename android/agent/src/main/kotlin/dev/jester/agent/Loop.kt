@@ -23,8 +23,14 @@ interface Device {
     /** Current screen: size, accessibility elements (ids assigned by the device) and a screenshot if available. */
     fun observe(): Observation
 
-    /** Run one normalised action. [points] holds screen pixels for "target", "from" and "to" when present. */
+    /**
+     * Run one normalised action. [points] holds screen pixels for "target", "from" and "to" when present.
+     * type with an empty text and submit: press Enter where the keyboard is.
+     */
     fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult
+
+    /** How it can type a line break: "enter", "shift" (Shift+Enter) or "text" (put in without any key). */
+    fun lineBreaks(action: Map<String, Any?>): String = "enter"
 }
 
 interface Interaction {
@@ -739,8 +745,49 @@ class Agent(
             return Next
         }
 
+        if (name == "type" && truthy(action["submit"]) && action.str("text").isNotEmpty()) return typeThenEnter(st, action, obs)
+        return act(st, action, obs)
+    }
+
+    /**
+     * Type, look again, then check Enter on its own: many apps show their Send button only once there is text, and the
+     * keyboard may be somewhere else by then.
+     */
+    private fun typeThenEnter(st: LoopState, action: Map<String, Any?>, obs: Observation): Any {
+        val risk = (action["risk"] as? String)?.ifEmpty { null } ?: "none"
+        val typing = action.filterKeys { it != "submit" && (it != "risk" || risk == "credential") }
+        val before = st.history.size
+        val out = act(st, typing, obs, settle = minOf(settleS, 0.25))
+        if (out is Finish || st.history.size == before || st.history.last().outcome != "ok") return out
+        st.pendingVerify = null  // what counts is what Enter does
+        val fresh = observe(st).first
+        if (fresh.app != obs.app) {
+            st.history.last().outcome = "ok, but another app came to the front, so Enter was not pressed"
+            st.forceImage = true
+            return End
+        }
+        val field = RiskGate.targetElement(obs, action["target"].asMap())?.let { rematch(it.id, obs, fresh) }?.let { fresh.element(it) }
+        val press = linkedMapOf<String, Any?>("action" to "type", "text" to "", "submit" to true, "reason" to "Press Enter")
+        if (risk != "none") press["risk"] = risk
+        val typed = st.history.lastIndex
+        val size = st.history.size
+        val enter = act(st, press, fresh, typedIn = field)
+        if (st.history.size > size && st.history.last().outcome == "ok") {
+            st.history.removeAt(st.history.lastIndex)  // for the model it was one step
+            st.history[typed] = Step(action, "ok", st.history[typed].label)
+        } else if (st.history.size == size) st.history[typed].outcome = "ok, Enter not pressed"
+        return if (out === Next || enter is Finish) enter else End  // you were asked about the text: look again
+    }
+
+    /** One action on the screen: the gate, your approval, then the device. */
+    private fun act(st: LoopState, action: Map<String, Any?>, obs: Observation, typedIn: Element? = null, settle: Double = settleS): Any {
+        val log = st.log
+        val step = st.step
+        val name = action["action"] as String
+        val spec = Spec.actions().map(name)
         val last = st.history.lastOrNull { it.action["action"] !in setOf("look", "note", "wait", "tool") && !it.outcome.startsWith("blocked") }
-        val decision = gate.evaluate(action, obs, last?.action, last?.label ?: "")
+        val decision = gate.evaluate(action, obs, last?.action, last?.label ?: "", typedIn,
+            if (name == "type") device.lineBreaks(action) else "enter")
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
         when (decision.decision) {
             "block" -> {
@@ -798,7 +845,7 @@ class Agent(
         control.waitHold() // you are speaking: hear you out before the next tap
         if (control.stopped || control.paused) return End // never act after a stop/takeover that arrived meanwhile
         val t0 = nowMs()
-        val result = try { device.perform(action, points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
+        val result = try { device.perform(if (decision.breaks.isEmpty()) action else action + ("breaks" to decision.breaks), points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
         val actionMs = nowMs() - t0
         time(step, "action_ms", actionMs)
         log.write(step, "action", "action" to action, "result" to mapOf("ok" to result.ok, "error" to result.error),
@@ -814,7 +861,7 @@ class Agent(
         st.history += Step(action, "ok", el?.takeIf { !it.password }?.label()?.take(60) ?: "")
         try { onCheckpoint?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         if (spec["expects_change"] == true) st.pendingVerify = step to nowMs() else st.failures = 0
-        control.sleep(settleS)
+        control.sleep(settle)
         return if (risky) End else Next
     }
 

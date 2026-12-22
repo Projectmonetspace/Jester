@@ -429,9 +429,48 @@ def test_enter_opens_the_address_that_was_typed(name, value, clear, dropped):
     field.snapshot = lambda: snap
     d, did = _bare_device(field), []
     d._refs, d.page, d.link, d.map, d.on_wait, d.pointer, d.injected = {}, None, None, None, None, "strict", InjectionLog()
-    d.input = SimpleNamespace(type_text=lambda text, clear=False: did.append(text), hotkey=lambda keys: did.append(keys[0]))
+    d.input = SimpleNamespace(type_text=lambda text, clear=False, shift_enter=False: did.append(text), hotkey=lambda keys: did.append(keys[0]))
     assert d.perform({"action": "type", "text": "127.0.0.1:8765/", "clear": clear, "submit": True}, {}).ok
     assert did == ["127.0.0.1:8765/"] + ["delete"] * dropped + ["enter"]
+
+
+def _typing_device(page=None, refs=None):
+    d, did = _bare_device(_FakeA11y("hello")), []
+    d._refs, d.page, d.link, d.map, d.on_wait, d.pointer, d.injected = refs or {}, page, None, None, None, "strict", InjectionLog()
+    d.input = SimpleNamespace(type_text=lambda text, clear=False, shift_enter=False: did.append((text, shift_enter)),
+                              hotkey=lambda keys: did.append("+".join(keys)))
+    return d, did
+
+
+def test_line_breaks_are_shift_enter_where_enter_sends():
+    d, did = _typing_device()
+    assert d.line_breaks({"action": "type", "text": "a\nb"}) == "shift"
+    assert d.perform({"action": "type", "text": "a\nb", "breaks": "shift"}, {}).ok and did == [("a\nb", True)]
+
+
+def test_enter_on_its_own_types_nothing():
+    d, did = _typing_device()
+    assert d.perform({"action": "type", "text": "", "submit": True}, {}).ok
+    assert [x for x in did if x != ("", False)] == ["enter"]
+
+
+def test_a_page_that_refuses_the_text_gets_no_keys():
+    """The gate let the line breaks through because the extension puts text in without keys: never fall back to typing."""
+    page = SimpleNamespace(active=True, names={}, do=lambda *a, **k: {"native": True}, link=SimpleNamespace(connected=False))
+    d, did = _typing_device(page, {1: "r1"})
+    act = {"action": "type", "target": {"element": 1}, "text": "a\nb"}
+    assert d.line_breaks(act) == "text"
+    r = d.perform({**act, "breaks": "text"}, {})
+    assert not r.ok and "paragraph" in r.error and did == []
+
+
+def test_the_keyboard_presses_shift_enter_between_lines():
+    from jester_desktop.input import InputDriver
+    d, did = InputDriver.__new__(InputDriver), []
+    d.log = InjectionLog()
+    d._type, d.hotkey = did.append, lambda keys: did.append("+".join(keys))
+    d.type_text("a\r\nb\u2028c", shift_enter=True)
+    assert did == ["a", "shift+enter", "b", "shift+enter", "c"]
 
 
 # --------------------------------------------------------------------------- runner

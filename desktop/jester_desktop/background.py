@@ -142,6 +142,9 @@ class BackgroundDevice:
                 return min(here, key=lambda e: e.bounds[2] * e.bounds[3]).native_id
         return None
 
+    def line_breaks(self, action: dict[str, Any]) -> str:
+        return "text"  # the page puts it in, without any key
+
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name, ref = action["action"], self._ref(action, points)
         if ref is None and "target" in action:
@@ -161,7 +164,8 @@ class BackgroundDevice:
                                            "amount": int(action.get("amount", 3) or 3)})
                 return ActionResult(True) if r and r.get("moved") else ActionResult(False, "it doesn't scroll any further")
             elif name == "type":
-                self.ask("bg_type", {**at, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})
+                if action.get("text") or action.get("clear") or "target" in action:
+                    self.ask("bg_type", {**at, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})
                 if action.get("submit"):
                     self.ask("bg_enter")
             else:

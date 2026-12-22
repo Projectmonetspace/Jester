@@ -204,6 +204,8 @@ class JesterService : AccessibilityService(), Device {
         return gesture(listOf(start, end), stroke(start, end, 0, ms))
     }
 
+    override fun lineBreaks(action: Map<String, Any?>): String = "text"  // ACTION_SET_TEXT: no key is pressed
+
     private fun type(action: Map<String, Any?>): ActionResult {
         val target = action["target"] as? Map<*, *>
         val node = (target?.get("element") as? Number)?.let { nodes[it.toInt()] }
@@ -212,6 +214,7 @@ class JesterService : AccessibilityService(), Device {
             ?: return ActionResult(false, "no text field is focused")
         if (!node.isEditable) return ActionResult(false, "that element is not a text field")
         if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (action.str("text").isEmpty() && !truthy(action["clear"]) && truthy(action["submit"])) return pressEnter(node)
         val current = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
         val text = action.str("text")
         // A one-line field (search box, address bar, name) that still holds an old value is replaced, not added to:
@@ -220,13 +223,12 @@ class JesterService : AccessibilityService(), Device {
         val next = if (replace) text else current + text
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next) }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return ActionResult(false, "the field did not accept text")
-        if (truthy(action["submit"])) {
-            if (!node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
-                return ActionResult(false, "typed the text, but the field has no Enter action")
-            }
-        }
-        return ActionResult(true)
+        return if (truthy(action["submit"])) pressEnter(node) else ActionResult(true)
     }
+
+    private fun pressEnter(node: AccessibilityNodeInfo): ActionResult =
+        if (node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) ActionResult(true)
+        else ActionResult(false, "typed the text, but the field has no Enter action")
 
     private fun global(a: Int) = if (performGlobalAction(a)) ActionResult(true) else ActionResult(false, "the system refused the action")
 

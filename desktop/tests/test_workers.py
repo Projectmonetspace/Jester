@@ -70,13 +70,13 @@ def test_what_can_go_wrong(tmp_path):
     with pytest.raises(DeviceLost, match="another version"):
         WorkerDevice("box", pretend(tmp_path, "say({'jester': 'worker', 'protocol': 99}); sys.stdin.read()"))
     with pytest.raises(DeviceLost, match="needs Xvfb"):
-        WorkerDevice("box", pretend(tmp_path, "say({'jester': 'worker', 'protocol': 1, 'error': 'needs Xvfb'})"))
+        WorkerDevice("box", pretend(tmp_path, "say({'jester': 'worker', 'protocol': 2, 'error': 'needs Xvfb'})"))
 
 
 def test_a_login_message_a_lost_line_and_esc_at_the_other_end(tmp_path):
     stopped = threading.Event()
     dev = WorkerDevice("box", pretend(tmp_path, "print('Welcome to box!', flush=True)\n"
-                       "say({'jester': 'worker', 'protocol': 1})\nsay({'event': 'stop'})\nsys.stdin.readline(); sys.exit(3)"),
+                       "say({'jester': 'worker', 'protocol': 2})\nsay({'event': 'stop'})\nsys.stdin.readline(); sys.exit(3)"),
                        stopped.set)
     assert stopped.wait(3)
     with pytest.raises(DeviceLost, match="box is gone"):

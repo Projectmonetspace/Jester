@@ -224,7 +224,7 @@ def _open_windows(name: str, driver: object | None) -> tuple[bool, str]:
 
 
 def open_app(name: str, driver: object | None = None) -> tuple[bool, str]:
-    name = (name or "").strip()
+    name = " ".join((name or "").split())  # it may be typed in the Start menu: a line break would press Enter there
     if not name:
         return False, "no app name"
     try:
