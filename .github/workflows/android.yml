@@ -72,14 +72,13 @@ jobs:
 
       - name: Build APK
         env:
-          JESTER_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.6.0-dev' }}
-          JESTER_VERSION_CODE: ${{ github.run_number }}
+          JESTER_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.6.1-dev' }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           JESTER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           JESTER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           JESTER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          export JESTER_VERSION_NAME="${JESTER_VERSION_NAME#v}"   # the app shows 0.6.0, not v0.6.0
+          export JESTER_VERSION_NAME="${JESTER_VERSION_NAME#v}"   # the app shows 0.6.1, not v0.6.1
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export JESTER_KEYSTORE="$RUNNER_TEMP/release.jks"

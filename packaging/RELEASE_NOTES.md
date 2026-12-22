@@ -1,12 +1,53 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.6.1
+
+Fixes only. Jester did ten everyday tasks with a live model on a Linux desktop (a sum, a note, renaming and moving files, a
+web form…). What went wrong is fixed, and all ten now work, for about one US cent together.
+
+**Safer, on the desktop and on Android**
+
+- **Enter asks before it sends a message**, also when Jester presses it as a key of its own, and also in a message box without
+  a name. If your task didn't ask to send anything, it is refused. Address bars and search boxes don't ask.
+- **A long text is never replaced by accident.** Changing one word could wipe the rest of a long file, because Jester had seen
+  only the start of it. Now it changes just that part, unless you asked to replace everything.
+- **It asks before running a command in a terminal and before replacing a file that is already there.**
+- More kinds of fake instructions inside pages and files are recognised and ignored.
+
+**Fixed on the desktop and on Android**
+
+- Small changes, and changes that appear late, now count as "it worked", so steps are no longer repeated for nothing.
+- A position the model writes in an unusual way is read correctly, or refused. Before, it could hit the wrong file.
+- Jester keeps its plan, and what it has read, when a series of steps ends early.
+
+**Fixed on the desktop**
+
+- A typed web address opens that page, not another one the browser filled in.
+- Clicking a menu opens that menu, not the one under your own mouse pointer.
+- Jester no longer pauses because of its own typing, clicks and drags.
+- A rare crash when the pill moved out of the way.
+- If a file is first saved in the wrong folder, Jester saves it in the right one and tells you where the extra copy is.
+- Open windows are found by their title or app, also when they are minimised.
+- Linux: clicks and the screen work without a compositor, and typing reaches terminals too.
+
+**Android:** if you have 0.6.0 from this page, install 0.6.1 over it; your key and settings stay.
+
+### Known limits
+
+- **A line break in typed text can send a message without asking.** When Jester types a text of several lines on the desktop
+  into a chat where Enter sends, the message goes out without an approval card. Keep an eye on it there, or ask for a single line.
+- Enter in an online document that shows a Share, Reply or Comment button may ask for approval, or be refused.
+- The model decides the steps, so a task that worked once can still go differently the next time.
+- The ten tasks were done on Linux only. These fixes are covered by automated tests on Windows, macOS and Android, but not yet
+  tried by hand there.
+
 ## What's new in 0.6.0
 
 - **Your computer and your phone work together.** Connect them once with a code (computer: tray → **Tools… → Phone**; phone:
   **Your computer**). Then "on my phone, open WhatsApp" works on the computer and "on my computer, find the invoice" on the
   phone. "Continue this on my phone" hands a task over. Questions and approvals show on both, and your tap on either
   counts. What you ask Jester to remember is shared, and files go both ways. The two talk directly on your own network,
-  encrypted, with no account and no server. [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/DEVICES.md).
+  encrypted, with no account and no server. [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/DEVICES.md).
 - **Fixed: scheduled tasks on Android did not run in 0.5.0.** They stopped at once with "Settings problem". Reminders were
   not affected.
 - **Installers:** a setup file for Windows (no administrator password), a disk image for macOS, and a `.deb` for Debian,
@@ -24,7 +65,7 @@ simulated phone), and all of this with a live model.
   my email", "remind me at 6 pm to call Mum", "in 20 minutes …". They survive a restart, retry when something fails,
   and never run twice. Before a task takes your screen, a ten-second countdown lets you skip it. A locked phone waits
   for your tap. On the desktop also "when a new file appears in Downloads, …".
-  [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/BACKGROUND.md).
+  [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/BACKGROUND.md).
 - **Background tasks (desktop).** "In the background, find the cheapest flight to Goa": Jester works in a browser tab of
   its own while you keep the mouse, the keyboard and the screen. Needs the browser extension.
 - **A second screen (Linux).** "On virtual, …" works on a hidden screen; `[workers]` in the config adds another Linux
@@ -45,7 +86,7 @@ a live model.
 - **Jester works inside your browser.** Connect Chrome or Edge once (tray → **Tools… → Browser**) and Jester uses
   the page itself: it clicks, types and scrolls without moving your mouse, reads whole pages, opens addresses and
   switches tabs. It talks only to Jester on your computer, only while a task runs, and never reads or fills
-  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/TOOLS.md).
+  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/TOOLS.md).
 - **Skills.** When a task went well, say "save this as a skill called weekly report". Next time just say "weekly
   report". On the desktop and on Android, in English, Hinglish and Hindi. Sending, buying and deleting still ask.
 - **Files.** Choose folders Jester may use (tray → **Tools… → Folders**): it finds, reads, writes and sorts files
@@ -137,7 +178,7 @@ these tools with a live model.
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/SETUP.md).
 
 ## Downloads
 
