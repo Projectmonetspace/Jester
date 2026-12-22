@@ -1,6 +1,7 @@
 """Schedules in the running app: a pretend clock and HUD, the real session, background runner and store."""
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -82,6 +83,17 @@ def test_a_screen_task_counts_down_and_runs(plan):
     i = s.schedules.items[0]
     assert i["last"]["ok"] and "running" not in i and i["next"] == "2026-12-23T15:00:00"
     assert s.did == ["scroll"] and s.cd.waiting == [] and s.cd.active == {}
+
+
+def test_the_countdown_starts_at_its_own_length(plan, monkeypatch):
+    s = plan
+    on_screen(s)
+    s.submit("every day at 3 pm read the news")
+    s.clock.on(hours=1)
+    with monkeypatch.context() as m:
+        m.setattr(time, "monotonic", lambda: 100.3)
+        s.cd.tick()
+        assert s.hud.shown[1] == "Starting in 60 s: read the news"
 
 
 @pytest.mark.parametrize("how", ["skip", "escape", "hide"])

@@ -257,7 +257,8 @@ class Scheduler:
         if left <= 0:
             self._launch(run)
             return
-        text = f"{COUNTING} {math.ceil(left)} s: {run.item['text']}"[:200]
+        # (100.3 + 60) - 100.3 is a hair more than 60, and must not read "61 s"
+        text = f"{COUNTING} {math.ceil(left - 0.001)} s: {run.item['text']}"[:200]
         if m.text != text:
             s.show_card(text, f"Scheduled: {run.item['text']}", ["start", "skip"])
 
