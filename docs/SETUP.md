@@ -162,6 +162,9 @@ speech; the quiet before and after you talk is cut off first; English, Hindi and
 window shows which one. The audio is sent to that service to be turned into text. To keep audio on your
 computer, install Jester from source with local speech-to-text: `pip install 'jester[voice]'`.
 
+**Tools:** let Jester work inside Chrome or Edge without your mouse, use folders you choose, connect apps and save
+tasks as skills: tray icon → *Tools…*. Guide: [TOOLS.md](TOOLS.md).
+
 **The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
 (macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
 A text log of each task is in the `logs` folder next to it (on Linux, `~/.local/share/jester`) and is deleted

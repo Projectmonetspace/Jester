@@ -1,3 +1,3 @@
 """Jester core: agent loop, provider layer, grounding and safety. No GUI code lives here."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

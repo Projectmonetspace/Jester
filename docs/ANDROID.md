@@ -26,8 +26,8 @@ with Play Protect* while you install and back on afterwards.
 
 **From a computer (ADB):**
 ```bash
-adb install jester-0.3.0.apk             # first install
-adb install -r jester-0.3.0.apk          # update, keeping settings and keys (needs a release key)
+adb install jester-0.4.0.apk             # first install
+adb install -r jester-0.4.0.apk          # update, keeping settings and keys (needs a release key)
 ```
 
 **Build it yourself:**
@@ -89,6 +89,7 @@ Nothing real is touched. Without a key it replays a scripted model, so you can s
 | **Hands-free voice** (home screen) | just talk, no taps: the microphone stays open (a foreground service with a *Jester is listening* notification) and each sentence becomes a task, a correction or "stop". After a task the pill takes your next sentence for 30 s; otherwise start with "Jester, …". Talking while it works holds its next tap, and "stop" or "ruko" anywhere in a short sentence stops it (or **Stop task** in the notification). "Thanks" hides the pill, "stop listening" turns the mic off. A loudness detector on the phone finds sentences; only those are transcribed (OpenRouter, Gemini or Groq key) |
 | 🎙 | talk instead of typing. *System* uses the phone's recogniser (on-device when the phone offers it); *Groq* uses Whisper (needs `GROQ_API_KEY`) |
 | Open the quick sheet while a task runs | tell it something new ("use my work account"); it reaches the model on its next step |
+| "save this as a skill called morning music" (after a task) | next time just say "morning music": the same task, guided by the steps that worked. *Settings → Skills* lists and deletes them ([more](TOOLS.md#skills)) |
 | **Touch the screen** | Jester pauses at once. **Resume** on the overlay continues |
 | **Stop** on the overlay, **Stop** in the notification, or **volume-down twice** within a second | stop at once |
 
@@ -121,7 +122,7 @@ go to the model as usual.
 
 | Piece | Code |
 |---|---|
-| Agent loop, parsing, safety gate, prompts, providers, fallback router | `android/agent` (pure Kotlin, same contract as `core/`; 101 tests, including all 69 shared `/spec/fixtures` cases) |
+| Agent loop, parsing, safety gate, prompts, providers, fallback router | `android/agent` (pure Kotlin, same contract as `core/`; it passes the shared `/spec/fixtures` cases) |
 | Screen reading: the tree of every app and system window, ids in reading order | `A11yTree.kt` |
 | Screenshots: `takeScreenshot()`, downscaled to a 1280-px long edge; the HUD is painted over before the model sees it | `JesterService.kt`, `BitmapImage.kt` |
 | Acting: `dispatchGesture` (tap, long-press, swipe, drag), `ACTION_SET_TEXT` + `ACTION_IME_ENTER`, global Back/Home/Recents, launching apps by name | `JesterService.kt` |
@@ -148,11 +149,11 @@ step or a takeover, or when the model asks to look.
 - **Voice:** the system recogniser may send audio to Google unless the phone offers on-device recognition
   (Android 12+ on many phones). Groq sends audio to Groq. whisper.cpp on-device is not bundled yet (it
   would add 40–80 MB).
-- **Tested:** the Kotlin core runs on the JVM in CI (103 tests). The release APK has been run on an
+- **Tested:** the Kotlin core runs on the JVM in CI. The release APK has been run on an
   Android 11 emulator: onboarding, the Keystore (keys stored encrypted), the demo with approve and
   time-out, a real `open_app` through the service, touch takeover, volume-down twice and the notification's
-  Stop. It has not yet been run on real phones (Samsung, Pixel, Xiaomi), and no real model has been called
-  from a phone yet (the emulator had no route to the model APIs).
+  Stop. It is in use on Vivo and Xiaomi phones. New in 0.4 and tested only on simulated screens: skills, the daily
+  cap, "resume" after a crash and the check of "done".
 
 ## Testing on an emulator
 

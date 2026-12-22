@@ -396,6 +396,10 @@ folders = []           # e.g. ["~/Documents", "~/Downloads"]: Jester may read an
 # [tools]
 # enabled = false      # no files, MCP connections (mcp.json) or browser extension: the screen only
 
+# [browser]
+# enabled = false      # don't use the browser extension
+# port = 47831         # where it finds Jester on this computer (set the same port in its popup)
+
 # Add or override a provider (any OpenAI-compatible server works):
 # [providers.myserver]
 # kind = "openai"

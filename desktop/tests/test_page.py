@@ -149,7 +149,10 @@ def test_a_silent_browser_is_left_alone(monkeypatch):
 
 
 def test_the_extension_folder_is_kept_up_to_date():
+    from jester_desktop import __version__
+
     folder = pg.install_extension()
+    assert pg.extension_version(folder) == __version__  # an update reaches the browser only with a new number
     assert (folder / "manifest.json").is_file() and pg.extension_version(folder)
     (folder / "page.js").write_text("old")
     pg.install_extension()

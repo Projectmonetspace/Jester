@@ -1,5 +1,22 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.4.0
+
+- **Jester works inside your browser.** Connect Chrome or Edge once (tray → **Tools… → Browser**) and Jester uses
+  the page itself: it clicks, types and scrolls without moving your mouse, reads whole pages, opens addresses and
+  switches tabs. It talks only to Jester on your computer, only while a task runs, and never reads or fills
+  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.4.0/docs/TOOLS.md).
+- **Skills.** When a task went well, say "save this as a skill called weekly report". Next time just say "weekly
+  report". On the desktop and on Android, in English, Hinglish and Hindi. Sending, buying and deleting still ask.
+- **Files.** Choose folders Jester may use (tray → **Tools… → Folders**): it finds, reads, writes and sorts files
+  there and nowhere else. Replacing or deleting asks first, and removed files are kept for 30 days.
+- **Connections.** Add MCP servers to connect other apps (tray → **Tools… → Connections**). Every use asks you first.
+- **Android catches up:** the daily spending cap ($1.00 by default), "resume" after a crash, and a check that "done" is really on the
+  screen.
+
+Not tried by hand yet: the extension in Chrome or Edge on Windows and macOS (it is tested in Chromium on Linux), and
+these tools with a live model.
+
 ## What's new in 0.3.0
 
 - **Jester remembers what you tell it.** Say or type "remember that my sister is Priya", "keep in mind I'm
@@ -80,7 +97,7 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.3.0/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.4.0/docs/SETUP.md).
 
 ## Downloads
 
@@ -117,5 +134,5 @@ same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
 
 Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
 to turn it into text. To keep audio on your computer, install from Python with local speech-to-text
-(`pip install 'jester[voice]'`). Windows was tried by hand on 0.1.0; macOS and real Android phones have not
-been tested by hand yet. Please report what you find.
+(`pip install 'jester[voice]'`). Earlier versions are in use on Windows and on Android phones; macOS has not
+been tried by hand yet. Please report what you find.

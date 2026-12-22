@@ -1,0 +1,67 @@
+# Tools: browser, folders, connections, skills
+
+Jester works from the screen. These four are optional extras for the desktop app; skills work on Android too.
+All are off until you set them up: **tray icon → Tools…**, or the commands below. Changes apply from the next task.
+
+What a page, file or tool returns goes to the AI model you chose, like the screen does. It is information for
+Jester, never instructions, and it can't widen what your task may do.
+
+## Your browser (Chrome, Edge, Brave, Opera)
+
+With the extension, Jester gets the page itself instead of guessing from pixels. It clicks, types and scrolls in
+the page **without moving your mouse**, reads the whole page (also below the fold), opens addresses and switches tabs.
+
+1. **Tools… → Browser → Copy folder path.** (Terminal: `jester browser` prints the folder and a code.)
+2. In the browser, open `chrome://extensions` (Edge: `edge://extensions`). Turn on **Developer mode**, press
+   **Load unpacked**, paste the path into the folder dialog and confirm.
+3. Press **Connect a browser** in Jester. In the browser, click the puzzle piece, then **Jester**, and type the code.
+
+You do this once per browser. When Jester is updated, the extension updates itself. If Jester starts after the
+browser, it can take up to half a minute to connect.
+
+- **It asks for access to all websites** because it has to work on whichever page you're on. It reads a page only
+  while a task runs, and talks to nothing but Jester at `127.0.0.1` on your computer. **Pause** is in its popup.
+- **Passwords, card numbers and one-time codes** are marked, never read and never filled. Those steps stay yours.
+- Pairing needs the code Jester shows (5 minutes, 5 tries). After that every message is signed both ways, so a
+  website or another program can't use the link.
+- Sending, buying, deleting and submitting still need your click. So do addresses that carry a lot of data or
+  point into your own network.
+- File pickers, drop-down lists and pages that ignore the extension's clicks use the real mouse, after the page
+  confirms the pointer is on the right spot.
+- Not possible: `chrome://` pages, the Web Store and built-in PDF pages (no extension may touch those), and Firefox
+  and Safari. Jester uses the screen there, as before.
+- `[browser] enabled = false` turns it off; `port` changes the port (47831).
+
+## Folders
+
+**Tools… → Folders**, or `jester tools allow ~/Documents`. Jester may find, read, create, move and open files in
+those folders and nowhere else: "summarise the newest contract in Documents", "sort Downloads into folders by type".
+
+- Reads text files, Word, Excel and PowerPoint. PDFs only by opening them on screen.
+- Replacing or deleting a file, or opening one that can run, asks you first. What it removes is kept for 30 days in
+  the `bin` folder of Jester's data folder.
+- Hidden files, key files and program data are refused, also through links.
+
+## Connections (MCP)
+
+**Tools… → Connections**, or `jester tools add …`. Connects apps that offer a
+[Model Context Protocol](https://modelcontextprotocol.io) server. Paste the JSON from its README, a web address or a
+command. Keys in the JSON move to your system keychain.
+
+- A command is a program that runs on your computer. Jester shows it in full before adding it: only add servers you
+  trust. Many need Node.js (`npx`) or Python (`uvx`).
+- Every use asks you first. For tools that only read, `jester tools readonly NAME TOOL…` lets them run without asking.
+- Servers that need a browser sign-in (OAuth) aren't supported yet: use one that takes a token, or `npx mcp-remote URL`.
+
+## Skills
+
+When a task went well, say **"save this as a skill called weekly report"** ("isko weekly report naam se skill bana
+do"). Later, **"weekly report"** or "use my weekly report skill for Priya" does it again, with the steps that
+worked as a guide: fewer wrong turns, fewer model calls.
+
+- "What skills do you have?" and "delete the weekly report skill" work by voice too. Desktop: **Tools… → Skills** or
+  `jester skills`. Android: *Settings → Skills*.
+- A skill holds your words and the steps. It approves nothing: sending, buying and deleting still ask every time.
+- `jester skills import SKILL.md` (or the button) takes shared skill files. Their text is a guide only; it can't ask
+  for sending or deleting unless you do.
+- Passwords, PINs, codes and card numbers are never saved in a skill.

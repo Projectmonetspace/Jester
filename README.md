@@ -4,11 +4,9 @@ An open-source, lightweight assistant that sees your screen and operates it for 
 free or paid. It runs on Windows, macOS and Linux, and on Android as a native app. It can also drive an
 Android phone from your computer over ADB.
 
-> **Status: all six phases are built.** The shared brain, the desktop app, the Android app, ADB mode,
-> tests and the benchmark harness. Tested end to end on Linux/X11 and an Android emulator. The Windows and
-> macOS code passes CI but hasn't been tried on a real Windows PC or Mac, and the Android paths haven't
-> been tried on real phones. Benchmark numbers for real models haven't been measured yet
-> ([why](#benchmark)). See [Known limits](#known-limits).
+> **Status:** in daily use on a Windows PC and on Android phones; tested end to end on Linux/X11 and an Android
+> emulator. The macOS code passes CI but hasn't been tried on a real Mac. Benchmark numbers for real models haven't
+> been measured yet ([why](#benchmark)). See [Known limits](#known-limits).
 
 ## Quick start
 
@@ -75,6 +73,9 @@ uv run pytest                                                # test suite (no ne
 | just talk | hands-free (`jester app`): the mic stays open and each sentence you say becomes a task, a correction or "stop". When the pill waits for you, just say it; otherwise start with "Jester, …". A detector on your machine finds sentences, so silence is never sent. "Stop listening" turns the mic off; approvals stay click-only |
 | "remember that …" | Jester keeps it on this computer (`memory.json` in its data folder) and uses it in later tasks: "remember that my sister is Priya", then "text my sister". "Forget …" removes it, "what do you remember?" lists it, `jester memory` too. Only your own words are kept, never text from the screen; passwords, PINs, codes and card numbers are refused. `[memory] enabled = false` turns it off |
 | hear the answer | with hands-free on, replies, questions and approval prompts are read aloud with your system's own voices (free, offline). Talk over it and it stops. Hindi replies use a Hindi voice if one is installed. `[voice] speak = "always"` or `"never"` |
+| connect your browser | the page itself instead of pixels: Jester clicks, types and reads in Chrome or Edge without moving your mouse. Tray → *Tools…* ([how](docs/TOOLS.md)) |
+| allow folders, add connections | Jester finds, reads and tidies files in folders you choose, and uses apps through MCP servers; each use that changes something asks first ([how](docs/TOOLS.md)) |
+| "save this as a skill called weekly report" | next time just say "weekly report": the same task, guided by the steps that worked ([more](docs/TOOLS.md#skills)). On Android too |
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
 | hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
 | give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine; anything else costs one short text-only call |
@@ -292,8 +293,11 @@ and 37 GB for the model, and the build environment had neither. To produce them 
   the echo filter that keeps it from hearing itself. With loudspeakers in a quiet room it should work; with
   loud speakers next to the microphone, headphones are safer. Windows reads Hindi only if a Hindi voice is
   installed for the classic speech engine (many Windows Hindi voices are installed for newer apps only).
-- **Desktop only for now:** the daily spending cap, crash recovery ("resume") and the on-screen check of
-  "done". Android has the per-task cap, the step limit and the screen-change check.
+- **New in 0.4:** the browser extension is tested in a real Chromium on Linux, not yet in Chrome or Edge on
+  Windows or macOS. MCP connections are tested against the official Python and Node servers, without sign-in
+  (OAuth). Files: no PDF text. No run with a live model used these tools yet. On Android, the daily cap, "resume" and
+  the check of "done" are tested on simulated screens only.
+- **Desktop only:** the browser extension, folders and MCP connections. Skills and memory are on both.
 - **Linux/Wayland:** global capture, input and hotkeys are blocked for normal apps. Use an X11 or XWayland
   session.
 - **Android distribution:** APK from GitHub Releases only. Google Play restricts AccessibilityService apps,
@@ -315,6 +319,7 @@ and 37 GB for the model, and the build environment had neither. To produce them 
 
 - [RESEARCH.md](RESEARCH.md): survey of OpenAI Skydive and the open-source agents.
 - [ARCHITECTURE.md](ARCHITECTURE.md): design, safety model and phase plan.
+- [docs/TOOLS.md](docs/TOOLS.md): your browser, folders, MCP connections and skills.
 - [docs/ANDROID.md](docs/ANDROID.md): the Android app: install, setup, safety, limits, Play Store policy.
 - [docs/ADB.md](docs/ADB.md): driving a phone from your computer over ADB.
 - [bench/README.md](bench/README.md): the benchmark: tasks, configs, metrics.
