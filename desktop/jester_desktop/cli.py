@@ -183,6 +183,16 @@ class AdbInteraction(TerminalInteraction):
 
 # --------------------------------------------------------------------------- commands
 
+def _settle(args: argparse.Namespace) -> None:
+    """New installs start with hands-free off; one from before keeps what it had."""
+    from jester_core import onboard
+
+    try:
+        onboard.settle_hands_free(getattr(args, "config", None))
+    except Exception:
+        logging.getLogger(__name__).debug("couldn't write the hands-free setting", exc_info=True)
+
+
 def _load(args: argparse.Namespace) -> jconfig.Config:
     overrides: dict[str, Any] = {}
     planner = (getattr(args, "model", None) or []) + (getattr(args, "planner", None) or [])
@@ -607,6 +617,8 @@ def _setup_text(cfg: jconfig.Config, measure: bool = False) -> int:
     m = top[int(ans) - 1 if ans.isdigit() and 1 <= int(ans) <= len(top) else default][1]
     path = slots.choose(cfg, "planner", m.ref)
     print(f"{slots.line(jconfig.load(path))}\n(saved in {path}). Try:  jester \"open the downloads folder\"")
+    if not (cfg.voice or {}).get("hands_free"):
+        print("Hands-free is off. To talk without a key: jester app, then tray icon → Hands-free listening.")
     return 0
 
 
@@ -634,6 +646,18 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     check("microphone", lambda: __import__("sounddevice").get_portaudio_version()[1].split(",")[0],
           critical=False)
     check("voice", lambda: voice.describe(jconfig.load()), critical=False)
+
+    def wake_word() -> str:
+        import wave
+
+        from jester_core import wake
+        ears, heard = wake.LocalEars(), []
+        for f in getattr(args, "hear", []):
+            with wave.open(f) as w:
+                heard.append(ears.hear(w.readframes(w.getnframes())).kind or "nothing")
+        ears.close()
+        return "ready, on this computer" + (f"; heard {', '.join(heard)}" if heard else "")
+    check("wake word", wake_word, critical=bool(getattr(sys, "frozen", False)))
 
     def accessibility() -> str:
         from . import a11y
@@ -1155,8 +1179,13 @@ def cmd_config(args: argparse.Namespace) -> int:
         if path.exists() and not args.force:
             print(f"{path} already exists (use --force to overwrite).")
             return 1
+        from jester_core import onboard
+
+        keep = not path.exists() and onboard.used_before()       # hands-free was on before it was in the file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(jconfig.EXAMPLE_TOML, encoding="utf-8")
+        if keep:
+            onboard.save_values("voice", {"hands_free": True}, path)
         print(f"Wrote {path}")
     else:
         cfg = _load(args)
@@ -1241,6 +1270,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     slf = sub.add_parser("selftest", parents=[common])  # hidden: checks a packaged build
     slf.add_argument("--out", help="also write the report here")
+    slf.add_argument("--hear", nargs="+", default=[], metavar="WAV", help="what the on-device wake word hears in these")
     slf.set_defaults(func=cmd_selftest)
 
     doc = sub.add_parser("doctor", help="test every key and model", parents=[common])
@@ -1389,6 +1419,8 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
+    if not (args.func is cmd_config and args.action in ("path", "init")):
+        _settle(args)      # before anything else leaves files here
     return args.func(args)
 
 

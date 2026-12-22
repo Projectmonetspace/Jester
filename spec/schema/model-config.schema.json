@@ -426,13 +426,13 @@
         },
         "hands_free": {
           "type": "boolean",
-          "default": true,
-          "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. Silence is never sent; only sentences are transcribed."
+          "default": false,
+          "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. The wake word is heard on this computer; until then no audio is sent to an online speech model."
         },
         "wake_word": {
           "type": "string",
           "default": "jester",
-          "description": "Hands-free: say this first (\"Jester, open my email\") when the pill isn't waiting for you. Empty: every sentence counts."
+          "description": "Hands-free: say this first (\"Jester, open my email\") when the pill isn't waiting for you. With an online speech model it must be an English word or name, and empty means \"jester\". With speech to text on this computer, empty means that every sentence counts."
         },
         "follow_s": {
           "type": "number",

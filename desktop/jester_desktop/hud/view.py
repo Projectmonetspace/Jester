@@ -28,7 +28,7 @@ WARN_H = 24.0
 GAP = 8.0
 STEP_H = 22.0
 BOX_W = MAX_PILL + 2 * MARGIN
-BOX_H = MARGIN + PILL_H + GAP + WARN_H + 6 + 530 + MARGIN
+BOX_H = MARGIN + PILL_H + GAP + 2 * (WARN_H + 6) + 530 + MARGIN
 
 
 def _c(hex_or_rgba: Any, alpha: float | None = None) -> QColor:
@@ -103,6 +103,8 @@ class HudView:
         self.orb_scale = Spring(1.0, 420, 16)
         self.panel = Spring(0.0, 260, 26)
         self.warn = Spring(0.0, 260, 24)
+        self.mic = Spring(0.0, 260, 24)
+        self.mic_text = self._mic_shown = ""
         self.level = Spring(0.0, 500, 30)
         self.text_fade = Tween(0.22)
         self.color_fade = Tween(0.28)
@@ -166,8 +168,16 @@ class HudView:
             self.appear.set(1.0)
             self._hidden_fired = False
         self.warn.set(1.0 if m.warning else 0.0)
+        self.mic.set(1.0 if self.mic_text else 0.0)
         self.level.set(m.level)
         self.pill_w.set(self._pill_width(m))
+
+    def set_mic(self, text: str) -> None:
+        """The line that says who gets what you say, for as long as that is so ("" = nobody)."""
+        self.mic_text = text
+        if text:
+            self._mic_shown = text       # stays readable while the line fades out
+        self.mic.set(1.0 if text else 0.0)
 
     def toggle_panel(self) -> None:
         self.expanded = not self.expanded
@@ -175,7 +185,7 @@ class HudView:
     @property
     def animating(self) -> bool:
         m = self.model.state
-        springs = (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.level)
+        springs = (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.mic, self.level)
         if any(not s.settled for s in springs):
             return True
         if not (self.text_fade.done and self.color_fade.done and self.check.done):
@@ -189,7 +199,7 @@ class HudView:
     def tick(self, dt: float) -> None:
         self.t += dt
         self.panel.set(1.0 if self.expanded and self.model.state != "hidden" else 0.0)
-        for s in (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.level):
+        for s in (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.mic, self.level):
             s.tick(dt)
         self.text_fade.tick(dt)
         self.color_fade.tick(dt)
@@ -253,6 +263,11 @@ class HudView:
             ww = QFontMetricsF(self._f_small).horizontalAdvance(self.model.warning or " ") + 40
             r["warning"] = QRectF(cx - ww / 2, y, ww, WARN_H)
             y += (WARN_H + 6) * wv
+        mv = self.mic.value
+        if mv > 0.01:
+            mw = QFontMetricsF(self._f_small).horizontalAdvance(self._mic_shown) + 40
+            r["mic"] = QRectF(cx - mw / 2, y, mw, WARN_H)
+            y += (WARN_H + 6) * mv
         pw = max(PANEL_W, w)
         r["panel"] = QRectF(cx - pw / 2, y, pw, self._panel_content_h() * self.panel.value)
         return r
@@ -285,7 +300,7 @@ class HudView:
             return "pill"
         if r.get("panel") and r["panel"].height() > 4 and r["panel"].contains(pt):
             return "panel"
-        if r.get("warning") and r["warning"].contains(pt):
+        if any(k in r and r[k].contains(pt) for k in ("warning", "mic")):
             return "pill"
         return None
 
@@ -294,7 +309,7 @@ class HudView:
         if self.appear.value <= 0.05:
             return []
         r = self._rects or self._layout()
-        return [r[k].adjusted(-2, -2, 2, 2).toAlignedRect() for k in ("pill", "orb", "warning", "panel")
+        return [r[k].adjusted(-2, -2, 2, 2).toAlignedRect() for k in ("pill", "orb", "warning", "mic", "panel")
                 if k in r and r[k].height() > 1]
 
     def input_region(self) -> QRegion:
@@ -306,7 +321,7 @@ class HudView:
     def card_anchor(self, ox: float, oy: float) -> tuple[float, float, float]:
         """Where the reply card hangs, for a view drawn at (ox, oy): (centre x, top below, bottom above)."""
         r = self._rects or self._layout()
-        parts = [r[k] for k in ("pill", "warning", "panel") if k in r and r[k].height() > 1]
+        parts = [r[k] for k in ("pill", "warning", "mic", "panel") if k in r and r[k].height() > 1]
         bottom = max(q.bottom() for q in parts)
         return ox + r["pill"].center().x(), oy + bottom + 10, oy + r["pill"].top() - 10
 
@@ -330,6 +345,8 @@ class HudView:
             self._paint_panel(p, r["panel"])
         if "warning" in r:
             self._paint_warning(p, r["warning"])
+        if "mic" in r:
+            self._paint_mic(p, r["mic"])
         self._paint_pill(p, r)
         p.restore()
 
@@ -629,6 +646,31 @@ class HudView:
         p.setPen(QColor("#FCD34D") if th.dark else QColor("#8A4B00"))
         p.drawText(QRectF(tx + 18, rect.top(), rect.width() - 34, rect.height()),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.model.warning)
+        p.restore()
+
+    def _paint_mic(self, p: QPainter, rect: QRectF) -> None:
+        """"Audio goes to …", with a small microphone: the same chip as a warning, in a neutral colour."""
+        th = self.theme
+        ink = QColor(250, 250, 250) if th.dark else QColor(20, 20, 24)
+        p.save()
+        p.setOpacity(p.opacity() * self.mic.value)
+        path = QPainterPath()
+        path.addRoundedRect(rect, WARN_H / 2, WARN_H / 2)
+        p.fillPath(path, QColor(12, 12, 14, 225) if th.dark else QColor(255, 255, 255, 240))
+        p.setPen(QPen(_c(ink, 0.45), 1.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        x, y = rect.left() + 18, rect.center().y()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(ink)
+        p.drawRoundedRect(QRectF(x - 2.5, y - 7, 5, 8.5), 2.5, 2.5)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(ink, 1.3))
+        p.drawArc(QRectF(x - 5, y - 5, 10, 9), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(x, y + 4), QPointF(x, y + 7))
+        p.setFont(self._f_small)
+        p.drawText(QRectF(rect.left() + 28, rect.top(), rect.width() - 34, rect.height()),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self._mic_shown)
         p.restore()
 
     # ---- panel

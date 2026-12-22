@@ -176,6 +176,8 @@ class Session:
         self.away_text = ""         # hands-free: what the pill says once it wants the wake word
         self.ready_idle_s = 0.0     # >0 (hands-free): listen without the wake word only this long
         self.ready_open = False     # the waiting pill is listening without the wake word
+        self.ready_free: Callable[[], bool] = lambda: True   # may it, right now? (set by the app)
+        self.conversation_over: Callable[[], None] = lambda: None   # nobody is talking to Jester any more
         self._ready_seq = 0
         self.hud = hud
         self.router = router
@@ -536,6 +538,8 @@ class Session:
         something you approved was done. done: the steps of an earlier run that `task` tells about."""
         words = task.partition(MARK)[0]
         self.ready_open = False
+        if on_end is not None:
+            self.conversation_over()     # a schedule or your phone started this one
         self.hush()  # a new task: stop reading the last answer
         self.control = AgentControl()
         self._soft_stop = False
@@ -646,10 +650,10 @@ class Session:
                 return
             self._ready_seq += 1
             seq = self._ready_seq
-            self.ready_open = True
-        self.hud.post({"state": "ready", "text": self.ready_text, "buttons": ["hide"],
+            self.ready_open = free = not self.away_text or self.ready_free()
+        self.hud.post({"state": "ready", "text": self.ready_text if free else self.away_text, "buttons": ["hide"],
                        "queue": [], "steps": []})
-        if self.ready_idle_s > 0:
+        if free and self.ready_idle_s > 0:
             timer = threading.Timer(self.ready_idle_s, self._idle, args=(gen, seq))
             timer.daemon = True
             timer.start()
@@ -663,6 +667,7 @@ class Session:
             if gen != self._gen or seq != self._ready_seq or self.running:
                 return
             self.ready_open = False
+        self.conversation_over()
         if self.hud.view.model.state == "ready" and self.away_text:
             self.hud.post({"state": "ready", "text": self.away_text, "buttons": ["hide"]})
 

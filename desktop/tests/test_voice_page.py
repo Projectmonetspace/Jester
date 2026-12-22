@@ -1,0 +1,227 @@
+"""Setup → Voice, and what the pill and the tray say about who gets your speech."""
+from __future__ import annotations
+
+import time
+import tomllib
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from jester_core import config as jconfig
+from jester_core import onboard, paths, voice, wake
+from jester_desktop import app as appmod
+from jester_desktop.runner import Session
+
+
+@pytest.fixture
+def cloud(monkeypatch):
+    """An OpenRouter key, no speech model on this computer, and the wake word files in place."""
+    monkeypatch.setattr(voice, "local_available", lambda: False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    have = {"model": True}
+    monkeypatch.setattr(wake, "lib_path", lambda: "lib")
+    monkeypatch.setattr(wake, "model_dir", lambda: "model" if have["model"] else None)
+    monkeypatch.setattr(wake, "problem", lambda word="jester": "" if have["model"] else "no files yet")
+    return have
+
+
+def saved() -> dict:
+    p = paths.config_dir() / "config.toml"
+    return tomllib.loads(p.read_text(encoding="utf-8")).get("voice", {}) if p.exists() else {}
+
+
+def wait(app, done) -> None:
+    for _ in range(300):
+        app.processEvents()
+        if done():
+            return
+        time.sleep(0.01)
+    raise AssertionError("timed out")
+
+
+@pytest.fixture
+def window(cloud):
+    from jester_desktop.setup_window import SetupWindow
+    appmod.ensure_qapp()
+    made = []
+
+    def go():
+        made.append(SetupWindow())
+        return made[-1]
+    yield go
+    for w in made:
+        w.close()
+
+
+def test_hands_free_is_a_choice_and_says_who_gets_the_audio(window):
+    w = window()
+    w.show_page(2)
+    p = w.voice
+    assert p.hold.isChecked() and not p.hands.isChecked()
+    text = p.hands_note.text()
+    assert "until it hears that, no sound leaves the computer" in text and "goes to OpenRouter" in text
+    p.hands.click()
+    assert saved() == {"hands_free": True} and "Hands-free is on" in w.status.text()
+    p.hold.click()
+    assert saved() == {"hands_free": False}
+
+
+def test_the_wake_word_files_are_fetched_first(window, cloud, monkeypatch):
+    cloud["model"] = False
+    w = window()
+    w.show_page(2)
+    fail = [True]
+
+    def fetch(progress=None, **kw):
+        progress(0.5)
+        if fail[0]:
+            raise wake.WakeUnavailable("The download stopped.")
+        cloud["model"] = True
+    monkeypatch.setattr(wake, "fetch_model", fetch)
+    app = appmod.ensure_qapp()
+    assert "41 MB" in w.voice.hands_note.text()
+    w.voice.hands.click()
+    wait(app, lambda: not w.voice._busy)
+    assert "stopped" in w.status.text() and saved().get("hands_free") is not True       # not on without them
+    assert w.voice.hold.isChecked() and not w.voice.get.isHidden()
+    fail[0] = False
+    w.voice.get.click()
+    wait(app, lambda: not w.voice._busy)
+    assert saved() == {"hands_free": True} and w.voice.hands.isChecked()
+
+
+def test_a_first_setup_asks_how_you_want_to_talk(window, monkeypatch):
+    need = [True]
+    monkeypatch.setattr(onboard, "needs_setup", lambda cfg=None: need[0])
+    w = window()
+    w.show()
+    need[0] = False                                # a model was chosen
+    w._done()
+    assert w.pages.currentIndex() == 2 and w.isVisible()
+    w._done()
+    assert not w.isVisible()
+    w = window()                                   # later: Done just closes
+    w.show()
+    w._done()
+    assert not w.isVisible()
+
+
+def test_without_a_speech_model_hands_free_cannot_be_chosen(window, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    w = window()
+    w.show_page(2)
+    assert not w.voice.hands.isEnabled() and "Needs a speech model" in w.voice.hands_note.text()
+
+
+def test_the_first_command_writes_the_setting_before_anything_leaves_files(monkeypatch, capsys):
+    from jester_desktop import cli
+
+    def leaves_files(args):
+        (paths.data_dir() / "logs").mkdir(parents=True, exist_ok=True)
+        return 0
+    monkeypatch.setattr(cli, "cmd_selftest", leaves_files)
+    for _ in range(2):
+        assert cli.main(["selftest"]) == 0
+        assert saved() == {"hands_free": False}          # a new install stays off, also the second time
+
+
+def test_a_config_file_made_after_an_upgrade_keeps_hands_free_on(capsys):
+    from jester_desktop import cli
+    assert cli.main(["config", "init"]) == 0
+    assert saved()["hands_free"] is False                 # a new install
+    (paths.config_dir() / "config.toml").unlink()
+    (paths.data_dir() / "spend.json").write_text("{}", encoding="utf-8")       # 0.6.2 ran here, without a config.toml
+    assert cli.main(["config", "init"]) == 0
+    assert saved()["hands_free"] is True
+
+
+# --------------------------------------------------------------------------- the running app
+
+class Free:
+    """A stand-in for the microphone side of hands-free."""
+
+    def __init__(self, real):
+        self.real, self.to = real, []
+
+    def __getattr__(self, n):
+        return getattr(self.real, n)
+
+    active = True
+
+    def start(self):
+        return True
+
+    def stop(self):
+        self.active = False
+
+    def sending_to(self):
+        return self.to
+
+
+@pytest.fixture
+def app(cloud, monkeypatch):
+    monkeypatch.setattr(Session, "start_listening", lambda self: False)
+    cfg = jconfig.load(None)
+    cfg.browser["port"] = 0
+    monkeypatch.setattr(appmod.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
+    a = appmod.DesktopApp(cfg, resident=True)
+    a.add_tray()
+    a.handsfree = Free(a.handsfree)
+    yield a
+    a.quit()
+
+
+def test_a_new_install_does_not_listen(app):
+    assert app.hands_free_wanted() is False
+
+
+def test_the_pill_and_the_tray_name_the_provider_only_while_it_can_get_audio(app):
+    app._sync_tray()
+    assert app._audio_action.text() == "Listening for “Jester” on this computer" and app.hud.view.mic_text == ""
+    app.handsfree.to = ["OpenRouter"]
+    app._show_mic()
+    app.qapp.processEvents()
+    assert app.hud.view.mic_text == "What you say goes to OpenRouter"
+    assert app._audio_action.text() == "What you say goes to OpenRouter"
+    assert "OpenRouter" in app.tray.toolTip()
+    app.hud.post({"state": "thinking", "text": "Looking"})        # an ordinary update doesn't hide it
+    app.qapp.processEvents()
+    assert app.hud.view.mic_text
+    app.handsfree.to = []
+    app._show_mic()
+    app.qapp.processEvents()
+    assert app.hud.view.mic_text == ""
+
+
+def test_the_talk_key_names_the_provider_too(app, monkeypatch):
+    monkeypatch.setattr(app.ptt, "active", True)
+    app._show_mic()
+    app.qapp.processEvents()
+    assert app.hud.view.mic_text == "What you say goes to OpenRouter"
+
+
+def test_a_typed_or_scheduled_task_does_not_open_the_microphone(app, monkeypatch):
+    app.session.ready_open = True
+    assert not app._hf_engaged() and not app.session.ready_free()
+    monkeypatch.setattr(app, "run_task", lambda *a: None)
+    app._hf_command("open my email")
+    assert app.session.ready_free()
+    app._typed("open the calculator", "do")
+    assert not app.session.ready_free() and not app._hf_engaged()
+    app._hf_wake()
+    app.session.conversation_over()                 # the pill went away, or a schedule started
+    assert not app._hf_engaged()
+
+
+def test_the_tray_switch_is_kept_and_stop_listening_is_for_now(app):
+    app.handsfree.active = False
+    app.handsfree.start = lambda: True
+    app.toggle_hands_free()
+    assert saved()["hands_free"] is True
+    app.handsfree.active = True
+    app._hf_sleep()                                  # "stop listening"
+    assert saved()["hands_free"] is True
+    app.handsfree.active = True
+    app.toggle_hands_free()
+    assert saved()["hands_free"] is False

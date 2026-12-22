@@ -90,6 +90,7 @@ class SetupWindow(QDialog):
         super().__init__(parent)
         from .models_page import ModelsPage            # these use STYLE's names; imported late, tools_window reads STYLE
         from .providers_page import ProvidersPage
+        from .voice_page import VoicePage
 
         self.setWindowTitle("Jester setup")
         self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
@@ -108,7 +109,7 @@ class SetupWindow(QDialog):
         head.addStretch(1)
         self.page_btns: list[QPushButton] = []
         group = QButtonGroup(self)
-        for i, name in enumerate(("Models", "Providers")):
+        for i, name in enumerate(("Models", "Providers", "Voice")):
             b = QPushButton(name)
             b.setObjectName("tab")
             b.setCheckable(True)
@@ -133,10 +134,13 @@ class SetupWindow(QDialog):
         self.pages = QStackedWidget()
         self.pages.addWidget(self.models)
         self.pages.addWidget(self.providers)
+        self.voice = VoicePage(lambda: self.cfg, self._saved, self.say)
+        self.pages.addWidget(self.voice)
+        self._ask_voice = onboard.needs_setup(self.cfg)     # a first setup also asks how you want to talk
 
         done = QPushButton("Done")
         done.setAutoDefault(False)
-        done.clicked.connect(self.accept)
+        done.clicked.connect(self._done)
         note = QLabel("Jester sends screen text, and screenshots when the model can see them, to the models you choose.")
         note.setObjectName("dim")
         note.setWordWrap(True)
@@ -169,9 +173,18 @@ class SetupWindow(QDialog):
             self._started = True
             QTimer.singleShot(0, self.models.open_list)      # free list calls, and only when the cache is a day old
 
+    def _done(self) -> None:
+        if self._ask_voice and not onboard.needs_setup(self.cfg):
+            self.show_page(2)
+        else:
+            self.accept()
+
     def show_page(self, i: int) -> None:
         self.pages.setCurrentIndex(i)
         self.page_btns[i].setChecked(True)
+        if i == 2:
+            self._ask_voice = False
+            self.status.hide()
         self.line.setVisible(i == 1)              # the Models page shows the same with a Change button each
 
     def say(self, text: str, tone: str = "info") -> None:
@@ -189,6 +202,7 @@ class SetupWindow(QDialog):
         self._fill_line()
         self.models.reload()
         self.providers.reload()
+        self.voice.reload()
         if self.on_saved:
             self.on_saved()
 

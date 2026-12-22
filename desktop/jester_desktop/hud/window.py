@@ -153,6 +153,10 @@ class HudWindow(QWidget):
                 self.view.toggle_panel()
                 self._wake()
             return
+        if "_mic" in doc:
+            self.view.set_mic(str(doc["_mic"] or ""))
+            self._wake()
+            return
         if doc.get("_keep"):
             # an update on top of what is showing (a toast, the queue): keep the rest as it is
             base = {k: v for k, v in self._last_doc.items() if k not in ("note", "clear_notes", "cursor", "reply")}

@@ -11,7 +11,7 @@ from typing import Any
 
 from . import config as jconfig
 from . import spec
-from .paths import config_dir
+from .paths import config_dir, data_dir
 from .secrets import _write_dotenv, get_secret, register
 
 KEY_PREFIXES = (("sk-or-", "OPENROUTER_API_KEY"), ("AIza", "GEMINI_API_KEY"), ("gsk_", "GROQ_API_KEY"),
@@ -221,6 +221,31 @@ def upgrade_old_default(path: str | Path | None = None) -> bool:
     spec.validate("model-config", tomllib.loads(out))
     p.write_text(out, encoding="utf-8")
     return True
+
+
+# Files that show Jester ran here before.
+_USED = (".env", "logs", "spend.json", "tasks.json", "background.json", "schedules.json", "memory.json", "last-models.json",
+         "picker.json", "model-catalogue.json", "openrouter-models.json", "models-cache.json", "browser-extension")
+
+
+def used_before() -> bool:
+    """Did Jester run here before, going by what it left behind? (config.toml aside)"""
+    return any((config_dir() / f).exists() or (data_dir() / f).exists() for f in _USED)
+
+
+def settle_hands_free(path: str | Path | None = None) -> bool | None:
+    """Write down whether hands-free is on, once. It was on by default up to 0.6.2 and is off for new installs, so an
+    install from before keeps it on and a fresh one gets "off". Returns what was written, None when it was there."""
+    p = Path(path) if path else jconfig.default_path()
+    try:
+        doc = tomllib.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except (OSError, ValueError):
+        return None                                       # a broken file is reported when it is loaded
+    if doc is not None and "hands_free" in (doc.get("voice") or {}):
+        return None
+    used = doc is not None or used_before()
+    save_values("voice", {"hands_free": used}, p, "# Speech. Hands-free: the microphone stays open while Jester runs.")
+    return used
 
 
 def save_profile(name: str, path: str | Path | None = None) -> Path:
