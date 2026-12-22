@@ -52,7 +52,7 @@
  ],
  "not_a_reminder": "^(?:how|what|who|why|where|which|when|whether)(?: |$)",
  "connectors": "^(?:[,:;-]+|to|then|that|about|of|for|please|ki|कि)(?: |$)",
- "belongs": "^(?:ka|ki|ke|wala|wali|का|की|के|वाला|वाली|of|by|in|from|'s|’s)(?: |$)",
+ "belongs": "^(?:ka|ki|ke|wala|wali|का|की|के|वाला|वाली|of|by|in(?! (?:the )?background)|from|'s|’s)(?: |$)",
  "statement": "^(?:i|i'm|i’m|we|we're|he|she|they|it|it's|it’s|there|is|are|was|will)(?: |$)",
  "question": "^(?:what|what's|what’s|how|why|who|who's|which|when|where|should|is|are|do|does|did|can|could|would|kya|kyun|kaise|क्या|क्यों|कैसे)(?: |$)",
  "own_time": "(?:^| )(?:alarm|timer|अलार्म|टाइमर)(?: |$)|(?:^| )(?:set|create|add|make|book|schedule|put|block|reserve|arrange|plan|new|bana|banao|laga|lagao|बनाओ|लगाओ|बुक)(?: .*)? (?:meeting|event|appointment|reminder|calendar|call|invite|slot|table|ticket|tickets|cab|taxi|ride|class|session|मीटिंग|टिकट)(?: |$)",

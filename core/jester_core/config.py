@@ -42,6 +42,8 @@ DEFAULTS: dict[str, Any] = {
     "files": {"folders": []},
     "skills": {"enabled": True},
     "browser": {"enabled": True, "port": 47831},
+    # Tasks and reminders for later. countdown_s: how long the pill warns you before a scheduled task takes the screen.
+    "schedules": {"enabled": True, "countdown_s": 10},
     # Other screens a task can run on: [workers.box] command = "ssh me@box jester worker --virtual"
     "workers": {},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
@@ -142,6 +144,7 @@ class Config:
     skills: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["skills"])))
     browser: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["browser"])))
     workers: dict[str, Any] = field(default_factory=dict)
+    schedules: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["schedules"]))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
@@ -317,7 +320,8 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
                   mode=merged.get("mode", "act"), source=str(p) if p.is_file() else "", model_cache=cache,
                   profile=name, planner=merged["planner"], voice=merged["voice"], desktop=merged["desktop"],
                   memory=merged["memory"], tools=merged["tools"], files=merged["files"],
-                  skills=merged["skills"], browser=merged["browser"], workers=merged["workers"])
+                  skills=merged["skills"], browser=merged["browser"], workers=merged["workers"],
+                 schedules=merged["schedules"])
 
 
 def expand_url(url: str) -> str:

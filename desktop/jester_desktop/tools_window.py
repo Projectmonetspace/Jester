@@ -1,4 +1,4 @@
-"""The Tools window: what Jester may use besides the screen. Browser, folders, connections, skills.
+"""The Tools window: what Jester may use besides the screen, and when. Browser, folders, connections, skills, schedule.
 
 Everything here is off until you turn it on, and applies from the next task.
 """
@@ -9,17 +9,19 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from jester_core import onboard, skills
+from jester_core import onboard, schedule, skills
 from jester_core.config import Config
 from jester_core.tools import mcp
 from jester_core.tools.kit import Kit
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPlainTextEdit,
@@ -29,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import autostart
 from .hud.theme import BALLS
 from .page import install_extension
 from .setup_window import STYLE
@@ -89,8 +92,10 @@ class ToolsWindow(QDialog):
         """cfg and kit give the current ones (they change when something is saved); reload applies what was saved."""
         super().__init__(parent)
         self.cfg, self.kit, self.reload = cfg, kit, reload
+        self._filling = False
         self._adding: dict[str, dict[str, Any]] = {}
         self._shown: Any = None
+        self.on_schedules: Callable[[], None] = lambda: None    # they changed: the running app looks at once
         self.setWindowTitle("Jester tools")
         self.setStyleSheet(STYLE + EXTRA)
         self.setMinimumSize(600, 540)
@@ -102,7 +107,8 @@ class ToolsWindow(QDialog):
                        "still asks you first.", "dim")
         self.tabs = QTabWidget()
         for name, build in (("Browser", self._browser_tab), ("Folders", self._folders_tab),
-                            ("Connections", self._mcp_tab), ("Skills", self._skills_tab)):
+                            ("Connections", self._mcp_tab), ("Skills", self._skills_tab),
+                            ("Schedule", self._schedule_tab)):
             page = QWidget()
             page.setObjectName("pane")
             lay = QVBoxLayout(page)
@@ -327,6 +333,82 @@ class ToolsWindow(QDialog):
             skills.Skills().forget(item.data(Qt.ItemDataRole.UserRole))
             self.refresh()
 
+    # ------------------------------------------------------------ schedule
+
+    def _schedule_tab(self, lay: QVBoxLayout) -> None:
+        lay.addWidget(_label("Say or type when: <b>“every morning at 9 check my email”</b>, <b>“remind me at 6 to call "
+                             "Mum”</b>, <b>“whenever a new file appears in Downloads, sort it”</b>. Start the task with "
+                             "<b>“in the background”</b> and it leaves your screen alone. Schedules run while Jester is open."))
+        self.plan = schedule.Schedules()
+        self.schedule_list = QListWidget()
+        self.schedule_list.setWordWrap(True)
+        self.schedule_list.setAccessibleName("Schedules")
+        self.schedule_list.itemChanged.connect(self._tick_schedule)
+        lay.addWidget(self.schedule_list, 1)
+        self.new_schedule = QLineEdit()
+        self.new_schedule.setPlaceholderText("every weekday at 9:30 open my calendar")
+        self.new_schedule.setAccessibleName("New schedule")
+        self.new_schedule.returnPressed.connect(self.add_schedule)
+        add = _button("Add", self.add_schedule, primary=True)
+        add.setAutoDefault(False)
+        row = QHBoxLayout()
+        row.addWidget(self.new_schedule, 1)
+        row.addWidget(add)
+        lay.addLayout(row)
+        self.schedule_note = _label("", "dim")
+        lay.addWidget(self.schedule_note)
+        self.at_login = QCheckBox("Start Jester when I sign in")
+        self.at_login.setChecked(autostart.enabled())
+        self.at_login.toggled.connect(self.set_at_login)
+        self.pause_btn = _button("Pause all", self.pause_schedules)
+        lay.addLayout(_row(_button("Remove", self.remove_schedule), self.pause_btn, None, self.at_login))
+
+    def add_schedule(self) -> None:
+        text = self.new_schedule.text().strip()
+        if not text:
+            return
+        got = schedule.parse(text, self.plan.now())
+        if got is None or got.intent not in ("add", "unclear"):
+            self.schedule_note.setText("I couldn't find a time in that. Start with it: “every day at 9 …” or “at 6 pm …”.")
+            return
+        before = len(self.plan.items)
+        self.schedule_note.setText(self.plan.handle(text, self._folder_list()) or "")
+        if len(self.plan.items) > before:
+            self.new_schedule.clear()
+        self.on_schedules()
+        self.refresh()
+
+    def remove_schedule(self) -> None:
+        item = self.schedule_list.currentItem()
+        if item is not None:
+            self.plan.remove({item.data(Qt.ItemDataRole.UserRole)})
+            self.refresh()
+
+    def _tick_schedule(self, item: QListWidgetItem) -> None:
+        if not self._filling:
+            self.plan.switch(item.data(Qt.ItemDataRole.UserRole), item.checkState() == Qt.CheckState.Checked)
+            self.on_schedules()
+
+    def pause_schedules(self) -> None:
+        self.plan.set_paused(not self.plan.paused)
+        self.on_schedules()
+        self.refresh()
+
+    def set_at_login(self, on: bool) -> None:
+        try:
+            autostart.turn(on)
+        except OSError as e:
+            self.schedule_note.setText(f"Couldn't change that: {e}")
+
+    def _schedule_rows(self) -> list[tuple[str, str, bool]]:
+        self.plan.reload()
+        rows = []
+        for i, line in zip(self.plan.items, self.plan.lines(), strict=True):
+            last = i.get("last") or {}
+            how = "" if not last else "\nLast time: " + ("done" if last.get("ok") else str(last.get("note") or "it failed"))
+            rows.append((i["id"], line.removesuffix(" (off)") + how[:160], bool(i["on"])))
+        return rows
+
     # ------------------------------------------------------------ keeping it current
 
     def refresh(self) -> None:
@@ -354,11 +436,16 @@ class ToolsWindow(QDialog):
                                                  "connecting…" if s.state in ("off", "connecting") else s.error)))
         saved = [(s["name"], f"{s['name']}\n{(s.get('task') or 'A guide from a file')[:90]}") for s in skills.Skills().items]
         folders = [(f, f if Path(f).expanduser().is_dir() else f"{f}  (not found)") for f in map(str, cfg.files.get("folders") or [])]
-        now = (servers, saved, folders)
+        plans = self._schedule_rows()
+        self.pause_btn.setText("Resume all" if self.plan.paused else "Pause all")
+        self.pause_btn.setEnabled(bool(plans))
+        now = (servers, saved, folders, plans)
         if now == self._shown:
             return  # leave the selection alone
         self._shown = now
-        for box, rows in ((self.servers, servers), (self.skill_list, saved), (self.folders, folders)):
+        self._filling = True
+        for box, rows in ((self.servers, servers), (self.skill_list, saved), (self.folders, folders),
+                          (self.schedule_list, [(i, text) for i, text, _ in plans])):
             keep = box.currentItem().data(Qt.ItemDataRole.UserRole) if box.currentItem() else None
             box.clear()
             for key, text in rows:
@@ -367,4 +454,7 @@ class ToolsWindow(QDialog):
                 box.addItem(it)
                 if key == keep:
                     box.setCurrentItem(it)
+        for n, (_, _, on) in enumerate(plans):
+            self.schedule_list.item(n).setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+        self._filling = False
 

@@ -358,13 +358,17 @@ class Background:
         task = wanted(text)
         return None if task is None else Job(task)
 
+    def refuse(self, job: Job) -> str:
+        """Why this one can't be taken on now ("" = it can)."""
+        if len(self.queue) >= MAX_WAITING:
+            return "There is already a lot waiting in the background."
+        return "" if job.where else self.why_not()
+
     def submit(self, job: Job) -> str:
-        why = "" if job.where else self.why_not()
+        why = self.refuse(job)
         if why:
             return why
         with self._lock:
-            if len(self.queue) >= MAX_WAITING:
-                return "There is already a lot waiting in the background."
             self.queue.append(job)
             waiting = len(self.queue) + self.running
             if self._thread is None:

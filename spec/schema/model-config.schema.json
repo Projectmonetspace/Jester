@@ -563,6 +563,21 @@
         }
       }
     },
+    "schedules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "countdown_s": {
+          "type": "number",
+          "minimum": 3,
+          "maximum": 300,
+          "description": "How long the pill warns you before a scheduled task takes the screen."
+        }
+      }
+    },
     "workers": {
       "type": "object",
       "description": "Other screens a task can run on, by name. The command starts `jester worker` there.",

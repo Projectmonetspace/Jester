@@ -12,17 +12,20 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from jester_core import conductor, memory
 from jester_core.config import Config
 from jester_core.loop import Agent, AgentControl, TaskResult
 from jester_core.memory import Memory
+from jester_core.schedule import Schedules, parse
 from jester_core.skills import Skills
 from jester_core.taskstore import TaskStore, resume_text
 from jester_core.tools.kit import Kit
+from jester_core.usage import UsageTracker
 
-from .background import Background, Job
+from .background import APPROVAL_S, Background, Job
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
 from .link import ScreenLink
@@ -51,6 +54,7 @@ class QtInteraction:
         self.queued: Callable[[], list[str]] = list
         self.asking = False
         self.say: Callable[[str], None] = lambda text: None  # read aloud (the app decides whether to)
+        self.needs_you: Callable[[str], None] | None = None  # a scheduled task: you may not be looking, so notify
 
     # ---------------------------------------------------------------- loop → HUD
 
@@ -87,19 +91,26 @@ class QtInteraction:
 
     # ---------------------------------------------------------------- Interaction
 
+    def _call(self, text: str) -> None:
+        if self.needs_you is not None:
+            self.needs_you(text)
+
     def approve(self, prompt: str, category: str, timeout_s: float, control: AgentControl) -> bool:
         self._drain()
+        self._call(prompt)
         self.say(f"{prompt} Click Approve if that's right.")  # only a click approves, never a voice
         kind, _ = self._wait(control, {"approve", "cancel"}, timeout_s + 0.5)  # the HUD ring cancels at timeout_s
         return kind == "approve"
 
     def handoff(self, prompt: str, control: AgentControl) -> bool:
         self._drain()
+        self._call(prompt)
         kind, _ = self._wait(control, {"resume"})
         return kind == "resume"
 
     def ask(self, question: str, control: AgentControl) -> str | None:
         self._drain()
+        self._call(question)
         self.asking = True
         try:
             self.post({"state": "paused", "text": question[:200], "buttons": ["stop"], "ask": True,
@@ -176,6 +187,9 @@ class Session:
         self.result: TaskResult | None = None
         self.notify: Callable[[str, str], None] = lambda title, text: None   # a system notification (set by the app)
         self.background = Background(self)
+        self.schedules = Schedules() if resident and cfg.schedules.get("enabled", True) else None
+        self.typing: Callable[[], bool] = lambda: False   # you are writing or saying something (set by the app)
+        self.scheduler: Any = None
         hud.attach_link(self.link)
         hud.view.on_button = self.on_button
         hud.on_steer = self.on_steer
@@ -217,7 +231,7 @@ class Session:
             self.background.answer(text)
             return "answer"
         reply = self._memory_command(text)
-        if reply is None and self.resident and (reply := self.background.handle(text)) is not None:
+        if reply is None and self.resident and (reply := self._later(text) or self.background.handle(text)) is not None:
             self._answer(reply)
         if reply is not None:
             return "answer"
@@ -237,6 +251,38 @@ class Session:
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
         return "routing"
+
+    def _later(self, text: str) -> str | None:
+        """ "Every morning at 9 …", "remind me at 6 to …", "what is scheduled"."""
+        if self.schedules is None:
+            return None
+        place, job = "", self.background.job(text)
+        if job is not None:                 # "in the background, every morning …": the time is in the rest
+            got = parse(job.text, self.schedules.now())
+            if got is None or got.intent != "add":
+                return None
+            place, text = f"on {job.where}, " if job.where else "in the background, ", job.text
+        reply = self.schedules.handle(text, [str(f) for f in self.cfg.files.get("folders") or []], place=place)
+        if reply is not None and self.scheduler is not None:
+            self.scheduler.wake()
+        return reply
+
+    def free(self) -> bool:
+        """Nothing is going on: no task, nothing waiting, no question on the pill, and you aren't talking to Jester."""
+        return (not self.running and not self.queue and not self.typing()
+                and self.hud.view.model.state in ("hidden", "ready", "done", "error"))
+
+    def show_card(self, title: str, text: str, buttons: list[str]) -> None:
+        """Something on the pill that stays until you act on it."""
+        with self._lock:
+            self._ready_seq += 1        # the waiting pill's timer must not write over it
+            self.ready_open = False
+        self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": buttons, "steps": []})
+
+    def start_scheduled(self, text: str, given: list[Any], on_end: Callable[[TaskResult | None, bool], None]) -> bool:
+        """A scheduled task takes the screen now. False if something else was quicker."""
+        with self._lock:
+            return self.free() and self._launch(text, "act", given, on_end)
 
     def _memory_command(self, text: str) -> str | None:
         """ "remember …", "save this as a skill called …", "what do you remember": answered here, never run as a
@@ -379,6 +425,11 @@ class Session:
 
     def recovery_note(self) -> str:
         """What to say at start-up about work a crash cut off ("" if nothing)."""
+        lost = self.background.cut_off
+        return " ".join(filter(None, (self._unfinished(), lost and "Cut off in the background, and not run again: "
+                                      + "; ".join(t[:60] for t in lost[:4]) + ".")))
+
+    def _unfinished(self) -> str:
         rec = self.recovered or {}
         task, queued = rec.get("task") or {}, rec.get("queue") or []
         if task.get("text"):
@@ -427,24 +478,40 @@ class Session:
             task, mode = self.queue.pop(0)
         return self._launch(task, mode)
 
-    def _launch(self, task: str, mode: str | None) -> bool:
+    def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
+                on_end: Callable[[TaskResult | None, bool], None] | None = None) -> bool:
+        """on_end: this is a scheduled task; it is called with the result and whether something you approved was done."""
         self.ready_open = False
         self.hush()  # a new task: stop reading the last answer
         self.control = AgentControl()
         self._soft_stop = False
         self.ui._drain()
-        agent = Agent(self.cfg, self.device, self.ui, self.router, control=self.control,
+        cfg, approved = self.cfg, []
+        if on_end is not None:
+            cfg = replace(cfg, safety={**cfg.safety, "approval_timeout_s":
+                                       float(cfg.safety.get("background_approval_timeout_s", APPROVAL_S))})
+        self.ui.needs_you = None if on_end is None else (lambda text: self.notify("Jester needs you", text[:240]))
+        agent = Agent(cfg, self.device, self.ui, self.router, control=self.control,
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
         if self.kit is not None:
             agent.tools = self.kit.box
             self._use_browser(self.kit.browser)
         if self.resident:
             agent.done_hide_ms = 0
-        if self.store is not None:
+        agent.given = list(given or [])
+        store = None if given else self.store   # without its files a run can't be resumed; the schedule tells about it
+        if store is not None:
             with self._lock:
                 waiting = list(self.queue)
-            self.store.begin(task, mode, waiting)
-            agent.on_checkpoint = self.store.checkpoint
+            store.begin(task, mode, waiting)
+
+        def checkpoint(step: int, text: str, approved_as: str) -> None:
+            if approved_as:
+                approved.append(approved_as)
+            if store is not None:
+                store.checkpoint(step, text, approved_as)
+
+        agent.on_checkpoint = checkpoint
         with self._lock:
             self.current = task
             self._gen += 1
@@ -467,9 +534,15 @@ class Session:
                 self.device.end_task()
                 if self.router is None:
                     agent.router.close()
-                if self.store is not None:
-                    self.store.end()  # finished, failed or stopped: nothing to recover
+                if store is not None:
+                    store.end()  # finished, failed or stopped: nothing to recover
                 self.result = res
+                if on_end is not None:
+                    try:
+                        on_end(res if res is not None or self.control.stopped else  # type: ignore[union-attr]
+                               TaskResult("", "error", "it crashed", False, 0, UsageTracker()), bool(approved))
+                    except Exception:
+                        log.exception("after a scheduled task")
                 self._after(res, gen)
 
         self._last = (task, mode)
@@ -576,6 +649,12 @@ class Session:
     # ---------------------------------------------------------------- events (GUI or listener threads)
 
     def on_button(self, name: str, auto: bool) -> None:
+        if name in ("start", "skip"):
+            if self.scheduler is not None:
+                self.scheduler.start_now() if name == "start" else self.scheduler.skip()
+            if name == "skip":
+                self.hide()
+            return
         if name in ("approve", "cancel", "resume", "show", "stop") and self.background.click(name, auto):
             return
         if name == "stop":

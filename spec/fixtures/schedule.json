@@ -3,6 +3,7 @@
  "now": "2026-12-22T14:00:00",
  "parse": [
   {"say": "Every morning at 9 check my email and tell me what's new.", "text": "check my email and tell me what's new", "next": "2026-12-23T09:00:00", "describe": "every day at 9:00 am"},
+  {"say": "every day at 6 pm, in the background, check my mail", "text": "in the background, check my mail", "next": "2026-12-22T18:00:00", "describe": "every day at 6:00 pm"},
   {"say": "every day at 18:30 play the news", "text": "play the news", "next": "2026-12-22T18:30:00", "describe": "every day at 6:30 pm"},
   {"say": "Jester, every weekday at 8 am open my calendar", "text": "open my calendar", "next": "2026-12-23T08:00:00", "describe": "every weekday at 8:00 am"},
   {"say": "every monday at 10 open the weekly report", "text": "open the weekly report", "next": "2026-12-28T10:00:00", "describe": "every Monday at 10:00 am"},

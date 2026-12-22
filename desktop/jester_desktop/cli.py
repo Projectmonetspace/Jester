@@ -32,9 +32,10 @@ from pathlib import Path
 from typing import Any
 
 from jester_core import config as jconfig
-from jester_core import doctor, memory, models, onboard, stats
+from jester_core import doctor, memory, models, onboard, schedule, stats
 from jester_core.memory import Memory
 from jester_core.loop import Agent, AgentControl, NullInteraction
+from jester_core.schedule import Lock, Schedules
 from jester_core.skills import Skills
 from jester_core.secrets import (
     get_secret,
@@ -43,7 +44,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "worker", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "skills", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "skills", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -229,6 +230,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     reply = Skills().handle(task) if cfg.skills.get("enabled", True) else None
     if reply is None:
         reply = memory.handle(task, Memory() if cfg.memory.get("enabled", True) else None)
+    if reply is None and cfg.schedules.get("enabled", True):
+        reply = Schedules().handle(task, [str(f) for f in cfg.files.get("folders") or []])
+        if reply is not None:
+            print(reply + _not_open())
+            return 0
     if reply is not None:  # "remember …" is kept here, not run on the screen
         print(reply)
         return 0
@@ -423,6 +429,74 @@ def cmd_app(args: argparse.Namespace) -> int:
     finally:
         if router is not None:
             router.close()
+
+
+def _not_open() -> str:
+    """Said after changing schedules when no Jester is there to run them."""
+    lock = Lock()
+    if not lock.take():
+        return ""
+    lock.release()
+    return "\nJester isn't open: schedules only run while it is. Start it with  jester app  (or  jester autostart on)."
+
+
+def cmd_schedule(args: argparse.Namespace) -> int:
+    """Tasks and reminders for later."""
+    plan, text = Schedules(), " ".join(args.text).strip()
+    if args.action == "list":
+        print("\n".join(f"  {n}. {line}" for n, line in enumerate(plan.lines(), 1))
+              or "Nothing is scheduled. For example:  jester schedule add \"every day at 9 check my email\"")
+        if plan.items:
+            print(("\n  Paused: nothing runs until  jester schedule resume" if plan.paused else "") + _not_open())
+        return 0
+    if args.action == "add":
+        got = schedule.parse(text, plan.now())
+        if got is None or got.intent not in ("add", "unclear"):
+            print("I couldn't find a time in that. For example:  jester schedule add \"every day at 9 check my email\"")
+            return 2
+        before = {i["id"] for i in plan.items}
+        print(plan.handle(text, [str(f) for f in _load(args).files.get("folders") or []]))
+        if not {i["id"] for i in plan.items} - before:
+            return 1
+        print(_not_open().strip())
+        return 0
+    if args.action in ("pause", "resume") and not text:
+        plan.set_paused(args.action == "pause")
+        print("Paused." if plan.paused else "Running again." + _not_open())
+        return 0
+    found = [plan.items[int(text) - 1]] if text.isdigit() and 0 < int(text) <= len(plan.items) else plan.find(text)
+    if len(found) != 1:
+        print("Which one? Give its number from  jester schedule list" if found or not text else f"No schedule like “{text}”.")
+        return 1
+    item = found[0]
+    if args.action == "remove":
+        plan.remove({item["id"]})
+    elif args.action == "run":
+        if plan.paused:
+            print("Schedules are paused:  jester schedule resume")
+            return 1
+        if not item["on"]:
+            print("That one is off:  jester schedule resume " + text)
+            return 1
+        plan.run_now(item["id"])
+    else:
+        plan.switch(item["id"], args.action == "resume")
+    print({"remove": "Removed", "run": "Starting soon", "pause": "Off", "resume": "On"}[args.action] + f": {item['text']}"
+          + (_not_open() if args.action in ("run", "resume") else ""))
+    return 0
+
+
+def cmd_autostart(args: argparse.Namespace) -> int:
+    from . import autostart
+
+    if args.action != "status":
+        try:
+            autostart.turn(args.action == "on")
+        except OSError as e:
+            print(f"Couldn't change that: {e}", file=sys.stderr)
+            return 1
+    print("Jester starts when you sign in." if autostart.enabled() else "Jester doesn't start by itself.")
+    return 0
 
 
 def cmd_worker(args: argparse.Namespace) -> int:
@@ -1003,6 +1077,15 @@ def build_parser() -> argparse.ArgumentParser:
     appp.add_argument("-q", "--quiet", action="store_true")
     appp.add_argument("--fake-script", metavar="FILE.json", help=argparse.SUPPRESS)
     appp.set_defaults(func=cmd_app)
+
+    sch = sub.add_parser("schedule", help="tasks and reminders for later", parents=[common])
+    sch.add_argument("action", choices=["list", "add", "remove", "pause", "resume", "run"], nargs="?", default="list")
+    sch.add_argument("text", nargs="*", help='add: "every day at 9 check my email"; otherwise its number or a few of its words')
+    sch.set_defaults(func=cmd_schedule)
+
+    aut = sub.add_parser("autostart", help="start Jester when you sign in", parents=[common])
+    aut.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
+    aut.set_defaults(func=cmd_autostart)
 
     wrk = sub.add_parser("worker", help="lend this computer's screen (or a virtual one) to another Jester", parents=[common])
     wrk.add_argument("--virtual", action="store_true", help="a screen of its own that nobody sees (Linux, needs Xvfb)")

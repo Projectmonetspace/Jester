@@ -545,9 +545,10 @@ class Schedules:
         return [f"{'Reminder ' if i['kind'] == 'remind' else ''}{describe(i['when'], now)}: {i['text']}"
                 + ("" if i["on"] else " (off)") for i in self.items]
 
-    def handle(self, sentence: str, folders: list[str] | None = None, events: bool = True) -> str | None:
+    def handle(self, sentence: str, folders: list[str] | None = None, events: bool = True, place: str = "") -> str | None:
         """Carry out a schedule command. The reply for you, or None if this is something to do now.
-        events=False: this device can't watch folders."""
+        events=False: this device can't watch folders. place: words before the task that say where it runs
+        ("in the background, ")."""
         c = parse(sentence, self.now())
         if c is None:
             return None
@@ -563,7 +564,7 @@ class Schedules:
                 if folder is None:
                     return f"I couldn't find a folder called “{when['folder'][:60]}”."
                 when = {"type": "file", "folder": str(folder)}
-            return self.add(c.text, when, c.kind)[1]
+            return self.add((place if c.kind == "task" else "") + c.text, when, c.kind)[1]
         if c.intent == "list":
             if not self.items:
                 return "Nothing is scheduled. Say for example “every day at 9 check my email”."
@@ -626,18 +627,53 @@ class Schedules:
                     return []
             return out
 
-    def finished(self, item_id: str, ok: bool, note: str = "", again: bool = True) -> str:
-        """A scheduled task ended. again: it may be tried again. Returns what happens next, for the notification."""
+    def begin(self, item_id: str) -> None:
+        """This run has started, or waits for its turn. If finished() never comes, cut_off() tells about it."""
+        with self._lock:
+            self.reload()
+            for i in self.items:
+                if i["id"] == item_id:
+                    i["running"] = _iso(self.now())
+            self._write()
+
+    def cut_off(self) -> list[str]:
+        """At start-up: what was running when Jester ended, to tell you. It is not run again by itself."""
+        with self._lock:
+            self.reload()
+            now, lost = self.now(), [i for i in self.items if i["kind"] == "task" and (i.get("running") or _over(i))]
+            if lost:
+                for i in lost:
+                    i.pop("running", None)
+                    i["last"] = {"at": _iso(now), "ok": False, "note": "cut off"}
+                self.items = [i for i in self.items if not _over(i)]
+                self._write()
+            return [i["text"] for i in lost]
+
+    def run_now(self, item_id: str) -> None:
+        """Once now, besides its usual times (the open Jester picks it up)."""
+        with self._lock:
+            self.reload()
+            for i in self.items:
+                if i["id"] == item_id:
+                    i["retry"] = _iso(self.now())
+            self._write()
+
+    def finished(self, item_id: str, ok: bool | None, note: str = "", again: bool = True) -> str:
+        """A scheduled task ended. ok: None = you stopped or skipped it. again: it may be tried again.
+        Returns what happens next, for the notification."""
         with self._lock:
             self.reload()
             i = next((x for x in self.items if x["id"] == item_id), None)
             if i is None:
                 return ""
             r, now, said = rules(), self.now(), ""
+            i.pop("running", None)
             i["last"] = {"at": _iso(now), "ok": ok, "note": redact(note)[:200]}
             tries = int(i.get("tries") or 0)
             if ok:
                 i["fails"] = i["tries"] = 0
+            elif ok is None:
+                i["tries"] = 0
             elif again and tries < len(r["retry_minutes"]):
                 wait = r["retry_minutes"][tries]
                 i["tries"], i["retry"] = tries + 1, _iso(now + timedelta(minutes=wait))
@@ -673,6 +709,8 @@ def _valid(i: Any) -> bool:
         for k in ("next", "retry"):
             if i.get(k):
                 datetime.fromisoformat(i[k])
+        if "running" in i and not isinstance(i["running"], str):
+            i.pop("running")
         if i["when"]["type"] not in ("once", "every", "weekly", "file", "start"):
             return False
         next_run(i["when"], datetime(2020, 1, 1))

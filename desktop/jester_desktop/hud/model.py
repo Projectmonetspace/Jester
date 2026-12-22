@@ -23,7 +23,7 @@ DEFAULT_BUTTONS: dict[str, list[str]] = {
 
 BUTTON_LABELS = {"stop": "Stop", "done": "Got it", "approve": "Approve", "cancel": "Cancel",
                  "resume": "Resume", "retry": "Retry", "hide": "Hide", "clear": "Clear",
-                 "show": "Show tab"}
+                 "show": "Show tab", "start": "Start now", "skip": "Skip"}
 
 DEFAULT_TEXT = {"listening": "Listening…", "thinking": "Thinking…", "acting": "Working…",
                 "pointing": "Here it is", "approval": "Allow this?", "paused": "Paused",

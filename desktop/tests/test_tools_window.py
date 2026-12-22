@@ -103,3 +103,29 @@ def test_the_selection_survives_a_refresh(win):
     win.skill_list.setCurrentRow(1)
     win.refresh()
     assert win.skill_list.currentItem().data(Qt.ItemDataRole.UserRole) == "two"
+
+
+def test_schedules(win, monkeypatch, tmp_path):
+    from jester_desktop import autostart
+
+    woken = []
+    win.on_schedules = lambda: woken.append(1)
+    win.new_schedule.setText("check my email")
+    win.add_schedule()
+    assert "couldn't find a time" in win.schedule_note.text() and win.schedule_list.count() == 0
+    win.new_schedule.setText("every day at 9 check my email")
+    win.add_schedule()
+    assert win.schedule_list.count() == 1 and win.new_schedule.text() == "" and woken
+    win.schedule_list.item(0).setCheckState(Qt.CheckState.Unchecked)
+    assert not win.plan.items[0]["on"]
+    win.refresh()
+    assert win.schedule_list.item(0).checkState() == Qt.CheckState.Unchecked
+    win.pause_schedules()
+    assert win.pause_btn.text() == "Resume all" and win.plan.paused
+    win.schedule_list.setCurrentRow(0)
+    win.remove_schedule()
+    assert win.schedule_list.count() == 0 and not win.pause_btn.isEnabled()
+    turned = []
+    monkeypatch.setattr(autostart, "turn", turned.append)
+    win.at_login.toggle()
+    assert turned == [win.at_login.isChecked()]

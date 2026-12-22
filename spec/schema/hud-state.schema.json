@@ -162,7 +162,9 @@
           "retry",
           "hide",
           "clear",
-          "show"
+          "show",
+          "start",
+          "skip"
         ]
       }
     },

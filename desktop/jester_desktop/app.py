@@ -33,6 +33,7 @@ from .listen import HandsFree
 from .page import prepare
 from .ptt import PushToTalk
 from .runner import Session
+from .scheduler import Scheduler
 from .speak import Speaker
 
 log = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ class Bridge(QObject):
     hfSleep = Signal()
     hfDismiss = Signal()
     hfError = Signal(str)
+    notice = Signal(str, str)
 
 
 def _on(value: Any) -> bool:
@@ -129,6 +131,7 @@ class DesktopApp:
         self._hf_action: QAction | None = None
         self._hf_shown = False      # the pill is showing hands-free "Listening…" (or "Transcribing…")
         self._hf_prev = "hidden"
+        self._hf_reminder = False   # a reminder was on the pill before you spoke: it comes back
         self._hf_level_at = 0.0
         self._hf_user_off = False   # you said "stop listening" or unticked it: stays off until you turn it on
         b.hfCommand.connect(self._hf_command)
@@ -143,6 +146,10 @@ class DesktopApp:
         self.session.ui.say = self._say
         self.session.hush = self.speaker.stop
         self.handsfree = self._make_handsfree(cfg)
+        b.notice.connect(self._notice)
+        self.session.notify = b.notice.emit
+        self.session.typing = lambda: self.ptt.active or self.bar.isVisible()
+        self.scheduler: Scheduler | None = None
         on_button = self.hud.view.on_button
 
         def button(name: str, auto: bool) -> None:
@@ -168,6 +175,17 @@ class DesktopApp:
             self.bar.close_bar()
             return
         self.bar.open()
+
+    def start_schedules(self) -> None:
+        if self.session.schedules is not None and self.scheduler is None:
+            self.scheduler = self.session.scheduler = Scheduler(
+                self.session, self.session.schedules, countdown_s=float(self.cfg.schedules.get("countdown_s", 10)))
+            self.scheduler.start()
+
+    def _notice(self, title: str, text: str) -> None:
+        """A system notification: reminders, approvals and results you may not be looking for."""
+        if self.tray is not None and self.tray.supportsMessages():
+            self.tray.showMessage(title, text, jester_icon(), 12_000)
 
     # ------------------------------------------------------------ voice
 
@@ -338,7 +356,7 @@ class DesktopApp:
 
     def _hf_engaged(self) -> bool:
         """Jester is waiting on you: no wake word needed (called from the listener thread)."""
-        if self.session.ui.asking:
+        if self.session.ui.asking or self.session.background.asking:
             return True
         if self.session.running:
             return False
@@ -352,6 +370,7 @@ class DesktopApp:
                 return  # during a task, or before the wake word: listen quietly
             if not self._hf_shown:
                 self._hf_prev = self.hud.view.model.state
+                self._hf_reminder = self.hud.view.model.text.startswith("Reminder")
             self._hf_shown = True
             self._level = 0.0
             self.hud.post({"state": "listening", "text": "Listening…", "level": 0.0, "buttons": ["stop"]})
@@ -373,6 +392,8 @@ class DesktopApp:
             return
         if self._hf_prev in ("ready", "done", "listening", "thinking"):
             self.session.show_ready()
+            if self._hf_reminder and self.scheduler is not None:
+                self.scheduler.remind_again()
         else:
             self.hud.post({"state": "hidden"})
 
@@ -393,6 +414,7 @@ class DesktopApp:
             return
         if not self._hf_shown:
             self._hf_prev = self.hud.view.model.state
+            self._hf_reminder = self.hud.view.model.text.startswith("Reminder")
         self._hf_shown = True
         self.hud.post({"state": "listening", "text": "Yes? I'm listening", "level": 0.0, "buttons": ["stop"]})
         follow = max(3.0, float(self.handsfree.follow_s or 0))
@@ -489,6 +511,7 @@ class DesktopApp:
         if getattr(self, "_tools", None) is None:
             self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools)
             self._tools.setWindowIcon(jester_icon())
+        self._tools.on_schedules = lambda: self.scheduler.wake() if self.scheduler is not None else None
         self._tools.refresh()
         self._tools.show()
         self._tools.raise_()
@@ -534,6 +557,8 @@ class DesktopApp:
         threading.Thread(target=old.close, args=(self.kit.browser,), name="jester-tools-close", daemon=True).start()
 
     def quit(self) -> None:
+        if self.scheduler is not None:
+            self.scheduler.close()
         self.session.stop()
         self.kit.close()
         self.ptt.cancel()
@@ -611,7 +636,8 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     note = app.session.recovery_note()
     if note:  # a crash cut a task off last time: offer it back, never re-run it on its own
         say(note)
-        QTimer.singleShot(1800, lambda: app.session.hud.post({"state": "ready", "text": note, "buttons": ["hide"]}))
+        QTimer.singleShot(1800, lambda: app.session.show_card("Unfinished from last time", note, ["hide"]))
+    QTimer.singleShot(12_000 if note else 4000, app.start_schedules)    # let what is said at the start be read first
     hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
     if hands_free:
         word = str((cfg.voice or {}).get("wake_word", "jester") or "").strip()
