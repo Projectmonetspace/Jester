@@ -44,6 +44,11 @@ def test_both_protocol_generations(server, kind, version):
     assert t["demo.echo"].run({"text": "नमस्ते\ntwo lines"}) == "नमस्ते\ntwo lines\n[image, not shown]"
 
 
+def test_a_server_that_reads_in_the_windows_code_page(server):
+    s = server(env={"PYTHONIOENCODING": "cp1252"})  # what a plain Python server does on Windows
+    assert tools(s)["demo.echo"].run({"text": "नमस्ते “hi”"}).startswith("नमस्ते “hi”")
+
+
 def test_servers_never_get_jesters_keys(server, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-supersecret")
     monkeypatch.setenv("MY_TOKEN", "abc123")

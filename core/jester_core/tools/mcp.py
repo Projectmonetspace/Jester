@@ -224,7 +224,8 @@ class _Stdio:
             pass
 
     def _send(self, msg: dict[str, Any]) -> None:
-        data = json.dumps(msg, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+        # Escaped to ASCII: some servers on Windows read their input in the old code page, not UTF-8.
+        data = json.dumps(msg, separators=(",", ":")).encode() + b"\n"
         try:
             with self._write_lock:
                 self.proc.stdin.write(data)  # type: ignore[union-attr]
