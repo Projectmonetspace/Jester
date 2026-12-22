@@ -30,7 +30,7 @@ DEFAULTS: dict[str, Any] = {
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
-              "hands_free": False, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
+              "hands_free": False, "hindi": False, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
               # Replies read aloud with the system's own voices: auto (while hands-free is on), always, never.
               "speak": "auto", "speak_rate": 0, "speak_voice": ""},
     # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
@@ -383,6 +383,7 @@ engine = "auto"        # auto: local if installed, else a key you saved (OpenRou
 local_model = "base"   # base or small; int8 on CPU
 auto_send = true       # run what you said as soon as you let go (false: leave it in the box to edit)
 hands_free = false     # true: `jester app` keeps the microphone open and you just talk. Nothing is sent before "Jester"
+hindi = false          # true: also listen for Hindi stop words (ruko, bas, band karo) on this computer; Setup gets the files
 wake_word = "jester"   # heard on this computer; a follow-up needs none. "" (every sentence counts): local engine only
 pause_s = 0.7          # a pause this long ends a sentence
 speak = "auto"         # read replies aloud with your system's voices: auto (while hands-free is on), always, never

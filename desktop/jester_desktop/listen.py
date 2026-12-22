@@ -195,6 +195,10 @@ class MicStream:
             self._stream = None
 
 
+def _yes(x: Any) -> bool:
+    return str(x).lower() not in ("false", "0", "no", "off", "", "none")
+
+
 def _cfg_float(v: dict[str, Any], key: str, default: float) -> float:
     try:
         return float(v.get(key, default))
@@ -232,6 +236,8 @@ class HandsFree:
         if self.clouds and not self.wake_word:
             self.wake_word = "jester"  # "every sentence counts" would send every sentence away
         self.ears = ears
+        self._own_ears = ears is None
+        self.hindi = _yes(v.get("hindi", False))
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
         self.segmenter = Segmenter(pause_s=_cfg_float(v, "pause_s", 0.7))
         self.on_command, self.on_speech, self.on_level = on_command, on_speech, on_level
@@ -248,11 +254,14 @@ class HandsFree:
         self.clock = clock
         self.open_until = 0.0
         self._called = False          # the window is open because the wake word was heard here
+        self._calls = 0               # sentences taken as "Jester, …" here, until the speech model answered
+        self._false_call = -1         # the last of them that wasn't you after all
+        self._crashes = 0             # times in a row that the detector broke
         self._warmed_at = -1e9
         self.active = False
         self.muted = False   # push-to-talk has the mic, or Jester is typing your words
         self._gen = 0
-        self._sentences: queue.Queue[tuple[int, bytes, bool]] = queue.Queue()
+        self._sentences: queue.Queue[tuple[int, bytes, bool | None, int]] = queue.Queue()
         self._tx_lock = threading.Lock()
 
     # ---------------------------------------------------------------- lifecycle
@@ -262,7 +271,7 @@ class HandsFree:
             return True
         if self.clouds and self.ears is None:
             try:
-                self.ears = LocalEars(self.wake_word)
+                self.ears = self._open_ears()
             except WakeUnavailable as e:   # never fall back to sending everything
                 self.on_error(str(e))
                 return False
@@ -283,12 +292,42 @@ class HandsFree:
             threading.Thread(target=self._warm, name="jester-handsfree-warm", daemon=True).start()
         return True
 
+    def _open_ears(self) -> LocalEars:
+        """The on-device detector, with the Hindi stop words if you speak Hindi and their files are here."""
+        if self.hindi:
+            try:
+                return LocalEars(self.wake_word, hindi=True)
+            except WakeUnavailable as e:
+                ears = LocalEars(self.wake_word)        # its own files may be the problem: then this raises
+                self.on_error(f"Hindi stop words are off for now: {e}")
+                return ears
+        return LocalEars(self.wake_word)
+
+    def _ears_failed(self) -> bool:
+        """The detector broke. Nothing was sent. Start it afresh once; if it breaks again, turn listening off and say so."""
+        self._crashes += 1
+        self.close_window()
+        if self._crashes < 2 and self._own_ears:
+            old, self.ears = self.ears, None
+            try:
+                old.close()
+            except Exception:  # noqa: BLE001
+                log.debug("closing the broken detector failed", exc_info=True)
+            try:
+                self.ears = self._open_ears()
+                return True
+            except Exception as e:  # noqa: BLE001
+                log.warning("the on-device wake word didn't start again: %s", e)
+        self.stop()
+        self.on_error("Hands-free stopped: this computer can't listen for the wake word any more. Hold the key to talk.")
+        return False
+
     def stop(self) -> None:
         if not self.active:
             return
         self.active = False
         self._gen += 1
-        self._sentences.put((-1, b"", False))
+        self._sentences.put((-1, b"", False, 0))
         if self.mic is not None:
             self.mic.stop()
         self.segmenter.reset()
@@ -330,6 +369,7 @@ class HandsFree:
 
     def _listen(self, gen: int) -> None:
         was = free = False
+        call = 0                      # the call that let this sentence go without the wake word, if one did
         while self.active and gen == self._gen:
             block = self.mic.read(0.2)
             if block is None:
@@ -347,6 +387,7 @@ class HandsFree:
                 was = speaking
                 if speaking:
                     free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
+                    call = self._calls if self._called and not self.engaged() else 0
                 if speaking and free and self.clock() - self._warmed_at > 20:
                     self._warmed_at = self.clock()  # the connection is ready by the time you stop talking
                     threading.Thread(target=self._warm, daemon=True).start()
@@ -357,26 +398,34 @@ class HandsFree:
             if speaking:
                 self.on_level(self.segmenter.level)
             if sentence:
-                self._sentences.put((gen, sentence, free))
+                self._sentences.put((gen, sentence, free, call))
             elif speaking != was_before and not speaking and self.clouds and self.segmenter.short and self.busy():
-                self._sentences.put((gen, self.segmenter.short, None))    # a quick "Stop!"? Only this computer listens to it
+                self._sentences.put((gen, self.segmenter.short, None, 0))    # a quick "Stop!"? Only this computer listens to it
             elif speaking != was_before and not speaking:
                 self._release(False)
                 self.on_ignored("")  # a cough, a click or a hum: not a sentence
 
     def _transcribe_loop(self, gen: int) -> None:
         while self.active and gen == self._gen:
-            g, pcm, free = self._sentences.get()
+            g, pcm, free, call = self._sentences.get()
             if g != self._gen or not self.active:
                 return
             local, before = Heard(""), self.open_until
+            if free and call and call == self._false_call:
+                free = False     # it came after what sounded like "Jester" but wasn't: it stays here
             if free is not None and self._called and self.clock() < self.open_until:
                 free = True      # it came right after "Jester", before that was understood
             if self.clouds:
                 try:
                     local = self.ears.hear(pcm)
-                except Exception:  # noqa: BLE001 - when in doubt, nothing is sent
+                    self._crashes = 0
+                except Exception:  # noqa: BLE001 - this sentence is not sent, also not in the follow-up time
                     log.exception("the on-device wake word failed")
+                    self._release(False)
+                    self.on_ignored("")
+                    if not self._ears_failed():
+                        return
+                    continue
                 if g != self._gen or not self.active:
                     return
                 if local.kind == "stop" and self.busy():
@@ -392,6 +441,7 @@ class HandsFree:
                     continue
                 if not free:
                     self._called = True
+                    self._calls += 1
                     self.open_window()                    # you may go on talking right after "Jester"
                     pcm = pcm[int(local.start * SAMPLE_RATE) * 2:]
                     self.on_sending()
@@ -410,6 +460,7 @@ class HandsFree:
             if g == self._gen and self.active:
                 what = self.hear(text, seconds, called=local.named, free=free if self.clouds else None)
                 if not free and self.clouds and what not in ("command", "wake", "stop", "sleep", "dismiss"):
+                    self._false_call = self._calls
                     self._called, self.open_until = False, before     # it wasn't you after all: back to waiting for the wake word
                 if what == "stop":
                     self._holding = False  # stay held: the stop is on its way, not one more click before it

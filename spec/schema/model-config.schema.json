@@ -429,6 +429,11 @@
           "default": false,
           "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. The wake word is heard on this computer; until then no audio is sent to an online speech model."
         },
+        "hindi": {
+          "type": "boolean",
+          "default": false,
+          "description": "I also speak Hindi: hands-free also listens for Hindi stop words (ruko, bas, band karo) with a Hindi model on this computer. Setup downloads it once (44 MB)."
+        },
         "wake_word": {
           "type": "string",
           "default": "jester",

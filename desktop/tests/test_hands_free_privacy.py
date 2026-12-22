@@ -217,7 +217,7 @@ def test_clouds_names_every_service_that_can_get_the_audio(monkeypatch):
                     reason="needs vosk and JESTER_TEST_WAKE_MODEL (a folder made by packaging/fetch_wake_model.py)")
 def test_the_whole_way_with_the_real_engine(run, monkeypatch):
     """Recorded speech in at the microphone; what would leave the computer comes out."""
-    monkeypatch.setattr(wake, "model_dir", lambda: Path(os.environ["JESTER_TEST_WAKE_MODEL"]))
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": Path(os.environ["JESTER_TEST_WAKE_MODEL"]))
 
     def said(name: str) -> list[bytes]:
         with wave.open(str(Path(__file__).parent / "data" / f"{name}.wav")) as w:
