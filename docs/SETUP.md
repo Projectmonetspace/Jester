@@ -1,7 +1,7 @@
 # Setting up Jester
 
 This guide takes you from download to your first task on Windows, macOS, Linux and Android. Jester is
-unsigned for now, so each system warns you once; the steps below say what to click.
+not signed with a paid certificate, so each system warns you once; the steps below say what to click.
 
 **Contents:** [1. Get a key](#1-get-a-model-key) · [2. Windows](#2-windows) · [3. macOS](#3-macos) ·
 [4. Linux](#4-linux) · [5. Using Jester on a computer](#5-using-jester-on-a-computer) ·
@@ -32,23 +32,27 @@ Linux, the Android Keystore on the phone) and never writes them to logs.
 
 ## 2. Windows
 
-1. Download `jester-<version>-windows-x64.zip` and extract it to a folder that stays put, for example
-   `Documents\Jester`. Don't run it from inside the zip.
-2. Open the folder and run **Jester.exe**.
-3. SmartScreen says *Windows protected your PC*. Click **More info** → **Run anyway**. It asks only once.
+1. Download `jester-<version>-windows-x64-setup.exe` and open it.
+2. SmartScreen says *Windows protected your PC*. Click **More info** → **Run anyway**. It asks once per version.
+3. Click through the installer. It installs for your user only and needs no administrator password. Jester is then in
+   the Start menu.
 4. The **Set up Jester** window opens. Paste your key and click **Save key**; Jester checks the key, loads
    the models and picks one (see [Picking a model](#8-picking-a-model)). Click **Done**.
 5. Jester now sits in the system tray (the three-dot icon, maybe under the **^** arrow). Click it to type a
    task; right-click it for *New task…*, *Stop*, *Models and keys…* and *Quit Jester*.
 
-**Start with Windows (optional):** press **Win+R**, type `shell:startup`, press Enter, and put a shortcut to
-`Jester.exe` in the folder that opens.
+**Start with Windows (optional):** tray icon → **Tools… → Schedule → Start Jester when I sign in**.
 
 **Apps running as administrator** (some installers, Task Manager, admin terminals) ignore clicks from
 normal apps; that's a Windows rule. Run Jester as administrator only if you need to control those.
 
-**Update:** quit Jester from the tray, extract the new zip over the old folder, start it again. Your key,
-settings and history stay (they live in `%APPDATA%\jester` and Credential Manager, not in the folder).
+**Update:** tray icon → **Check for updates…** tells you if there is a newer version and opens its page. Download the
+new setup file and run it; it closes Jester and replaces it. Your key, settings and history stay (they live in
+`%APPDATA%\jester` and Credential Manager). **Remove:** *Settings → Apps → Jester → Uninstall*.
+
+**Without installing:** `jester-<version>-windows-x64.zip` is the same program in a folder. Extract it somewhere that
+stays put and run **Jester.exe**; to update, quit Jester and extract the new zip over it. If you used the zip until now,
+quit that Jester before you install, then delete its folder.
 
 ---
 
@@ -56,7 +60,7 @@ settings and history stay (they live in `%APPDATA%\jester` and Credential Manage
 
 Builds are for Apple silicon (M1 and later).
 
-1. Download `jester-<version>-macos-arm64.zip`, open it, and drag **Jester.app** to *Applications*.
+1. Download `jester-<version>-macos-arm64.dmg`, open it, and drag **Jester** onto *Applications*.
 2. Open it. macOS says it can't check it for malware. Open **System Settings → Privacy & Security**, scroll
    down and click **Open Anyway**. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Jester.app`.)
 3. Paste your key in the setup window, as in step 4 for Windows.
@@ -68,12 +72,25 @@ Builds are for Apple silicon (M1 and later).
 
    After changing these, quit Jester and open it again.
 
+**Update:** the menu bar icon → **Check for updates…**, then the same steps. macOS may ask for the permissions again,
+because the app isn't signed: remove Jester from the lists and add it anew.
+
 ---
 
 ## 4. Linux
 
 Tested on X11. Wayland blocks screen capture, input and global hotkeys for normal apps, so log in to an X11
 (or XWayland) session.
+
+**Debian, Ubuntu, Mint** (Ubuntu 22.04 or later):
+
+```bash
+sudo apt install ./jester_<version>_amd64.deb   # then Jester is in the menu, and `jester` in the terminal
+```
+
+The same command with a newer file updates it, `sudo apt remove jester` removes it. Your settings stay.
+
+**Other distributions:**
 
 ```bash
 tar xzf jester-<version>-linux-x64.tar.gz
@@ -169,6 +186,8 @@ tasks as skills: tray icon → *Tools…*. Guide: [TOOLS.md](TOOLS.md).
 find …". Tray icon → *Tools… → Schedule* lists them; tick *Start Jester when I sign in* there, as schedules run only
 while Jester is open. Guide: [BACKGROUND.md](BACKGROUND.md).
 
+**With your phone:** "on my phone, …", answers on either device, files and shared memory. Guide: [DEVICES.md](DEVICES.md).
+
 **The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
 (macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
 A text log of each task is in the `logs` folder next to it (on Linux, `~/.local/share/jester`) and is deleted
@@ -205,8 +224,9 @@ This is not blocked, and it installs updates too.
    `adb devices` should list your phone as `device` (if it says `unauthorized`, accept the prompt on the
    phone). `adb install` prints **Success**.
 
-If an older Jester is on the phone, uninstall it first: until the project has a permanent signing key, each
-build is signed with a different one and Android refuses to install over it.
+**Updating:** *Settings → Check for updates* in the app opens the page of a newer version. If Android says *App not
+installed*, the two were signed with different keys (see the release notes): uninstall the old one first. That deletes
+its settings and keys, so have your model key at hand.
 
 ### Option B: pause Play Protect while you install
 
@@ -253,6 +273,9 @@ numbers are never kept.
 **Schedules and reminders.** "Every day at 9 check my email", "remind me in 20 minutes to check the oven". *Settings →
 Schedules* lists them. On a locked phone a task waits as a notification until you tap it. Xiaomi, vivo and Oppo phones
 also need **Autostart** allowed in *App info*, or alarms may not arrive. Guide: [BACKGROUND.md](BACKGROUND.md).
+
+**With your computer.** On the home screen, **Your computer → Connect**: then "on my computer, …" works from the phone,
+and you can answer the computer's questions there. Guide: [DEVICES.md](DEVICES.md).
 
 ---
 
@@ -325,6 +348,7 @@ whether it can see images against OpenRouter's live list.
 | Hands-free starts tasks from the TV or a call | Keep the wake word on (`wake_word = "jester"`, the default). To stop it right away, say "Jester, stop listening" or untick **Hands-free listening** in the tray. |
 | Jester pauses by itself | It paused because you used the mouse or keyboard while it was acting. Press **Resume**. |
 | Clicks land in the wrong place | Check that display scaling is the same on all monitors, or set `monitor = 1` under `[desktop]`. |
+| The phone and the computer don't find each other | See [If it doesn't connect](DEVICES.md#if-it-doesnt-connect). |
 | A schedule didn't run | Desktop: Jester must be open and the computer awake; *Tools… → Schedule* shows what happened last time. Android: allow notifications, and on Xiaomi, vivo and Oppo *Autostart* and *Battery → No restrictions*. |
 | Android: *App blocked to protect your device* | Install with ADB ([Option A](#option-a-install-from-your-computer-over-usb-recommended)). |
 | Android: *App not installed* | Uninstall the older Jester first (different signing key). |

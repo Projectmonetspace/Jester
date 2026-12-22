@@ -1,12 +1,30 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.6.0
+
+- **Your computer and your phone work together.** Connect them once with a code (computer: tray → **Tools… → Phone**; phone:
+  **Your computer**). Then "on my phone, open WhatsApp" works on the computer and "on my computer, find the invoice" on the
+  phone. "Continue this on my phone" hands a task over. Questions and approvals show on both, and your tap on either
+  counts. What you ask Jester to remember is shared, and files go both ways. The two talk directly on your own network,
+  encrypted, with no account and no server. [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/DEVICES.md).
+- **Fixed: scheduled tasks on Android did not run in 0.5.0.** They stopped at once with "Settings problem". Reminders were
+  not affected.
+- **Installers:** a setup file for Windows (no administrator password), a disk image for macOS, and a `.deb` for Debian,
+  Ubuntu and Mint.
+- **Check for updates…** in the tray menu, in the Android settings, and `jester update`. Jester asks GitHub only when you
+  click, and never installs by itself.
+- Every file comes with a signed proof of where it was built: `gh attestation verify FILE --repo Projectmonetspace/Jester`.
+
+Not tried by hand yet: the phone link between a real phone and a computer over Wi-Fi (it is tested with the real app on a
+simulated phone), and all of this with a live model.
+
 ## What's new in 0.5.0
 
 - **Schedules and reminders**, on the desktop and on Android, in English, Hinglish and Hindi: "every morning at 9 check
   my email", "remind me at 6 pm to call Mum", "in 20 minutes …". They survive a restart, retry when something fails,
   and never run twice. Before a task takes your screen, a ten-second countdown lets you skip it. A locked phone waits
   for your tap. On the desktop also "when a new file appears in Downloads, …".
-  [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.5.0/docs/BACKGROUND.md).
+  [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/BACKGROUND.md).
 - **Background tasks (desktop).** "In the background, find the cheapest flight to Goa": Jester works in a browser tab of
   its own while you keep the mouse, the keyboard and the screen. Needs the browser extension.
 - **A second screen (Linux).** "On virtual, …" works on a hidden screen; `[workers]` in the config adds another Linux
@@ -27,7 +45,7 @@ a live model.
 - **Jester works inside your browser.** Connect Chrome or Edge once (tray → **Tools… → Browser**) and Jester uses
   the page itself: it clicks, types and scrolls without moving your mouse, reads whole pages, opens addresses and
   switches tabs. It talks only to Jester on your computer, only while a task runs, and never reads or fills
-  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.5.0/docs/TOOLS.md).
+  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/TOOLS.md).
 - **Skills.** When a task went well, say "save this as a skill called weekly report". Next time just say "weekly
   report". On the desktop and on Android, in English, Hinglish and Hindi. Sending, buying and deleting still ask.
 - **Files.** Choose folders Jester may use (tray → **Tools… → Folders**): it finds, reads, writes and sorts files
@@ -119,16 +137,18 @@ these tools with a live model.
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.5.0/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.6.0/docs/SETUP.md).
 
 ## Downloads
 
 | File | For |
 |---|---|
 | `jester-<version>.apk` | Android 11 or later. Open it on the phone; if Play Protect blocks it, run `adb install jester-<version>.apk` from a computer |
-| `jester-<version>-windows-x64.zip` | Windows 10/11. Unzip, then open `Jester\Jester.exe` |
-| `jester-<version>-macos-arm64.zip` | Macs with Apple silicon (macOS 12 or later). Unzip, move `Jester.app` to Applications |
-| `jester-<version>-linux-x64.tar.gz` | Linux with X11 (Ubuntu 22.04 or later). Unpack, then run `Jester/Jester` |
+| `jester-<version>-windows-x64-setup.exe` | Windows 10/11. Run it; it installs for your user only |
+| `jester-<version>-windows-x64.zip` | the same without installing: unzip, then open `Jester\Jester.exe` |
+| `jester-<version>-macos-arm64.dmg` (or `.zip`) | Macs with Apple silicon (macOS 12 or later). Drag Jester to Applications |
+| `jester_<version>_amd64.deb` | Ubuntu 22.04 or later, Debian 12, Mint 21, with X11: `sudo apt install ./jester_<version>_amd64.deb` |
+| `jester-<version>-linux-x64.tar.gz` | other Linux with X11. Unpack, then run `Jester/Jester` |
 | `jester-*.whl`, `jester_core-*.whl` | Python 3.11+: `pip install jester_core-*.whl jester-*.whl`, then `jester setup` |
 
 ## First run
@@ -150,9 +170,8 @@ same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
   *Screen Recording* and *Input Monitoring*.
 - **Linux:** if Qt reports a missing `xcb` plugin, install `libxcb-cursor0`; for voice, `libportaudio2`. Wayland sessions are limited;
   use an X11 session.
-- **Android:** until a release key is set up, each build is signed with a new throwaway debug key, so
-  Android won't install it over an earlier Jester. Uninstall the old app first; that also deletes its
-  saved key. Not on Google Play by design (it restricts Accessibility apps).
+- **Android:** if it says *App not installed*, the Jester on your phone was signed with another key (every version up to
+  0.5.0 was signed with a throwaway one). Uninstall it first; that also deletes its saved key and settings. Not on Google Play by design (it restricts Accessibility apps).
 
 Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
 to turn it into text. To keep audio on your computer, install from Python with local speech-to-text

@@ -50,7 +50,7 @@ jobs:
       - name: Version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.5.0-dev"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.6.0-dev"; fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
 
       - name: Build

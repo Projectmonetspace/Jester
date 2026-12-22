@@ -15,7 +15,7 @@ android {
         minSdk = 30          // takeScreenshot() and the accessibility overlay APIs we rely on
         targetSdk = 35
         versionCode = (System.getenv("JESTER_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("JESTER_VERSION_NAME") ?: "0.5.0"
+        versionName = System.getenv("JESTER_VERSION_NAME") ?: "0.6.0"
         buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")
     }
 

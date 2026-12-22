@@ -26,8 +26,8 @@ with Play Protect* while you install and back on afterwards.
 
 **From a computer (ADB):**
 ```bash
-adb install jester-0.5.0.apk             # first install
-adb install -r jester-0.5.0.apk          # update, keeping settings and keys (needs a release key)
+adb install jester-0.6.0.apk             # first install
+adb install -r jester-0.6.0.apk          # update, keeping settings and keys (needs a release key)
 ```
 
 **Build it yourself:**
@@ -38,8 +38,9 @@ cd android
 # → app/build/outputs/apk/release/app-release.apk
 ```
 Without signing secrets, release builds are signed with a debug key so they install. On CI that key is
-new for every run, so no build installs over another until the secrets are set. To sign with your own
-key, set `JESTER_KEYSTORE`, `JESTER_KEYSTORE_PASSWORD`, `JESTER_KEY_ALIAS` and `JESTER_KEY_PASSWORD`. In CI,
+new for every run, so no build installs over another until the secrets are set.
+`uv run --with cryptography packaging/android_key.py` makes a key and writes down the four secrets to add on GitHub. To
+sign with your own key on your computer, set `JESTER_KEYSTORE`, `JESTER_KEYSTORE_PASSWORD`, `JESTER_KEY_ALIAS` and `JESTER_KEY_PASSWORD`. In CI,
 add the four `ANDROID_*` secrets that `.github/workflows/android.yml` lists. Keep the same key forever:
 Android refuses an update signed with a different key, so users would have to uninstall first (which
 deletes their saved keys).
@@ -91,6 +92,7 @@ Nothing real is touched. Without a key it replays a scripted model, so you can s
 | Open the quick sheet while a task runs | tell it something new ("use my work account"); it reaches the model on its next step |
 | "save this as a skill called morning music" (after a task) | next time just say "morning music": the same task, guided by the steps that worked. *Settings → Skills* lists and deletes them ([more](TOOLS.md#skills)) |
 | "every day at 9 check my email", "remind me at 6 pm to call Mum" | done, or shown as a reminder, when it's time. Unlocked phone: a ten-second countdown with **Skip** and **Start now**. Locked: a notification starts it when you tap. *Settings → Schedules* lists them ([more](BACKGROUND.md)) |
+| "on my computer, …", "continue this on my computer" | your computer does it, once the two are connected (home screen → **Your computer**, [more](DEVICES.md)) |
 | **Touch the screen** | Jester pauses at once. **Resume** on the overlay continues |
 | **Stop** on the overlay, **Stop** in the notification, or **volume-down twice** within a second | stop at once |
 
@@ -131,6 +133,7 @@ go to the model as usual.
 | Takeover: a 1-pixel overlay with `FLAG_WATCH_OUTSIDE_TOUCH` sees every touch; touches during Jester's own gestures are ignored | `Overlay.kt` |
 | Stops: overlay button, notification action, volume-down twice (`onKeyEvent`) | `HudUi.kt`, `TaskRunner.kt`, `JesterService.kt` |
 | Schedules: one exact alarm for the next one due, set again after a restart, an update or a time change | `Schedules.kt` (shared phrases), `Scheduled.kt` |
+| The link to your computer | `Peer.kt` (link, pairing), `Together.kt` (tasks, answers, memory, files), `ComputerScreen.kt` |
 | Keys | `Keys.kt` (EncryptedSharedPreferences, AES-256-GCM, Keystore master key) |
 
 The phone's own screen-reader data usually has the target, so most steps send only the element list and no
@@ -156,7 +159,8 @@ step or a takeover, or when the model asks to look.
   time-out, a real `open_app` through the service, touch takeover, volume-down twice and the notification's
   Stop. It is in use on Vivo and Xiaomi phones. New in 0.4 and tested only on simulated screens: skills, the daily
   cap, "resume" after a crash and the check of "done". New in 0.5: the tests open the real app on a simulated phone
-  (Robolectric), including alarms, reminders, the countdown and the tap to start; not yet tried on a real phone.
+  (Robolectric), including alarms, reminders, the countdown and the tap to start; not yet tried on a real phone. New in
+  0.6: the same app connected to the real desktop code; not yet a real phone over Wi-Fi.
 - **Schedules:** a phone that closes idle apps (Xiaomi, vivo, Oppo) needs *Autostart* allowed. *Force stop* clears all
   alarms until you open Jester again.
 
@@ -184,7 +188,9 @@ permits, and declaring `isAccessibilityTool` would be untrue for Jester. Play al
 automate other apps' UIs or that send screen content to remote AI services without that review.
 
 So Jester targets **sideloading** through GitHub Releases instead:
-- The source is public, and so is the workflow that builds each APK; each release lists SHA-256 checksums.
+- The source is public, and so is the workflow that builds each APK; each release lists SHA-256 checksums. From 0.6 on
+  GitHub also signs a proof of which commit and workflow built it: `gh attestation verify jester-<version>.apk --repo
+  Projectmonetspace/Jester`.
 - Android will apply stricter rules to sideloaded apps over time, such as developer verification, being
   rolled out from 2026. The plan is to register a free verified developer identity for the release key, so
   the APK keeps installing normally on certified phones. ADB install (`adb install`) stays available for

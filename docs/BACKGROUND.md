@@ -32,7 +32,7 @@ You'll also find them in **tray icon → Tools… → Schedule**, in Android's *
 - **The screen is locked:** the computer waits until you unlock it. The phone shows a notification and starts when
   you tap it. Jester never unlocks anything.
 - **Approvals still need you.** Sending, buying, deleting and the like wait up to ten minutes for your click, with a
-  notification. No answer means no.
+  notification. No answer means no. With your [phone connected](DEVICES.md), you can answer there too.
 - **It failed:** Jester tries again after 5 and after 15 minutes, unless you had already approved something in that
   run. After five failed runs in a row it turns the schedule off and tells you.
 - **Jester was closed or the device was off:** a task up to 6 hours late is caught up once; an older one is only

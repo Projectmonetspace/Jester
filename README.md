@@ -14,9 +14,9 @@ Android phone from your computer over ADB.
 
 | File | Open it |
 |---|---|
-| `jester-<version>-windows-x64.zip` | unzip, run `Jester\Jester.exe` |
-| `jester-<version>-macos-arm64.zip` | unzip, move `Jester.app` to Applications (Apple silicon) |
-| `jester-<version>-linux-x64.tar.gz` | unpack, run `Jester/Jester` (X11) |
+| `jester-<version>-windows-x64-setup.exe` | run it; no administrator password needed. The `.zip` is the same without installing |
+| `jester-<version>-macos-arm64.dmg` | open it, drag Jester to Applications (Apple silicon) |
+| `jester_<version>_amd64.deb` | `sudo apt install ./jester_<version>_amd64.deb` (Ubuntu 22.04+, X11). Other systems: the `.tar.gz` |
 | `jester-<version>.apk` | install on an Android 11+ phone; if Play Protect blocks it, install over USB ([how](docs/SETUP.md#6-android-phone)) |
 
 **Step-by-step setup for every system: [docs/SETUP.md](docs/SETUP.md).**
@@ -78,6 +78,7 @@ uv run pytest                                                # test suite (no ne
 | "every morning at 9 check my email", "remind me at 6 pm to call Mum" | Jester does it, or reminds you, when it's time: a ten-second countdown lets you skip a task first ([more](docs/BACKGROUND.md)). On Android too |
 | "in the background, find the cheapest flight to Goa" | works in a browser tab of its own while you keep the mouse, keyboard and screen (needs the browser extension, [more](docs/BACKGROUND.md#background-tasks-desktop)). On Linux also on a hidden screen, or on another Linux computer |
 | "save this as a skill called weekly report" | next time just say "weekly report": the same task, guided by the steps that worked ([more](docs/TOOLS.md#skills)). On Android too |
+| "on my phone, open WhatsApp", "continue this on my phone" | your phone does it, once connected. Questions and approvals show on both, memory and files go both ways ([how](docs/DEVICES.md)) |
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
 | hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
 | give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine; anything else costs one short text-only call |
@@ -204,6 +205,7 @@ Accessibility (on Android 13+ first allow *restricted settings* in App info), al
 | type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a glass pill at the top shows each step |
 | **Show me** | markers on screen instead of taps |
 | "every day at 9 …", "remind me in 20 minutes to …" | schedules and reminders, set by the phone's own alarm; on a locked phone a task waits for your tap ([more](docs/BACKGROUND.md)) |
+| "on my computer, find the invoice" | your computer does it, and you can answer what it asks from the phone ([more](docs/DEVICES.md)) |
 | touch the screen | Jester pauses; **Resume** on the pill continues |
 | **Stop** on the pill or in the notification, or **volume-down twice** | stop at once |
 
@@ -304,6 +306,8 @@ and 37 GB for the model, and the build environment had neither. To produce them 
   macOS or a real phone. Background tabs are tested in Chromium on Linux; browsers slow hidden tabs down, so video,
   maps and drawing pages may not work there. The hidden screen is Linux only and works; a second computer over SSH is
   written but untried. No run with a live model used these yet ([details](docs/BACKGROUND.md#what-has-been-tried)).
+- **New in 0.6:** the phone link is tested with the real Android app on a simulated phone against the real desktop code, on one
+  machine. Not yet with a real phone, over a real Wi-Fi, or with a live model ([details](docs/DEVICES.md#what-has-been-tried)).
 - **Schedules need Jester running:** on the desktop it has to be open (*Start Jester when I sign in* does that), and a
   computer that is asleep runs nothing.
 - **Desktop only:** the browser extension, folders, MCP connections, background tasks and workers. Skills, memory and
@@ -331,6 +335,7 @@ and 37 GB for the model, and the build environment had neither. To produce them 
 - [ARCHITECTURE.md](ARCHITECTURE.md): design, safety model and phase plan.
 - [docs/TOOLS.md](docs/TOOLS.md): your browser, folders, MCP connections and skills.
 - [docs/BACKGROUND.md](docs/BACKGROUND.md): schedules, reminders, background tasks and workers.
+- [docs/DEVICES.md](docs/DEVICES.md): your computer and your phone together.
 - [docs/ANDROID.md](docs/ANDROID.md): the Android app: install, setup, safety, limits, Play Store policy.
 - [docs/ADB.md](docs/ADB.md): driving a phone from your computer over ADB.
 - [bench/README.md](bench/README.md): the benchmark: tasks, configs, metrics.
