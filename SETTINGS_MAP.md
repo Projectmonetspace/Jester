@@ -76,7 +76,8 @@ Change any row and I'll build to that.
 |---|---|---|---|---|---|---|
 | Hands-free | off (0.6.2 and earlier: on, kept when upgrading) | `voice.hands_free`; `A/Prefs.kt` `handsFree` | on, off | Yes | app | ✓ |
 | Wake word | "jester" | `voice.wake_word` | a word, or none | Yes | config | ✓ (on/off) |
-| Phone's own recogniser or cloud | phone when it has one | `A/Prefs.kt` `handsFreeEngine`, `voiceEngine` | phone, cloud | Yes; one setting instead of today's two | app | ✓ |
+| I also speak Hindi | off | `voice.hindi`; `A/Prefs.kt` `hindi` | on, off (a 44 MB download) | Yes | app | ✓ |
+| Who listens on the phone | the phone's recogniser when it has one; else none, and hands-free stays off | `A/Prefs.kt` `handsFreeEngine`, `cloudYes`, `voiceEngine` | phone, jester (own detector, a download), cloud (asks for a yes per provider) | Yes; one setting instead of today's two | app | ✓ |
 | Silence that ends a sentence | 0.7 s | `voice.pause_s`; `A/ListenService.kt` `PAUSE_S` | 0.3–3 s | Yes | config | + |
 | Listens without the wake word after a reply | 20 s | `voice.follow_s`; `A/ListenService.kt` `FOLLOW_S` | 0–120 s | Yes | config | + |
 | Listens without the wake word after a task | 30 s | `voice.ready_listen_s`; `A/TaskRunner.kt` `READY_MS` | 0–3,600 s | Yes | config | + |

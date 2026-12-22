@@ -153,10 +153,11 @@ step or a takeover, or when the model asks to look.
   Approvals are tap-only: a voice from a video or a call can't approve anything.
 - **Voice:** the system recogniser may send audio over the internet (to Google on most phones) unless the phone offers
   on-device recognition for your language (Android 12+ on many phones). With hands-free on, that includes what is said before
-  the wake word. Setup, the home screen, the notification and the pill say when it can happen. With hands-free set to your
-  OpenRouter, Gemini or Groq key, every sentence is sent, also without the wake word. The desktop's on-device wake word is not
-  in the app: its engine and model would add about 30 MB. Groq sends audio to Groq. whisper.cpp on-device is not bundled yet (it
-  would add 40–80 MB).
+  the wake word. Setup, the home screen, the notification and the pill say when it can happen. *Settings → Hands-free* has two
+  other ways. **Jester's own detector** hears "Jester" and "stop" on the phone and sends nothing before that; it is a download
+  of 55 MB, not part of the app, and what follows "Jester" goes to your OpenRouter, Gemini or Groq key. **Your key for every
+  sentence** also sends what isn't for Jester, so it asks for a clear yes first, and again when the provider changes. A phone
+  without a recogniser never uses it by itself: hands-free stays off and says why. See [PRIVACY.md](PRIVACY.md).
 - **Tested:** the Kotlin core runs on the JVM in CI. The release APK has been run on an
   Android 11 emulator: onboarding, the Keystore (keys stored encrypted), the demo with approve and
   time-out, a real `open_app` through the service, touch takeover, volume-down twice and the notification's

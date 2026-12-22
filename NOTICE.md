@@ -51,6 +51,8 @@ These are installed separately and are not included in this repository:
 | keyring (optional) | MIT |
 | faster-whisper (optional, `voice` extra) | MIT; bundles the Silero VAD model (MIT) |
 | Vosk 0.3.45 (macOS: 0.3.44), the on-device wake word for hands-free (`handsfree` extra, and in the desktop downloads) | Apache-2.0, Alpha Cephei Inc.; its library contains Kaldi and OpenFst (Apache-2.0) and OpenBLAS (BSD-3-Clause) |
+| vosk-android 0.3.75, the same engine for the phone; not in the app, only downloaded when you choose Jester's own detector | Apache-2.0, Alpha Cephei Inc.; contains Kaldi and OpenFst (Apache-2.0) and OpenBLAS (BSD-3-Clause) |
+| JNA 5.18.1 (Android app, to call that engine) | Apache-2.0 or LGPL-2.1-or-later; used under Apache-2.0; contains libffi (MIT) |
 | pytest, jsonschema (development only) | MIT |
 | PySide6-Essentials / Qt 6 (desktop HUD) | LGPL-3.0; used unmodified as dynamically linked libraries, replaceable by the user |
 | mss (desktop capture and HUD backdrop) | MIT |
@@ -103,5 +105,6 @@ Jester calls models over their public APIs or a local Ollama server. One small m
 fetched when you turn on hands-free: `vosk-model-small-en-us-0.15` (Apache-2.0, Copyright 2020 Alpha Cephei Inc.,
 https://alphacephei.com/vosk/models), used only to hear the wake word and "stop". Changed by Jester: its general language graph
 is left out and its word list is stored as text.
+"I also speak Hindi" fetches a second one, `vosk-model-small-hi-0.22` (Apache-2.0, Alpha Cephei Inc., same page), changed the same way.
 Qwen4-35B-A3B is Apache-2.0 (Qwen team, Alibaba). Qwen-UI-Agent (Tongyi-MAI, Apache-2.0) is listed in the
 catalogue's watch list only; it has no public weights yet.

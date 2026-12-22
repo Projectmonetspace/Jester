@@ -70,7 +70,7 @@ uv run pytest                                                # test suite (no ne
 |---|---|
 | `jester "task"` | run one task, then exit. The terminal shows each step; the HUD shows them on screen |
 | `jester app` | stay running (about 85 MB RAM idle, ready in 0.3 s). A tray icon appears where the desktop has one |
-| just talk | hands-free (`jester app`; off until you turn it on in setup or the tray): the mic stays open and each sentence you say becomes a task, a correction or "stop". When the pill waits for you, just say it; otherwise start with "Jester, …". Your computer listens for "Jester" itself: until it hears that, no sound goes to your speech model, and the pill says when it can. "Stop listening" turns the mic off; approvals stay click-only |
+| just talk | hands-free (`jester app`; off until you turn it on in setup or the tray): the mic stays open and each sentence you say becomes a task, a correction or "stop". When the pill waits for you, just say it; otherwise start with "Jester, …". Your computer listens for "Jester" itself: until it hears that, no sound goes to your speech model, and the pill says when it can ([PRIVACY.md](docs/PRIVACY.md) has every case). "Stop listening" turns the mic off; approvals stay click-only |
 | "remember that …" | Jester keeps it on this computer (`memory.json` in its data folder) and uses it in later tasks: "remember that my sister is Priya", then "text my sister". "Forget …" removes it, "what do you remember?" lists it, `jester memory` too. Only your own words are kept, never text from the screen; passwords, PINs, codes and card numbers are refused. `[memory] enabled = false` turns it off |
 | hear the answer | with hands-free on, replies, questions and approval prompts are read aloud with your system's own voices (free, offline). Talk over it and it stops. Hindi replies use a Hindi voice if one is installed. `[voice] speak = "always"` or `"never"` |
 | connect your browser | the page itself instead of pixels: Jester clicks, types and reads in Chrome or Edge without moving your mouse. Tray → *Tools…* ([how](docs/TOOLS.md)) |
@@ -201,7 +201,7 @@ Accessibility (on Android 13+ first allow *restricted settings* in App info), al
 
 | Do this | To |
 |---|---|
-| turn on **Hands-free voice**, then just talk ("Jester, …") | no taps: the mic stays open (Jester says when the phone's speech recogniser may use the internet) and each sentence becomes a task, a correction or "stop"; after a task, just say the next one |
+| turn on **Hands-free voice**, then just talk ("Jester, …") | no taps: the mic stays open (Jester says when the phone's speech recogniser may use the internet, and has its own on-device detector to download) and each sentence becomes a task, a correction or "stop"; after a task, just say the next one |
 | type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a glass pill at the top shows each step |
 | **Show me** | markers on screen instead of taps |
 | "every day at 9 …", "remind me in 20 minutes to …" | schedules and reminders, set by the phone's own alarm; on a locked phone a task waits for your tap ([more](docs/BACKGROUND.md)) |

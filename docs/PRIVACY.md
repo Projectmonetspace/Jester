@@ -1,0 +1,47 @@
+# What happens to your voice
+
+This page is about sound. For keys, screenshots and logs, see *Safety* in the [README](../README.md).
+
+Hands-free is off until you turn it on. With it on, there are these ways to listen:
+
+| | Who hears "Jester" and "stop" | Who turns the rest into text |
+|---|---|---|
+| **Computer** (Windows, Linux, Mac) | your computer | your speech model (OpenRouter, Gemini or Groq), or your own computer with `jester[voice]` |
+| **Phone: its own recogniser** | the phone, or Google over the internet if your language isn't on the phone | the same recogniser |
+| **Phone: Jester's own detector** (optional download) | the phone | your speech model |
+| **Phone: your key for every sentence** | your speech model, only after you said yes to "Everything you say near the phone will be sent to …" | the same speech model |
+
+A phone without a recogniser never picks the last one by itself: hands-free stays off and says why.
+
+## The five cases
+
+For the computer and for the phone with Jester's own detector. A test counts the web requests in each case:
+[test_audio_requests.py](../desktop/tests/test_audio_requests.py) for the computer,
+[WakeTest.kt](../android/agent/src/test/kotlin/dev/jester/agent/WakeTest.kt) and
+[VoicePrivacyTest.kt](../android/app/src/test/kotlin/dev/jester/app/VoicePrivacyTest.kt) for the phone.
+
+| When | What happens to the sound | Requests |
+|---|---|---|
+| **Before the wake word** | It stays in memory on your device while the detector listens, and is then dropped. | 0 |
+| **After a false wake** (something sounded like "Jester") | That one sentence is sent, from the name on. The text shows it wasn't for Jester: it is ignored, and what follows stays on your device again. | 1 for that sentence, 0 after it |
+| **During the follow-up time** (20 s after you speak to Jester, 30 s after a task, or while it asks you something) | Each sentence is sent without the wake word. The pill, the tray and the notification say who gets it. A "stop" is heard on the device and not sent. | 1 for each sentence; 0 once the time is over |
+| **While a task runs** | "Stop" is heard on the device. Other talk stays there too, unless you say "Jester, …" or the follow-up time is still open. | 0, or 1 for each "Jester, …" |
+| **When the detector crashes** | The sentence it crashed on is dropped, not sent. The detector starts again once. If it crashes again, hands-free turns off and says so. | 0 |
+
+"1" is one try at your speech model. If that model hears nothing, Jester asks the second one you chose, which makes 2.
+Sound is never written to disk. *Test my voice* uses only the detector: nothing is sent or saved.
+
+With the phone's own recogniser, Android decides what is sent; Jester can't see or count that. Choose Jester's own detector
+if nothing may leave before "Jester".
+
+## The detector's files
+
+Every file has a fixed version and a known SHA-256, written in [spec/wake.json](../spec/wake.json). Downloads use https only, also
+after a redirect. A file is checked before it is used, and again each time it is loaded. One that is incomplete or changed
+is deleted and never loaded.
+
+| | In the installer | Downloaded, when you ask for it |
+|---|---|---|
+| Windows, Linux and Mac downloads | the engine (Vosk) and the English model | the Hindi model for "I also speak Hindi": 44 MB |
+| Python (`pip install 'jester[handsfree]'`) | – (pip fetches the engine) | the English model: 41 MB; Hindi: 44 MB |
+| Android | nothing | the engine and the English model: 55 MB; Hindi: 44 MB |

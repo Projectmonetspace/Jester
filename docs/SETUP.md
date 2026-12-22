@@ -136,8 +136,10 @@ while the conversation goes on: for `follow_s` (20 s) after you speak to it, whi
 pill waits for your next task (30 s). Whenever sound can go out, the pill and the tray menu say *What you say goes to
 OpenRouter* (or whoever it is). A task you type, or one from a schedule, doesn't open that window. "Stop" is also heard on
 your computer, without the name and without sending anything. If another sentence sounds like "Jester", it is sent once,
-found not to be for Jester, and ignored; in our tests that was about 1 in 250 ordinary sentences. A stop word can also be
-missed, most often a single short Hindi word: say it twice ("ruko ruko"), or use **Esc Esc**. Another `wake_word` must be an
+found not to be for Jester, and ignored; in our tests that was about 1 in 250 ordinary sentences. If you say
+"ruko" or "bas", tick **I also speak Hindi** on the *Voice* page (a download of 44 MB, once). A stop word can still be missed, most
+often a quick "bas": say "ruko", or use **Esc Esc**. **Test my voice** on the same page shows how many of your own "Jester" and
+stop words it hears; nothing is sent or saved. What happens to sound in each case is in [PRIVACY.md](PRIVACY.md). Another `wake_word` must be an
 English word or name. The desktop downloads include what this needs. With Python: `pip install 'jester[handsfree]'`, and setup
 fetches the wake word files (41 MB) once. With speech-to-text on your own computer (`pip install 'jester[voice]'`), nothing is
 sent at all.
@@ -275,10 +277,12 @@ Hands-free uses the phone's own speech recognition, the way Google's Voice Acces
 key. If the phone has your language on it (Android 12 or later), what you say stays on the phone. If not, Android's usual
 recogniser (Google's on most phones) listens, and it may send everything said near the phone over the internet, also before
 the wake word. Jester says so in setup, on the home screen, in the notification and on the pill. To keep speech on the phone,
-download your language in Android's speech recognition settings. In *Settings → Hands-free* you can switch
-to your OpenRouter, Gemini or Groq key instead. Careful: on the phone, **every sentence** then goes to that service, also those
-without "Jester"; only silence stays on the phone. (The wake word detector of the desktop isn't in the Android app: it would
-make the app about ten times larger.) An hour of talking costs a few cents. Android only lets an app open the microphone while it
+download your language in Android's speech recognition settings. In *Settings → Hands-free* you can choose
+**Jester's own detector** instead: a download of 55 MB, once. It listens for "Jester" and "stop" on the phone, and nothing you say
+before "Jester" leaves it; what follows goes to your OpenRouter, Gemini or Groq key. Tick **I also speak Hindi** there for "ruko" and
+"bas" (44 MB more), and tap **Test my voice** to see how well it hears you. The third choice sends **every sentence** to that key, also
+those without "Jester"; Jester asks for a clear yes first. A phone without a speech recogniser needs one of these two: until
+you choose, hands-free stays off. All cases are in [PRIVACY.md](PRIVACY.md). An hour of talking costs a few cents. Android only lets an app open the microphone while it
 is on screen, so after a restart, or if Android closed Jester, open Jester once and it starts listening
 again. For the same reason, set *App info → Battery → Unrestricted* (step 5 above).
 
