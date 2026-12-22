@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,7 @@ ROLE = {"clicker": "chooser", "planner": "planner", "grounder": "grounder", "stt
 OF_ROLE = {"chooser": "clicker", "chooser_vision": "clicker", "planner": "planner", "actor": "planner",
            "grounder": "grounder", "stt": "stt", "tts": "tts"}
 SYSTEM_VOICE = "system:default"
-LOCAL_STT = ("tiny", "base", "small")
+LOCAL_STT_MB = {"tiny": 75, "base": 145, "small": 480}
 MAX_CHAIN = 5
 PRESET_NAMES = {"instant": "Instant", "fast-cheap": "Fast-cheap", "instant-free": "Instant free",
                 "max-quality": "Max quality", "local-free": "Local free"}
@@ -74,7 +74,7 @@ class Slot:
 def display(ref: str) -> str:
     pid, mid = split_ref(ref)
     if pid == "system":
-        return "your system's own voices"
+        return "System voice"
     if pid == "local":
         return f"Whisper {mid} on this computer"
     return catalogue.name_of(pid, mid)
@@ -147,6 +147,41 @@ def accepts(cfg: Config, slot: str, m: catalogue.Model) -> str:
     return ""
 
 
+def offers(cfg: Config, slot: str, cat: catalogue.Catalogue) -> list[catalogue.Model]:
+    """Every model that can be chosen for a slot, with the ones no list has: Whisper on this computer, the system's
+    voices, and the chat models Jester already uses to hear you."""
+    kinds = KINDS.get(slot, ())
+    out = [m for m in cat.models if m.kind in kinds]
+    if slot == "stt":
+        from . import voice
+        for mid in voice.OPENROUTER_VOICE:
+            if (m := cat.get(f"openrouter:{mid}")) is not None:
+                out.append(replace(m, kind="stt"))
+        for size, mb in LOCAL_STT_MB.items():
+            out.append(catalogue.Model("local", size, f"Whisper {size}", "OpenAI", "stt", local=True, free=True, open=True,
+                                       description=f"Runs on this computer; your audio never leaves it. Downloads about "
+                                                   f"{mb} MB the first time."))
+    if slot == "tts":
+        out.append(catalogue.Model(*SYSTEM_VOICE.split(":"), "System voice", "This computer", "tts",
+                                   local=True, free=True, description="Free and instant; nothing is sent anywhere."))
+    return out
+
+
+def replacements(cfg: Config, slot: str, without: str, cat: catalogue.Catalogue) -> list[tuple[str, str]]:
+    """What could take over a slot when a provider's key goes: (ref, text), the best first. '' = needs no change."""
+    left = [r for r in chain(cfg, slot) if split_ref(r)[0] != without and reachable(cfg, r)]
+    out = [("", f"{display(left[0])} (your next fallback)")] if left else []
+    if slot == "clicker" and not left:
+        out.append(("", "No clicker: the planner picks"))
+    if slot == "tts":
+        out += [(SYSTEM_VOICE, "System voice")] if SYSTEM_VOICE not in left[:1] else []
+    more = [m for m in offers(cfg, slot, cat) if m.provider != without and m.ref not in left and m.ref != SYSTEM_VOICE
+            and not accepts(cfg, slot, m) and reachable(cfg, m.ref)]
+    out += [(m.ref, f"{m.name or m.id} ({catalogue.provider_name(m.provider, cfg.providers.get(m.provider))})")
+            for m in catalogue.sort(more, "value")[:40]]
+    return out
+
+
 # ---------------------------------------------------------------- choosing
 
 def _default_chain(cfg: Config, role: str) -> list[str]:
@@ -162,7 +197,8 @@ def _with(ref: str, old: list[str], preset: list[str]) -> list[str]:
 
 def choose(cfg: Config, slot: str, ref: str, path: str | Path | None = None) -> Path:
     """Put a model at the front of a slot and save it. Raises ValueError when it can't do the job."""
-    m = catalogue.cached().get(ref)
+    cat = catalogue.cached()
+    m = next((x for x in offers(cfg, slot, cat) if x.ref == ref), None) or cat.get(ref)
     if m is not None and (why := accepts(cfg, slot, m)):
         raise ValueError(why)
     catalogue.teach_config(cfg, [ref])
@@ -174,6 +210,19 @@ def choose(cfg: Config, slot: str, ref: str, path: str | Path | None = None) -> 
     if slot == "tts" and ref != SYSTEM_VOICE:
         new = [r for r in new if r != SYSTEM_VOICE][:MAX_CHAIN - 1] + [SYSTEM_VOICE]
     return set_chain(cfg, slot, new, path)
+
+
+def choose_everything(cfg: Config, ref: str, path: str | Path | None = None) -> tuple[Path, list[str]]:
+    """One model for clicking, planning and finding positions. Returns (config file, the jobs it can't do)."""
+    m = catalogue.cached().get(ref)
+    p = choose(cfg, "planner", ref, path)
+    skipped = []
+    for slot in ("clicker", "grounder"):
+        if m is not None and accepts(cfg, slot, m):
+            skipped.append(slot)
+            continue
+        p = choose(jconfig.load(p), slot, ref, p)
+    return p, skipped
 
 
 def set_chain(cfg: Config, slot: str, refs: list[str], path: str | Path | None = None) -> Path:

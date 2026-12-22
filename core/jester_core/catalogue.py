@@ -28,7 +28,7 @@ import httpx
 
 from . import picks, reasoning, spec
 from .config import Config, cache_path, expand_url
-from .secrets import get_secret, redact
+from .secrets import get_secret, redact, secret_source
 
 log = logging.getLogger(__name__)
 
@@ -206,10 +206,10 @@ def load_ollama(cfg: Config, client: httpx.Client) -> list[Model]:
     return out
 
 
-def load_provider(cfg: Config, pid: str, client: httpx.Client) -> list[Model]:
+def load_provider(cfg: Config, pid: str, client: httpx.Client, key: str = "") -> list[Model]:
     """The models of another provider you saved a key for. Most lists carry only ids: what is unknown stays so."""
     p = cfg.providers[pid]
-    key = get_secret(p.get("key_env"))
+    key = key or get_secret(p.get("key_env")) or ""
     base, kind = expand_url(str(p.get("base_url") or "")).rstrip("/"), p.get("kind", "openai")
     headers: dict[str, str] = {str(k): str(v) for k, v in (p.get("headers") or {}).items()}
     if kind == "gemini":
@@ -314,9 +314,12 @@ def refresh(cfg: Config, client: httpx.Client | None = None) -> Catalogue:
     old = cached()
     jobs: dict[str, Callable[[], list[Model]]] = {"openrouter": lambda: load_openrouter(c),
                                                   "ollama": lambda: load_ollama(cfg, c)}
+    used = {r.split(":", 1)[0] for chain in cfg.roles.values() for r in chain or []}
     for pid, p in cfg.providers.items():
         if pid in jobs or pid in ("fake", "sarvam"):     # Sarvam's own list comes with its adapter
             continue
+        if pid in ("github", "huggingface") and pid not in used and secret_source(p["key_env"]) == "environment":
+            continue                                     # a token set for git or other tools, not given to Jester
         if pid.startswith("custom-") or (p.get("key_env") and get_secret(p["key_env"])):
             jobs[pid] = lambda pid=pid: load_provider(cfg, pid, c)  # type: ignore[misc]
     rows: list[Model] = []
@@ -485,6 +488,59 @@ def uncensored(m: Model, extra: Iterable[str] = ()) -> str:
     return "auto-detected" if any(w in text for w in doc["auto_words"]) else ""
 
 
+_GGUF = re.compile(r"^[\w.\-]+(?:/[\w.\-]+){0,3}(?::[\w.\-]+)?$")
+
+
+def local_ref(text: str) -> str:
+    """A pasted Ollama or Hugging Face name as a model ref: "dolphin3", "ollama run hf.co/a/b-GGUF:Q4_K_M" or a
+    huggingface.co link. Raises ValueError when it is none of these."""
+    t = re.sub(r"^ollama\s+(?:run|pull)\s+", "", text.strip())
+    link = re.sub(r"^https?://", "", t)
+    t = re.sub(r"^(?:www\.)?huggingface\.co/", "hf.co/", link).split("?")[0].rstrip("/")
+    t = re.sub(r"/(?:tree|blob|resolve)/.*$", "", t)
+    if link != text.strip() and "://" in text and not t.startswith("hf.co/"):
+        raise ValueError("That link isn't a Hugging Face model.")
+    if re.fullmatch(r"[\w.\-]+/[\w.\-]*gguf[\w.\-]*(?::[\w.\-]+)?", t, re.IGNORECASE) and not t.startswith("hf.co/"):
+        t = "hf.co/" + t                    # "someone/Model-GGUF" is how Hugging Face writes it
+    if not _GGUF.match(t) or (t.startswith("hf.co/") and t.count("/") != 2):
+        raise ValueError("Paste a name such as dolphin3 or hf.co/maker/Model-GGUF.")
+    return f"ollama:{t}"
+
+
+# ---------------------------------------------------------------- what the picker remembers
+
+def _picker_file() -> Any:
+    from .paths import data_dir
+    return data_dir() / "picker.json"
+
+
+def load_picker() -> dict[str, Any]:
+    """Favourites, and the last tab, filters and sort: {"favourites": [...], "view": View}. No defaults missing."""
+    try:
+        doc = json.loads(_picker_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    doc = doc if isinstance(doc, dict) else {}
+    v = doc.get("view") if isinstance(doc.get("view"), dict) else {}
+    tab = v.get("tab") if v.get("tab") in TABS else "all"
+    chips = v.get("chips") if isinstance(v.get("chips"), list) else ["sees"]
+    by = v.get("sort") if v.get("sort") in SORT_NAMES else "value"
+    favs = doc.get("favourites") if isinstance(doc.get("favourites"), list) else []
+    return {"favourites": [str(x) for x in favs],
+            "view": View(tab, frozenset(c for c in chips if c in CHIPS), "", by, bool(v.get("reverse")))}
+
+
+def save_picker(favourites: Iterable[str], view: View) -> None:
+    doc = {"favourites": sorted(set(favourites)),
+           "view": {"tab": view.tab, "chips": sorted(view.chips), "sort": view.sort, "reverse": view.reverse}}
+    try:
+        f = _picker_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(doc, indent=1), encoding="utf-8")
+    except OSError:
+        log.info("couldn't save the picker's view", exc_info=True)
+
+
 # ---------------------------------------------------------------- the view: tabs, chips, sorting
 
 TABS = ("all", "favourites", "frontier", "open", "uncensored", "decision", "local")
@@ -558,6 +614,7 @@ class Shown:
     hidden_blind: int = 0             # rows only "Sees screen" is hiding
     drop: str = ""                    # when nothing is left: the chip whose removal brings most back
     drop_gives: int = 0
+    note: str = ""                    # what was shown instead, when a combination can't match anything
 
 
 def in_tab(m: Model, tab: str, *, favourites: set[str], frontier_top: int, extra: set[str]) -> bool:
@@ -605,6 +662,13 @@ def show(models: list[Model], view: View, *, kinds: tuple[str, ...] = ("chat", "
         if chip in view.chips:
             best = _best(mine, by)
             tests[chip] = lambda m, best=best: m.ref in best  # type: ignore[misc]
+    note = ""
+    if {"smartest", "cheapest"} <= view.chips and mine and not any(tests["smartest"](m) and tests["cheapest"](m) for m in mine):
+        best = _best(mine, "value")      # the smartest quarter is often the dearest: fall back on value for money
+        if best:
+            tests["smartest"] = tests["cheapest"] = lambda m: m.ref in best
+            note = ("No model here is in both the smartest 25% and the cheapest 25%, so these are the 25% with the most "
+                    "intelligence for their price.")
     found = [m for m in mine if _matches(m, view.query)]
 
     def left(chips: Iterable[str]) -> list[Model]:
@@ -617,7 +681,7 @@ def show(models: list[Model], view: View, *, kinds: tuple[str, ...] = ("chat", "
         for c in CHIPS:
             if c in view.chips and (n := len(left(view.chips - {c}))) > gives:
                 drop, gives = c, n
-    return Shown(sort(out, view.sort, view.reverse), {t: len(v) for t, v in tabs.items()}, hidden, drop, gives)
+    return Shown(sort(out, view.sort, view.reverse), {t: len(v) for t, v in tabs.items()}, hidden, drop, gives, note if out else "")
 
 
 def top_picks(models: list[Model], measured: dict[str, Any] | None = None, has_credits: bool = True,

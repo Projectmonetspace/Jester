@@ -12,7 +12,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -112,41 +112,51 @@ def remove(cfg: Config, pid: str) -> str:
     return "the keychain" if left == "keychain" else (left or "")
 
 
-def test(cfg: Config, pid: str, client: httpx.Client | None = None) -> tuple[bool, str]:
-    """Ask the provider whether the saved key works: (ok, what it said). Sent to that provider only; free."""
+class Check(NamedTuple):
+    ok: bool
+    text: str
+    refused: bool = False        # the provider says the key is wrong (not just that it couldn't be asked)
+    has_credits: bool = True
+
+
+def test(cfg: Config, pid: str, client: httpx.Client | None = None, value: str = "") -> Check:
+    """Ask the provider whether a key works: the one given, else the saved one. Sent to that provider only; free."""
     p = cfg.providers[pid]
-    key = get_secret(p.get("key_env"))
+    key = value.strip() or get_secret(p.get("key_env"))
     if p.get("key_env") and not key:
-        return False, "No key saved."
+        return Check(False, "No key saved.")
     own = client is None
     c = client or httpx.Client(timeout=15)
     try:
         if pid == "openrouter":
             info = picks.key_info(key or "", c)
             if not info["ok"]:
-                return False, info["error"]
+                return Check(False, info["error"], "rejected" in info["error"])
             left = info.get("limit_remaining")
-            return True, "Key works" + (f", ${left:.2f} left on its limit." if left is not None else ".") + (
-                "" if info["has_credits"] else " No credits: only free models will run.")
+            return Check(True, "Key works" + (f", ${left:.2f} left on its limit." if left is not None else ".") + (
+                "" if info["has_credits"] else " No credits: only free models will run."), False, info["has_credits"])
         if pid == "sarvam":
             # Its model list is public, so it says nothing about the key. This has no audio in it: a good key gets
             # "bad request", a bad one is refused (403), and nothing is transcribed or billed.
             r = c.post(expand_url(p["base_url"]).rstrip("/").removesuffix("/v2") + "/speech-to-text",
                        headers={"api-subscription-key": key or ""})
             if r.status_code in (401, 403):
-                return False, "Sarvam refused this key."
-            return (True, "Key works.") if r.status_code in (400, 422) else (
-                (False, "The key is right, but the account has no credits.") if r.status_code == 402 else
-                (False, f"Sarvam answered {r.status_code}; try again later."))
-        found = catalogue.load_ollama(cfg, c) if pid == "ollama" else catalogue.load_provider(cfg, pid, c)
-        return True, f"{'Running' if not key else 'Key works'}: {len(found)} model{'s' if len(found) != 1 else ''}."
+                return Check(False, "Sarvam refused this key.", True)
+            if r.status_code == 402:
+                return Check(True, "Key works, but the account has no credits.", False, False)
+            return Check(True, "Key works.") if r.status_code in (400, 422) else (
+                Check(False, f"Sarvam answered {r.status_code}; try again later."))
+        found = (catalogue.load_ollama(cfg, c) if pid == "ollama" else
+                 catalogue.load_provider(cfg, pid, c, key=key) if key else catalogue.load_provider(cfg, pid, c))
+        return Check(True, f"{'Running' if not key else 'Key works'}: {len(found)} model{'s' if len(found) != 1 else ''}.")
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
-        return False, "This key was refused." if code in (401, 403) else f"It answered with error {code}."
+        bad = code in (401, 403) or (pid == "gemini" and code == 400)      # Gemini says 400 to a wrong key
+        return Check(False, "This key was refused." if bad else f"It answered with error {code}.", bad)
     except httpx.HTTPError:
-        return False, "Ollama isn't running here." if pid == "ollama" else "Couldn't reach it."
+        return Check(False, "Ollama isn't running here." if pid == "ollama" else "Couldn't reach it.")
     except (ValueError, KeyError, TypeError) as e:
-        return False, f"Unexpected reply: {redact(str(e))[:80]}"
+        return Check(False, f"Unexpected reply: {redact(str(e))[:80]}")
     finally:
         if own:
             c.close()

@@ -41,7 +41,6 @@ from jester_core.skills import Skills
 from jester_core.secrets import (
     get_secret,
     install_log_redaction,
-    secret_source,
 )
 from jester_core.tools.kit import Kit
 
@@ -866,21 +865,52 @@ def _store_key(name: str, value: str, to_file: bool = False) -> str:
 
 
 def cmd_keys(args: argparse.Namespace) -> int:
+    """One key per provider: list, set, test or remove. A key is only ever sent to its own provider."""
+    from jester_core import catalogue, keys, slots
+
     cfg = _load(args)
-    names = sorted({p["key_env"] for p in cfg.providers.values() if p.get("key_env")})
     if args.action == "list":
-        for n in names:
-            print(f"  {n:<24} {secret_source(n) or '-'}")
+        main, more = keys.rows(cfg)
+        for r in main + [r for r in more if r.source]:
+            print(f"  {r.id:<18} {r.key_env or '-':<24} {r.status}")
+        print("\n  Others: " + ", ".join(r.id for r in more if not r.source))
         return 0
-    name = args.name
-    if not name:
-        print("Usage: jester keys set GROQ_API_KEY")
+    if not args.name:
+        print(f"Usage: jester keys {args.action} groq")
         return 2
-    value = getpass.getpass(f"Paste {name} (input hidden): ").strip()
+    want = args.name.strip()
+    pid = want.lower() if want.lower() in cfg.providers else next(
+        (k for k, p in cfg.providers.items() if p.get("key_env") == want), "")
+    if not pid or not cfg.providers[pid].get("key_env") and args.action != "test":
+        print(f"There is no provider or key called {want!r}. See: jester keys list")
+        return 2
+    name, env = catalogue.provider_name(pid, cfg.providers[pid]), str(cfg.providers[pid].get("key_env") or "")
+    if args.action == "test":
+        got = keys.test(cfg, pid)
+        print(f"{name}: {got.text}")
+        return 0 if got.ok else 1
+    if args.action == "remove":
+        uses = {s: refs for s, refs in slots.uses_of(cfg, pid).items() if slots.now(cfg, s).ref in refs}
+        for s in uses:
+            then = slots.replacements(cfg, s, pid, catalogue.cached())
+            print(f"  {slots.TITLES[s]} uses it now. Afterwards: {then[0][1] if then and not then[0][0] else 'nothing, until you choose a model'}")
+        if input(f"Remove the {name} key? [y/N] ").strip().lower() != "y":
+            print("Kept it.")
+            return 1
+        left = keys.remove(cfg, pid)
+        print(f"A copy remains in {left}: remove it there." if left else f"{name} key removed.")
+        return 1 if left else 0
+    value = getpass.getpass(f"Paste your {name} key (input hidden): ").strip()
     if not value:
         print("Nothing entered.")
         return 1
-    print(f"Saved {name}: {_store_key(name, value, bool(getattr(args, 'file', False)))}.")
+    other = keys.suggest(cfg, value)
+    if other and other != pid:
+        theirs = catalogue.provider_name(other, cfg.providers[other])
+        if input(f"This looks like a key for {theirs}. Save it for {name} anyway? [y/N] ").strip().lower() != "y":
+            print(f"Not saved. Use: jester keys set {other}")
+            return 1
+    print(f"Saved the {name} key: {_store_key(env, value, bool(getattr(args, 'file', False)))}.")
     return 0
 
 
@@ -1238,8 +1268,8 @@ def build_parser() -> argparse.ArgumentParser:
     mod.set_defaults(func=cmd_models)
 
     keys = sub.add_parser("keys", help="manage API keys", parents=[common])
-    keys.add_argument("action", choices=["set", "list"])
-    keys.add_argument("name", nargs="?")
+    keys.add_argument("action", choices=["set", "list", "test", "remove"])
+    keys.add_argument("name", nargs="?", help="a provider (groq) or its key's name (GROQ_API_KEY)")
     keys.add_argument("--file", action="store_true",
                       help="store in a private .env file instead of the OS keychain (only if you have no keychain)")
     keys.set_defaults(func=cmd_keys)

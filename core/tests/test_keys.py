@@ -83,7 +83,7 @@ def test_a_key_goes_to_its_own_provider_only(keychain, pid, host):
         seen.append(req)
         return httpx.Response(400 if pid == "sarvam" else 200, json={"data": {} if pid == "openrouter" else []})
     keys.save(cfg, pid, "secret-" + "k" * 20)
-    ok, said = keys.test(cfg, pid, client(handler))
+    ok, said = keys.test(cfg, pid, client(handler))[:2]
     assert ok, said
     assert {r.url.host for r in seen} == {host} and "secret-" not in str(seen[0].url)
     assert not any("completions" in r.url.path for r in seen)
@@ -94,9 +94,9 @@ def test_a_refused_key_says_so(keychain):
     keys.save(cfg, "sarvam", "x" * 20)
     keys.save(cfg, "groq", GROQ)
     refuse = client(lambda r: httpx.Response(403, json={"error": {"code": "invalid_api_key_error"}}))
-    assert keys.test(cfg, "sarvam", refuse) == (False, "Sarvam refused this key.")
+    assert keys.test(cfg, "sarvam", refuse)[:3] == (False, "Sarvam refused this key.", True)
     assert keys.test(cfg, "groq", refuse)[0] is False
-    assert keys.test(cfg, "openai", refuse) == (False, "No key saved.")
+    assert keys.test(cfg, "openai", refuse)[:2] == (False, "No key saved.")
 
 
 def test_removing_a_key_leaves_the_others(keychain):

@@ -305,3 +305,27 @@ def test_which_slots_use_a_provider(key):
     uses = slots.uses_of(config.load(), "openrouter")
     assert {"clicker", "planner", "grounder", "stt"} <= set(uses)
     assert slots.uses_of(config.load(), "groq") == {}
+
+
+def test_a_text_only_planner_never_gets_a_screenshot(key):
+    """The uncensored models on OpenRouter are text-only: Jester sends them the element list, no picture."""
+    from jester_core.providers.base import Image, Message
+    ref = "openrouter:cognitivecomputations/dolphin-mistral-24b-venice-edition"
+    catalogue_of(Model("openrouter", ref.split(":", 1)[1], "Venice", vision=False))
+    cfg = config.load(slots.choose(config.load(), "planner", ref))
+    api = OpenRouter()
+    r, _ = router(cfg, api)
+    r.complete("planner", [Message("user", "Screen: [1] button 'Send'", images=[Image("QUJD")])])
+    assert "QUJD" not in json.dumps(api.bodies[-1]) and "button 'Send'" in json.dumps(api.bodies[-1])
+    res = run(cfg, api := OpenRouter())
+    assert api.bodies and "image_url" not in json.dumps([b for b in api.bodies if b["model"] in ref])
+    assert any(ln.startswith("Planner: Venice") for ln in res.models)
+
+
+def test_what_takes_over_when_a_provider_goes(key, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_x")
+    cat = catalogue_of(Model("groq", "g1", "G1"), Model("openrouter", "a/b", "B"))
+    cfg = config.load()
+    assert slots.replacements(cfg, "planner", "openrouter", cat) == [("groq:g1", "G1 (Groq)")]
+    assert slots.replacements(cfg, "clicker", "openrouter", cat)[0] == ("", "No clicker: the planner picks")
+    assert slots.replacements(cfg, "tts", "openrouter", cat)[0][0] == ""       # the system's voice was in use anyway

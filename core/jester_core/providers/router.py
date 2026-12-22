@@ -18,7 +18,7 @@ from ..secrets import get_secret, redact
 from ..usage import UsageTracker
 from .anthropic import AnthropicProvider
 from .base import AllProvidersFailed  # noqa: F401  (re-exported: callers import it from here)
-from .base import (AuthError, BadRequest, Decision, Image, Message, Provider, ProviderError, RateLimited, Request,
+from .base import (AuthError, Decision, Image, Message, Provider, ProviderError, RateLimited, Request,
                    Response)
 from .fake import FakeProvider
 from .gemini import GeminiProvider
@@ -33,6 +33,8 @@ KINDS: dict[str, type[Provider]] = {
     "fake": FakeProvider,
 }
 
+
+TEMPERATURE = 0.2        # unless [slots.<slot>] temperature says otherwise
 
 class Cancelled(Exception):
     """The user stopped the task while a model call was in flight."""
@@ -233,7 +235,7 @@ class Router:
     # ------------------------------------------------------------------ one-shot
 
     def complete(self, role: str, messages: list[Message], *, max_tokens: int = 600, json_mode: bool = False,
-                 cancel: threading.Event | None = None, temperature: float = 0.2,
+                 cancel: threading.Event | None = None, temperature: float = TEMPERATURE,
                  chain: list[tuple[str, str]] | None = None) -> RoutedResponse:
         attempts: list[Attempt] = []
         texts, images = _sizes(messages)
@@ -254,7 +256,7 @@ class Router:
     # ------------------------------------------------------------------ streaming
 
     def stream(self, role: str, messages: list[Message], *, max_tokens: int = 600, json_mode: bool = False,
-               cancel: threading.Event | None = None, temperature: float = 0.2,
+               cancel: threading.Event | None = None, temperature: float = TEMPERATURE,
                chain: list[tuple[str, str]] | None = None) -> "RoutedStream":
         """Start a streamed call. Falls back to the next model on any error before the first token; after that,
         an error ends the stream (the caller re-plans on its next turn)."""

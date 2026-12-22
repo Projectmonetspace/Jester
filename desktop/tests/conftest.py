@@ -16,5 +16,3 @@ def offline_model_list(monkeypatch, tmp_path):
     for _, name in KEY_PREFIXES:
         monkeypatch.setenv(name, "x")
         monkeypatch.delenv(name)
-    import jester_core.picks as p
-    monkeypatch.setattr(p, "_speed_file", lambda: tmp_path / "openrouter-speed.json")

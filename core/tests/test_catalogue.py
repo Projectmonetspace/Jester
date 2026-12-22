@@ -320,3 +320,32 @@ def test_the_estimate_covers_what_is_sent(cat):
     assert speedtest.estimate(ms) == pytest.approx(60 * 6e-8 + 16 * 2e-7)
     assert speedtest.estimate_text(ms) == "under $0.0001" and speedtest.estimate_text(ms[1:]) == "free"
     assert speedtest.estimate_text([cat.get("openrouter:openrouter/auto")]) == "cost unknown"
+
+
+def test_smartest_and_cheapest_with_no_overlap_shows_best_value_and_says_so():
+    ms = [Model("openrouter", f"m/{i}", f"M{i}", intelligence=float(i), price_in=i ** 2 * 1e-7, price_out=0.0, vision=True)
+          for i in range(1, 17)]                      # smarter is always dearer: no model is in both quarters
+    s = catalogue.show(ms, View(chips=frozenset({"smartest", "cheapest"})))
+    assert ids(s) == ["m/1", "m/2", "m/3", "m/4"] and "most intelligence for their price" in s.note
+    ms.append(Model("openrouter", "m/gem", "Gem", intelligence=99.0, price_in=1e-9, price_out=0.0, vision=True))
+    s = catalogue.show(ms, View(chips=frozenset({"smartest", "cheapest"})))
+    assert ids(s) == ["m/gem"] and not s.note         # a real overlap is shown as it is
+
+
+def test_a_token_meant_for_git_is_not_used_to_list_models(net, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_" + "x" * 36)
+    catalogue.refresh(config.load(), httpx.Client(transport=httpx.MockTransport(net)))
+    assert {p for _, p in net.seen} == {"/api/v1/models", "/api/tags"}
+
+
+@pytest.mark.parametrize("text,want", [
+    ("dolphin3", "ollama:dolphin3"), ("dolphin3:8b", "ollama:dolphin3:8b"), ("ollama run dolphin3", "ollama:dolphin3"),
+    ("hf.co/a/B-GGUF:Q4_K_M", "ollama:hf.co/a/B-GGUF:Q4_K_M"), ("a/B-GGUF", "ollama:hf.co/a/B-GGUF"),
+    ("https://huggingface.co/a/B-GGUF/tree/main", "ollama:hf.co/a/B-GGUF"), ("https://evil.example/a/b", None),
+    ("two words", None), ("x; rm -rf /", None), ("", None)])
+def test_pasted_local_names(text, want):
+    if want is None:
+        with pytest.raises(ValueError):
+            catalogue.local_ref(text)
+    else:
+        assert catalogue.local_ref(text) == want
