@@ -1,0 +1,95 @@
+{
+ "$comment": "Schedules: tasks and reminders for later, said in the user's own words. Shared by the Python and Kotlin cores (fixtures/schedule.json). A time is a run of `atoms` at the start of a sentence, or at its end when it repeats; a time in the middle of a task (\"book a table for 7 pm\") belongs to the task. {num} {unit} {day} {part} stand for the keys of the tables below. Matched case-insensitively after NFC normalisation.",
+ "numbers": {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+             "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty five": 45, "other": 2,
+             "ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6, "che": 6, "saat": 7,
+             "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12, "baarah": 12, "pandrah": 15, "bees": 20, "tees": 30,
+             "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9,
+             "दस": 10, "ग्यारह": 11, "बारह": 12, "पंद्रह": 15, "बीस": 20, "तीस": 30},
+ "units": {"minute": 1, "minutes": 1, "min": 1, "mins": 1, "hour": 60, "hours": 60, "hrs": 60, "day": 1440, "days": 1440,
+           "week": 10080, "weeks": 10080, "ghante": 60, "ghanta": 60, "din": 1440, "hafte": 10080, "hafta": 10080,
+           "मिनट": 1, "घंटे": 60, "घंटा": 60, "घण्टे": 60, "दिन": 1440, "हफ्ते": 10080, "हफ़्ते": 10080},
+ "days": {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6,
+          "somvar": 0, "somwar": 0, "mangalvar": 1, "mangalwar": 1, "budhvar": 2, "budhwar": 2, "guruvar": 3, "guruwar": 3,
+          "shukravar": 4, "shukrawar": 4, "shanivar": 5, "shaniwar": 5, "ravivar": 6, "raviwar": 6, "itwar": 6, "itvar": 6,
+          "सोमवार": 0, "मंगलवार": 1, "बुधवार": 2, "गुरुवार": 3, "गुरूवार": 3, "शुक्रवार": 4, "शनिवार": 5, "रविवार": 6, "इतवार": 6},
+ "parts": {"morning": "09:00", "afternoon": "14:00", "evening": "18:00", "night": "21:00",
+           "subah": "09:00", "dopahar": "14:00", "shaam": "18:00", "sham": "18:00", "raat": "21:00",
+           "सुबह": "09:00", "दोपहर": "14:00", "शाम": "18:00", "रात": "21:00"},
+ "default_time": "09:00",
+ "atoms": [
+  {"is": "every", "re": "(?:every|each|har|हर) (?:(\\d{1,3}|{num}) )?({unit})"},
+  {"is": "every_part", "re": "(?:every|each|har|हर) ({part})"},
+  {"is": "daily", "re": "everyday|daily|roz|rozana|rozaana|har roz|रोज|रोज़|रोजाना|रोज़ाना|हर रोज|हर रोज़"},
+  {"is": "weekdays", "re": "every weekday|every working day|(?:on )?weekdays"},
+  {"is": "weekends", "re": "every weekend|(?:on )?weekends"},
+  {"is": "every_day_of_week", "re": "(?:every|each|har|हर) {day}(?:(?:, | and | & | aur | और |, and ){day})*(?: ko| को)?"},
+  {"is": "every_day_of_week", "re": "on {day}s(?:(?:, | and |, and ){day}s)*"},
+  {"is": "date", "days": 0, "re": "today|aaj|आज"},
+  {"is": "date", "days": 0, "part": "night", "re": "tonight"},
+  {"is": "date", "days": 1, "re": "tomorrow|kal|कल"},
+  {"is": "date", "days": 2, "re": "(?:the )?day after tomorrow|parso|parson|परसों"},
+  {"is": "day_of_week", "re": "(?:on|this|next|coming) ({day})"},
+  {"is": "day_of_week", "re": "({day}) (?:ko|को)"},
+  {"is": "bare_day", "re": "({day})"},
+  {"is": "part", "re": "(?:in the |this |at )?({part})(?: ko| को| mein| me| में)?"},
+  {"is": "clock", "re": "(?:(?:at|by|around) )?(\\d{1,2})(?:[:.](\\d{2}))? ?(am|pm|a\\.m\\.?|p\\.m\\.?|o'?clock|o’clock|baje|बजे)"},
+  {"is": "clock", "re": "(?:at|by|around) (\\d{1,2})(?:[:.](\\d{2}))?"},
+  {"is": "clock", "re": "(\\d{1,2}):(\\d{2})"},
+  {"is": "clock_word", "re": "(?:at )?({num})( )?(am|pm|o'?clock|o’clock|baje|बजे)"},
+  {"is": "clock_word", "re": "at ({num})"},
+  {"is": "fixed", "time": "12:00", "re": "at (?:noon|midday)"},
+  {"is": "fixed", "time": "00:00", "re": "at midnight"},
+  {"is": "in", "re": "(?:in|after) (\\d{1,3}|{num}) ({unit})(?:'s time)?"},
+  {"is": "in", "re": "(\\d{1,3}|{num}) ({unit}) (?:baad|ke baad|mein|me|बाद|के बाद|में)"},
+  {"is": "in_minutes", "minutes": 30, "re": "in half an hour|(?:aadhe|adhe) ghante (?:baad|mein|me)|आधे घंटे (?:बाद|में)"}
+ ],
+ "address": "^(?:hey |ok |okay )?(?:jester,? )?(?:please )?",
+ "remind": [
+  "^(?:remind me|set (?:a |me a )?reminder|give me a reminder)(?: (.+))?()$",
+  "^(?:mujhe |muje |mujhko )?(.+?)(?: ki| ke liye| ka)? yaad (?:dilana|dila do|dila dena|dilao)(?: ki (.+)| ke (.+))?$",
+  "^(?:मुझे |मुझको )?(.+?)(?: की| के लिए| का)? याद (?:दिलाना|दिला दो|दिला देना|दिलाओ)(?: कि (.+))?$"
+ ],
+ "not_a_reminder": "^(?:how|what|who|why|where|which|when|whether)(?: |$)",
+ "connectors": "^(?:[,:;-]+|to|then|that|about|of|for|please|ki|कि)(?: |$)",
+ "belongs": "^(?:ka|ki|ke|wala|wali|का|की|के|वाला|वाली|of|by|in|from|'s|’s)(?: |$)",
+ "statement": "^(?:i|i'm|i’m|we|we're|he|she|they|it|it's|it’s|there|is|are|was|will)(?: |$)",
+ "question": "^(?:what|what's|what’s|how|why|who|who's|which|when|where|should|is|are|do|does|did|can|could|would|kya|kyun|kaise|क्या|क्यों|कैसे)(?: |$)",
+ "own_time": "(?:^| )(?:alarm|timer|अलार्म|टाइमर)(?: |$)|(?:^| )(?:set|create|add|make|book|schedule|put|block|reserve|arrange|plan|new|bana|banao|laga|lagao|बनाओ|लगाओ|बुक)(?: .*)? (?:meeting|event|appointment|reminder|calendar|call|invite|slot|table|ticket|tickets|cab|taxi|ride|class|session|मीटिंग|टिकट)(?: |$)",
+ "file": [
+  "^(?:when|whenever|every time|each time) (?:there is |there's |i get )?(?:a |any )?new (?:file|pdf|document|photo|picture|image|download)s? (?:appears|arrives|is added|gets added|shows up|comes|lands|is saved|is|are added)?(?: ?in| ?to)+ (?:my |the )?(.+?)(?: folder)?(?:, (?:then )?| then )(.+)$",
+  "^(?:when|whenever|every time|each time) (?:there is |there's |i get )?(?:a |any )?new (?:file|pdf|document|photo|picture|image|download)s? (?:appears|arrives|is added|gets added|shows up|comes|lands|is saved|is|are added)?(?: ?in| ?to)+ (?:my |the )?(downloads|documents|desktop|pictures)(?: folder)? (.+)$",
+  "^(?:jab|jab bhi) (?:koi )?(?:nayi|nai|naya|new) file (.+?)(?: folder)? (?:mein|me) aaye,? (?:to |toh )?(.+)$"
+ ],
+ "start": [
+  "^(?:when|whenever|every time|each time) (?:jester starts|you start|i (?:start|turn on) (?:my |the )?(?:computer|pc|laptop)|i (?:log|sign) in)(?:,| then)? (?:then )?(.+)$"
+ ],
+ "list": [
+  "^(?:what(?:'s|’s| is| are)|show|list|show me|tell me) (?:on )?(?:my |the |all )?(?:my )?(?:schedule|schedules|scheduled|scheduled tasks|reminders)$",
+  "^(?:what|which) (?:schedules|reminders|scheduled tasks) (?:do i have|are there|are set)$",
+  "^(?:mere |meri )?(?:schedule|schedules|reminders?) (?:dikhao|batao|kya hai|kya hain)$",
+  "^(?:मेरे |मेरी )?(?:शेड्यूल|रिमाइंडर) (?:दिखाओ|बताओ)$"
+ ],
+ "cancel_all": [
+  "^(?:cancel|delete|remove|clear|stop) (?:all|every|all of) (?:my |the )?(?:schedules?|reminders?|scheduled tasks?)$",
+  "^(?:saare |sab )?(?:schedules|reminders) (?:hatao|hata do|cancel karo|cancel kar do)$"
+ ],
+ "cancel_last": [
+  "^(?:cancel|delete|remove|stop|undo) (?:that|this|the last|my last) (?:schedule|reminder|scheduled task)$",
+  "^(?:wo|woh|yeh|ye) (?:schedule|reminder) (?:hatao|hata do|cancel karo|cancel kar do)$"
+ ],
+ "cancel": [
+  "^(?:cancel|delete|remove|stop) (?:the |my )?(.+) (?:schedule|reminder|scheduled task)$",
+  "^(?:cancel|delete|remove|stop) (?:the |my )?(?:schedule|reminder|scheduled task)(?: (?:to|for|about|called))? (.+)$",
+  "^(?:stop|don'?t) remind(?:ing)? me (?:to|about) (.+)$",
+  "^(.+?) (?:wala |wali |ka |ki )?(?:schedule|reminder) (?:hatao|hata do|cancel karo|cancel kar do)$"
+ ],
+ "pause": ["^pause (?:all )?(?:my |the )?(?:schedules?|reminders?|scheduled tasks?)$"],
+ "resume": ["^(?:resume|unpause|restart|continue) (?:all )?(?:my |the )?(?:schedules?|reminders?|scheduled tasks?)$"],
+ "max_items": 50,
+ "max_text_chars": 600,
+ "min_task_minutes": 5,
+ "catch_up_hours": 6,
+ "retry_minutes": [5, 15],
+ "give_up_after": 5
+}
