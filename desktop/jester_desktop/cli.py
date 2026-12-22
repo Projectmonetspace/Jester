@@ -13,6 +13,7 @@
   jester models [--refresh] [--vision] [--free] [--provider openrouter]
   jester keys set OPENROUTER_API_KEY      store a key in the OS keychain
   jester keys list                        show where each key comes from
+  jester tools [allow FOLDER | add SERVER]  what Jester may use besides the screen: files, MCP connections
   jester config init|path|show
 """
 
@@ -25,6 +26,7 @@ import logging
 import os
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from jester_core import config as jconfig
@@ -36,8 +38,9 @@ from jester_core.secrets import (
     install_log_redaction,
     secret_source,
 )
+from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -252,6 +255,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     device = SimDevice("android" if args.platform == "android" else "desktop")
     ui = TerminalInteraction(args.quiet)
     agent = Agent(cfg, device, ui, router, settle_s=0)
+    kit = Kit(cfg, wait_s=30)
+    kit.start()
+    agent.tools = kit.box
     where = "dry run" if args.dry_run else f"simulated screens, profile {cfg.profile}"
     print(f"Jester │ {task}  ({where}, mode {args.mode or cfg.mode})")
     try:
@@ -262,6 +268,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 130
     finally:
         agent.router.close()
+        kit.close()
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
@@ -581,8 +588,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_bench(args: argparse.Namespace) -> int:
-    from pathlib import Path
-
     from jester_core import bench
 
     names = [c.strip() for c in args.configs.split(",") if c.strip()]
@@ -712,6 +717,92 @@ def cmd_memory(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tools(args: argparse.Namespace) -> int:
+    """What Jester can use besides the screen: folders and MCP connections."""
+    from jester_core.tools import mcp
+
+    cfg = _load(args)
+    act, rest = args.action, args.args
+    cfg_path = cfg.source or None
+    folders = [str(f) for f in cfg.files.get("folders") or []]
+    try:
+        servers = mcp.load()
+        if act == "allow":
+            if not rest:
+                print("Usage: jester tools allow ~/Documents")
+                return 2
+            new = [str(Path(f).expanduser().resolve()) for f in rest]
+            for f in new:
+                if not Path(f).is_dir():
+                    print(f"{f} is not a folder.")
+                    return 1
+            onboard.save_folders(list(dict.fromkeys(folders + new)), cfg_path)
+            print("Jester may now read, create and tidy files in:\n  " + "\n  ".join(dict.fromkeys(folders + new))
+                  + "\nWhat it reads there is sent to the model you chose. Replacing and deleting files still asks you.")
+            return 0
+        if act == "add":
+            if not rest:
+                print("Usage: jester tools add \"npx -y @modelcontextprotocol/server-everything\"   (or a web address, or "
+                      "the JSON from the server's README)")
+                return 2
+            for name, server in mcp.parse_paste(" ".join(rest), args.name or "").items():
+                server, moved = mcp.hide_keys(server, onboard.keychain_save)
+                servers[name] = server
+                left = [k for k, v in (server.get("env") or {}).items() if mcp.is_key(k, v)]
+                print(f"Added {name}." + (f" {', '.join(moved)} went to your keychain." if moved else "")
+                      + (f" No keychain here, so {', '.join(left)} stays in the file (only you can read it)." if left else ""))
+            print(f"Saved in {mcp.save(servers)}. Every use of its tools asks you first; "
+                  "`jester tools` lists them.")
+            return 0
+        if act in ("remove", "readonly"):
+            if not rest:
+                print(f"Usage: jester tools {act} NAME" + (" TOOL…" if act == "readonly" else ""))
+                return 2
+            if act == "remove" and (gone := str(Path(rest[0]).expanduser().resolve())) in folders or rest[0] in folders:
+                onboard.save_folders([f for f in folders if f not in (gone, rest[0])], cfg_path)
+                print(f"Jester no longer opens files in {rest[0]}.")
+                return 0
+            if rest[0] not in servers:
+                print(f"No connection or folder called {rest[0]!r}.")
+                return 1
+            if act == "remove":
+                del servers[rest[0]]
+            else:
+                servers[rest[0]]["readOnly"] = rest[1:]
+            mcp.save(servers)
+            print(f"Removed {rest[0]}." if act == "remove" else
+                  f"{rest[0]}: " + (f"{', '.join(rest[1:])} may run without asking." if rest[1:] else "every tool asks you first."))
+            return 0
+    except ValueError as e:
+        print(e)
+        return 1
+    if not cfg.tools.get("enabled", True):
+        print("Tools are off ([tools] enabled = false in config.toml).")
+    print("Folders:" if folders else "Folders: none (jester tools allow ~/Documents)")
+    for f in folders:
+        print(f"  {f}" + ("" if Path(f).expanduser().is_dir() else "   (not found)"))
+    print("Connections:" if servers else "Connections: none (jester tools add …)")
+    if servers:
+        kit = Kit(cfg)
+        kit.start()
+        kit.mcp.wait(120)
+        for name, sv in servers.items():
+            s = kit.mcp.servers.get(name)
+            if s is None:
+                print(f"  - {name}: turned off")
+                continue
+            print(f"  {ICONS['ok' if s.state == 'on' else 'fail']} {name}: "
+                  + (f"{len(s.raw_tools)} tools" if s.state == "on" else s.error or s.state))
+            free = {str(x).lower() for x in sv.get("readOnly") or []}
+            for t in s.raw_tools:
+                asks = "runs without asking" if "*" in free or t["name"].lower() in free else "asks you"
+                claim = " (the server says it only reads)" if mcp.says_read_only(t) and asks == "asks you" else ""
+                print(f"      {t['name']:<28} {asks}{claim}")
+        kit.close()
+    print(f"\n  File: {mcp.path()}")
+    return 0
+
+
 def cmd_config(args: argparse.Namespace) -> int:
     path = jconfig.default_path()
     if args.action == "path":
@@ -825,6 +916,12 @@ def build_parser() -> argparse.ArgumentParser:
     mem.add_argument("action", choices=["list", "add", "forget", "clear"], nargs="?", default="list")
     mem.add_argument("text", nargs="*")
     mem.set_defaults(func=cmd_memory)
+
+    tls = sub.add_parser("tools", help="folders and MCP connections Jester may use", parents=[common])
+    tls.add_argument("action", choices=["list", "allow", "add", "remove", "readonly"], nargs="?", default="list")
+    tls.add_argument("--name", help="what to call the connection")
+    tls.add_argument("args", nargs="*")
+    tls.set_defaults(func=cmd_tools)
 
     cfg = sub.add_parser("config", help="config file", parents=[common])
     cfg.add_argument("action", choices=["init", "path", "show"])

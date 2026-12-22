@@ -23,7 +23,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, prompts, spec
+from . import chooser, fastpath, prompts, spec, tools
 from .config import Config, ModelInfo
 from .datatypes import ActionResult, Element, Observation
 from .grounding.batch import TERMINAL, BatchStreamParser, parse_batch
@@ -38,7 +38,7 @@ from .observe.frames import FrameGate, encode, hamming
 from .providers.base import Image, Message, ProviderError, Response
 from .providers.router import AllProvidersFailed, Cancelled, Router
 from .safety import injection
-from .safety.gate import RiskGate
+from .safety.gate import GateDecision, RiskGate
 from .safety.limits import Limits
 from .stats import TIMING_KEYS
 from .usage import UsageTracker
@@ -268,6 +268,9 @@ def _status_text(action: dict[str, Any]) -> str:
     reason = (action.get("reason") or "").strip()
     if reason:
         return reason[:60]
+    if action["action"] == "tool":
+        source, _, what = action["name"].partition(".")
+        return f"{source.capitalize()}: {what.replace('_', ' ').replace('-', ' ')}"[:60]
     return action["action"].replace("_", " ").capitalize()
 
 
@@ -294,6 +297,7 @@ class _State:
     chooser_streak: int = 0                  # clicks the decision model chose in a row
     chooser_last: tuple | None = None        # (role, label) of its last pick
     chooser_steps: int = 0
+    results: tools.Results = field(default_factory=tools.Results)  # what tools returned
     verify_retries: int = 0                  # times "done" was sent back because the screen didn't show it
 
 
@@ -332,6 +336,8 @@ class Agent:
         # Facts you asked Jester to remember: information for the planner, never approvals or extra scope.
         self.memory: Memory | None = Memory() if cfg.memory.get("enabled", True) else None
         self._facts: list[str] = []
+        self.tools: tools.ToolBox | None = None   # files, MCP connections, browser: whatever you turned on
+        self._tools: dict[str, tools.Tool] = {}   # the ones offered in this task
         obs_cfg = cfg.observation
         self.frames = FrameGate(int(obs_cfg.get("change_threshold", 6)))
         self.platform = device.platform
@@ -399,6 +405,9 @@ class Agent:
         except Exception:  # memory is a help, never a reason to fail a task
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
+        self._tools = {}
+        if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
+            self._tools = self.tools.pick(task.split("\n\n(Resuming:", 1)[0])
         self._timing = {}
         lcfg = self.cfg.log
         logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", False)),
@@ -489,6 +498,8 @@ class Agent:
         except Exception:
             log.debug("couldn't look again to verify", exc_info=True)
             return None
+        if all(s.action.get("action") == "tool" for s in acts):
+            return None  # nothing was done on the screen, so the screen can't show it
         if not obs.elements and not obs.window_title:
             return None  # nothing readable to check against (a canvas, a game)
         texts = [obs.window_title, obs.app] + [t for e in obs.elements for t in (e.name, e.value, e.description)]
@@ -582,6 +593,7 @@ class Agent:
         """Only plain "what to click next" steps go to the decision model; anything unusual goes to the planner."""
         return (st.mode == "act" and self.router.first_available("chooser") is not None
                 and bool(st.history)                  # the planner reads the task and makes the plan first
+                and st.history[-1].action.get("action") != "tool"  # it can't read what a tool returned
                 and st.failures == 0 and not st.look and not st.steering
                 and st.chooser_streak < self.chooser_max_streak
                 and obs.a11y_available and _actionable(obs) >= 2)
@@ -666,7 +678,7 @@ class Agent:
         ctx = prompts.PromptContext(self._task, self.platform, obs, st.history,
                                     st.plan, st.steering, st.mode, send_image,
                                     int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch,
-                                    memory=self._facts)
+                                    memory=self._facts, tools=self._tools, results=st.results)
         images: list[Image] = []
         if send_image:
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
@@ -681,14 +693,15 @@ class Agent:
         self._model = info.ref
         self._hud("thinking", "Thinking…")
         t_req = time.monotonic()
+        room = 3000 if self._tools else 900  # a tool may need a whole file's text as an argument
         stream = bool(self.cfg.planner.get("stream", True)) and info.prompt_style == "json"
         try:
             if stream:
-                rs = self.router.stream("planner", messages, max_tokens=900, json_mode=True,
+                rs = self.router.stream("planner", messages, max_tokens=room, json_mode=True,
                                         cancel=self.control.stop_event)
                 info = rs.info
             else:
-                routed = self.router.complete("planner", messages, max_tokens=900,
+                routed = self.router.complete("planner", messages, max_tokens=room,
                                               json_mode=info.prompt_style == "json", cancel=self.control.stop_event)
                 info = routed.info
         except Cancelled:
@@ -808,7 +821,7 @@ class Agent:
                 cur, capture_ms = self._observe(st)
                 if st.failures > prev_failures and not trusted:
                     break  # the previous action had no visible effect: re-plan
-                control = str(raw.get("action", "")).lower() in TERMINAL | {"wait"}
+                control = str(raw.get("action", "")).lower() in TERMINAL | {"wait", "tool"}
                 if (cur.app != batch_obs.app and not trusted and not control
                         and not any(k in raw for k in ("target", "from", "to", "element"))):
                     # e.g. typing after a click that opened another app: where would the text go? Look again.
@@ -865,6 +878,12 @@ class Agent:
         if normalised:
             action = raw
         else:
+            called = str(raw.get("action", ""))
+            if called in self._tools:  # {"action": "files.read", "path": …}: some models name the tool directly
+                inner = raw["args"] if isinstance(raw.get("args"), dict) else \
+                    {k: v for k, v in raw.items() if k not in ("action", "reason", "risk", "thought")}
+                raw = {"action": "tool", "name": called, "args": inner,
+                       **{k: raw[k] for k in ("reason", "risk") if k in raw}}
             try:
                 action = normalise(raw, platform=self.platform)
             except ParseError as e:
@@ -911,6 +930,9 @@ class Agent:
             st.history.append(prompts.Step(action, "waited"))
             return _NEXT
 
+        if name == "tool":
+            return self._tool(st, action)
+
         # ---- ground described targets (vision model), before the gate sees the action
         for k in ("target", "from", "to"):
             if k in action and "describe" in action[k]:
@@ -934,32 +956,9 @@ class Agent:
         # ---- gate
         decision = self.gate.evaluate(action, obs)
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
-        if decision.decision == "block":
-            st.failures += 1
-            st.history.append(prompts.Step(action, f"blocked: {decision.reason}"))
-            logger.write(step, "gate", gate={"decision": "block", "category": decision.category,
-                                             "reason": decision.reason})
-            return _END
-        if decision.decision == "handoff":
-            self._hud("paused", decision.prompt, buttons=["resume", "stop"])
-            ok = self.ui.handoff(decision.prompt, self.control)
-            logger.write(step, "gate", gate={"decision": "handoff", "category": decision.category,
-                                             "reason": decision.reason, "approved": ok})
-            if not ok:
-                return _Finish("stopped", "Stopped: this step needs you", False)
-            st.history.append(prompts.Step(action, "the user did this step themselves"))
-            st.force_image = True
-            return _END
-        if decision.decision == "approve":
-            timeout = float(self.cfg.safety.get("approval_timeout_s", 5))
-            self._hud("approval", decision.prompt, buttons=["approve", "cancel"],
-                      approval={"prompt": decision.prompt, "category": decision.category,
-                                "timeout_ms": max(1000, int(timeout * 1000))})
-            approved = bool(self.ui.approve(decision.prompt, decision.category, timeout, self.control))
-            logger.write(step, "gate", gate={"decision": "approve", "category": decision.category,
-                                             "reason": decision.reason, "approved": approved})
-            if not approved:
-                return _Finish("cancelled", f"Cancelled: you did not approve “{decision.prompt}”", False)
+        stop = self._gated(st, action, decision)
+        if stop is not None:
+            return stop
         approved_as = decision.category if decision.decision == "approve" else ""
 
         # ---- act / point
@@ -1016,6 +1015,91 @@ class Agent:
             st.failures = 0
         self.control.sleep(self.settle_s)
         return _END if risky else _NEXT
+
+    def _gated(self, st: _State, action: dict[str, Any], decision: GateDecision, details: str = "") -> Any:
+        """Carry out the gate's decision: None to go ahead, else what ends the batch (or the task)."""
+        logger, step = st.logger, st.step
+        if decision.decision == "block":
+            st.failures += 1
+            st.history.append(prompts.Step(action, f"blocked: {decision.reason}"))
+            logger.write(step, "gate", gate={"decision": "block", "category": decision.category,
+                                             "reason": decision.reason})
+            return _END
+        if decision.decision == "handoff":
+            self._hud("paused", decision.prompt, buttons=["resume", "stop"])
+            ok = self.ui.handoff(decision.prompt, self.control)
+            logger.write(step, "gate", gate={"decision": "handoff", "category": decision.category,
+                                             "reason": decision.reason, "approved": ok})
+            if not ok:
+                return _Finish("stopped", "Stopped: this step needs you", False)
+            st.history.append(prompts.Step(action, "the user did this step themselves"))
+            st.force_image = True
+            return _END
+        if decision.decision == "approve":
+            timeout = float(self.cfg.safety.get("approval_timeout_s", 5))
+            if details:  # more to read than the pill can show: the card has it all, with time to read it
+                timeout = max(timeout, 20.0)
+            self._hud("approval", decision.prompt, buttons=["approve", "cancel"], **({"reply": details} if details else {}),
+                      approval={"prompt": decision.prompt, "category": decision.category,
+                                "timeout_ms": max(1000, int(timeout * 1000))})
+            approved = bool(self.ui.approve(decision.prompt, decision.category, timeout, self.control))
+            logger.write(step, "gate", gate={"decision": "approve", "category": decision.category,
+                                             "reason": decision.reason, "approved": approved})
+            if details:
+                self._hud("thinking", "", reply="")
+            if not approved:
+                return _Finish("cancelled", f"Cancelled: you did not approve “{decision.prompt}”", False)
+        return None
+
+    def _tool(self, st: _State, action: dict[str, Any]) -> Any:
+        """Use a tool (a file, an MCP connection, the browser). Its answer is on the planner's next turn."""
+        logger, step = st.logger, st.step
+        name, args = action["name"], action["args"]
+        tool = self._tools.get(name)
+        wrong = tools.missing(tool, args) if tool is not None else \
+            f"there is no tool {name!r}" + (f"; use one of: {', '.join(self._tools)}" if self._tools else "")
+        if wrong or tool is None:
+            st.failures += 1
+            st.history.append(prompts.Step(action, f"failed: {wrong}"[:400]))
+            return _END
+        decision = self.gate.evaluate_tool(action, tool.check(args))
+        stop = self._gated(st, action, decision, decision.prompt + tools.details(args))
+        if stop is not None:
+            return stop
+        text = _status_text(action)
+        self._hud_step(text, "running")
+        self._hud("acting", text)
+        self.control.wait_hold()
+        if self.control.stopped or self.control.paused:
+            return _END
+        t0 = time.monotonic()
+        try:
+            got, ok = str(tool.run(args, self.control.stop_event)), True
+        except tools.ToolError as e:
+            got, ok = str(e), False
+        except Exception as e:  # a broken tool is a failed step, not a crash
+            log.exception("tool failed")
+            got, ok = f"{type(e).__name__}: {e}"[:300], False
+        ms = (time.monotonic() - t0) * 1000
+        self._time(step, "action_ms", ms)
+        logger.write(step, "action", action=action, duration_ms=round(ms, 1),
+                     result={"ok": ok, "error": None if ok else got[:300]}, message=f"{name}: {len(got)} characters")
+        if self.control.stopped:
+            return _END
+        st.results.add(tools.Result(name, tools.brief(args), got, ok))
+        if not ok:
+            st.failures += 1
+            self._hud_step(text, "failed")
+            st.history.append(prompts.Step(action, f"failed: {got[:200]}"))
+            return _END
+        st.failures = 0
+        st.history.append(prompts.Step(action, "ok, see Tool results"))
+        if self.on_checkpoint is not None:
+            try:
+                self.on_checkpoint(step, text, decision.category if decision.decision == "approve" else "")
+            except Exception:
+                log.debug("checkpoint failed", exc_info=True)
+        return _NEXT if tool.writes and decision.decision == "allow" else _END
 
     def _note(self, st: _State, action: dict[str, Any], obs: Observation) -> str:
         note: dict[str, Any] = {"text": str(action.get("text", ""))[:300]}

@@ -235,7 +235,14 @@
         "never": {
           "type": "array",
           "items": {
-            "enum": ["send", "call", "delete", "purchase", "submit", "settings"]
+            "enum": [
+              "send",
+              "call",
+              "delete",
+              "purchase",
+              "submit",
+              "settings"
+            ]
           },
           "description": "Categories Jester may never do, not even with your approval."
         },
@@ -249,7 +256,10 @@
         "out_of_scope": {
           "type": "object",
           "additionalProperties": {
-            "enum": ["block", "ask"]
+            "enum": [
+              "block",
+              "ask"
+            ]
           },
           "description": "Per category: what to do with an action your request didn't ask for."
         }
@@ -417,7 +427,11 @@
           "description": "Hands-free: after a task, how long the waiting pill takes your next sentence without the wake word (so a song or video Jester started isn't taken for a task). Then it says \"Say Jester, …\". 0: until you hide it."
         },
         "speak": {
-          "enum": ["auto", "always", "never"]
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ]
         },
         "speak_rate": {
           "type": "integer",
@@ -507,6 +521,53 @@
           "type": "boolean",
           "default": true,
           "description": "After a task, keep the pill up in its ready state with Jester's reply on the screen, instead of hiding it."
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folders the file tools may use (read, write, move). Empty: the file tools are off."
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "false turns off every tool (files, MCP connections, browser)."
+        }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "browser": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
         }
       }
     }

@@ -1,0 +1,433 @@
+"""File tools: list, find, read, write, move and delete inside folders you allow, and nowhere else.
+
+Off until you allow a folder (`[files] folders`, `jester files allow ~/Documents`, or Tools in the tray menu).
+
+- Every path is resolved (links followed) and must lie inside an allowed folder; hidden and key files never open.
+- Reading, creating new files and folders, and moving without replacing run without asking: you allowed the folder.
+- Replacing a file, deleting, and writing or opening anything that can run always need your click.
+- Delete moves the file to Jester's bin (<data dir>/bin), so it can be brought back; the bin keeps 30 days.
+- What a file says is sent to the model you chose, like the screen is.
+"""
+
+from __future__ import annotations
+
+import csv
+import fnmatch
+import io
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree
+
+from ..paths import config_dir, data_dir
+from . import Ask, Tool, ToolError
+
+log = logging.getLogger(__name__)
+
+PAGE_CHARS = 5500                 # one files.read; the next page starts where it stopped
+MAX_READ_BYTES = 20_000_000
+MAX_WRITE_CHARS = 200_000
+MAX_LIST = 150
+MAX_WALK = 50_000                 # files looked at by one search
+BIN_DAYS = 30
+
+SECRET_NAMES = ("*.pem", "*.key", "*.pfx", "*.p12", "*.kdbx", "*.keystore", "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+                "*.ovpn", "credentials*", "secrets*", "secret.*", "passwords*", "password.*", "wallet.dat", "*.env")
+PROGRAM_DATA = {"appdata", "application data", "programdata", "system volume information"}  # logins, app settings
+RUNS = {".exe", ".msi", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta", ".scr",
+        ".lnk", ".url", ".reg", ".sh", ".bash", ".zsh", ".command", ".app", ".desktop", ".jar", ".py", ".pyw", ".rb",
+        ".pl", ".php", ".dll", ".so", ".dylib", ".appimage", ".deb", ".rpm", ".pkg", ".dmg", ".iso", ".workflow",
+        ".scpt", ".docm", ".xlsm", ".pptm", ".xll", ".service", ".plist"}
+
+
+class Files:
+    def __init__(self, folders: list[str], bin_dir: Path | None = None) -> None:
+        self.roots = [Path(f).expanduser().resolve() for f in folders if str(f).strip()]
+        self.bin = bin_dir or data_dir() / "bin"
+
+    # ---------------------------------------------------------------- paths
+
+    def _where(self, raw: Any, must_exist: bool = True) -> Path:
+        text = str(raw or "").strip().strip('"')
+        if not text or text in (".", "/"):
+            if len(self.roots) == 1:
+                return self.roots[0]
+            raise ToolError("which folder? One of: " + ", ".join(map(str, self.roots)))
+        p = Path(text).expanduser()
+        if not p.is_absolute():
+            # "Reports/june.csv" or "Documents/Reports/june.csv": looked for in each allowed folder
+            tries = [r / p for r in self.roots]
+            tries += [r.joinpath(*p.parts[1:]) for r in self.roots if p.parts[0].lower() == r.name.lower()]
+            p = next((t for t in tries if t.exists()), None) or \
+                next((t for t in reversed(tries) if t.parent.exists()), tries[0])
+        real = p.resolve()
+        root = next((r for r in self.roots if real == r or r in real.parents), None)
+        if root is None:
+            raise ToolError(f"{text} is outside the folders you may use: " + ", ".join(map(str, self.roots)))
+        parts = real.relative_to(root).parts
+        hidden = any(part.startswith((".", "$")) or part.lower() in PROGRAM_DATA for part in parts) or \
+            (root == Path.home().resolve() and parts[:1] == ("Library",))
+        own = any(d == real or d in real.parents for d in (config_dir().resolve(), data_dir().resolve()))
+        if hidden or own or any(fnmatch.fnmatch(real.name.lower(), pat) for pat in SECRET_NAMES):
+            raise ToolError(f"{real.name} may hold keys or settings, so Jester never opens it")
+        if must_exist and not real.exists():
+            raise ToolError(f"{text} doesn't exist; use files.find or files.list")
+        return real
+
+    def show(self, p: Path) -> str:
+        """Short name for people: the allowed folder's name plus the rest."""
+        for r in self.roots:
+            if p == r or r in p.parents:
+                return str(Path(r.name) / p.relative_to(r))
+        return str(p)
+
+    # ---------------------------------------------------------------- reading
+
+    def list(self, args: dict[str, Any], cancel: Any = None) -> str:
+        if not str(args.get("path") or "").strip() and len(self.roots) > 1:
+            return "Folders you may use:\n" + "\n".join(str(r) for r in self.roots)
+        d = self._where(args.get("path"))
+        if not d.is_dir():
+            raise ToolError(f"{self.show(d)} is a file; use files.read")
+        rows = []
+        for e in sorted(d.iterdir(), key=lambda e: (e.is_file(), e.name.lower())):
+            if e.name.startswith("."):
+                continue
+            rows.append(_row(e, e.name))
+        extra = f"\n… and {len(rows) - MAX_LIST} more" if len(rows) > MAX_LIST else ""
+        return f"{d}:\n" + ("\n".join(rows[:MAX_LIST]) + extra if rows else "(empty)")
+
+    def find(self, args: dict[str, Any], cancel: threading.Event | None = None) -> str:
+        want = str(args.get("query") or "").strip().lower()
+        if not want:
+            raise ToolError("what should I look for? Give query (part of a name, or *.pdf)")
+        bases = [self._where(args["path"])] if args.get("path") else self.roots
+        inside = bool(args.get("inside"))
+        pattern = want if any(c in want for c in "*?") else ""
+        words = want.split()
+        hits: list[tuple[float, str]] = []
+        seen = 0
+        for base in bases:
+            for folder, dirs, names in os.walk(base):
+                dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("node_modules", "__pycache__")]
+                for n in names + dirs:
+                    seen += 1
+                    if seen > MAX_WALK or (cancel is not None and cancel.is_set()):
+                        break
+                    if n.startswith(".") or any(fnmatch.fnmatch(n.lower(), s) for s in SECRET_NAMES):
+                        continue
+                    p = Path(folder) / n
+                    low = n.lower()
+                    ok = fnmatch.fnmatch(low, pattern) if pattern else all(w in low for w in words)
+                    if not ok and inside and n in names:
+                        ok = _contains(p, want)
+                    if ok:
+                        try:
+                            hits.append((p.stat().st_mtime, _row(p, str(p))))
+                        except OSError:
+                            continue
+        hits.sort(reverse=True)
+        if not hits:
+            return f"Nothing matches “{want}”." + ("" if inside else " inside: true also looks in the text of files.")
+        more = f"\n… and {len(hits) - 40} more" if len(hits) > 40 else ""
+        return "\n".join(row for _, row in hits[:40]) + more
+
+    def read(self, args: dict[str, Any], cancel: Any = None) -> str:
+        p = self._where(args.get("path"))
+        if p.is_dir():
+            return self.list({"path": str(p)})
+        text = read_text(p)
+        try:
+            start = max(0, int(args.get("start") or 0))
+        except (TypeError, ValueError):
+            start = 0
+        part = text[start: start + PAGE_CHARS]
+        end = start + len(part)
+        tail = f"\n[characters {start}–{end} of {len(text)}; next page: start={end}]" if end < len(text) else ""
+        return (part or "(empty)") + tail
+
+    # ---------------------------------------------------------------- changing
+
+    def write(self, args: dict[str, Any], cancel: Any = None) -> str:
+        p = self._where(args.get("path"), must_exist=False)
+        text = str(args.get("text") if args.get("text") is not None else "")
+        if len(text) > MAX_WRITE_CHARS:
+            raise ToolError(f"too long: at most {MAX_WRITE_CHARS} characters at once; use append for the rest")
+        if p.is_dir():
+            raise ToolError(f"{self.show(p)} is a folder")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if args.get("append") and p.exists():
+            with open(p, "a", encoding="utf-8", newline="") as f:
+                f.write(text)
+            return f"Added {len(text)} characters to {p}"
+        old = p.exists()
+        if old:
+            self._to_bin(p, copy=True)
+        tmp = p.with_name(p.name + ".jester-tmp")
+        tmp.write_text(text, encoding="utf-8", newline="")
+        os.replace(tmp, p)
+        return f"{'Replaced' if old else 'Created'} {p} ({len(text)} characters)"
+
+    def move(self, args: dict[str, Any], cancel: Any = None) -> str:
+        src = self._where(args.get("from"))
+        dst = self._where(args.get("to"), must_exist=False)
+        if src in self.roots:
+            raise ToolError("that is a whole allowed folder; I only move things inside it")
+        if dst.is_dir() or str(args.get("to") or "").endswith(("/", "\\")):
+            dst = dst / src.name
+        if dst.exists() and dst != src:
+            raise ToolError(f"{self.show(dst)} already exists; pick another name")
+        if dst == src or src in dst.parents:
+            raise ToolError("the two places are the same")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if args.get("copy"):
+            shutil.copytree(src, dst) if src.is_dir() else shutil.copy2(src, dst)
+            return f"Copied {src} to {dst}"
+        shutil.move(str(src), str(dst))
+        return f"Moved {src} to {dst}"
+
+    def delete(self, args: dict[str, Any], cancel: Any = None) -> str:
+        p = self._where(args.get("path"))
+        if p in self.roots:
+            raise ToolError("I never delete a whole allowed folder")
+        kept = self._to_bin(p)
+        return f"Deleted {p} (kept for {BIN_DAYS} days in {kept})"
+
+    def open(self, args: dict[str, Any], cancel: Any = None) -> str:
+        p = self._where(args.get("path"))
+        if p.is_file() and _runs(p):
+            raise ToolError("that file is a program or script; I don't start those")
+        if sys.platform == "win32":
+            os.startfile(str(p))  # type: ignore[attr-defined]  # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(p)],  # noqa: S603
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return f"Opened {p}; it appears on the screen in a moment"
+
+    def _to_bin(self, p: Path, copy: bool = False) -> Path:
+        self.bin.mkdir(parents=True, exist_ok=True)
+        self.empty_old()
+        kept = self.bin / time.strftime("%Y%m%d-%H%M%S")
+        n = 0
+        while kept.exists():
+            n += 1
+            kept = kept.with_name(kept.name.split("_")[0] + f"_{n}")
+        kept.mkdir()
+        if copy:
+            shutil.copy2(p, kept / p.name)
+        else:
+            shutil.move(str(p), str(kept / p.name))
+        return kept / p.name
+
+    def empty_old(self, now: float | None = None) -> int:
+        """Remove what has been in the bin longer than BIN_DAYS. Only folders the bin itself named are touched."""
+        cutoff = (now if now is not None else time.time()) - BIN_DAYS * 86400
+        gone = 0
+        for d in self.bin.iterdir() if self.bin.is_dir() else ():
+            if re.fullmatch(r"\d{8}-\d{6}(_\d+)?", d.name) and d.is_dir() and not d.is_symlink():
+                when = time.mktime(time.strptime(d.name[:15], "%Y%m%d-%H%M%S"))
+                if when < cutoff:
+                    shutil.rmtree(d, ignore_errors=True)
+                    gone += 1
+        return gone
+
+    # ---------------------------------------------------------------- what needs your click
+
+    def _check_write(self, args: dict[str, Any]) -> Ask | None:
+        p = self._try(args.get("path"))
+        if p is None:
+            return None  # the call itself fails with the reason
+        if _runs(p):
+            return Ask("other", f"Write a file that can run: {self.show(p)}?")
+        if p.exists() and not args.get("append"):
+            return Ask("other", f"Replace {self.show(p)}?")
+        return None
+
+    def _check_move(self, args: dict[str, Any]) -> Ask | None:
+        p = self._try(args.get("to"))
+        return Ask("other", f"Make a file that can run: {self.show(p)}?") if p is not None and _runs(p) else None
+
+    def _check_delete(self, args: dict[str, Any]) -> Ask | None:
+        p = self._try(args.get("path"))
+        if p is None:
+            return None
+        what = f"the folder {self.show(p)} and everything in it" if p.is_dir() else self.show(p)
+        return Ask("delete", f"Delete {what}?")
+
+    def _try(self, raw: Any) -> Path | None:
+        try:
+            return self._where(raw, must_exist=False)
+        except (ToolError, OSError, ValueError):
+            return None
+
+    def tools(self) -> list[Tool]:
+        if not self.roots:
+            return []
+
+        def wrap(fn: Any) -> Any:
+            def run(args: dict[str, Any], cancel: Any = None) -> str:
+                try:
+                    return fn(args, cancel)
+                except OSError as e:
+                    raise ToolError(f"{type(e).__name__}: {e.strerror or e}") from None
+            return run
+
+        def schema(need: list[str], **props: str) -> dict[str, Any]:
+            return {"type": "object", "required": need, "additionalProperties": False,
+                    "properties": {k: {"type": v} for k, v in props.items()}}
+
+        where = ", ".join(str(r) for r in self.roots[:4])
+        return [
+            Tool("files.list", f"What is in a folder. Allowed folders: {where}"[:MAX_DOC_ROOTS], schema([], path="string"),
+                 wrap(self.list)),
+            Tool("files.find", "Find files by part of the name or a pattern like *.pdf, newest first; inside: true also "
+                 "searches their text", schema(["query"], query="string", path="string", inside="boolean"), wrap(self.find)),
+            Tool("files.read", "Read a text, CSV, code, Word, Excel or PowerPoint file; long ones come in pages",
+                 schema(["path"], path="string", start="integer"), wrap(self.read)),
+            Tool("files.write", "Create a file (.txt, .md, .csv, .html…) with this text; append: true adds to the end",
+                 schema(["path", "text"], path="string", text="string", append="boolean"), wrap(self.write),
+                 self._check_write, writes=True),
+            Tool("files.move", "Move or rename a file or folder; copy: true keeps the original",
+                 {"type": "object", "required": ["from", "to"], "additionalProperties": False,
+                  "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "copy": {"type": "boolean"}}},
+                 wrap(self.move), self._check_move, writes=True),
+            Tool("files.delete", "Delete a file or folder (the user is asked)", schema(["path"], path="string"),
+                 wrap(self.delete), self._check_delete, writes=True),
+            Tool("files.open", "Open a file or folder in its usual app, so it is on the screen",
+                 schema(["path"], path="string"), wrap(self.open), writes=True),
+        ]
+
+
+MAX_DOC_ROOTS = 400
+
+
+def _runs(p: Path) -> bool:
+    return any(s.lower() in RUNS for s in p.suffixes[-2:])
+
+
+def _size(n: float) -> str:
+    for unit in ("B", "KB", "MB"):
+        if n < 1024:
+            return f"{n:.0f} {unit}"
+        n /= 1024
+    return f"{n:.1f} GB"
+
+
+def _row(p: Path, name: str) -> str:
+    try:
+        st = p.stat()
+        day = time.strftime("%Y-%m-%d", time.localtime(st.st_mtime))
+        return f"{name}/  {day}" if p.is_dir() else f"{name}  {_size(st.st_size)}  {day}"
+    except OSError:
+        return name
+
+
+def _contains(p: Path, want: str) -> bool:
+    try:
+        return p.stat().st_size <= 2_000_000 and want in read_text(p).lower()
+    except (ToolError, OSError):
+        return False
+
+
+# ------------------------------------------------------------------ text out of files (standard library only)
+
+def read_text(p: Path) -> str:
+    size = p.stat().st_size
+    if size > MAX_READ_BYTES:
+        raise ToolError(f"{p.name} is {_size(size)}, too big to read")
+    ext = p.suffix.lower()
+    if ext in (".docx", ".xlsx", ".pptx"):
+        try:
+            return _office(p, ext)
+        except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
+            raise ToolError(f"couldn't read {p.name}: {e}") from None
+    data = p.read_bytes()
+    if ext == ".pdf" or data[:5] == b"%PDF-":
+        raise ToolError("I can't read PDFs as files; files.open it and read it on the screen")
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", errors="replace")
+    if b"\0" in data[:8192]:
+        raise ToolError(f"{p.name} is not a text file")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
+
+
+def _xml(z: zipfile.ZipFile, name: str) -> ElementTree.Element:
+    info = z.getinfo(name)
+    if info.file_size > 60_000_000:
+        raise ToolError("the document is too big to read")
+    raw = z.read(name)
+    if b"<!DOCTYPE" in raw[:2000] or b"<!ENTITY" in raw[:2000]:  # office files never have one; an entity bomb does
+        raise ToolError("the document has an unexpected format")
+    return ElementTree.fromstring(raw)
+
+
+def _tag(e: ElementTree.Element) -> str:
+    return e.tag.rsplit("}", 1)[-1]
+
+
+def _paragraphs(root: ElementTree.Element) -> list[str]:
+    out = []
+    for para in root.iter():
+        if _tag(para) == "p":
+            bits = [("\t" if _tag(t) == "tab" else t.text or "") for t in para.iter() if _tag(t) in ("t", "tab")]
+            out.append("".join(bits))
+    return out
+
+
+def _office(p: Path, ext: str) -> str:
+    with zipfile.ZipFile(p) as z:
+        names = z.namelist()
+        if ext == ".docx":
+            return "\n".join(_paragraphs(_xml(z, "word/document.xml")))
+        if ext == ".pptx":
+            slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                            key=lambda n: int(re.findall(r"\d+", n)[-1]))
+            return "\n\n".join(f"Slide {i}\n" + "\n".join(t for t in _paragraphs(_xml(z, n)) if t.strip())
+                               for i, n in enumerate(slides, 1))
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            for si in _xml(z, "xl/sharedStrings.xml"):
+                shared.append("".join(t.text or "" for t in si.iter() if _tag(t) == "t"))
+        sheets = sorted((n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
+                        key=lambda n: int(re.findall(r"\d+", n)[-1]))
+        titles = [e.get("name", "") for e in _xml(z, "xl/workbook.xml").iter() if _tag(e) == "sheet"]
+        out = []
+        for i, n in enumerate(sheets):
+            buf = io.StringIO()
+            w = csv.writer(buf, lineterminator="\n")
+            for row in (e for e in _xml(z, n).iter() if _tag(e) == "row"):
+                cells: list[str] = []
+                for c in (e for e in row if _tag(e) == "c"):
+                    col = _column(c.get("r", ""))
+                    if col is not None and col < 500:
+                        cells += [""] * (col - len(cells))
+                    v = next((x.text or "" for x in c if _tag(x) == "v"), "")
+                    if c.get("t") == "s" and v.isdigit() and int(v) < len(shared):
+                        v = shared[int(v)]
+                    elif c.get("t") == "inlineStr":
+                        v = "".join(t.text or "" for t in c.iter() if _tag(t) == "t")
+                    cells.append(v)
+                w.writerow(cells)
+            out.append(f"Sheet: {titles[i] if i < len(titles) else i + 1}\n{buf.getvalue()}")
+        return "\n".join(out)
+
+
+def _column(ref: str) -> int | None:
+    n = 0
+    for ch in ref:
+        if ch.isalpha():
+            n = n * 26 + ord(ch.upper()) - 64
+        else:
+            break
+    return n - 1 if n else None

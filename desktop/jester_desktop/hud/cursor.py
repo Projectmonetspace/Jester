@@ -122,7 +122,7 @@ class CursorView:
                 self._set_reply(text)
 
     def _set_reply(self, text: str) -> None:
-        text = " ".join(text.split())[:600]
+        text = "\n".join(" ".join(line.split()) for line in text.strip().splitlines())[:600]
         if text != self.reply:
             self.reply = text
             self.reply_in.restart()

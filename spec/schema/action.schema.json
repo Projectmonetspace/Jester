@@ -25,6 +25,7 @@
         "recents",
         "point",
         "note",
+        "tool",
         "look",
         "ask_user",
         "done"
@@ -806,6 +807,45 @@
         "propertyNames": {
           "enum": [
             "action",
+            "reason",
+            "risk",
+            "thought"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "tool"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "args": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "args"
+        ],
+        "propertyNames": {
+          "enum": [
+            "action",
+            "args",
+            "name",
             "reason",
             "risk",
             "thought"

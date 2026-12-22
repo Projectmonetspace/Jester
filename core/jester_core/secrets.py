@@ -102,6 +102,11 @@ def redact(text: str) -> str:
     return text
 
 
+def holds_key(text: str) -> bool:
+    """True if the text holds one of your saved keys or something shaped exactly like an API key."""
+    return any(v in text for v in _known) or any(p.search(text) for p, _ in _PATTERNS[:3])
+
+
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         record.msg = redact(record.getMessage())

@@ -305,6 +305,14 @@ def normalise(action: dict[str, Any], *, platform: str, convention: str = "none"
         a["text"] = a.pop("message", None) or a.pop("label", None) or a.get("reason", "") or ""
     if name == "note" and a.get("shape") not in (None, "circle", "arrow", "box", "underline"):
         a.pop("shape")
+    if name == "tool":
+        args = a.get("args", a.pop("arguments", a.pop("input", None)))
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                raise ParseError("args must be a JSON object") from None
+        a["args"] = {} if args is None else args
     if name == "ask_user" and "question" not in a and "text" in a:
         a["question"] = a.pop("text")
     if "risk" in a:

@@ -14,8 +14,8 @@ from jester_desktop.capture import Monitor, ScreenMap
 from jester_desktop.input import InjectionLog
 
 ACTIONS = spec.actions()
-# "wait" is carried out by the loop itself; point, look, ask_user and done never reach a device.
-DEVICE_ACTIONS = sorted(n for n, a in ACTIONS.items() if a["kind"] == "act" and n != "wait")
+# "wait" and "tool" are carried out by the loop itself; point, look, ask_user and done never reach a device.
+DEVICE_ACTIONS = sorted(n for n, a in ACTIONS.items() if a["kind"] == "act" and n not in ("wait", "tool"))
 
 SAMPLES = {
     "click": {}, "tap": {}, "long_press": {}, "drag": {}, "back": {}, "home": {}, "recents": {},

@@ -36,6 +36,12 @@ DEFAULTS: dict[str, Any] = {
     "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7},
     # Things you ask Jester to remember ("remember that …"), on this device only. Off: nothing is read or saved.
     "memory": {"enabled": True},
+    # What Jester can use besides the screen (desktop). Files: only inside the folders you list. MCP servers are in
+    # mcp.json next to config.toml. Browser: the Jester extension, once you have paired it.
+    "tools": {"enabled": True},
+    "files": {"folders": []},
+    "skills": {"enabled": True},
+    "browser": {"enabled": True, "port": 47831},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
@@ -129,6 +135,10 @@ class Config:
     voice: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["voice"]))
     desktop: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["desktop"])))
     memory: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["memory"]))
+    tools: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["tools"])))
+    files: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["files"])))
+    skills: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["skills"])))
+    browser: dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULTS["browser"])))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
@@ -303,7 +313,8 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
                   observation=merged["observation"], safety=merged["safety"], log=merged["log"],
                   mode=merged.get("mode", "act"), source=str(p) if p.is_file() else "", model_cache=cache,
                   profile=name, planner=merged["planner"], voice=merged["voice"], desktop=merged["desktop"],
-                  memory=merged["memory"])
+                  memory=merged["memory"], tools=merged["tools"], files=merged["files"],
+                  skills=merged["skills"], browser=merged["browser"])
 
 
 def expand_url(url: str) -> str:
@@ -378,6 +389,12 @@ keep_days = 7          # task logs older than this are deleted; 0 keeps them
 
 [memory]
 enabled = true         # "remember that …" saves a fact on this device; `jester memory` lists and forgets
+
+[files]
+folders = []           # e.g. ["~/Documents", "~/Downloads"]: Jester may read and tidy files here, nowhere else
+
+# [tools]
+# enabled = false      # no files, MCP connections (mcp.json) or browser extension: the screen only
 
 # Add or override a provider (any OpenAI-compatible server works):
 # [providers.myserver]

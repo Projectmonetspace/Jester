@@ -101,22 +101,23 @@ def _toml_list(refs: list[str]) -> str:
     return "[" + ", ".join('"' + r.replace("\\", "\\\\").replace('"', '\\"') + '"' for r in refs) + "]"
 
 
-def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = None) -> Path:
-    """Set roles.<name> = [...] in config.toml (None removes the line, so the profile's chain applies),
-    keeping every other line and comment as it is."""
+def _save_table(table: str, comment: str, values: dict[str, str | None], path: str | Path | None = None
+                ) -> tuple[Path, str, dict[str, Any]]:
+    """config.toml with `key = value` set under [table] (None removes the line) and every other line and comment
+    kept. Values are TOML text. Returns (path, new text, parsed); the caller checks it, then writes it."""
     p = Path(path) if path else jconfig.default_path()
     text = p.read_text(encoding="utf-8") if p.exists() else ""
     lines = text.splitlines()
-    head = next((i for i, ln in enumerate(lines) if re.match(r"^\s*\[roles\]\s*(#.*)?$", ln)), None)
+    head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{table}\]\s*(#.*)?$", ln)), None)
     if head is None:
         if lines and lines[-1].strip():
             lines.append("")
-        lines += ["# Models chosen in Jester setup. Tried in order; the next one is used on errors.", "[roles]"]
+        lines += [comment, f"[{table}]"]
         head = len(lines) - 1
     end = next((i for i in range(head + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
-    for role, refs in roles.items():
-        new = [f"{role} = {_toml_list(refs)}"] if refs is not None else []
-        start = next((i for i in range(head + 1, end) if re.match(rf"^\s*{re.escape(role)}\s*=", lines[i])), None)
+    for key, value in values.items():
+        new = [f"{key} = {value}"] if value is not None else []
+        start = next((i for i in range(head + 1, end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
         if start is None:
             lines[head + 1:head + 1] = new
             end += len(new)
@@ -132,11 +133,31 @@ def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = Non
     out = "\n".join(lines) + "\n"
     doc = tomllib.loads(out)  # never write a file Jester can't read back
     spec.validate("model-config", doc)
-    if any(doc.get("roles", {}).get(r) != v for r, v in roles.items()):  # None == absent
-        raise ValueError("config.toml did not take the new roles")
+    return p, out, doc
+
+
+def _write(p: Path, out: str) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(out, encoding="utf-8")
     return p
+
+
+def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = None) -> Path:
+    """Set roles.<name> = [...] in config.toml (None removes the line, so the profile's chain applies)."""
+    p, out, doc = _save_table("roles", "# Models chosen in Jester setup. Tried in order; the next one is used on errors.",
+                              {r: None if v is None else _toml_list(v) for r, v in roles.items()}, path)
+    if any(doc.get("roles", {}).get(r) != v for r, v in roles.items()):  # None == absent
+        raise ValueError("config.toml did not take the new roles")
+    return _write(p, out)
+
+
+def save_folders(folders: list[str], path: str | Path | None = None) -> Path:
+    """Set the folders the file tools may use."""
+    p, out, doc = _save_table("files", "# Folders Jester may read and tidy files in, and nowhere else.",
+                              {"folders": _toml_list(folders)}, path)
+    if doc.get("files", {}).get("folders") != folders:
+        raise ValueError("config.toml did not take the folders")
+    return _write(p, out)
 
 
 # What v0.1's first run wrote into config.toml. A file that still has these exact lines never chose fast-cheap:

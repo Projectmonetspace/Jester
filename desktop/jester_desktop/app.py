@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import signal
 import sys
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -92,8 +93,11 @@ class DesktopApp:
         self.bridge = Bridge()
         self.hud = HudWindow(dark, rm)
         stay = str((cfg.desktop or {}).get("stay_open", True)).lower() not in ("false", "0", "no", "off")
+        # One task and out waits for the connections to be ready; the resident app starts them ahead of time.
+        self.kit = Kit(cfg, wait_s=2.0 if resident else 30.0)
+        self.kit.start()
         self.session = Session(cfg, self.hud, router=router, on_finished=self.bridge.finished.emit,
-                               resident=resident and stay)
+                               resident=resident and stay, kit=self.kit)
         if tee is not None:
             post = self.session.ui.post
             self.session.ui.post = lambda d: (tee(d), post(d))  # type: ignore[method-assign]
@@ -484,6 +488,7 @@ class DesktopApp:
             return
         self.cfg = cfg
         self.session.cfg = cfg
+        self.reload_tools()
         was = self.handsfree.active
         self.handsfree.stop()
         self.handsfree = self._make_handsfree(cfg)  # a new key means a new speech engine
@@ -492,8 +497,16 @@ class DesktopApp:
         else:
             self.stop_hands_free()
 
+    def reload_tools(self) -> None:
+        """Folders, connections or the browser changed: use the new set from the next task on."""
+        old, self.kit = self.kit, Kit(self.cfg, wait_s=2.0)
+        self.kit.start()
+        self.session.kit = self.kit
+        threading.Thread(target=old.close, name="jester-tools-close", daemon=True).start()
+
     def quit(self) -> None:
         self.session.stop()
+        self.kit.close()
         self.ptt.cancel()
         self.handsfree.stop()
         self.session.guard.stop_listening()

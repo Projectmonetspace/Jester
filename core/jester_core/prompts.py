@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import memory, spec
+from . import tools as toolbox
 from .datatypes import Observation
 from .grounding import som
 
@@ -35,6 +36,8 @@ class Step:
             if k in a:
                 v = "+".join(a[k]) if isinstance(a[k], list) else str(a[k])
                 bits.append(repr(v[:40]) if k == "text" else v[:40])
+        if name == "tool":
+            bits.append(f"({toolbox.brief(a.get('args') or {}, 70)})")
         reason = a.get("reason", "")
         s = " ".join(bits) + (f" — {reason}" if reason else "")
         return s + (f" → {self.outcome}" if self.outcome else "")
@@ -54,6 +57,8 @@ class PromptContext:
     history_limit: int = 8
     max_batch: int = 5
     memory: list[str] = field(default_factory=list)  # facts the user asked Jester to remember, for this task
+    tools: dict[str, toolbox.Tool] = field(default_factory=dict)  # offered in this task (see tools/)
+    results: toolbox.Results = field(default_factory=toolbox.Results)
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -67,7 +72,7 @@ def actions_block(platform: str, mode: str = "act") -> str:
     for name, a in spec.actions().items():
         if platform not in a["platforms"]:
             continue
-        if mode == "point" and a["kind"] == "act":
+        if mode == "point" and a["kind"] == "act" or not a.get("listed", True):
             continue
         lines.append(f"- {name}: {a['fields']}. {a['doc']}")
     return "\n".join(lines)
@@ -94,7 +99,7 @@ def _common(ctx: PromptContext) -> dict[str, str]:
     return {
         "task": ctx.task,
         "platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
-        "history_block": _history(ctx),
+        "history_block": _history(ctx) + ctx.results.block(),
         "steering_block": _steering(ctx),
         "memory_block": memory.block(ctx.memory),
         "plan_block": f"\nPlan:\n{ctx.plan.strip()}\n" if ctx.plan.strip() else "",
@@ -110,7 +115,7 @@ def system_prompt(ctx: PromptContext) -> str:
     cache it: it holds nothing from the screen or the task."""
     v = {"platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
          "mode_rules": spec.load_text("prompts/mode_point.md").strip() if ctx.mode == "point" else "",
-         "actions": actions_block(ctx.platform, ctx.mode),
+         "actions": actions_block(ctx.platform, ctx.mode) + toolbox.block(ctx.tools).rstrip(),
          "max_batch": str(max(1, ctx.max_batch))}
     return fill(spec.load_text("prompts/system.md"), v).strip()
 

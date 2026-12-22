@@ -19,6 +19,7 @@ from jester_core.config import Config
 from jester_core.loop import Agent, AgentControl, TaskResult
 from jester_core.memory import Memory
 from jester_core.taskstore import TaskStore, resume_text
+from jester_core.tools.kit import Kit
 
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
@@ -129,9 +130,10 @@ class Session:
 
     def __init__(self, cfg: Config, hud: Any, *, router: Any = None, device: DesktopDevice | None = None,
                  on_finished: Callable[[TaskResult], None] | None = None, resident: bool = False,
-                 store: TaskStore | None = None) -> None:
+                 store: TaskStore | None = None, kit: Kit | None = None) -> None:
         self.cfg = cfg
         self._memory: Memory | None = None
+        self.kit = kit   # files, MCP connections, browser: what you turned on besides the screen
         self.hush: Callable[[], None] = lambda: None   # stop talking (set by the app with a voice)
         self.resident = resident
         self.queue: list[tuple[str, str | None]] = []
@@ -379,6 +381,8 @@ class Session:
         self.ui._drain()
         agent = Agent(self.cfg, self.device, self.ui, self.router, control=self.control,
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
+        if self.kit is not None:
+            agent.tools = self.kit.box
         if self.resident:
             agent.done_hide_ms = 0
         if self.store is not None:

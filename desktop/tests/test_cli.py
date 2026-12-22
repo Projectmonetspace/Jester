@@ -94,3 +94,31 @@ def test_output_survives_a_legacy_code_page(monkeypatch):
     print("Jester │ ✓ done")
     legacy.flush()
     assert raw.getvalue().decode("utf-8").strip() == "Jester │ ✓ done"
+
+
+def test_tools_folders_and_connections(capsys, tmp_path, monkeypatch):
+    import json
+    import sys
+    from pathlib import Path
+
+    from jester_core import onboard
+    monkeypatch.setattr(onboard, "keychain_save", lambda k, v: k == "SVC_TOKEN")
+    (tmp_path / "Docs").mkdir()
+    assert main(["tools"]) == 0 and "Folders: none" in capsys.readouterr().out
+    assert main(["tools", "allow", "nowhere"]) == 1
+    assert main(["tools", "allow", str(tmp_path / "Docs")]) == 0
+    fake = Path(__file__).parents[2] / "core" / "tests" / "mcp_server.py"
+    assert main(["tools", "add", json.dumps({"demo": {"command": sys.executable, "args": [str(fake), "new"],
+                                                      "env": {"SVC_TOKEN": "abc"}}})]) == 0
+    saved = json.loads((tmp_path / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]["demo"]
+    assert saved["env"] == {"SVC_TOKEN": "${SVC_TOKEN}"} and "keychain" in capsys.readouterr().out
+    monkeypatch.setenv("SVC_TOKEN", "abc")
+    assert main(["tools", "readonly", "demo", "env"]) == 0
+    assert main(["tools"]) == 0
+    out = capsys.readouterr().out
+    assert str(tmp_path / "Docs") in out and "demo: 5 tools" in out
+    assert "asks you (the server says it only reads)" in out and "runs without asking" in out
+    assert main(["tools", "remove", "demo"]) == 0 and main(["tools", "remove", str(tmp_path / "Docs")]) == 0
+    assert main(["tools", "add", "{broken"]) == 1
+    capsys.readouterr()
+    assert main(["tools"]) == 0 and "Connections: none" in capsys.readouterr().out

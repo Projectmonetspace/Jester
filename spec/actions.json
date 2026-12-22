@@ -142,6 +142,16 @@
       ],
       "expects_change": false
     },
+    "tool": {
+      "platforms": [
+        "desktop"
+      ],
+      "kind": "act",
+      "expects_change": false,
+      "listed": false,
+      "fields": "name, args? (object)",
+      "doc": "Use one of the listed tools instead of the screen. Offered (and described) only when the user turned tools on."
+    },
     "look": {
       "platforms": [
         "desktop",
@@ -236,6 +246,15 @@
     },
     "answer": {
       "action": "done"
+    },
+    "use_tool": {
+      "action": "tool"
+    },
+    "call_tool": {
+      "action": "tool"
+    },
+    "tool_call": {
+      "action": "tool"
     }
   },
   "platform_translation": {
