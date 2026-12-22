@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Jester</string>
+    <string name="share_label">Your computer</string>
     <string name="service_label">Jester</string>
     <string name="service_summary">Lets Jester read the screen and tap, type and swipe for the tasks you give it.</string>
     <string name="service_description">Jester reads what is on the screen and performs taps, typing and swipes, only while a task you started is running. It asks before sending, calling, deleting, buying, submitting or changing settings, and it never types passwords, PINs, one-time codes or card details: it hands those steps to you. Touch the screen, press Stop, or press volume-down twice to stop it at any time. Screen contents are sent to the AI model you chose in Settings.</string>

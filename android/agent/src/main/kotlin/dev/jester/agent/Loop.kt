@@ -169,7 +169,7 @@ class Agent(
     // ------------------------------------------------------------------ HUD
 
     private fun hud(state: String, text: String = "", vararg extra: Pair<String, Any?>) {
-        val doc = linkedMapOf<String, Any?>("state" to state, "text" to text.take(200), "task" to task,
+        val doc = linkedMapOf<String, Any?>("state" to state, "text" to text.take(200), "task" to said,
             "steps" to hudSteps.takeLast(5).map { LinkedHashMap(it) }, "model" to model.take(80),
             "tokens" to usage.tokens, "cost_usd" to pyRound(usage.costUsd, 6))
         if (warning.isNotEmpty()) doc["warning"] = warning.take(80)

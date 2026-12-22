@@ -12,7 +12,7 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths: ["android/**", "spec/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "spec/**", "desktop/jester_desktop/peer.py", "desktop/jester_desktop/together.py", ".github/workflows/android.yml"]
   pull_request:
     paths: ["android/**", "spec/**"]
 
@@ -32,6 +32,18 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
+
+      # The computer's side of the link between phone and computer, so that both real ends are tested together.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Set up the computer to test with
+        working-directory: .
+        run: |
+          uv sync --all-packages --locked
+          echo "JESTER_PEER_SERVER=$PWD/.venv/bin/python $PWD/desktop/tests/peer_server.py" >> "$GITHUB_ENV"
+          echo "QT_QPA_PLATFORM=offscreen" >> "$GITHUB_ENV"
 
       - name: Agent tests (shared /spec fixtures, loop, providers)
         run: ./gradlew --no-daemon :agent:test

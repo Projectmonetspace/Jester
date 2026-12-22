@@ -57,7 +57,7 @@ class JesterApp : Application() {
                 description = "Shown while Jester listens for you, with a Stop listening button."
                 setShowBadge(false)
             })
-        android.os.Handler(mainLooper).post { runCatching { Scheduled.tick() } }  // what fell due while Jester was closed
+        android.os.Handler(mainLooper).post { runCatching { Scheduled.tick() }; runCatching { Together.start() } }  // what fell due while Jester was closed
     }
 
     companion object {

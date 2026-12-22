@@ -268,12 +268,12 @@ object Scheduled {
 
     private fun tell(title: String, text: String) = post("told${told++ % 5}", NOTE_TOLD, builder(title, text, JesterApp.CHANNEL_REMIND))
 
-    private fun builder(title: String, text: String, channel: String): Notification.Builder = Notification.Builder(app, channel)
+    internal fun builder(title: String, text: String, channel: String): Notification.Builder = Notification.Builder(app, channel)
         .setSmallIcon(R.drawable.ic_notification).setContentTitle(title.take(120)).setContentText(text.take(300))
         .setStyle(Notification.BigTextStyle().bigText(text.take(600))).setAutoCancel(true)
         .setContentIntent(PendingIntent.getActivity(app, 1, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
 
-    private fun post(tag: String?, id: Int, b: Notification.Builder) { try { notes.notify(tag, id, b.build()) } catch (_: SecurityException) {} }
+    internal fun post(tag: String?, id: Int, b: Notification.Builder) { try { notes.notify(tag, id, b.build()) } catch (_: SecurityException) {} }
 
     const val ACTION_DUE = "dev.jester.app.SCHEDULE_DUE"
     const val ACTION_SKIP = "dev.jester.app.SCHEDULE_SKIP"

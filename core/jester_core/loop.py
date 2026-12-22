@@ -360,7 +360,7 @@ class Agent:
     # ---------------------------------------------------------------- HUD
 
     def _hud(self, state: str, text: str = "", **extra: Any) -> None:
-        doc: dict[str, Any] = {"state": state, "text": text[:200], "task": self._task,
+        doc: dict[str, Any] = {"state": state, "text": text[:200], "task": self.said,
                                "steps": self._hud_steps[-5:], "model": self._model[:80],
                                "tokens": self.usage.tokens, "cost_usd": round(self.usage.cost_usd, 6)}
         if self._warning:

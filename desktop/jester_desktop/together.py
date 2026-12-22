@@ -234,7 +234,8 @@ class Together:
         self._known: list[str] = []            # task ids seen: a task is taken once
         self._files: dict[tuple[str, str], Incoming] = {}
         self._sending: dict[str, tuple[str, Path, str]] = {}   # file id -> outbox entry, file, phone
-        self._shared: dict[str, Any] = {}      # what the phones know of the memory
+        self._shared: dict[str, Any] = {}      # what the phones know of the memory …
+        self._sent: dict[str, Any] = {}        # … and what they were told last
         self._mem_at = 0.0
         self._born = time.monotonic()
         self._locked: tuple[float, bool] = (0.0, False)
@@ -531,6 +532,7 @@ class Together:
     def _connected(self, who: str) -> None:
         with self._lock:
             self._shared.pop(who, None)
+            self._sent.pop(who, None)
         self._wake.set()
 
     def _message(self, who: str, msg: dict[str, Any]) -> None:
@@ -556,7 +558,8 @@ class Together:
                     there.ui.answers.put(("elsewhere", ""))
                 there.box.put(msg)
             elif t == "state" and msg.get("state") == "ended" and msg.get("status") != "stopped":
-                self.session.tell(f"Finished on {self.peers.phones.get(who, 'your phone')}", str(msg.get("text") or "")[:600], False)
+                name = self.peers.phones.get(who, "your phone")
+                self.session.tell(f"Done on {name}" if msg.get("ok") is True else f"It didn't finish on {name}", str(msg.get("text") or "")[:600], False)
         elif t == "answer":
             ask = self.asks.get(str(msg.get("q")))
             if ask is not None:
@@ -588,13 +591,13 @@ class Together:
             at = (data_dir() / "memory.json").stat().st_mtime
         except OSError:
             at = 0.0
-        if at == self._mem_at and all(w in self._shared for w in live):
+        if at == self._mem_at and all(w in self._shared or w in self._sent for w in live):
             return
         self._mem_at = at
         now = Memory().share()
         for who in live:
-            if self._shared.get(who) != now:
-                self._shared[who] = now
+            if now not in (self._shared.get(who), self._sent.get(who)):   # said once: never back and forth about a difference
+                self._sent[who] = now
                 self.peers.send(who, {"t": "memory", **now})
 
     def _merge_memory(self, who: str, msg: dict[str, Any]) -> None:

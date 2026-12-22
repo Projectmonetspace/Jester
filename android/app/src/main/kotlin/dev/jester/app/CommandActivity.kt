@@ -65,7 +65,7 @@ class CommandActivity : ComponentActivity() {
                 Sheet(question, onDismiss = { finish() }) { text, mode ->
                     when {
                         question != null -> { answered = true; TaskRunner.reply(text) }
-                        TaskRunner.isRunning -> TaskRunner.steer(text)
+                        TaskRunner.isRunning -> TaskRunner.submit(this, text)      // also "continue this on my computer"
                         else -> TaskRunner.start(this, text, mode)?.let { err -> android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show() }
                     }
                     finish()

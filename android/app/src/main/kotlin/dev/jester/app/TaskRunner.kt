@@ -79,8 +79,24 @@ object TaskRunner {
     fun startScheduled(context: Context, task: String, onEnd: (TaskResult?, Boolean) -> Unit): String? =
         launch(context, task, "act", false, null, onEnd)
 
+    /** A task from your computer. [done]: what was already done there; [remote]: the computer sees and may answer too. */
+    fun startFromComputer(context: Context, text: String, done: List<Map<String, Any?>>, remote: Together.Remote, onEnd: (TaskResult?) -> Unit): String? {
+        val rec = mapOf("text" to text, "done" to done)
+        return launch(context, TaskStore.handoverText(rec, "computer"), "act", false, rec, { res, _ -> onEnd(res) }, remote)
+    }
+
+    /** The task that is running (it stops here) or that wasn't finished, to go on on the computer. */
+    fun handOver(): Map<String, Any?>? {
+        val tasks = JesterApp.instance.tasks
+        if (isRunning) return tasks.current()?.also { handed = true; stop("Goes on on your computer") }
+        return left?.also { left = null } ?: tasks.takeInterrupted()
+    }
+
+    private var left: Map<String, Any?>? = null       // the last task, if it wasn't finished
+    @Volatile private var handed = false
+
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
-                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null): String? {
+                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null): String? {
         if (!demo && onEnd == null && resumed == null && handleMemory(task) != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
@@ -101,7 +117,8 @@ object TaskRunner {
         val words = task.substringBefore(TaskStore.RESUME_MARK)  // your own words, without the note a resumed task carries
         lastTask = words to mode
         if (onEnd == null) app.prefs.remember(words)
-        val ui = OverlayInteraction(context.applicationContext, scheduled = onEnd != null)
+        val ui = OverlayInteraction(context.applicationContext, scheduled = onEnd != null, remote)
+        left = null; handed = false
         val store = if (demo) null else app.tasks
         store?.takeInterrupted()  // you moved on to something else: the unfinished task is no longer offered
         store?.begin(words, mode)
@@ -122,6 +139,7 @@ object TaskRunner {
                 if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = agent.said to res.history
             } finally {
                 agent.router.close()
+                if (res?.success != true && !handed) left = store?.current()
                 store?.end()
                 _pending.value = null
                 service?.overlay?.taskEnded()
@@ -131,6 +149,7 @@ object TaskRunner {
                     afterTask(r)
                     onEnd?.invoke(r, ui.approved)
                     Scheduled.taskEnded()
+                    Together.taskEnded()
                 }
             }
             _last.value = res
@@ -183,7 +202,7 @@ object TaskRunner {
      *  shown, never run as a screen task. */
     fun handleMemory(text: String): String? {
         val done = skills.handle(text, lastGood, busy = isRunning)
-        val later = if (done == null && Memory.parse(text) == null) Scheduled.handle(text) ?: return null else null
+        val later = if (done == null && Memory.parse(text) == null) Together.handle(text) ?: Scheduled.handle(text) ?: return null else null
         val reply = done ?: later ?: if (JesterApp.instance.prefs.memoryOn) memory.handle(text) ?: return null
             else "Memory is off. Turn it on in Jester's settings."
         main.post { if (isRunning) note(reply) else message(reply, "done") }
@@ -343,10 +362,16 @@ object TaskRunner {
 
     internal fun publish(state: Map<String, Any?>) { _hud.value = state }
 
-    private fun <T> ask(p: Pending, timeoutMs: Long? = null, ctl: AgentControl, onTimeout: T): T {
+    private fun <T> ask(p: Pending, timeoutMs: Long? = null, ctl: AgentControl, onTimeout: T, remote: Together.Remote? = null): T {
         val f = CompletableFuture<Any?>()
         answer = f
         _pending.value = p
+        when (p) {
+            is Pending.Approve -> remote?.asking("approve", p.prompt, p.category, (timeoutMs ?: 60_000) / 1000, f)
+            is Pending.Handoff -> remote?.asking("handoff", p.prompt, "", 600, f)
+            is Pending.Question -> remote?.asking("ask", p.question, "", 600, f)
+            is Pending.Point -> {}
+        }
         try {
             val deadline = timeoutMs?.let { System.currentTimeMillis() + it }
             while (true) {
@@ -361,10 +386,11 @@ object TaskRunner {
         } finally {
             _pending.value = null
             answer = null
+            remote?.settled()
         }
     }
 
-    private class OverlayInteraction(val context: Context, val scheduled: Boolean) : Interaction {
+    private class OverlayInteraction(val context: Context, val scheduled: Boolean, val remote: Together.Remote? = null) : Interaction {
         @Volatile var approved = false
 
         /** In a scheduled task you may not be looking: a notification too. */
@@ -373,18 +399,18 @@ object TaskRunner {
             try { return block() } finally { if (scheduled) Scheduled.needsNobody() }
         }
 
-        override fun hud(state: Map<String, Any?>) = publish(state)
+        override fun hud(state: Map<String, Any?>) { publish(state); remote?.hud(state) }
 
         override fun approve(prompt: String, category: String, timeoutS: Double, control: AgentControl): Boolean {
             buzz(context)
             say("$prompt Tap Approve if that's right.")  // only a tap approves, never a voice
             val ms = (maxOf(timeoutS, 15.0) * 1000).toLong() // a phone needs longer than a desktop key press
-            return waitFor(prompt) { ask(Pending.Approve(prompt, category, System.currentTimeMillis() + ms), ms, control, false) }.also { if (it) approved = true }
+            return waitFor(prompt) { ask(Pending.Approve(prompt, category, System.currentTimeMillis() + ms), ms, control, false, remote) }.also { if (it) approved = true }
         }
 
         override fun handoff(prompt: String, control: AgentControl): Boolean {
             buzz(context)
-            return waitFor(prompt) { ask(Pending.Handoff(prompt), null, control, false) }
+            return waitFor(prompt) { ask(Pending.Handoff(prompt), null, control, false, remote) }
         }
 
         override fun ask(question: String, control: AgentControl): String? {
@@ -392,7 +418,7 @@ object TaskRunner {
             say(question)
             context.startActivity(Intent(context, CommandActivity::class.java).putExtra(CommandActivity.EXTRA_QUESTION, question)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return waitFor(question) { ask<Any?>(Pending.Question(question), null, control, null) as? String }
+            return waitFor(question) { ask<Any?>(Pending.Question(question), null, control, null, remote) as? String }
         }
 
         override fun point(point: Point, label: String, shape: String, control: AgentControl): Boolean =

@@ -82,9 +82,12 @@ class MainActivity : ComponentActivity() {
 
     /** The notification of a scheduled task that waits for you. */
     private fun startTapped(intent: Intent?) {
-        val id = intent?.getStringExtra(Scheduled.EXTRA_START) ?: return
-        intent.removeExtra(Scheduled.EXTRA_START)
-        val problem = Scheduled.startTapped(id)
+        intent?.getStringExtra(Together.EXTRA_SCREEN)?.let { wanted.value = it; intent.removeExtra(Together.EXTRA_SCREEN) }
+        val own = intent?.getStringExtra(Scheduled.EXTRA_START)
+        val from = intent?.getStringExtra(Together.EXTRA_START)
+        if (own == null && from == null) return
+        intent.removeExtra(Scheduled.EXTRA_START); intent.removeExtra(Together.EXTRA_START)
+        val problem = if (own != null) Scheduled.startTapped(own) else Together.startTapped(from!!)
         if (problem == null) moveTaskToBack(true) else android.widget.Toast.makeText(this, problem, android.widget.Toast.LENGTH_LONG).show()
     }
 
@@ -101,6 +104,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Jester's own screen while it is open (a spoken task moves it out of the way first). */
         @Volatile var current: MainActivity? = null; private set
+        /** The screen a notification asked for. */
+        internal val wanted = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     }
 
     /** Start a task on the real screen: get out of the way first so Jester sees the app the user was in. */
@@ -119,11 +124,14 @@ private fun Root() {
     val prefs = JesterApp.instance.prefs
     var onboarded by rememberSaveable { mutableStateOf(prefs.onboarded) }
     var screen by rememberSaveable { mutableStateOf("home") }
+    val wanted by MainActivity.wanted.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(wanted) { wanted?.let { screen = it; MainActivity.wanted.value = null } }
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         when {
             !onboarded -> Onboarding { prefs.onboarded = true; onboarded = true }
             screen == "settings" -> { BackHandler { screen = "home" }; SettingsScreen { screen = "home" } }
-            else -> Home(onSettings = { screen = "settings" })
+            screen == "computer" -> { BackHandler { screen = "home" }; ComputerScreen { screen = "home" } }
+            else -> Home(onSettings = { screen = "settings" }, onComputer = { screen = "computer" })
         }
     }
 }
@@ -206,7 +214,7 @@ private fun Safety() {
 // ---------------------------------------------------------------------------------------------- home
 
 @Composable
-private fun Home(onSettings: () -> Unit) {
+private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
     val context = LocalContext.current
     val activity = context as MainActivity
     val prefs = JesterApp.instance.prefs
@@ -237,6 +245,8 @@ private fun Home(onSettings: () -> Unit) {
         if (!TaskRunner.isRunning) UnfinishedCard { error = activity.resumeTask() }
         Spacer(Modifier.height(12.dp))
         HandsFreeCard()
+        Spacer(Modifier.height(12.dp))
+        ComputerCard(onComputer)
 
         // A task running on the pretend phone (or seen from here) shows its HUD inline; the buttons work here too.
         if (TaskRunner.isRunning || hud.str("state") !in setOf("hidden", "")) {
@@ -573,8 +583,8 @@ internal fun SchedulesList() {
 
 @Composable private fun Title(t: String) { Text(t, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp); Spacer(Modifier.height(12.dp)) }
 @Composable private fun Body(t: String) { Text(t, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(bottom = 10.dp)) }
-@Composable private fun Note(t: String) { Text(t, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
-@Composable private fun Section(t: String) { Spacer(Modifier.height(22.dp)); Text(t, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(4.dp)) }
+@Composable internal fun Note(t: String) { Text(t, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
+@Composable internal fun Section(t: String) { Spacer(Modifier.height(22.dp)); Text(t, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(4.dp)) }
 
 @Composable
 private fun Next(label: String, onClick: () -> Unit) {
@@ -583,13 +593,13 @@ private fun Next(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+internal fun Card(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
 }
 
 @Composable
-private fun StatusLine(ok: Boolean, text: String) {
+internal fun StatusLine(ok: Boolean, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(if (ok) JColors.stateColor("done") else JColors.stateColor("approval"), CircleShape))
         Spacer(Modifier.width(8.dp))

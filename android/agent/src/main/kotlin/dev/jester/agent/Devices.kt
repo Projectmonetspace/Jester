@@ -36,7 +36,10 @@ object Devices {
     fun int(key: String): Int = rules().num(key)!!.toInt()
 
     /** "On my computer, …": what to do, and on which device ("" = the one you have). intent: do, continue, send, stop. */
-    data class There(val intent: String, val text: String = "", val where: String = "")
+    data class There(val intent: String, val text: String = "", val where: String = "") {
+        /** It began with the device, so it can mean nothing else. */
+        var leading = false; internal set
+    }
 
     /** What you typed, however you typed it: O is 0, I and L are 1, and spaces and dashes don't matter. */
     fun cleanCode(typed: String): String {
@@ -86,7 +89,9 @@ object Devices {
                 val text = (got["task"] ?: got["file"] ?: "").trim(' ', ',')
                 if (intent in setOf("do", "send") && (text.isEmpty() || text.lowercase() in r.strings("not_a_task"))) continue
                 val said = got["where"].orEmpty().replace(Regex("^my ", RegexOption.IGNORE_CASE), "").lowercase()
-                return There(intent, text, names.firstOrNull { it.lowercase() == said } ?: "")
+                val at = order.indexOf("task").takeIf { it >= 0 }?.let { m.groups[it + 1]?.range?.first } ?: 0
+                val dev = order.indexOf("where").takeIf { it >= 0 }?.let { m.groups[it + 1]?.range?.first } ?: 0
+                return There(intent, text, names.firstOrNull { it.lowercase() == said } ?: "").also { it.leading = dev < 24 && dev <= at }
             }
         }
         return null

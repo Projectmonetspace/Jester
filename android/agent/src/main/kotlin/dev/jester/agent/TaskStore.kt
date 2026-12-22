@@ -51,6 +51,9 @@ class TaskStore(private val file: File) {
         write()
     }
 
+    /** The running task so far. */
+    @Synchronized fun current(): Map<String, Any?>? = state["current"].asMap()
+
     @Synchronized fun end() { state["current"] = null; write() }
 
     companion object {
@@ -63,14 +66,27 @@ class TaskStore(private val file: File) {
         fun isResume(text: String) = RESUME.matches(text.trim())
         fun isForget(text: String) = FORGET.matches(text.trim())
 
+        private fun steps(done: List<Map<String, Any?>>) = done.joinToString("\n") { d ->
+            "- ${d.str("did")}" + (if (d.str("approved").isNotEmpty()) "  [you approved this: ${d.str("approved")}]" else "")
+        }
+
+        /** A task that was begun on your computer (or phone) and goes on here. */
+        fun handoverText(rec: Map<String, Any?>, device: String): String {
+            val text = rec.str("text").trim()
+            val done = rec.list("done").mapNotNull { it.asMap() }
+            if (done.isEmpty()) return text
+            return "$text$RESUME_MARK the user began this task on their $device and wants it finished here. These steps were already " +
+                "done there:\n${steps(done)}\nThis is another screen: apps, pages and drafts that were open on the $device " +
+                "aren't open here. Look first, and carry on from what was already achieved. Never send, submit, buy or delete " +
+                "anything a second time. If you can't tell whether a step happened, ask.)"
+        }
+
         /** The task to run again: the original words plus what was already done. */
         fun resumeText(rec: Map<String, Any?>): String? {
             val text = rec.str("text").trim().ifEmpty { return null }
             val done = rec.list("done").mapNotNull { it.asMap() }
             if (done.isEmpty()) return text
-            val lines = done.joinToString("\n") { d ->
-                "- ${d.str("did")}" + (if (d.str("approved").isNotEmpty()) "  [you approved this: ${d.str("approved")}]" else "")
-            }
+            val lines = steps(done)
             return "$text$RESUME_MARK Jester stopped unexpectedly part-way through this task. These steps were already done:\n" +
                 "$lines\nLook at the screen first and carry on from where it stopped. Do not repeat a step that is already " +
                 "done, and never send, submit, buy or delete anything a second time. If you can't tell whether a step " +

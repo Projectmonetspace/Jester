@@ -104,6 +104,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean("memory_on", true)
         set(v) = p.edit().putBoolean("memory_on", v).apply()
 
+    /** What you ask Jester to remember or forget holds on the paired computer too. */
+    var shareMemory: Boolean
+        get() = p.getBoolean("share_memory", true)
+        set(v) = p.edit().putBoolean("share_memory", v).apply()
+
+    /** A step of a task on this phone may be approved with a click on the paired computer. */
+    var approveElsewhere: Boolean
+        get() = p.getBoolean("approve_elsewhere", true)
+        set(v) = p.edit().putBoolean("approve_elsewhere", v).apply()
+
     val history: List<String>
         get() = Json.parseOrNull(p.getString("history", "[]")!!).asList()?.map { it.toString() } ?: emptyList()
 

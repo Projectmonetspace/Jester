@@ -1,0 +1,307 @@
+package dev.jester.app
+
+import android.app.KeyguardManager
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.jester.agent.Json
+import dev.jester.agent.asMap
+import dev.jester.agent.list
+import dev.jester.agent.map
+import dev.jester.agent.num
+import dev.jester.agent.str
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowSystemClock
+import java.io.File
+import java.nio.file.Files
+import java.time.Duration
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** The real app on a pretend phone, paired with the real computer side of the link (desktop/tests/peer_server.py). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class TogetherTest {
+    private val app get() = RuntimeEnvironment.getApplication() as JesterApp
+    private val notes get() = shadowOf(app.getSystemService(NotificationManager::class.java))
+    private val titles get() = notes.allNotifications.map { it.extras.getCharSequence("android.title").toString() }
+    private val folder = Files.createTempDirectory("peer").toFile()
+    private val said = LinkedBlockingQueue<Map<String, Any?>>()
+    private lateinit var pc: Process
+    private var service: ServiceController<JesterService>? = null
+    private var model: FakeModel? = null
+
+    companion object { @JvmStatic @org.junit.BeforeClass fun keystore() = FakeKeyStore.install() }
+
+    /** Time passes a little, in both worlds. */
+    private fun pass(ms: Long = 100) { ShadowSystemClock.advanceBy(Duration.ofMillis(ms)); shadowOf(Looper.getMainLooper()).idle() }
+    private fun until(what: String, s: Int = 20, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + s * 1000
+        while (!ok()) { check(System.currentTimeMillis() < end) { "never: $what; ${titles}; ${Together.view.value}; ${TaskRunner.hud.value}; ${TaskRunner.pending.value}; ${TaskRunner.lastResult.value}" }; Thread.sleep(20); pass() }
+    }
+    private fun tell(line: String) { pc.outputStream.write((line + "\n").toByteArray()); pc.outputStream.flush() }
+    private fun tell(vararg msg: Pair<String, Any?>) = tell("send " + Json.write(mapOf(*msg)))
+
+    /** The next thing the computer hears of this kind. */
+    private fun hears(kind: String, where: (Map<String, Any?>) -> Boolean = { true }): Map<String, Any?> {
+        var got: Map<String, Any?>? = null
+        until("the computer hears $kind") {
+            while (got == null) { val e = said.poll() ?: break; e["msg"].asMap()?.takeIf { it.str("t") == kind && where(it) }?.let { got = it } }
+            got != null
+        }
+        return got!!
+    }
+
+    /** With whole = true the computer is the whole desktop app, but for its screen and its model (whole_computer.py). */
+    private fun pairWith(whole: Boolean) {
+        assumeTrue("needs JESTER_PEER_SERVER", System.getenv("JESTER_PEER_SERVER") != null)
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        Scheduled.restart(); Together.restart()
+        app.prefs.onboarded = true; app.prefs.handsFree = false; app.prefs.shareMemory = true; app.prefs.approveElsewhere = true
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
+        pc = ProcessBuilder(System.getenv("JESTER_PEER_SERVER").replace("peer_server", if (whole) "whole_computer" else "peer_server").split(" ") + listOf(folder.path, "0")).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        Thread { pc.inputStream.bufferedReader().forEachLine { l -> Json.parseOrNull(l).asMap()?.let(said::add) } }.apply { isDaemon = true; start() }
+        fun event(name: String): Map<String, Any?> { while (true) { val m = said.poll(20, TimeUnit.SECONDS) ?: error("no $name"); if (m.str("event") == name) return m } }
+        val port = event("ready").num("port")!!.toInt()
+        tell("pair")
+        Together.pair("127.0.0.1", port, event("code").str("code"))
+        until("connected") { Together.view.value.connected }
+    }
+
+    @Before fun paired() = pairWith(whole = false)
+
+    /** The next thing that happens on the whole computer. */
+    private fun sees(event: String, where: (Map<String, Any?>) -> Boolean = { true }): Map<String, Any?> {
+        var got: Map<String, Any?>? = null
+        val passed = mutableListOf<Any?>()
+        until("$event on the computer, after $passed") {
+            while (got == null) { val e = said.poll() ?: break; passed += e; if (e.str("event") == event && where(e)) got = e }
+            got != null
+        }
+        return got!!
+    }
+
+    @Test fun theWholeWayBothWays() {
+        stop(); said.clear(); Files.createDirectories(folder.toPath()); TaskRunner.memory.clear()
+        pairWith(whole = true)
+        connectService()
+        // From the phone: it runs on the computer, asks here before it sends, and the tap here lets it.
+        Together.handle("on my computer, send the draft")
+        until("asked") { Together.view.value.ask != null }
+        val a = Together.view.value.ask!!
+        assertEquals(listOf("approve", "send", "send the draft"), listOf(a.kind, a.category, a.task))
+        assertTrue(said.none { it.str("event") == "did" })
+        pass(800)
+        assertNull(Together.answer(a, "approve"))
+        sees("did")
+        until("done") { "Done on Test PC" in titles }
+        // From the computer: it runs here, and the question is answered there.
+        model(mapOf("action" to "ask_user", "question" to "Which Sam?"), mapOf("action" to "done", "summary" to "Wrote to Sam Lee", "success" to true))
+        tell("say on my phone, write to Sam")
+        sees("pill") { "Which Sam?" in it.str("text") }
+        tell("say Sam Lee")
+        assertEquals("Wrote to Sam Lee", sees("told") { "Done on" in it.str("title") }.str("text"))
+        // What you tell one to remember, or to forget, the other does too.
+        TaskRunner.handleMemory("remember that my sister is Priya")
+        var facts: List<Any?> = emptyList()
+        until("the computer knows") { tell("facts"); facts = sees("facts").list("facts"); facts.isNotEmpty() }
+        assertEquals(listOf<Any?>("my sister is Priya"), facts)
+        tell("say forget my sister")
+        until("forgotten here") { TaskRunner.memory.facts.isEmpty() }
+    }
+
+    @After fun stop() {
+        if (!::pc.isInitialized) return
+        TaskRunner.stop(); Together.restart(); pc.destroy(); model?.close(); folder.deleteRecursively()
+        service?.let { org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any?>(it.get(), "onUnbind", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Intent::class.java, null)) }
+    }
+
+    private fun connectService() {
+        service = Robolectric.buildService(JesterService::class.java).create().also { org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any?>(it.get(), "onServiceConnected") }
+        pass()
+    }
+
+    private fun model(vararg replies: Map<String, Any?>) { model = FakeModel(*replies) }
+
+    @Test fun onMyComputer() {
+        assertTrue("Test PC" in TaskRunner.handleMemory("on my computer, find the invoice")!!)
+        val t = hears("task")
+        assertEquals("find the invoice", t.str("text"))
+        tell("t" to "state", "id" to t.str("id"), "state" to "running", "text" to "Opening Files")
+        until("doing") { Together.view.value.there.singleOrNull()?.doing == "Opening Files" }
+        tell("t" to "ask", "id" to t.str("id"), "q" to "q1", "kind" to "approve", "prompt" to "Send it to Sam?", "details" to "Here is the invoice", "left_s" to 60)
+        until("asked") { Together.view.value.ask != null }
+        val a = Together.view.value.ask!!
+        assertEquals("", Together.answer(a, "approve"))               // it appeared under your finger
+        pass(800)
+        assertNotNull(Together.answer(a.copy(q = "other"), "approve"))
+        assertTrue("Test PC needs you" in titles)
+        assertNull(notes.allNotifications.first { it.extras.getCharSequence("android.title") == "Test PC needs you" }.actions)  // read first
+        assertNull(Together.answer(a, "approve"))
+        val got = hears("answer")
+        assertEquals(listOf("q1", "approve"), listOf(got.str("q"), got.str("kind")))
+        assertFalse("Test PC needs you" in titles)
+        tell("t" to "state", "id" to t.str("id"), "state" to "ended", "ok" to true, "status" to "done", "text" to "Sent the invoice")
+        until("done") { "Done on Test PC" in titles }
+        assertEquals(emptyList<Any>(), Together.view.value.there)
+    }
+
+    @Test fun anAnswerThereOrAStopClosesTheQuestion() {
+        Together.handle("on my computer, write to Sam")
+        val id = hears("task").str("id")
+        tell("t" to "ask", "id" to id, "q" to "q1", "kind" to "ask", "prompt" to "Which Sam?", "left_s" to 60)
+        until("asked") { Together.view.value.ask != null }
+        tell("t" to "asked", "id" to id, "q" to "q1")
+        until("answered there") { Together.view.value.ask == null }
+        assertTrue("Stopping" in Together.handle("stop it on my computer")!!)
+        assertEquals(id, hears("stop").str("id"))
+        assertTrue("Nothing of yours" in Together.handle("stop it on my computer")!!)
+        assertNull(Together.handle("open my computer science notes"))
+    }
+
+    @Test fun aTaskFromTheComputerRunsHereAndAsksThereToo() {
+        connectService()
+        model(mapOf("action" to "ask_user", "question" to "Which Sam?"),
+            mapOf("action" to "ask_user", "kind" to "takeover", "question" to "Type your PIN"),
+            mapOf("action" to "done", "summary" to "Wrote to Sam Lee", "success" to true))
+        tell("t" to "task", "id" to "t1", "text" to "write to Sam", "done" to listOf(mapOf("did" to "Opened the chat")))
+        var ask = hears("ask")
+        assertEquals(listOf("t1", "ask", "Which Sam?"), listOf(ask.str("id"), ask.str("kind"), ask.str("prompt")))
+        assertEquals("write to Sam", TaskRunner.lastTask!!.first)
+        tell("t" to "answer", "id" to "t1", "q" to "wrong", "kind" to "answer", "text" to "nobody")
+        tell("t" to "answer", "id" to "t1", "q" to ask.str("q"), "kind" to "answer", "text" to "Sam Lee")
+        ask = hears("ask")
+        assertEquals("handoff", ask.str("kind"))
+        TaskRunner.resume()                                             // this one you answer on the phone
+        assertEquals(ask.str("q"), hears("asked") { it.str("q") == ask.str("q") }.str("q"))
+        val end = hears("state") { it.str("state") == "ended" }
+        assertEquals(listOf<Any?>(true, "Wrote to Sam Lee"), listOf(end["ok"], end.str("text")))
+    }
+
+    @Test fun lockedItWaitsForYourTap() {
+        connectService()
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        tell("t" to "task", "id" to "t1", "text" to "open the news")
+        assertTrue("locked" in hears("state").str("text"))
+        assertTrue("From Test PC: open the news" in titles)
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
+        pass(5000)
+        assertFalse(TaskRunner.isRunning)
+        assertNotNull(Together.startTapped("other"))
+        model()
+        assertNull(Together.startTapped("t1"))
+        assertEquals("All done", hears("state") { it.str("state") == "ended" }.str("text"))
+        tell("t" to "task", "id" to "t2", "text" to "remind me in 20 minutes to stretch")
+        assertTrue("remind" in hears("state") { it.str("id") == "t2" }.str("text"))
+        assertEquals(1, Scheduled.schedules.items.size)
+    }
+
+    @Test fun theComputerStopsIt() {
+        connectService()
+        model(mapOf("action" to "ask_user", "question" to "Which one?"))
+        tell("t" to "task", "id" to "t1", "text" to "play something")
+        hears("ask")
+        tell("t" to "stop", "id" to "t1")
+        assertEquals("stopped", hears("state") { it.str("state") == "ended" }.str("status"))
+        until("over") { !TaskRunner.isRunning }
+    }
+
+    @Test fun goesOnOnTheComputer() {
+        connectService()
+        assertTrue("no task" in Together.handle("continue this on my computer")!!)
+        model(mapOf("action" to "home", "reason" to "Going to the home screen"), mapOf("action" to "ask_user", "question" to "Which one?"))
+        assertNull(TaskRunner.start(app, "book a table", "act"))
+        until("asks") { TaskRunner.pending.value != null }
+        TaskRunner.handleMemory("continue this on my computer")
+        val t = hears("task")
+        assertEquals("book a table", t.str("text"))
+        assertEquals(1, t.list("done").size)
+        until("stopped here") { !TaskRunner.isRunning }
+    }
+
+    @Test fun memoryIsShared() {
+        TaskRunner.memory.clear()
+        TaskRunner.handleMemory("remember that my sister is Priya")
+        val m = hears("memory") { it.list("facts").isNotEmpty() }
+        assertEquals("my sister is Priya", m.list("facts").single().asMap()!!.str("text"))
+        tell("t" to "memory", "facts" to listOf(mapOf("text" to "call me Sam", "added" to System.currentTimeMillis() / 1000.0)), "gone" to emptyMap<String, Any?>())
+        assertEquals(2, hears("memory").list("facts").size)
+        assertEquals(2, TaskRunner.memory.facts.size)
+        app.prefs.shareMemory = false
+        tell("t" to "memory", "facts" to listOf(mapOf("text" to "I live in Pune", "added" to System.currentTimeMillis() / 1000.0)), "gone" to emptyMap<String, Any?>())
+        repeat(20) { Thread.sleep(20); pass() }
+        assertEquals(2, TaskRunner.memory.facts.size)
+    }
+
+    @Test fun files() {
+        org.robolectric.shadows.ShadowStatFs.registerStats(android.os.Environment.getDataDirectory(), 1_000_000, 900_000, 900_000)
+        val u = Uri.parse("content://photos/1/holiday.jpg")
+        shadowOf(app.contentResolver).registerInputStream(u, ByteArray(200_000) { 1 }.inputStream())
+        assertEquals(0, Together.files(listOf(Uri.parse("file:///data/data/dev.jester.app/files/tasks.json")), null))
+        assertEquals(1, Together.files(listOf(u), null))
+        val got = hears("file")
+        assertEquals(listOf<Any?>("holiday.jpg", 200_000.0), listOf(got.str("name"), got.num("size")))
+        tell("t" to "file_got", "id" to got.str("id"), "ok" to true)
+        until("sent") { "Sent to Test PC" in titles }
+        assertEquals(0, File(app.filesDir, "outbox").listFiles().orEmpty().size)
+        val f = folder.resolve("report.txt").apply { writeText("hello") }
+        tell("file ${f.path}")
+        until("arrived") { "From Test PC: report.txt" in titles }
+        assertEquals(true, hears("file_got")["ok"])
+    }
+
+    @Test fun forgetting() {
+        Together.forget()
+        until("gone") { Together.view.value.computer == null }
+        assertNull(app.keys.get("JESTER_COMPUTER"))
+        assertTrue("No computer" in Together.handle("on my computer, open the news")!!)
+    }
+
+    @Test fun pictures() {
+        fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+            val c = Robolectric.buildActivity(MainActivity::class.java).create()
+            c.get().setContent { JesterTheme(name.endsWith("dark")) { Surface { content() } } }
+            c.start().resume().visible()
+            repeat(5) { pass(300) }
+            val dir = System.getenv("JESTER_PICTURES") ?: return
+            val v = c.get().window.decorView
+            val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+            v.draw(android.graphics.Canvas(b))
+            File(dir, "$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        Together.give("find last month's invoice")
+        val id = hears("task").str("id")
+        tell("t" to "ask", "id" to id, "q" to "q1", "kind" to "approve", "prompt" to "Send the email to Sam?", "details" to "Hi Sam, here is the invoice.", "task" to "find last month's invoice", "left_s" to 60)
+        until("asked") { Together.view.value.ask != null }
+        shot("computer") { ComputerScreen {} }
+        shot("card-dark") { Column(Modifier.padding(16.dp)) { ComputerCard {} } }
+        Together.forget(); pass()
+        shot("connect") { ComputerScreen {} }
+    }
+}
