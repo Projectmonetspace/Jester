@@ -1,16 +1,18 @@
 """Hands-free voice: the microphone stays open and every sentence you say becomes a task or a remark.
 
 No key to hold and nothing to click. A small voice detector here on your computer finds where
-each sentence starts and ends (a short pause ends it); only those sentences are transcribed, so
-silence costs nothing. What you say goes through Session.submit, where the conductor decides
-whether it is a new task, a correction to the running one, something for the queue, or "stop".
+each sentence starts and ends (a short pause ends it). What you say goes through Session.submit,
+where the conductor decides whether it is a new task, a correction to the running one, something
+for the queue, or "stop".
 
-When it listens without a wake word:
-- while the pill says it is waiting for your next task, or Jester has asked you a question;
-- for a few seconds after anything you said to it (so a follow-up needs no wake word).
-Otherwise start with the wake word: "Jester, open my email" (or "Hey Jester", or end with
-", Jester"). A short "stop" always works. "Thanks" or "that's all" puts the pill away;
-"stop listening" turns the microphone off.
+What leaves the computer, when speech is turned into text by an online service:
+- Before the wake word: nothing. Each sentence is checked here (jester_core.wake), then forgotten.
+- A sentence with the wake word ("Jester, open my email", "Hey Jester…", or "…, Jester").
+- Follow-ups, after you have spoken to Jester: for a few seconds after what you said, while the
+  pill waits for your next task, or when Jester asks you something. These need no wake word.
+- A short "stop" while a task runs is heard here too, with or without the wake word.
+A speech model on this computer (faster-whisper) hears every sentence: nothing leaves it.
+"Thanks" or "that's all" puts the pill away; "stop listening" turns the microphone off.
 
 Approvals stay click-only: a voice from a video or a call must never approve a payment.
 Ideas from OpenSkydive (MIT) and Freefall (MIT): energy-based end-of-speech with a pause of about
@@ -32,13 +34,16 @@ from jester_core.providers.base import ProviderError
 from jester_core.voice import (
     SAMPLE_RATE,
     Transcriber,
+    clouds,
     is_dismiss,
     is_halt,
     is_sleep,
     make_transcriber,
+    strip_called,
     strip_wake,
     suspicious,
 )
+from jester_core.wake import Heard, LocalEars, WakeUnavailable
 
 from .ptt import INSTALL_HINT, VoiceUnavailable, rms_level
 
@@ -77,6 +82,7 @@ class Segmenter:
         self._levels: list[float] = []
         self._dur = self._loud = self._quiet = self._run = 0.0
         self.level = 0.0
+        self.short = b""   # the sound just thrown away as too short for a sentence: a click, a cough, or a quick "stop"
         self.dropped = 0   # sentences thrown away as steady noise (a fan, a hum)
 
     def _secs(self, block: bytes) -> float:
@@ -126,6 +132,7 @@ class Segmenter:
     def _end(self) -> bytes | None:
         pcm, loud, levels = b"".join(self._buf), self._loud, sorted(self._levels)
         self.reset()
+        self.short = pcm if self.start_s < loud < self.min_speech_s else b""
         if loud < self.min_speech_s:
             return None
         if levels:
@@ -200,6 +207,7 @@ class HandsFree:
 
     engaged() says whether Jester is waiting on you right now (pill ready, or a question asked):
     then no wake word is needed. busy() says whether a task is running (a bare "stop" stops it).
+    on_sending() is called when a sentence with the wake word is about to go to the speech model.
     """
 
     def __init__(self, cfg: Config, *, on_command: Callable[[str], None],
@@ -212,18 +220,24 @@ class HandsFree:
                  on_error: Callable[[str], None] = lambda m: None,
                  on_hold: Callable[[bool], None] = lambda on: None,
                  on_barge: Callable[[], None] = lambda: None,
+                 on_sending: Callable[[], None] = lambda: None,
                  echo: Callable[[str], bool] = lambda text: False,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
-                 mic: Any = None, transcriber: Transcriber | None = None,
+                 mic: Any = None, transcriber: Transcriber | None = None, ears: Any = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         v = dict(cfg.voice or {})
         self.cfg = cfg
-        self.wake_word = str(v.get("wake_word", "jester") or "")
+        self.wake_word = str(v.get("wake_word", "jester") or "").strip()
+        self.clouds = clouds(cfg)     # who can get your audio ([]: speech becomes text on this computer)
+        if self.clouds and not self.wake_word:
+            self.wake_word = "jester"  # "every sentence counts" would send every sentence away
+        self.ears = ears
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
         self.segmenter = Segmenter(pause_s=_cfg_float(v, "pause_s", 0.7))
         self.on_command, self.on_speech, self.on_level = on_command, on_speech, on_level
         self.on_wake, self.on_ignored, self.on_sleep, self.on_error = on_wake, on_ignored, on_sleep, on_error
         self.on_dismiss, self.on_hold = on_dismiss, on_hold
+        self.on_sending = on_sending
         self.on_barge, self.echo = on_barge, echo   # you talked over Jester's voice / is this its own voice?
         self.engaged, self.busy = engaged, busy
         self._holding = False         # a task is waiting for you to finish speaking
@@ -233,11 +247,12 @@ class HandsFree:
         self._transcriber = transcriber
         self.clock = clock
         self.open_until = 0.0
+        self._called = False          # the window is open because the wake word was heard here
         self._warmed_at = -1e9
         self.active = False
         self.muted = False   # push-to-talk has the mic, or Jester is typing your words
         self._gen = 0
-        self._sentences: queue.Queue[tuple[int, bytes]] = queue.Queue()
+        self._sentences: queue.Queue[tuple[int, bytes, bool]] = queue.Queue()
         self._tx_lock = threading.Lock()
 
     # ---------------------------------------------------------------- lifecycle
@@ -245,6 +260,12 @@ class HandsFree:
     def start(self) -> bool:
         if self.active:
             return True
+        if self.clouds and self.ears is None:
+            try:
+                self.ears = LocalEars(self.wake_word)
+            except WakeUnavailable as e:   # never fall back to sending everything
+                self.on_error(str(e))
+                return False
         mic = self.mic or MicStream()
         try:
             mic.start()
@@ -258,7 +279,8 @@ class HandsFree:
         self.segmenter.reset()
         threading.Thread(target=self._listen, args=(gen,), name="jester-handsfree", daemon=True).start()
         threading.Thread(target=self._transcribe_loop, args=(gen,), name="jester-handsfree-stt", daemon=True).start()
-        threading.Thread(target=self._warm, name="jester-handsfree-warm", daemon=True).start()
+        if not self.clouds:
+            threading.Thread(target=self._warm, name="jester-handsfree-warm", daemon=True).start()
         return True
 
     def stop(self) -> None:
@@ -266,7 +288,7 @@ class HandsFree:
             return
         self.active = False
         self._gen += 1
-        self._sentences.put((-1, b""))
+        self._sentences.put((-1, b"", False))
         if self.mic is not None:
             self.mic.stop()
         self.segmenter.reset()
@@ -278,9 +300,14 @@ class HandsFree:
 
     def close_window(self) -> None:
         self.open_until = 0.0
+        self._called = False
 
     def listening_freely(self) -> bool:
         return not self.wake_word or self.clock() < self.open_until or self.engaged()
+
+    def sending_to(self) -> list[str]:
+        """The services that get what you say right now ([]: nobody, it stays on this computer)."""
+        return self.clouds if self.active and not self.muted and self.listening_freely() else []
 
     # ---------------------------------------------------------------- workers
 
@@ -302,7 +329,7 @@ class HandsFree:
             log.debug("speech model warm-up failed: %s", e)
 
     def _listen(self, gen: int) -> None:
-        was = False
+        was = free = False
         while self.active and gen == self._gen:
             block = self.mic.read(0.2)
             if block is None:
@@ -318,7 +345,9 @@ class HandsFree:
             speaking = self.segmenter.speaking
             if speaking != was:
                 was = speaking
-                if speaking and self.clock() - self._warmed_at > 20:
+                if speaking:
+                    free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
+                if speaking and free and self.clock() - self._warmed_at > 20:
                     self._warmed_at = self.clock()  # the connection is ready by the time you stop talking
                     threading.Thread(target=self._warm, daemon=True).start()
                 if speaking and self.busy() and not self._holding and self.clock() >= self._no_hold_until:
@@ -328,16 +357,44 @@ class HandsFree:
             if speaking:
                 self.on_level(self.segmenter.level)
             if sentence:
-                self._sentences.put((gen, sentence))
+                self._sentences.put((gen, sentence, free))
+            elif speaking != was_before and not speaking and self.clouds and self.segmenter.short and self.busy():
+                self._sentences.put((gen, self.segmenter.short, None))    # a quick "Stop!"? Only this computer listens to it
             elif speaking != was_before and not speaking:
                 self._release(False)
                 self.on_ignored("")  # a cough, a click or a hum: not a sentence
 
     def _transcribe_loop(self, gen: int) -> None:
         while self.active and gen == self._gen:
-            g, pcm = self._sentences.get()
+            g, pcm, free = self._sentences.get()
             if g != self._gen or not self.active:
                 return
+            local, before = Heard(""), self.open_until
+            if free is not None and self._called and self.clock() < self.open_until:
+                free = True      # it came right after "Jester", before that was understood
+            if self.clouds:
+                try:
+                    local = self.ears.hear(pcm)
+                except Exception:  # noqa: BLE001 - when in doubt, nothing is sent
+                    log.exception("the on-device wake word failed")
+                if g != self._gen or not self.active:
+                    return
+                if local.kind == "stop" and self.busy():
+                    self.close_window()
+                    self.on_barge()
+                    self.on_command("stop")
+                    self._holding, self._idle_holds = False, 0
+                    continue
+                if free is None or (not free and not local.named):
+                    log.debug("hands-free: not for Jester; stayed on this computer")
+                    self.on_ignored("")
+                    self._release(False)
+                    continue
+                if not free:
+                    self._called = True
+                    self.open_window()                    # you may go on talking right after "Jester"
+                    pcm = pcm[int(local.start * SAMPLE_RATE) * 2:]
+                    self.on_sending()
             seconds = len(pcm) / 2 / SAMPLE_RATE
             try:
                 text = self.transcriber().transcribe(pcm).text.strip()
@@ -351,7 +408,9 @@ class HandsFree:
                 self.on_error(f"Couldn't transcribe: {e}"[:120])
                 continue
             if g == self._gen and self.active:
-                what = self.hear(text, seconds)
+                what = self.hear(text, seconds, called=local.named, free=free if self.clouds else None)
+                if not free and self.clouds and what not in ("command", "wake", "stop", "sleep", "dismiss"):
+                    self._called, self.open_until = False, before     # it wasn't you after all: back to waiting for the wake word
                 if what == "stop":
                     self._holding = False  # stay held: the stop is on its way, not one more click before it
                     self._idle_holds = 0
@@ -375,8 +434,11 @@ class HandsFree:
 
     # ---------------------------------------------------------------- what you said
 
-    def hear(self, text: str, seconds: float = 0.0) -> str:
-        """Decide what to do with one transcribed sentence. Returns what happened (for tests and logs)."""
+    def hear(self, text: str, seconds: float = 0.0, *, called: bool = False,
+             free: bool | None = None) -> str:
+        """Decide what to do with one transcribed sentence. Returns what happened (for tests and logs).
+
+        called: the wake word was heard in it on this computer. free: no wake word was needed when it began."""
         text = " ".join((text or "").split()).strip()
         if not text or not any(ch.isalnum() for ch in text):
             self.on_ignored(text)
@@ -389,18 +451,19 @@ class HandsFree:
             log.info("hands-free: ignored Jester's own voice: %r", text[:60])
             self.on_ignored("")
             return "echo"
-        what = self._decide(text)
+        what = self._decide(text, called, self.listening_freely() if free is None else free)
         if what in ("stop", "wake", "sleep", "dismiss", "command"):
             self.on_barge()  # you spoke to Jester: it stops talking
         return what
 
-    def _decide(self, text: str) -> str:
+    def _decide(self, text: str, called: bool, free: bool) -> str:
         rest = strip_wake(text, self.wake_word) if self.wake_word else None
+        if rest is None and called and (said := strip_called(text, self.wake_word)) != text:
+            rest = said
         if self.busy() and is_halt(text if rest is None else rest):
             self.close_window()
             self.on_command("stop")  # "Jester stop", "no no wait", "ruko": stops at once, wake word or not
             return "stop"
-        free = self.listening_freely()
         if rest is None and not free:
             r = conductor.quick(text, True, []) if self.busy() and len(text.split()) <= 3 else None
             if r is not None and r.intent == "clear":

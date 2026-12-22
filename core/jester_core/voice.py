@@ -578,6 +578,19 @@ def _make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transc
     return OpenAIAudioTranscriber(pid, models[0], url, key, client, v.get("language", ""))
 
 
+def clouds(cfg: Config) -> list[str]:
+    """The online services your speech can be sent to with these settings, by name ([] = it stays on this computer)."""
+    from . import catalogue
+    refs = [r for r in chain(cfg) if _usable(cfg, r)] if engine_for(cfg) else []
+    pids = dict.fromkeys(r.split(":", 1)[0] for r in refs)
+    return [catalogue.provider_name(p, cfg.providers.get(p)) for p in pids if p != "local" and not _on_this_computer(cfg, p)]
+
+
+def _on_this_computer(cfg: Config, pid: str) -> bool:
+    host = httpx.URL(expand_url((cfg.providers.get(pid) or {}).get("base_url") or "")).host
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
 def describe(cfg: Config) -> str:
     """One line for setup and doctor: what voice will use, from the models in force."""
     from . import catalogue, slots
@@ -590,7 +603,16 @@ def describe(cfg: Config) -> str:
     m = catalogue.cached().get(ref)
     price = catalogue.speech_price(m) if m is not None and m.kind == "stt" else None
     cost = f", {catalogue.money(price[0])} {price[1]}" if price and price[0] else ""
-    return f"Voice: {slots.display(ref)} through {catalogue.provider_name(pid, cfg.providers.get(pid))}{cost}. Audio is sent there to transcribe."
+    return f"Voice: {slots.display(ref)} through {catalogue.provider_name(pid, cfg.providers.get(pid))}{cost}. Audio is sent there to transcribe." + _hands_free(cfg)
+
+
+def _hands_free(cfg: Config) -> str:
+    """Hands-free with an online speech model: whether this computer can listen for the wake word itself."""
+    if not (cfg.voice or {}).get("hands_free") or not clouds(cfg):
+        return ""
+    from . import wake
+    word = str(cfg.voice.get("wake_word") or "jester")
+    return f" Hands-free can't start: {why}" if (why := wake.problem(word)) else f" Hands-free sends nothing until it hears “{word.capitalize()}”."
 
 
 # How speech-to-text tends to hear "Jester" (and the Hindi spelling).
@@ -645,6 +667,16 @@ def strip_wake(text: str, word: str = "jester") -> str | None:
     if m:
         return t[m.end():].strip()
     return None
+
+
+def strip_called(text: str, word: str = "jester") -> str:
+    """The same for a sentence the wake word was already heard in on this computer: the transcript may spell the name
+    its own way ("Jessta, open Chrome"), so the first word (after a greeting) goes if it sounds alike."""
+    import difflib
+    m = re.match(rf"^({_GREETING})([^\W\d_]+)[\s,.:;!?-]*", " ".join(text.split()), re.IGNORECASE)
+    if m and difflib.SequenceMatcher(None, m[2].lower(), word.lower()).ratio() >= 0.6:
+        return " ".join(text.split())[m.end():].strip()
+    return text.strip()
 
 
 def is_sleep(text: str) -> bool:
