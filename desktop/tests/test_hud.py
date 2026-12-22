@@ -274,3 +274,34 @@ def test_a_click_on_the_steering_box_takes_the_keyboard():
     r = subprocess.run([sys.executable, "-c", STEER], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
                        capture_output=True, text=True, timeout=40)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+DODGE = """
+import threading, time
+from PySide6.QtWidgets import QApplication
+from jester_desktop.hud.window import HudWindow
+from jester_desktop.link import ScreenLink
+app = QApplication([])
+hud, link = HudWindow(True, True), ScreenLink()
+hud.attach_link(link)
+end = time.monotonic() + 3
+def agent():
+    while time.monotonic() < end:
+        done = threading.Event()
+        link.on_dodge(True, done)
+        done.wait(0.6)
+        del done
+threads = [threading.Thread(target=agent) for _ in range(6)]
+for t in threads:
+    t.start()
+while any(t.is_alive() for t in threads):
+    app.processEvents()
+    time.sleep(0.0005)
+"""
+
+
+def test_the_panel_moving_away_never_crashes_jester():
+    """Once in some fifty tasks Jester was gone (a segmentation fault) as it clicked where the panel had been."""
+    r = subprocess.run([sys.executable, "-c", DODGE], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+                       capture_output=True, text=True, timeout=40)
+    assert r.returncode == 0, r.stderr[-600:]

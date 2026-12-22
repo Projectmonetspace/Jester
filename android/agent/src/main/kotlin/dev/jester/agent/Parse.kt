@@ -204,7 +204,7 @@ object Parse {
                     if (k in m) return linkedMapOf("element" to elementId(m[k]))
                 }
                 if ("x" in m && "y" in m) {
-                    val pt = if (convention == "norm1000_yx") listOf(m["y"], m["x"]) else listOf(m["x"], m["y"]) // keyed: unambiguous
+                    val pt = listOf(Coords.middle(m["x"]), Coords.middle(m["y"])).let { if (convention == "norm1000_yx") it.reversed() else it } // keyed: unambiguous
                     return fraction(pt, convention, size)
                 }
                 for (k in listOf("coordinate", "coords", "point", "box", "bbox", "box_2d")) {

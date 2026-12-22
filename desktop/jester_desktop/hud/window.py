@@ -28,6 +28,12 @@ def _flags(extra: Qt.WindowType = Qt.WindowType(0)) -> Qt.WindowType:
             | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.NoDropShadowWindowHint | extra)
 
 
+def _set_later(ms: int, done: Any) -> None:
+    """Set an event the agent's thread waits for. Never `singleShot(ms, done.set)`: PySide holds `done` only weakly then,
+    and when the agent's thread wakes up and drops it, the timer's connection is torn down on both threads: a crash."""
+    QTimer.singleShot(ms, lambda: done.set())
+
+
 class CursorOverlay(QWidget):
     def __init__(self, view: CursorView, above: QWidget | None = None) -> None:
         # Some X11 window managers (openbox) put a frame around it that takes clicks, though the window itself lets
@@ -262,7 +268,7 @@ class HudWindow(QWidget):
         QApplication.processEvents()
         self._publish_rects()
         if done is not None:
-            QTimer.singleShot(40, done.set)  # one more frame for the window manager to place it
+            _set_later(40, done)  # one more frame for the window manager to place it
 
     def _pass_through(self, on: bool, done: Any) -> None:
         """Still in the way after moving: hide the pill for one click (its Stop is the Esc key meanwhile)."""
@@ -272,7 +278,7 @@ class HudWindow(QWidget):
                 self.hide()
                 QApplication.processEvents()
             self._link_rects_cleared()
-            QTimer.singleShot(40, done.set)
+            _set_later(40, done)
         else:
             if getattr(self, "_through_visible", False):
                 self.show()
@@ -291,7 +297,7 @@ class HudWindow(QWidget):
             self.hide()
             self.overlay.hide()
             QApplication.processEvents()
-            QTimer.singleShot(60, ev.set)  # let the windows below repaint the exposed area
+            _set_later(60, ev)  # let the windows below repaint the exposed area
         else:
             vis, ovis = getattr(self, "_was_visible", (False, False))
             if vis:

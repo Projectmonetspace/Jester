@@ -199,6 +199,11 @@
       ]
     ]
   },
+  "enter_only_searches": {
+    "$comment": "Enter in a field with one of these labels opens an address or searches, though a Send button is somewhere on the screen (a mail page under the address bar). Not when the label also has a word of `but_not`.",
+    "labels": ["search", "address bar", "web address", "enter address", "url", "omnibox", "find", "khojo", "खोजें"],
+    "but_not": ["message", "reply", "comment", "chat"]
+  },
   "submit_on_enter_roles": [
     "text_field",
     "combo_box"

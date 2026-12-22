@@ -130,7 +130,7 @@ class Guard:
         return math.hypot(pos[0] - lx, pos[1] - ly) <= self.deadband_px * 4
 
     def _on_move(self, x: float, y: float, injected: bool = False) -> None:
-        if self._ours(injected, (x, y)):
+        if self._ours(injected, (x, y)) or self.injected.put_there(x, y):
             with self._lock:
                 self._anchor = (x, y)
             return

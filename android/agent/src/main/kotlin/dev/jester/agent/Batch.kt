@@ -176,8 +176,9 @@ object Grounder {
 
     private fun pointFrom(obj: Map<String, Any?>): List<Double>? {
         if ("x" in obj && "y" in obj) {
-            val x = num(obj["x"]) ?: return null
-            val y = num(obj["y"]) ?: return null
+            val x = num(Coords.middle(obj["x"])); val y = num(Coords.middle(obj["y"]))
+            // The numbers in it could mean anything: better none than a wrong place.
+            if (x == null || y == null) throw ParseError("cannot read the coordinates in ${pyRepr(obj).take(80)}")
             return listOf(x, y)
         }
         for (k in listOf("box_2d", "point_2d", "bbox", "box", "point", "coordinate", "coords")) {

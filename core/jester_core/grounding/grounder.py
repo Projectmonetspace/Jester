@@ -13,7 +13,7 @@ from typing import Any
 from .. import spec
 from ..config import ModelInfo
 from ..prompts import PLATFORM_NAMES, fill
-from .coords import to_fraction
+from .coords import middle, to_fraction
 from .parse import _THINK, ParseError
 
 _FORMATS = {
@@ -76,9 +76,9 @@ def parse_point(text: str, convention: str, image_size: tuple[int, int]) -> tupl
 def _point_from(obj: dict[str, Any], convention: str) -> list[float] | None:
     if "x" in obj and "y" in obj:
         try:
-            return [float(obj["x"]), float(obj["y"])]
-        except (TypeError, ValueError):
-            return None
+            return [float(middle(obj["x"])), float(middle(obj["y"]))]  # type: ignore[arg-type]
+        except (TypeError, ValueError):     # the numbers in it could mean anything: better none than a wrong place
+            raise ParseError(f"cannot read the coordinates in {obj!r}"[:120]) from None
     for k in ("box_2d", "point_2d", "bbox", "box", "point", "coordinate", "coords"):
         v = obj.get(k)
         if isinstance(v, (list, tuple)) and len(v) in (2, 4):

@@ -335,7 +335,7 @@ class RiskGate:
                 name == "hotkey" and ("enter" in keys or (len(keys) > 1 and keys & {"j", "m", "o", "v", "insert"})))
             if runs:  # a command can do anything, and no label or key says what
                 return "other", "it runs a command in a terminal"
-        if name == "type" and action.get("submit"):
+        if name == "type" and action.get("submit") and not self._only_searches(el or obs.focused()):
             send_button = next((e for e in obs.elements if e.role in ("button", "image_button")
                                 and _has_phrase(e.label(), self.labels.get("send", []))), None)
             if send_button is not None:
@@ -345,6 +345,12 @@ class RiskGate:
             if drop is not None and _has_phrase(drop.label(), self.labels.get("delete", [])):
                 return "delete", f"dropping onto “{drop.label()[:40]}”"
         return "none", ""
+
+    def _only_searches(self, field: Element | None) -> bool:
+        """An address bar or a search box: Enter there sends nothing, whatever buttons the page has."""
+        rule = self.rules["enter_only_searches"]
+        label = field.label() if field is not None else ""
+        return bool(_has_phrase(label, rule["labels"])) and not _has_phrase(label, rule["but_not"])
 
     def _handoff(self, why: str, el: Element | None) -> GateDecision:
         return GateDecision("handoff", "credential", why,

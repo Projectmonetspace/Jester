@@ -41,6 +41,10 @@ object Coords {
 
     private fun clamp(v: Double) = min(1.0, max(0.0, v))
 
+    /** Some models give each axis as a range, {"x": [658, 659], "y": [530, 531]}: its middle. Else [v] as it is. */
+    fun middle(v: Any?): Any? = (v as? List<*>)?.takeIf { it.size in 1..2 && it.all { n -> n is Number } }
+        ?.map { (it as Number).toDouble() }?.average() ?: v
+
     /**
      * A point [x, y] (or a box [x1, y1, x2, y2]) to (fx, fy) in 0..1. For norm1000_yx the order is
      * [y, x] / [ymin, xmin, ymax, xmax]. [imageSize] is (width, height) of the image the model saw.

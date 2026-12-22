@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 from .. import spec
-from .coords import to_fraction
+from .coords import middle, to_fraction
 
 
 class ParseError(ValueError):
@@ -228,9 +228,9 @@ def _target(v: Any, convention: str, image_size: tuple[int, int] | None) -> dict
                 except (TypeError, ValueError):
                     raise ParseError(f"bad element id {v[k]!r}") from None
         if "x" in v and "y" in v:
-            pt = [v["x"], v["y"]]
+            pt = [middle(v["x"]), middle(v["y"])]
             if convention == "norm1000_yx":
-                pt = [v["y"], v["x"]]  # keyed fields are unambiguous
+                pt = pt[::-1]  # keyed fields are unambiguous
             fx, fy = to_fraction(pt, convention, image_size)
             return {"x": round(fx, 4), "y": round(fy, 4)}
         for k in ("coordinate", "coords", "point", "box", "bbox", "box_2d"):

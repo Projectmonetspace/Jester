@@ -106,6 +106,23 @@ def test_a_file_saved_in_the_wrong_folder_is_not_done():
     res = a.run("write summary.txt in my Documents folder")
     assert "the file is in the wrong folder, /home/sam/summary.txt" in fake.requests[2].messages[-1].text
     assert res.verified is False                       # said so twice: "couldn't confirm", never a plain done
+    assert "still at /home/sam/summary.txt" in res.summary
+
+
+def test_a_file_saved_twice_is_told():
+    """Saved in the home folder, then again in Documents: the first copy stayed, and nobody was told."""
+    class Two(SimDevice):
+        def observe(self):
+            obs = super().observe()
+            obs.window_title = ("/home/sam/Documents" if len(self.performed) > 1 else "/home/sam") + "/summary.txt - Editor"
+            return obs
+
+    done = {"action": "done", "summary": "Saved in Documents", "success": True, "evidence": "summary.txt"}
+    click = {"action": "click", "target": {"element": 1}}
+    a, _, _ = agent([click, done, click, done], device=Two())
+    res = a.run("write summary.txt in my Documents folder")
+    assert res.verified is True and res.summary.startswith("Saved in Documents (")
+    assert "still at /home/sam/summary.txt" in res.summary
 
 
 def test_denied_approval_cancels_without_acting():

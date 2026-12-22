@@ -44,6 +44,13 @@ def _clamp(v: float) -> float:
     return min(1.0, max(0.0, v))
 
 
+def middle(v: object) -> object:
+    """Some models give each axis as a range, {"x": [658, 659], "y": [530, 531]}: its middle. Else `v` as it is."""
+    if isinstance(v, (list, tuple)) and len(v) in (1, 2) and all(type(n) in (int, float) for n in v):
+        return sum(v) / len(v)
+    return v
+
+
 def to_fraction(values: list[float] | tuple[float, ...], convention: str,
                 image_size: tuple[int, int] | None = None) -> tuple[float, float]:
     """Convert a point [x, y] (or a box [x1, y1, x2, y2]) to (fx, fy) in 0..1.

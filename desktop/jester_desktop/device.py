@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import time
 from typing import Any
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 USER_IDLE_S = 0.5        # how long your mouse and keyboard must be still before Jester uses them
 WAIT_FOR_YOU_S = 20.0    # then the step fails and the planner looks again
 POINTER_ACTIONS = {"click", "drag", "scroll", "type"}
+_ADDRESS_BAR = re.compile(r"\b(address (and search )?bar|enter address|location bar)\b", re.I)
 INPUT_ACTIONS = POINTER_ACTIONS | {"hotkey", "open_app"}
 
 
@@ -105,15 +107,27 @@ class DesktopDevice:
         Unknown (no tree, no focused field, a password field, a field that hides its value) counts as landed."""
         if not self.cfg.get("verify_typing", True):
             return True
+        focused = self._focused_fields()
+        return not focused or any(n.value.strip() for n in focused)
+
+    def _focused_fields(self) -> list[Any]:
         time.sleep(0.08)
         try:
             snap = self.a11y.snapshot()
         except Exception:
-            return True
-        if not snap:
-            return True
-        focused = [n for n in snap.nodes if n.focused and n.role == "text_field" and not n.password]
-        return not focused or any(n.value.strip() for n in focused)
+            return []
+        return [n for n in snap.nodes if n.focused and n.role == "text_field" and not n.password] if snap else []
+
+    def _drop_completion(self, text: str, cleared: bool) -> None:
+        """A browser completes a typed address to a page you were on before, and Enter would open that one. Delete
+        takes away what it added; at the end of a text it does nothing."""
+        if not text.strip() or "\n" in text:
+            return
+        for n in self._focused_fields():
+            added = cleared and len(n.value) > len(text) and n.value.lower().startswith(text.lower())
+            if added or _ADDRESS_BAR.search(n.name):
+                self.input.hotkey(["delete"])
+                return
 
     # ---------------------------------------------------------------- sharing the mouse and keyboard
 
@@ -240,7 +254,10 @@ class DesktopDevice:
                     self.input.click(*at)
                     time.sleep(0.12)
                 text = str(action.get("text", ""))
-                self.input.type_text(text, clear=bool(action.get("clear")), submit=bool(action.get("submit")))
+                self.input.type_text(text, clear=bool(action.get("clear")))
+                self._drop_completion(text, bool(action.get("clear")))
+                if action.get("submit"):
+                    self.input.hotkey(["enter"])
                 if text.strip() and not action.get("submit") and not self.typed_landed():
                     return ActionResult(False, "typed, but the focused field still looks empty: keyboard focus may be "
                                                "elsewhere. Click the field, then type again")

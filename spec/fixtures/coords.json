@@ -156,5 +156,69 @@
     0.8333
    ]
   }
+ ],
+ "point_replies": [
+  {
+   "text": "{\"x\": [658, 659], \"y\": [530, 531]}",
+   "convention": "norm1000",
+   "out": [
+    0.6585,
+    0.5305
+   ]
+  },
+  {
+   "text": "{\"x\": [731], \"y\": [529]}",
+   "convention": "norm1000",
+   "out": [
+    0.731,
+    0.529
+   ]
+  },
+  {
+   "text": "{\"x\": [640, 660], \"y\": 200}",
+   "convention": "pixels_sent",
+   "image_size": [
+    1280,
+    800
+   ],
+   "out": [
+    0.5078,
+    0.25
+   ]
+  },
+  {
+   "text": "{\"x\": 500, \"y\": 250}",
+   "convention": "norm1000_yx",
+   "out": [
+    0.5,
+    0.25
+   ]
+  },
+  {
+   "text": "{\"box_2d\": [200, 400, 300, 600]}",
+   "convention": "norm1000_yx",
+   "out": [
+    0.5,
+    0.25
+   ]
+  },
+  {
+   "text": "click(start_box='(500,250)')",
+   "convention": "norm1000",
+   "out": [
+    0.5,
+    0.25
+   ]
+  },
+  {
+   "text": "{\"x\": [1, 2, 3], \"y\": [4, 5, 6]}",
+   "convention": "norm1000",
+   "error": "cannot read"
+  },
+  {
+   "text": "{\"x\": {\"min\": 658, \"max\": 659}, \"y\": {\"min\": 530, \"max\": 531}}",
+   "convention": "norm1000",
+   "error": "cannot read"
+  }
  ]
 }

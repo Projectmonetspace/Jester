@@ -43,6 +43,19 @@ class ConformanceTest {
     }
 
     @TestFactory
+    fun pointReplies(): List<DynamicTest> = Spec.loadJson("fixtures/coords.json").list("point_replies").map { c0 ->
+        val c = c0.asMap()!!
+        dynamicTest(c.str("text")) {
+            val call = { Grounder.parsePoint(c.str("text"), c.str("convention"), size(c["image_size"]) ?: (1280 to 800)) }
+            if ("error" in c) assertTrue(c.str("error") in assertFailsWith<ParseError> { call() }.message!!)
+            else {
+                val exp = c.list("out").map { (it as Number).toDouble() }; val got = call()!!
+                assertTrue(Math.abs(got.first - exp[0]) <= 1e-4 && Math.abs(got.second - exp[1]) <= 1e-4, "$got != $exp")
+            }
+        }
+    }
+
+    @TestFactory
     fun parse(): List<DynamicTest> = cases("parse").map { c ->
         dynamicTest(c.str("name")) {
             val i = c.map("in")

@@ -321,6 +321,7 @@ class _State:
     chooser_steps: int = 0
     results: tools.Results = field(default_factory=tools.Results)  # what tools returned
     verify_retries: int = 0                  # times "done" was sent back because the screen didn't show it
+    misplaced: str = ""                      # the file, where it was first saved: not in the folder of the task
 
 
 @dataclass
@@ -550,6 +551,7 @@ class Agent:
                         message=f"done check: {'found' if found else 'not found'} {evidence[:80]!r}")
         elsewhere = _wrong_folder(self._task, obs.window_title)
         if elsewhere:
+            st.misplaced = elsewhere
             st.logger.write(st.step, "verify", result={"ok": False, "changed": False}, message=f"done check: it is in {elsewhere[:200]}")
             if st.verify_retries < 1:
                 return self._send_back(st, action, f"not finished: the file is in the wrong folder, {elsewhere[:200]}. Save it "
@@ -979,7 +981,10 @@ class Agent:
             verified = self._verify_done(st, action) if check else None
             if verified == "retry":
                 return _END
-            return _Finish("done" if success else "failed", action.get("summary", ""), success,
+            summary = action.get("summary", "")
+            if st.misplaced:                      # never deleted by itself, so you must know it is there
+                summary = f"{summary} (My first try saved it in the wrong folder; that file is still at {st.misplaced}.)".strip()
+            return _Finish("done" if success else "failed", summary, success,
                            verified if isinstance(verified, bool) else None)
         if name == "look":
             st.look = True

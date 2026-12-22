@@ -275,8 +275,14 @@ def test_jesters_own_keys_and_clicks_never_pause_it():
             d.hotkey(keys)
         d.type_text("Ab 1!\nz")
         d.click(200, 200, count=2)
+        d.drag(205, 205, 260, 240)
         time.sleep(0.5)
         assert calls == []
+        d.mouse.position = (320, 300)          # a move it did not make is yours
+        time.sleep(0.3)
+        assert calls == [("takeover", "You moved the mouse, so I paused")]
+        calls.clear()
+        g.arm(d.position())
         d.kb.press(key_for("f9"))              # a key it did not announce is somebody else's
         d.kb.release(key_for("f9"))
     finally:
@@ -406,6 +412,26 @@ def test_typed_landed_detects_lost_focus():
     assert _bare_device(_FakeA11y("", password=True)).typed_landed()   # can't tell: don't guess
     assert _bare_device(a11y.NoBackend()).typed_landed()
     assert _bare_device(_FakeA11y(""), {"verify_typing": False}).typed_landed()
+
+
+@pytest.mark.parametrize("name,value,clear,dropped", [
+    ("Address and search bar", "127.0.0.1:8765/", True, True),         # Chrome doesn't say that it added something
+    ("Search with Google or enter address", "example.com/", False, True),
+    ("Name", "127.0.0.1:8765/shop", True, True),                       # the field shows more than was typed
+    ("Name", "127.0.0.1:8765/", True, False),
+    ("Name", "127.0.0.1:8765/ and what was there", False, False),      # it wasn't cleared: that's your text
+])
+def test_enter_opens_the_address_that_was_typed(name, value, clear, dropped):
+    """A browser completes 127.0.0.1:8765/ to the page you were on last, and Enter opened that one."""
+    field = _FakeA11y(value)
+    snap = field.snapshot()
+    snap.nodes[0].name = name
+    field.snapshot = lambda: snap
+    d, did = _bare_device(field), []
+    d._refs, d.page, d.link, d.map, d.on_wait, d.pointer, d.injected = {}, None, None, None, None, "strict", InjectionLog()
+    d.input = SimpleNamespace(type_text=lambda text, clear=False: did.append(text), hotkey=lambda keys: did.append(keys[0]))
+    assert d.perform({"action": "type", "text": "127.0.0.1:8765/", "clear": clear, "submit": True}, {}).ok
+    assert did == ["127.0.0.1:8765/"] + ["delete"] * dropped + ["enter"]
 
 
 # --------------------------------------------------------------------------- runner

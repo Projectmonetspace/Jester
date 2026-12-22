@@ -84,6 +84,13 @@ class RiskGate(
             (text.length >= (rule["cut"] as Number).toInt() && ' ' in text)
     }
 
+    /** An address bar or a search box: Enter there sends nothing, whatever buttons the page has. */
+    private fun onlySearches(field: Element?): Boolean {
+        val rule = rules.map("enter_only_searches"); val label = field?.label() ?: return false
+        fun has(key: String) = hasPhrase(label, rule.list(key).map { it.toString() }) != null
+        return has("labels") && !has("but_not")
+    }
+
     fun evaluate(action: Map<String, Any?>, obs: Observation, last: Map<String, Any?>? = null, lastLabel: String = ""): GateDecision {
         var name = action["action"] as String
         val declared = (action["risk"] as? String)?.ifEmpty { null } ?: "none"
@@ -199,7 +206,7 @@ class RiskGate(
                 (name == "hotkey" && ("enter" in keys || (keys.size > 1 && keys.any { it in setOf("j", "m", "o", "v", "insert") })))
             if (runs) return "other" to "it runs a command in a terminal"  // it can do anything, and no label says what
         }
-        if (name == "type" && truthy(action["submit"])) {
+        if (name == "type" && truthy(action["submit"]) && !onlySearches(el ?: obs.focused())) {
             val send = obs.elements.firstOrNull { it.role in listOf("button", "image_button") && hasPhrase(it.label(), labels["send"] ?: emptyList()) != null }
             if (send != null) return "send" to "pressing Enter here probably sends the message"
         }

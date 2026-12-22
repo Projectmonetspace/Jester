@@ -6,6 +6,7 @@ import math
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -65,6 +66,7 @@ class InjectionLog:
     user_at: float = 0.0  # when you last moved, clicked, scrolled or typed (monotonic seconds)
     key_at: float = 0.0   # the same, keyboard only
     sent: list[tuple[Any, float]] = field(default_factory=list)  # what Jester sent and has not yet heard back, and when
+    trail: deque[tuple[tuple[float, float], float]] = field(default_factory=lambda: deque(maxlen=80))  # where it put the pointer, and when
 
     def expect(self, *what: Any) -> None:
         """Jester is about to send this: a key's code, or a click's (x, y). On a slow computer the listener hears it long
@@ -96,7 +98,14 @@ class InjectionLog:
         with self.lock:
             if pos is not None:
                 self.last_pos = pos
+                self.trail.append((pos, time.monotonic()))
             self.busy_until = max(self.busy_until, time.monotonic() + hold_s)
+
+    def put_there(self, x: float, y: float) -> bool:
+        """Jester itself just put the pointer here. For moves the listener hears long after `busy` is over."""
+        now = time.monotonic()
+        with self.lock:
+            return any(now - t < SENT_S and abs(p[0] - x) <= 1 and abs(p[1] - y) <= 1 for p, t in self.trail)
 
     def busy(self) -> bool:
         return time.monotonic() < self.busy_until
@@ -132,14 +141,18 @@ class InputDriver:
         self.move(x, y)
         self.log.mark(hold_s=0.3)
         n = max(1, min(3, int(count)))
-        if sys.platform.startswith("linux"):
-            self.log.expect(*[(float(round(x)), float(round(y)))] * (2 * n))  # each press and release
+        self._announce(x, y, 2 * n)  # each press and release
         self.mouse.click(self._buttons.get(button, self._buttons["left"]), n)
+
+    def _announce(self, x: float, y: float, n: int = 1) -> None:
+        if sys.platform.startswith("linux"):
+            self.log.expect(*[(float(round(x)), float(round(y)))] * n)
 
     def drag(self, x1: float, y1: float, x2: float, y2: float, button: str = "left") -> None:
         b = self._buttons.get(button, self._buttons["left"])
         self.move(x1, y1)
         self.log.mark(hold_s=1.0)
+        self._announce(x1, y1)
         self.mouse.press(b)
         self._held_buttons.add(b)
         try:
@@ -151,6 +164,7 @@ class InputDriver:
                 self.mouse.position = p
                 time.sleep(0.018)
         finally:
+            self._announce(x2, y2)
             self.mouse.release(b)
             self._held_buttons.discard(b)
             self.log.mark(hold_s=0.3)

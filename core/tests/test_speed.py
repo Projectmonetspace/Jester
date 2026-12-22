@@ -376,6 +376,13 @@ def test_parse_point(text, conv, expected):
     assert pt == expected if expected is None else pt == pytest.approx(expected)
 
 
+def test_a_target_may_be_a_range():
+    from jester_core.grounding.parse import parse_action
+    a = parse_action('{"action": "click", "target": {"x": [658, 660], "y": [530, 532]}}', platform="desktop",
+                     prompt_style="json", convention="norm1000", image_size=(1280, 800))
+    assert a["target"] == {"x": 0.659, "y": 0.531}
+
+
 def test_grounder_prompt_matches_convention():
     info = config.load().model_info("openrouter", "qwen/qwen4-35b-a3b")
     assert "0 to 1000" in grounder_prompt("the red button", info, "desktop", (1280, 800))

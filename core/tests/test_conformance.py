@@ -5,6 +5,7 @@ import pytest
 from jester_core import fastpath, spec
 from jester_core.datatypes import Element, Observation
 from jester_core.grounding.coords import smart_resize, to_fraction
+from jester_core.grounding.grounder import parse_point
 from jester_core.grounding.parse import ParseError, parse_action
 from jester_core.safety.gate import RiskGate
 
@@ -32,6 +33,17 @@ def test_to_fraction(case):
     size = tuple(case["image_size"]) if "image_size" in case else None
     got = to_fraction(case["values"], case["convention"], size)
     assert all(abs(g - e) <= 1e-4 for g, e in zip(got, case["out"]))
+
+
+@pytest.mark.parametrize("case", COORDS["point_replies"], ids=lambda c: c["text"])
+def test_point_replies(case):
+    """{"x": [658, 659], "y": [530, 531]} was read as x 658, y 659: the wrong file was renamed."""
+    size = tuple(case.get("image_size", (1280, 800)))
+    if "error" in case:
+        with pytest.raises(ParseError, match=case["error"]):
+            parse_point(case["text"], case["convention"], size)
+    else:
+        assert parse_point(case["text"], case["convention"], size) == pytest.approx(case["out"], abs=1e-4)
 
 
 @pytest.mark.parametrize("case", PARSE, ids=lambda c: c["name"])
