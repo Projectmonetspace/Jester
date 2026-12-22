@@ -22,8 +22,8 @@ from jester_core.config import Config
 from jester_core.loop import TaskResult
 from jester_core.tools.kit import Kit
 from jester_core.voice import engine_for, listening_text
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .commandbar import CommandBar, hotkey_label
@@ -62,6 +62,7 @@ class Bridge(QObject):
     hfDismiss = Signal()
     hfError = Signal(str)
     notice = Signal(str, str)
+    update = Signal(str, str)
 
 
 def _on(value: Any) -> bool:
@@ -150,6 +151,7 @@ class DesktopApp:
         self.session.hush = self.speaker.stop
         self.handsfree = self._make_handsfree(cfg)
         b.notice.connect(self._notice)
+        b.update.connect(self._told_update)
         self.session.notify = b.notice.emit
         self.together: Together | None = None
         if resident and cfg.devices.get("enabled", True):
@@ -485,6 +487,7 @@ class DesktopApp:
                           (f"Stop  (Esc Esc / {hotkey_label(self.hotkeys['stop'])})", self.session.stop),
                           ("Models and keys…", self.open_setup),
                           ("Tools…", self.open_tools),
+                          ("Check for updates…", self.check_updates),
                           ("Quit Jester", self.quit)):
             act = QAction(label, menu)
             act.triggered.connect(fn)
@@ -496,6 +499,17 @@ class DesktopApp:
         self.tray = tray
         self._tray_menu = menu
         return True
+
+    def check_updates(self) -> None:
+        """Only when you ask. It opens the download page; nothing is installed by itself."""
+        from jester_core import updates
+
+        threading.Thread(target=lambda: self.bridge.update.emit(*updates.check()), name="jester-update", daemon=True).start()
+
+    def _told_update(self, text: str, page: str) -> None:
+        self.session.show_card(text, "The download page opens in your browser." if page else "", ["hide"])
+        if page:
+            QDesktopServices.openUrl(QUrl(page))
 
     def open_setup(self) -> None:
         """The setup window (paste a key, pick a model). Saving reloads the config for the next task."""

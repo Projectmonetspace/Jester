@@ -45,7 +45,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "skills", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -683,6 +683,19 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         return f"{extension_version(folder)} in {folder}"
     check("browser extension", extension)
 
+    def phone_link() -> str:   # keys and certificate, a listening port, a code
+        import tempfile
+
+        from .peer import Peers
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            p = Peers(port=0, folder=Path(d), name="selftest")
+            code = p.open_pairing()
+            p.stop()
+        if not code:
+            raise RuntimeError(p.error)
+        return "encrypted link ready"
+    check("phone link", phone_link)
+
     def offline_task() -> str:  # the real loop on simulated screens, with a scripted model
         import tempfile
 
@@ -939,6 +952,15 @@ def cmd_send(args: argparse.Namespace) -> int:
     for f in files:
         queue_file(f, who)
     print(f"{', '.join(f.name for f in files)} → {peers.phones[who]}, as soon as it is connected (Jester must be open).")
+    return 0
+
+
+def cmd_update(args: argparse.Namespace) -> int:
+    """Is there a newer version? Asks GitHub, installs nothing."""
+    from jester_core import updates
+
+    text, page = updates.check()
+    print(text + (f"\n{page}" if page else ""))
     return 0
 
 
@@ -1206,6 +1228,9 @@ def build_parser() -> argparse.ArgumentParser:
     snd.add_argument("files", nargs="+")
     snd.add_argument("--to", default="", help="which phone, by name")
     snd.set_defaults(func=cmd_send)
+
+    upd = sub.add_parser("update", help="is there a newer version? (asks GitHub, installs nothing)", parents=[common])
+    upd.set_defaults(func=cmd_update)
 
     skl = sub.add_parser("skills", help="tasks you saved under a name", parents=[common])
     skl.add_argument("action", choices=["list", "add", "import", "export", "remove"], nargs="?", default="list")

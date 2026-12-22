@@ -2,6 +2,7 @@
 # Output: dist/Jester/ (Windows, Linux) or dist/Jester.app (macOS), each with two programs:
 #   Jester      the app: double-click it (no console window on Windows/macOS)
 #   jester-cli  the same `jester` command for a terminal
+import re
 import sys
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent
 SPEC = ROOT / "spec"
+VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "core/jester_core/__init__.py").read_text(encoding="utf-8"))[1]
 ICONS = ROOT / "build" / "icons"
 
 # The shared /spec contract, where jester_core looks for it in a wheel (jester_core/_spec). No test fixtures.
@@ -41,8 +43,9 @@ if sys.platform == "darwin":
     BUNDLE(coll, name="Jester.app", icon=icon, bundle_identifier="dev.jester.desktop",
            info_plist={
                "CFBundleName": "Jester", "CFBundleDisplayName": "Jester",
-               "CFBundleShortVersionString": "0.2.0", "CFBundleVersion": "0.2.0",
+               "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
                "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
                "NSMicrophoneUsageDescription": "Jester listens while you hold the talk hotkey.",
+               "NSLocalNetworkUsageDescription": "Jester connects to your own phone, if you pair one.",
                "NSAppleEventsUsageDescription": "Jester opens apps you ask it to.",
            })

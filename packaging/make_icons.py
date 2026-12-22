@@ -23,6 +23,7 @@ def main(out: str) -> None:
     o.mkdir(parents=True, exist_ok=True)
     big = tile(1024)
     big.save(o / "jester.png")
+    big.resize((512, 512), Image.LANCZOS).save(o / "jester-512.png")
     big.save(o / "jester.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     big.save(o / "jester.icns")
 

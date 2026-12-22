@@ -1,4 +1,6 @@
 """The whole app, started the way you start it. Only the microphone and the global keys are left out."""
+import time
+
 import pytest
 from jester_core.config import load
 from jester_core.providers.fake import FakeProvider
@@ -41,6 +43,28 @@ def test_the_app_starts_and_quits(cfg, monkeypatch):
     monkeypatch.setattr(appmod.DesktopApp, "exec", run)
     assert appmod.run_resident(cfg, say=lambda text: None) == 0
     assert seen == [True]
+
+
+def test_checking_for_updates_only_tells(cfg, monkeypatch):
+    from jester_core import updates
+    opened = []
+    monkeypatch.setattr(appmod.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    answers = [("Jester 9.0.0 is out. You have 0.6.0.", updates.page("9.0.0")), ("You have the newest version (0.6.0).", "")]
+    monkeypatch.setattr(updates, "check", lambda: answers.pop(0))
+    app = appmod.DesktopApp(cfg, resident=True)
+    try:
+        assert opened == [] and len(answers) == 2           # nothing is asked by itself
+        for text in ("9.0.0 is out", "newest version"):
+            app.check_updates()
+            for _ in range(200):
+                app.qapp.processEvents()
+                if text in app.hud.view.model.text:
+                    break
+                time.sleep(0.01)
+            assert text in app.hud.view.model.text
+        assert opened == ["https://github.com/Projectmonetspace/Jester/releases/tag/v9.0.0"]
+    finally:
+        app.quit()
 
 
 def test_one_task_and_out(cfg, monkeypatch):

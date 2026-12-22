@@ -1,6 +1,6 @@
 # Desktop downloads: on a version tag (v*), build Jester with PyInstaller on Windows, macOS (Apple silicon)
-# and Linux, run the self-test inside each build, and attach the archives and the Python wheels to the
-# GitHub Release. Pushes that touch packaging/ build and self-test without releasing.
+# and Linux, run the self-test inside each build, and attach the installers, the archives and the Python wheels to
+# the GitHub Release. Each system is attached when it is ready, so a missing Mac runner holds nobody else up. Pushes that touch packaging/ build and self-test without releasing.
 name: desktop
 
 on:
@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: read
+  id-token: write        # both for the signed build proof on a release (gh attestation verify)
+  attestations: write
 
 jobs:
   build:
@@ -84,6 +86,43 @@ jobs:
           esac
           ls -la out
 
+      - name: Installer (Windows), installed and removed once
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+          & $iscc /Qp "/DVersion=$env:VERSION" packaging\jester.iss
+          if ($LASTEXITCODE) { exit 1 }
+          $dir = "$env:LOCALAPPDATA\Programs\Jester"
+          Start-Process "out\jester-$env:VERSION-windows-x64-setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $env:JESTER_HOME = "$env:RUNNER_TEMP\jester-installed"
+          & "$dir\jester-cli.exe" selftest --out selftest-installed.txt
+          Get-Content selftest-installed.txt
+          if (-not (Select-String -Quiet '^PASS$' selftest-installed.txt)) { exit 1 }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\Jester.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\Jester.exe") { Write-Error "still there after uninstalling"; exit 1 }
+
+      - name: Disk image (macOS), opened once
+        if: runner.os == 'macOS'
+        run: |
+          mkdir dmg && ditto dist/Jester.app dmg/Jester.app && ln -s /Applications dmg/Applications
+          for i in 1 2 3; do hdiutil create -volname Jester -srcfolder dmg -ov -format UDZO "out/jester-$VERSION-${{ matrix.name }}.dmg" && break; sleep 5; done
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" "out/jester-$VERSION-${{ matrix.name }}.dmg"
+          JESTER_HOME="$RUNNER_TEMP/jester-dmg" "$RUNNER_TEMP/mnt/Jester.app/Contents/MacOS/jester-cli" selftest --out selftest-dmg.txt
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          grep -q '^PASS$' selftest-dmg.txt
+
+      - name: Package (Debian, Ubuntu, Mint), installed and removed once
+        if: runner.os == 'Linux'
+        run: |
+          packaging/make_deb.sh "$VERSION" out
+          sudo apt-get install -y "./out/jester_${VERSION}_amd64.deb"
+          JESTER_HOME="$RUNNER_TEMP/jester-deb" xvfb-run -a jester selftest --out selftest-deb.txt
+          grep -q '^PASS$' selftest-deb.txt
+          sudo apt-get remove -y jester && test ! -e /opt/jester/Jester
+
       - name: Python wheels
         if: runner.os == 'Linux'
         run: |
@@ -95,8 +134,15 @@ jobs:
           name: desktop-${{ matrix.name }}
           path: out/
 
+      - name: Proof that these files were built here
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: out/*
+
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Whatever was built is attached; running a failed build again adds its files and writes the checksums anew.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:

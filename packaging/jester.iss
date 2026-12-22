@@ -1,0 +1,50 @@
+; The Windows installer (Inno Setup). For your own user: no administrator rights, nothing outside your profile.
+;   iscc /DVersion=0.6.0 packaging\jester.iss   -> out\jester-0.6.0-windows-x64-setup.exe
+#ifndef Version
+  #define Version "0.0.0"
+#endif
+
+[Setup]
+AppId={{6B0E3C52-6B0D-4E4C-9C46-5E0A1D7C7E21}
+AppName=Jester
+AppVersion={#Version}
+AppPublisher=Jester contributors
+AppPublisherURL=https://github.com/Projectmonetspace/Jester
+DefaultDirName={localappdata}\Programs\Jester
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+OutputDir=..\out
+OutputBaseFilename=jester-{#Version}-windows-x64-setup
+SetupIconFile=..\build\icons\jester.ico
+UninstallDisplayIcon={app}\Jester.exe
+LicenseFile=..\LICENSE
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+
+[Tasks]
+Name: desktopicon; Description: "Put an icon on the desktop"; Flags: unchecked
+
+[InstallDelete]
+; An update replaces the program whole, so no file of an older version stays behind.
+Type: filesandordirs; Name: "{app}\_internal"
+
+[Files]
+Source: "..\dist\Jester\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\Jester"; Filename: "{app}\Jester.exe"
+Name: "{autodesktop}\Jester"; Filename: "{app}\Jester.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\Jester.exe"; Description: "Start Jester"; Flags: nowait postinstall skipifsilent
+
+[Registry]
+; "Start Jester when I sign in" (Tools → Schedule) goes with the program. Your settings and memories in your profile stay.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Jester"; Flags: uninsdeletevalue dontcreatekey
