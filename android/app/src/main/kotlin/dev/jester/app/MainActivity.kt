@@ -51,6 +51,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,16 +60,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.Spec
+import dev.jester.agent.Updates
 import dev.jester.agent.asMap
 import dev.jester.agent.list
 import dev.jester.agent.map
 import dev.jester.agent.str
 import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -525,6 +532,7 @@ internal fun SettingsScreen(onBack: () -> Unit) {
 
         Section("About")
         Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
+        UpdateCheck()
         Spacer(Modifier.height(40.dp))
     }
 
@@ -584,6 +592,27 @@ internal fun SchedulesList() {
 @Composable private fun Title(t: String) { Text(t, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp); Spacer(Modifier.height(12.dp)) }
 @Composable private fun Body(t: String) { Text(t, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(bottom = 10.dp)) }
 @Composable internal fun Note(t: String) { Text(t, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
+/** Asks GitHub when you tap it. Jester never looks, downloads or installs by itself. */
+@Composable private fun UpdateCheck() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var told by remember { mutableStateOf("") }
+    var page by remember { mutableStateOf("") }
+    TextButton(enabled = told != "Asking…", onClick = {
+        told = "Asking…"
+        scope.launch {
+            val (text, link) = withContext(Dispatchers.IO) {
+                Updates.check(OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build(), BuildConfig.VERSION_NAME)
+            }
+            told = text; page = link
+        }
+    }) { Text("Check for updates") }
+    if (told.isNotEmpty()) Note(told)
+    if (page.isNotEmpty()) TextButton(onClick = {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page))) } catch (e: Exception) { told = page }
+    }) { Text("Open the download page") }
+}
+
 @Composable internal fun Section(t: String) { Spacer(Modifier.height(22.dp)); Text(t, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(4.dp)) }
 
 @Composable
