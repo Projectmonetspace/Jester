@@ -14,52 +14,99 @@ class Memory(private val file: File) {
     data class Command(val intent: String, val text: String = "")
 
     private val lock = Any()
-    val facts: MutableList<MutableMap<String, Any?>> = read()
+    private val saved: Map<String, Any?> = try { Json.parse(file.readText()).asMap() } catch (e: Exception) { null } ?: emptyMap()
+    val facts: MutableList<MutableMap<String, Any?>> =
+        saved.list("facts").mapNotNull { f -> f.asMap()?.takeIf { it["text"] is String }?.toMutableMap() }.toMutableList()
 
-    private fun read(): MutableList<MutableMap<String, Any?>> = try {
-        (Json.parse(file.readText()).asMap()?.list("facts") ?: emptyList())
-            .mapNotNull { f -> f.asMap()?.takeIf { it["text"] is String }?.toMutableMap() }.toMutableList()
-    } catch (e: Exception) {
-        mutableListOf()
-    }
+    /** What you had Jester forget: a hash and when, never the words, so that the computer forgets it too. */
+    val gone: MutableMap<String, Double> = saved.map("gone").keys.mapNotNull { k -> saved.map("gone").num(k)?.let { k to it } }.toMap().toMutableMap()
+
+    /** Called after every change you made (not after one that came from the computer). */
+    @Volatile var onChange: () -> Unit = {}
 
     private fun write() {
-        writeAtomically(file, Json.write(mapOf("facts" to facts)))  // a help, never a reason to fail
+        val doc = mutableMapOf<String, Any?>("facts" to facts)
+        if (gone.isNotEmpty()) doc["gone"] = gone
+        writeAtomically(file, Json.write(doc))  // a help, never a reason to fail
     }
 
     /** Save a fact. Returns (saved, message for you). */
-    fun add(text0: String, now: Double = System.currentTimeMillis() / 1000.0): Pair<Boolean, String> {
+    fun add(text0: String, now0: Double = System.currentTimeMillis() / 1000.0): Pair<Boolean, String> {
         val text = text0.trim().split(WS).joinToString(" ").take(rules().num("max_fact_chars")!!.toInt())
         if (sensitive(text).isNotEmpty()) return false to REFUSED
         synchronized(lock) {
             val key = words(text)
-            facts.firstOrNull { words(it.str("text")) == key }?.let {
-                it["text"] = text; it["added"] = now
-                write()
-                return true to "I'll remember: $text"
-            }
-            facts += mutableMapOf<String, Any?>("text" to text, "added" to now, "used" to 0.0)
-            if (facts.size > rules().num("max_facts")!!.toInt()) {
-                facts.sortBy { maxOf(it.num("used") ?: 0.0, it.num("added") ?: 0.0) }
-                facts.removeAt(0)
-            }
+            val now = maxOf(now0, (gone.remove(factId(text)) ?: 0.0) + 0.001)  // you want it back
+            val had = facts.firstOrNull { words(it.str("text")) == key }
+            if (had != null) { had["text"] = text; had["added"] = now }
+            else facts += mutableMapOf<String, Any?>("text" to text, "added" to now, "used" to 0.0)
+            trim()
             write()
         }
+        onChange()
         return true to "I'll remember: $text"
     }
 
-    /** Remove the facts that contain every keyword of [query]. Returns what was removed. */
-    fun forget(query: String): List<String> {
-        val stop = rules().strings("stopwords").toSet()
-        val want = words(query).filter { keyword(it, stop) }.toSet().ifEmpty { words(query).toSet() }
+    private fun trim() {
+        while (facts.size > rules().num("max_facts")!!.toInt()) facts.remove(facts.minByOrNull { maxOf(it.num("used") ?: 0.0, it.num("added") ?: 0.0) }!!)
+    }
+
+    private fun bury(these: List<MutableMap<String, Any?>>, now: Double) {
+        these.forEach { gone[factId(it.str("text"))] = maxOf(now, it.num("added") ?: 0.0) }
+        facts.removeAll(these)
+    }
+
+    /** What the computer needs to know: your facts, and which ones are to be forgotten. */
+    fun share(): Map<String, Any?> = synchronized(lock) {
+        mapOf("facts" to facts.map { mapOf("text" to it.str("text"), "added" to (it.num("added") ?: 0.0)) }, "gone" to gone.toMap())
+    }
+
+    /** Take over what the computer knows better. True if that changed anything here. */
+    fun merge(other: Map<String, Any?>, now: Double = System.currentTimeMillis() / 1000.0): Boolean {
+        val r = rules()
         synchronized(lock) {
-            val gone = facts.filter { want.isNotEmpty() && words(it.str("text")).toSet().containsAll(want) }
-            if (gone.isNotEmpty()) { facts.removeAll(gone); write() }
-            return gone.map { it.str("text") }
+            val before = facts.map { it.toMap() } to gone.toMap()
+            val theirs = other.map("gone")
+            for (key in theirs.keys) {
+                val at = theirs.num(key) ?: continue
+                if (HASH.matches(key)) gone[key] = maxOf(gone[key] ?: 0.0, minOf(at, now))   // a clock that is ahead
+            }
+            val known = facts.associateBy { factId(it.str("text")) }.toMutableMap()
+            for (f in other.list("facts").take(r.num("max_facts")!!.toInt()).mapNotNull { it.asMap() }) {
+                val text = (f["text"] as? String ?: continue).trim().split(WS).joinToString(" ").take(r.num("max_fact_chars")!!.toInt())
+                val added = minOf(f.num("added") ?: 0.0, now)
+                if (words(text).isEmpty() || sensitive(text).isNotEmpty()) continue   // the other side's rules are not taken on trust
+                val have = known[factId(text)]
+                if (have == null) facts += mutableMapOf<String, Any?>("text" to text, "added" to added, "used" to 0.0).also { known[factId(text)] = it }
+                else if (added > (have.num("added") ?: 0.0)) { have["text"] = text; have["added"] = added }
+            }
+            facts.removeAll { (gone[factId(it.str("text"))] ?: -1.0) >= (it.num("added") ?: 0.0) }
+            val kept = facts.map { factId(it.str("text")) }.toSet()
+            gone.entries.removeAll { it.key in kept || now - it.value >= r.num("forgotten_days")!! * 86400 }
+            trim()
+            val changed = before != (facts.map { it.toMap() } to gone.toMap())
+            if (changed) write()
+            return changed
         }
     }
 
-    fun clear(): Int = synchronized(lock) { val n = facts.size; facts.clear(); write(); n }
+    /** Remove the facts that contain every keyword of [query]. Returns what was removed. */
+    fun forget(query: String, now: Double = System.currentTimeMillis() / 1000.0): List<String> {
+        val stop = rules().strings("stopwords").toSet()
+        val want = words(query).filter { keyword(it, stop) }.toSet().ifEmpty { words(query).toSet() }
+        return synchronized(lock) {
+            val these = facts.filter { want.isNotEmpty() && words(it.str("text")).toSet().containsAll(want) }
+            if (these.isNotEmpty()) { bury(these, now); write() }
+            these.map { it.str("text") }
+        }.also { if (it.isNotEmpty()) onChange() }
+    }
+
+    fun clear(): Int = synchronized(lock) {
+        val n = facts.size
+        bury(facts.toList(), System.currentTimeMillis() / 1000.0)
+        write()
+        n
+    }.also { onChange() }
 
     /** The facts worth showing the model for this task, best first. */
     fun recall(task: String, now: Double = System.currentTimeMillis() / 1000.0): List<String> {
@@ -111,12 +158,16 @@ class Memory(private val file: File) {
     companion object {
         private val WS = Regex("\\s+")
         private val WORD = Regex("[\\p{L}\\p{M}\\p{N}]+")
+        private val HASH = Regex("[0-9a-f]{32}")
         const val REFUSED = "I don't keep passwords, PINs, codes, keys or card and account numbers. When a step needs one, I hand it to you."
 
         fun rules(): Map<String, Any?> = Spec.loadJson("memory.json")
 
         /** Lower-case words in any script: letters, combining marks and digits, like memory.words(). */
         fun words(text: String): List<String> = WORD.findAll(text.lowercase()).map { it.value }.toList()
+
+        /** The same for the same words, as in memory.py. */
+        fun factId(text: String): String = Devices.tokenKey(words(text).joinToString(" ")).take(32)
 
         private fun wordy(c: Char): Boolean = WORD.matches(c.toString())
 

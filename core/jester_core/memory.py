@@ -8,12 +8,15 @@
   may do; the safety gate still decides from the words of the task itself.
 - <data dir>/memory.json, plain JSON you can read and edit; written atomically. `jester memory` lists, adds and
   forgets; "forget …" by voice or text removes what matches.
+- With a paired phone the two share it: the newer wording wins, and what you forget on one is forgotten on the other.
+  For that a forgotten fact leaves a hash and a time behind for a while, never its words.
 
 The phrasing rules are in spec/memory.json and shared with the Android core.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -99,25 +102,40 @@ def sensitive(text: str) -> str:
     return ""
 
 
+def fact_id(text: str) -> str:
+    """The same for the same words. Must match Memory.kt."""
+    return hashlib.sha256(" ".join(words(text)).encode()).hexdigest()[:32]
+
+
+_LOCK = threading.RLock()      # the app, a running task and the link to your phone each open the same file
+
+
 class Memory:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else data_dir() / "memory.json"
-        self._lock = threading.Lock()
-        self.facts: list[dict[str, Any]] = self._read()
+        self._lock = _LOCK
+        self.facts: list[dict[str, Any]] = []
+        self.gone: dict[str, float] = {}       # what you had me forget: hash -> when
+        self.reload()
 
-    def _read(self) -> list[dict[str, Any]]:
+    def reload(self) -> None:
+        """Someone else may have changed the file."""
+        facts, gone = [], {}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            facts = data.get("facts") if isinstance(data, dict) else None
-            return [f for f in facts or [] if isinstance(f, dict) and isinstance(f.get("text"), str)]
-        except (OSError, ValueError):
-            return []
+            if isinstance(data, dict):
+                facts = [f for f in data.get("facts") or [] if isinstance(f, dict) and isinstance(f.get("text"), str)]
+                gone = {str(k): float(v) for k, v in (data.get("gone") or {}).items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        self.facts, self.gone = facts, gone
 
     def _write(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"facts": self.facts}, ensure_ascii=False, indent=1), encoding="utf-8")
+            doc = {"facts": self.facts, **({"gone": self.gone} if self.gone else {})}
+            tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)
         except OSError:
             log.warning("couldn't save memory to %s", self.path)
@@ -133,35 +151,88 @@ class Memory:
                            "When a step needs one, I hand it to you.")
         now = time.time() if now is None else now
         with self._lock:
+            self.reload()
             key = words(text)
+            now = max(now, self.gone.pop(fact_id(text), 0.0) + 0.001)   # you want it back
             for f in self.facts:
                 if words(f["text"]) == key:
                     f["text"], f["added"] = text, now
                     self._write()
                     return True, f"I'll remember: {text}"
             self.facts.append({"text": text, "added": now, "used": 0.0})
-            if len(self.facts) > rules()["max_facts"]:
-                self.facts.sort(key=lambda f: max(f.get("used", 0.0), f.get("added", 0.0)))
-                self.facts.pop(0)  # the one least recently added or used
+            self._trim()
             self._write()
         return True, f"I'll remember: {text}"
 
-    def forget(self, query: str) -> list[str]:
+    def _trim(self) -> None:
+        while len(self.facts) > rules()["max_facts"]:
+            self.facts.remove(min(self.facts, key=lambda f: max(f.get("used", 0.0), f.get("added", 0.0))))
+
+    def _bury(self, facts: list[dict[str, Any]], now: float) -> None:
+        for f in facts:
+            self.gone[fact_id(f["text"])] = max(now, float(f.get("added") or 0.0))
+        self.facts = [f for f in self.facts if f not in facts]
+
+    def forget(self, query: str, now: float | None = None) -> list[str]:
         """Remove the facts that contain every keyword of `query`. Returns what was removed."""
         stop = set(rules()["stopwords"])
         want = {w for w in words(query) if _keyword(w, stop)} or set(words(query))
         with self._lock:
+            self.reload()
             gone = [f for f in self.facts if want and want <= set(words(f["text"]))]
             if gone:
-                self.facts = [f for f in self.facts if f not in gone]
+                self._bury(gone, time.time() if now is None else now)
                 self._write()
         return [f["text"] for f in gone]
 
     def clear(self) -> int:
         with self._lock:
-            n, self.facts = len(self.facts), []
+            self.reload()
+            n = len(self.facts)
+            self._bury(list(self.facts), time.time())
             self._write()
         return n
+
+    # ---------------------------------------------------------------- shared with your other device
+
+    def share(self) -> dict[str, Any]:
+        """What the other device needs to know: your facts, and which ones are to be forgotten."""
+        with self._lock:
+            self.reload()
+            return {"facts": [{"text": f["text"], "added": float(f.get("added") or 0.0)} for f in self.facts],
+                    "gone": dict(self.gone)}
+
+    def merge(self, other: dict[str, Any], now: float | None = None) -> bool:
+        """Take over what the other device knows better. True if that changed anything here."""
+        r, now = rules(), time.time() if now is None else now
+        with self._lock:
+            self.reload()
+            before = json.dumps([self.facts, self.gone], sort_keys=True)
+            for key, when in dict(other.get("gone") or {}).items():
+                if isinstance(when, (int, float)) and re.fullmatch(r"[0-9a-f]{32}", str(key)):
+                    self.gone[key] = max(self.gone.get(key, 0.0), min(float(when), now))   # a clock that is ahead
+            known = {fact_id(f["text"]): f for f in self.facts}
+            for f in list(other.get("facts") or [])[: r["max_facts"]]:
+                if not isinstance(f, dict) or not isinstance(f.get("text"), str):
+                    continue
+                text = " ".join(f["text"].split())[: r["max_fact_chars"]]
+                added = min(float(f.get("added") or 0.0), now)
+                if not words(text) or sensitive(text):
+                    continue                                       # the other side's rules are not taken on trust
+                have = known.get(fact_id(text))
+                if have is None:
+                    have = known[fact_id(text)] = {"text": text, "added": added, "used": 0.0}
+                    self.facts.append(have)
+                elif added > float(have.get("added") or 0.0):
+                    have["text"], have["added"] = text, added
+            self.facts = [f for f in self.facts if self.gone.get(fact_id(f["text"]), -1.0) < float(f.get("added") or 0.0)]
+            kept = {fact_id(f["text"]) for f in self.facts}
+            self.gone = {k: t for k, t in self.gone.items() if k not in kept and now - t < r["forgotten_days"] * 86400}
+            self._trim()
+            changed = json.dumps([self.facts, self.gone], sort_keys=True) != before
+            if changed:
+                self._write()
+            return changed
 
     # ---------------------------------------------------------------- reading
 
@@ -170,6 +241,7 @@ class Memory:
         r = rules()
         stop = set(r["stopwords"])
         with self._lock:
+            self.reload()
             facts = list(self.facts)
         if not facts:
             return []
@@ -197,6 +269,7 @@ class Memory:
         if out:
             now = time.time() if now is None else now
             with self._lock:
+                self.reload()
                 for f in self.facts:
                     if f["text"] in out:
                         f["used"] = now
@@ -227,6 +300,7 @@ def handle(sentence: str, mem: Memory | None) -> str | None:
         if not gone:
             return f"I didn't have anything about “{c.text}”."
         return "Forgot: " + "; ".join(gone)
+    mem.reload()
     if not mem.facts:
         return "Nothing yet. Say “remember that …” and I'll keep it on this device."
     return "I remember: " + "; ".join(f["text"] for f in mem.facts[-12:]) + \

@@ -31,5 +31,6 @@
  "all_if_at_most": 8,
  "top": 8,
  "max_chars": 1200,
- "max_fact_chars": 300
+ "max_fact_chars": 300,
+ "forgotten_days": 180
 }

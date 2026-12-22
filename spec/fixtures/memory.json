@@ -46,5 +46,26 @@
   {"facts": ["my sister is Priya", "my sister lives in Pune", "I'm vegetarian"], "say": "my sister",
    "gone": ["my sister is Priya", "my sister lives in Pune"]},
   {"facts": ["my sister is Priya", "I'm vegetarian"], "say": "Ravi", "gone": []}
+ ],
+ "merge_comment": "gone is written with the words here; on disk and on the wire it is their hash. now is 1000.",
+ "merge": [
+  {"why": "each learns what only the other knows", "mine": [["my sister is Priya", 10]], "gone": {},
+   "theirs": [["I'm vegetarian", 20]], "their_gone": {}, "want": ["I'm vegetarian", "my sister is Priya"], "want_gone": []},
+  {"why": "the newer wording wins", "mine": [["my sister is priya", 10]], "gone": {},
+   "theirs": [["My sister is Priya!", 20]], "their_gone": {}, "want": ["My sister is Priya!"], "want_gone": []},
+  {"why": "the older wording doesn't", "mine": [["My sister is Priya", 30]], "gone": {},
+   "theirs": [["my sister is PRIYA", 20]], "their_gone": {}, "want": ["My sister is Priya"], "want_gone": []},
+  {"why": "forgotten there, forgotten here", "mine": [["my sister is Priya", 10], ["call me Sam", 10]], "gone": {},
+   "theirs": [], "their_gone": {"my sister is Priya": 20}, "want": ["call me Sam"], "want_gone": ["my sister is Priya"]},
+  {"why": "forgotten here, it doesn't come back", "mine": [], "gone": {"my sister is Priya": 20},
+   "theirs": [["my sister is Priya", 10]], "their_gone": {}, "want": [], "want_gone": ["my sister is Priya"]},
+  {"why": "remembered again after forgetting", "mine": [], "gone": {"my sister is Priya": 20},
+   "theirs": [["my sister is Priya", 30]], "their_gone": {}, "want": ["my sister is Priya"], "want_gone": []},
+  {"why": "a clock that is ahead can't forbid a fact for ever", "mine": [], "gone": {},
+   "theirs": [], "their_gone": {"call me Sam": 99999999}, "then_add": "call me Sam", "want": ["call me Sam"], "want_gone": []},
+  {"why": "passwords are refused whoever sends them", "mine": [], "gone": {},
+   "theirs": [["my password is hunter2", 10], ["", 10]], "their_gone": {}, "want": [], "want_gone": []},
+  {"why": "नमस्ते: any script", "mine": [["मेरी बहन प्रिया है", 10]], "gone": {},
+   "theirs": [], "their_gone": {"मेरी बहन प्रिया है": 20}, "want": [], "want_gone": ["मेरी बहन प्रिया है"]}
  ]
 }

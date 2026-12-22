@@ -85,3 +85,46 @@ def test_the_planner_sees_remembered_facts_but_they_widen_nothing():
     fake2 = FakeProvider(script=[{"action": "done", "summary": "ok", "success": True}])
     Agent(off, SimDevice(), NullInteraction(), Router(off, providers={"fake": fake2}), settle_s=0).run("message my sister")
     assert "Priya" not in fake2.requests[0].messages[-1].text
+
+
+@pytest.mark.parametrize("case", CASES["merge"], ids=[c["why"] for c in CASES["merge"]])
+def test_merge(case, tmp_path):
+    m = memory.Memory(tmp_path / "memory.json")
+    m.facts = [{"text": t, "added": a, "used": 0.0} for t, a in case["mine"]]
+    m.gone = {memory.fact_id(t): a for t, a in case["gone"].items()}
+    m._write()
+    theirs = {"facts": [{"text": t, "added": a} for t, a in case["theirs"]],
+              "gone": {memory.fact_id(t): a for t, a in case["their_gone"].items()}}
+    m.merge(theirs, now=1000)
+    assert not m.merge(theirs, now=1000)                 # the second time there is nothing new
+    if "then_add" in case:
+        m.add(case["then_add"], now=1001)
+    m = memory.Memory(m.path)
+    assert sorted(f["text"] for f in m.facts) == sorted(case["want"])
+    assert set(m.gone) == {memory.fact_id(t) for t in case["want_gone"]}
+
+
+def test_two_devices_end_up_the_same(tmp_path):
+    a, b = memory.Memory(tmp_path / "a.json"), memory.Memory(tmp_path / "b.json")
+    for i in range(5):
+        a.add(f"fact number {i}")
+        b.add(f"thing number {i}")
+    b.merge(a.share())
+    a.merge(b.share())
+    a.forget("fact 3")
+    b.forget("thing 1")
+    b.merge(a.share())
+    a.merge(b.share())
+    assert len(a.facts) == 8 and a.share()["gone"] == b.share()["gone"]
+    assert sorted(f["text"] for f in a.facts) == sorted(f["text"] for f in b.facts)
+    assert "fact number 3" not in (tmp_path / "b.json").read_text()        # a forgotten fact leaves no words behind
+
+
+def test_a_change_by_someone_else_is_not_lost(tmp_path):
+    """The app keeps one open while the command line and a running task change the file."""
+    app, cli = memory.Memory(tmp_path / "m.json"), memory.Memory(tmp_path / "m.json")
+    cli.add("call me Sam")
+    app.add("my sister is Priya")
+    assert [f["text"] for f in memory.Memory(tmp_path / "m.json").facts] == ["call me Sam", "my sister is Priya"]
+    cli.clear()
+    assert app.recall("anything") == []

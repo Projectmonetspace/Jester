@@ -63,6 +63,24 @@ class MemoryTest {
         assertNull(m.handle("open whatsapp"))
         assertTrue(Memory.block(listOf("x")).contains("never approve"))
     }
+
+    @Test
+    fun mergeMatchesTheSharedCases() {
+        for (c in Spec.loadJson("fixtures/memory.json").list("merge").map { it.asMap()!! }) {
+            val file = java.io.File.createTempFile("memory", ".json").apply { deleteOnExit() }
+            fun facts(key: String) = c.list(key).map { it.asList()!! }.map { mapOf("text" to it[0], "added" to (it[1] as Number).toDouble()) }
+            fun gone(key: String) = c.map(key).entries.associate { Memory.factId(it.key) to (it.value as Number).toDouble() }
+            file.writeText(Json.write(mapOf("facts" to facts("mine"), "gone" to gone("gone"))))
+            val m = Memory(file)
+            val theirs = mapOf("facts" to facts("theirs"), "gone" to gone("their_gone"))
+            m.merge(theirs, 1000.0)
+            kotlin.test.assertFalse(m.merge(theirs, 1000.0), c.str("why"))
+            c["then_add"]?.let { m.add(it as String, 1001.0) }
+            val again = Memory(file)
+            assertEquals(c.strings("want").sorted(), again.facts.map { it.str("text") }.sorted(), c.str("why"))
+            assertEquals(c.strings("want_gone").map { Memory.factId(it) }.toSet(), again.gone.keys.toSet(), c.str("why"))
+        }
+    }
 }
 
 class MemoryLoopTest {
