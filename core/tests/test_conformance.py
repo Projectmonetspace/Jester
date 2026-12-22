@@ -12,6 +12,7 @@ from jester_core.safety.gate import RiskGate
 COORDS = spec.load_json("fixtures/coords.json")
 PARSE = spec.load_json("fixtures/parse.json")["cases"]
 RISK = spec.load_json("fixtures/risk.json")["cases"]
+SCOPE = spec.load_json("fixtures/scope.json")["cases"]
 FAST = spec.load_json("fixtures/fastpath.json")["cases"]
 
 
@@ -67,15 +68,29 @@ def test_risk(case):
     spec.validate("observation", {"platform": o["platform"], "timestamp": 0,
                                   "screen": {"width": o["width"], "height": o["height"]},
                                   "elements": o["elements"]})
-    obs = Observation(o["platform"], o["width"], o["height"], [Element.from_dict(e) for e in o["elements"]], app=o["app"])
+    obs = Observation(o["platform"], o["width"], o["height"], [Element.from_dict(e) for e in o["elements"]], app=o["app"],
+                      window_title=o.get("window_title", ""))
     gate = RiskGate()
     gate.set_task(case.get("task"))
-    d = gate.evaluate(case["action"], obs, case.get("last"))
+    extra = {"breaks": case["breaks"]} if "breaks" in case else {}
+    if "typed_in" in case:
+        extra["typed_in"] = obs.element(case["typed_in"])
+    d = gate.evaluate(case["action"], obs, case.get("last"), **extra)
     assert d.decision == case["decision"], d.reason
     if "category" in case:
         assert d.category == case["category"]
     if d.decision == "approve":
         assert d.prompt.endswith("?")
+    if "prompt" in case:
+        assert d.prompt == case["prompt"]
+
+
+@pytest.mark.parametrize("case", SCOPE, ids=lambda c: c["task"])
+def test_what_your_words_ask_for(case):
+    gate = RiskGate()
+    gate.set_task(case["task"])
+    assert [c for c in case.get("not_in", ()) if gate.in_scope(c)] == []
+    assert [c for c in case.get("in", ()) if not gate.in_scope(c)] == []
 
 
 @pytest.mark.parametrize("case", FAST, ids=lambda c: f"{c['platform']}:{c['command']}")

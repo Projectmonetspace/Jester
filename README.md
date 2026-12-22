@@ -308,6 +308,9 @@ and 37 GB for the model, and the build environment had neither. To produce them 
   Windows or macOS. MCP connections are tested against the official Python and Node servers, without sign-in
   (OAuth). Files: no PDF text. No run with a live model used these tools yet. On Android, the daily cap, "resume" and
   the check of "done" are tested on simulated screens only.
+- **Approvals by language:** buttons and tasks are recognised in English, Hindi, Spanish, French, German, Portuguese and
+  Arabic (not checked by native speakers), and the most common words of other languages. Anywhere else, a button Jester
+  can't read asks only beside a message box or on a checkout or delete screen.
 - **New in 0.5:** schedules are tested with real timers on Linux and on a simulated phone, not yet by hand on Windows,
   macOS or a real phone. Background tabs are tested in Chromium on Linux; browsers slow hidden tabs down, so video,
   maps and drawing pages may not work there. The hidden screen is Linux only and works; a second computer over SSH is

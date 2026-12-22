@@ -84,6 +84,7 @@ def net(tmp_path, monkeypatch):
     m.delete_password = lambda s, n: store.pop((s, n))
     monkeypatch.setitem(sys.modules, "keyring", m)
     monkeypatch.setattr(keys, "_session", set())
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)      # as in the installed app, whatever is on this computer
     n = Net()
     n.store = store
     real = httpx.Client.__init__

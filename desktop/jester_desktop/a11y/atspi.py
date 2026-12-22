@@ -30,12 +30,13 @@ S_SELECTED, S_SENSITIVE, S_SHOWING, S_VISIBLE, S_CHECKABLE = 23, 24, 25, 30, 41
 ROLE = {
     7: "checkbox", 8: "checkbox", 11: "combo_box", 27: "image", 26: "image", 29: "text", 32: "list_item",
     35: "menu_item", 37: "tab", 40: "text_field", 43: "button", 44: "radio", 45: "radio", 51: "slider",
-    52: "text_field", 56: "list_item", 61: "text_field", 62: "switch", 73: "text", 76: "text_field",
+    52: "text_field", 56: "list_item", 60: "text", 61: "text_field", 62: "switch", 73: "text", 76: "text_field",
     79: "text_field", 83: "text", 88: "link", 91: "list_item", 116: "text", 129: "button", 33: "menu_item",
 }
 WINDOW_ROLES = {16, 23, 69, 28}  # dialog, frame, window, internal frame
 PASSWORD_ROLE = 40
 TOGGLE_ROLE = 62
+TERMINAL_ROLE = 60
 
 
 def _bits(states: Any) -> int:
@@ -124,9 +125,10 @@ class AtspiBackend:
         except Exception:
             return None
 
-    def _text(self, ref: tuple[str, str]) -> str:
+    def _text(self, ref: tuple[str, str], end: bool = False) -> str:
         try:
-            return str(self._call(ref[0], ref[1], TEXT, "GetText", "ii", (0, -1))[0])[:400]
+            text = str(self._call(ref[0], ref[1], TEXT, "GetText", "ii", (0, -1))[0])
+            return text.rstrip("\r\n")[-400:] if end else text[:400]
         except Exception:
             return ""
 
@@ -198,6 +200,8 @@ class AtspiBackend:
         value = ""
         if role == "text_field" and role_n != PASSWORD_ROLE:
             value = self._text(ref)
+        elif role_n == TERMINAL_ROLE:   # its last lines: the command that waits there is on the approval card
+            value = self._text(ref, end=True)
         elif role == "slider":
             value = self._value(ref)
         checked = None

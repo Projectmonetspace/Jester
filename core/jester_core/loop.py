@@ -26,7 +26,7 @@ from typing import Any, Callable, Protocol
 
 from . import chooser, fastpath, prompts, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo
-from .datatypes import ActionResult, DeviceLost, Observation
+from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
 from .grounding import som
 from .grounding.coords import to_pixels
@@ -48,6 +48,7 @@ from .usage import UsageTracker
 log = logging.getLogger("jester.loop")
 
 Point = tuple[int, int]
+PILL_CHARS = 40          # what the pill shows of an approval; a longer one is shown whole on the card under it
 STALE_APPROVAL_S = 8.0   # an approval that took longer than this is checked against the screen again
 
 
@@ -60,7 +61,13 @@ class Device(Protocol):
         """Current screen: size, accessibility elements (ids assigned by the device) and a PIL image."""
 
     def perform(self, action: dict[str, Any], points: dict[str, Point]) -> ActionResult:
-        """Run one normalised action. points holds screen pixels for "target", "from" and "to" when present."""
+        """Run one normalised action. points holds screen pixels for "target", "from" and "to" when present.
+
+        type with an empty text and submit: press Enter where the keyboard is. action["breaks"] says how line breaks
+        in a text must be typed: "shift" (Shift+Enter) or "text" (without any key, or not at all)."""
+
+    # Optional: line_breaks(action) -> "enter", "shift" or "text": how the device can type a line break here
+    # (see RiskGate.evaluate). Without it, a line break counts as a plain Enter.
 
 
 class Interaction(Protocol):
@@ -1035,19 +1042,77 @@ class Agent:
         if name == "note":
             return self._note(st, action, obs)
 
+        if name == "type" and action.get("submit") and action.get("text"):
+            return self._type_then_enter(st, action, obs)
+        return self._act(st, action, obs)
+
+    def _type_then_enter(self, st: _State, action: dict[str, Any], obs: Observation) -> Any:
+        """Type, look again, then check Enter on its own: many apps show their Send button only once there is text,
+        and the keyboard may be somewhere else by then."""
+        risk = action.get("risk", "none") or "none"
+        typing = {k: v for k, v in action.items() if k != "submit" and (k != "risk" or risk == "credential")}
+        done = len(st.history)
+        # In a terminal you are asked about the whole command first: without your OK, nothing is even typed.
+        command = self.gate.is_terminal(obs)
+        before = self.gate.terminal_line(obs) if command else None
+        out = self._act(st, typing, obs, settle_s=min(self.settle_s, 0.25), judged=action if command else None)
+        if isinstance(out, _Finish) or len(st.history) == done or st.history[-1].outcome != "ok":
+            return out
+        st.pending_verify = None  # what counts is what Enter does
+        fresh, _ = self._observe(st)
+        if fresh.app != obs.app:
+            st.history[-1].outcome = "ok, but another app came to the front, so Enter was not pressed"
+            st.force_image = True
+            return _END
+        field = target_element(obs, action.get("target"))
+        if field is not None:
+            again = rematch(field.id, obs, fresh)
+            field = fresh.element(again) if again is not None else None
+        press = {"action": "type", "text": "", "submit": True, "reason": "Press Enter", **({"risk": risk} if risk != "none" else {})}
+        approved = command and self._is_what_you_approved(action, before, self.gate.terminal_line(fresh))
+        typed = st.history[-1]
+        done = len(st.history)
+        enter = self._act(st, press, fresh, typed_in=field, approved=approved)
+        out = enter if out == _NEXT else _END if enter == _NEXT else enter  # you were asked about the text: look again
+        if len(st.history) > done and st.history[-1].outcome == "ok":
+            st.history.pop()       # for the model it was one step
+            typed.action = action
+        elif len(st.history) == done:
+            typed.outcome = "ok, Enter not pressed"
+        return out
+
+    @staticmethod
+    def _is_what_you_approved(action: dict[str, Any], before: tuple[str, bool] | None, now: tuple[str, bool] | None) -> bool:
+        """Is the command at the prompt the one on the card? The screen may lag behind, so its start is enough; where
+        the terminal can't be read, there is nothing to compare. Anything else, and you are asked again."""
+        if now is None or not now[1]:
+            return True
+        there = before[0] if before is not None and before[1] and not action.get("clear") else ""
+        return re.sub(r"\s", "", there + str(action["text"])).startswith(re.sub(r"\s", "", now[0]))
+
+    def _act(self, st: _State, action: dict[str, Any], obs: Observation, *, typed_in: Element | None = None,
+             settle_s: float | None = None, judged: dict[str, Any] | None = None, approved: bool = False) -> Any:
+        """One action on the screen: the gate, your approval, then the device. `judged`: the whole of which this action
+        is the first part, for the gate and the card. `approved`: you have already said yes to exactly this."""
+        logger, step, name = st.logger, st.step, action["action"]
         # ---- gate
         last = self._last_act(st)
-        decision = self.gate.evaluate(action, obs, *last)
+        how = getattr(self.device, "line_breaks", None)
+        ways = {"typed_in": typed_in, "breaks": how(action) if how is not None and name == "type" else "enter"}
+        whole = judged or action
+        decision = GateDecision("allow") if approved else self.gate.evaluate(whole, obs, *last, **ways)
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
         asked_at = time.monotonic()
-        stop = self._gated(st, action, decision)
+        details = decision.prompt if len(decision.prompt) > PILL_CHARS else ""  # the pill is short, its card isn't
+        stop = self._gated(st, action, decision, details)
         if stop is not None:
             return stop
         if decision.decision == "approve" and time.monotonic() - asked_at > STALE_APPROVAL_S:
             # You took your time (a background task waits for minutes): what you approved must still be what is there.
             fresh, _ = self._observe(st)
             again = self._remap(action, True, obs, fresh)
-            if again is None or self.gate.evaluate(again, fresh, *last).prompt != decision.prompt:
+            if again is None or self.gate.evaluate({**again, **({"submit": True} if judged else {})}, fresh, *last,
+                                                   **ways).prompt != decision.prompt:
                 st.history.append(prompts.Step(action, "not done: the screen changed while waiting for the user's OK"))
                 return _END
             action, obs = again, fresh
@@ -1080,7 +1145,7 @@ class Agent:
             return _END  # never act after a stop/takeover that arrived while we were deciding
         t0 = time.monotonic()
         try:
-            result = self.device.perform(action, points)
+            result = self.device.perform({**action, "breaks": decision.breaks} if decision.breaks else action, points)
         except Exception as e:  # device errors become failed steps, not crashes
             log.exception("perform failed")
             result = ActionResult(False, str(e)[:200])
@@ -1106,7 +1171,7 @@ class Agent:
             st.pending_verify = (step, action, acted_at)
         else:
             st.failures = 0
-        self.control.sleep(self.settle_s)
+        self.control.sleep(self.settle_s if settle_s is None else settle_s)
         return _END if risky else _NEXT
 
     @staticmethod

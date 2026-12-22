@@ -42,7 +42,7 @@ from jester_core.config import Config
 from jester_core.datatypes import ActionResult, DeviceLost, Element, Observation
 
 log = logging.getLogger(__name__)
-PROTOCOL = 1
+PROTOCOL = 2                # 2: line breaks as Shift+Enter, Enter on its own
 START_S = 40.0            # ssh, then a screen of its own
 ANSWER_S = 45.0           # the worker may wait 20 s for someone to let go of its mouse
 MAX_LINE = 60_000_000
@@ -304,6 +304,9 @@ class WorkerDevice:
                            [Element.from_dict(e) for e in list(d["elements"])[:1000]], time.time(),
                            str(d.get("app") or ""), str(d.get("window_title") or ""),
                            bool(d.get("a11y_available", True)), self._image)
+
+    def line_breaks(self, action: dict[str, Any]) -> str:
+        return "shift"
 
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         try:

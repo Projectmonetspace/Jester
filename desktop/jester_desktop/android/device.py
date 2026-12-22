@@ -155,7 +155,7 @@ class AdbDevice:
             self.adb.shell("input", "tap", str(x), str(y))
             time.sleep(0.3)
         current = field.value if field is not None else ""
-        lines = [f"input keyevent {KEY['move_end']}"]  # append at the end, as the phone app does
+        lines = [f"input keyevent {KEY['move_end']}"] if text or action.get("clear") else []  # append at the end
         if action.get("clear") and current:
             lines.append("input keyevent " + " ".join([str(KEY["del"])] * min(len(current) + 2, 400)))
         lines += _type_lines(text)

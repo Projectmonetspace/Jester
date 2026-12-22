@@ -6,10 +6,11 @@ import threading
 import pytest
 
 from jester_core import config, spec
+from jester_core.datatypes import ActionResult, Element
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.providers.fake import FakeProvider
 from jester_core.providers.router import Router
-from jester_core.sim import SimDevice
+from jester_core.sim import SimDevice, SimScreen
 
 
 class UI(NullInteraction):
@@ -60,7 +61,7 @@ def test_send_needs_approval_and_runs_when_approved():
     a, fake, dev = agent(EMAIL, ui)
     res = a.run("email Sam")
     assert res.status == "done" and res.success
-    assert ui.approvals == [("Send?", "send")]
+    assert ui.approvals == [("Jester can't see any text in the box. Send to sam@example.com?", "send")]
     assert dev.current == "sent"
     assert dev.screens["compose"].elements[0].value == "sam@example.com"
 
@@ -442,3 +443,114 @@ def test_hold_waits_until_release_or_stop():
     threading.Timer(0.1, c.stop).start()
     c.wait_hold()                      # a stop ends the wait too
     assert c.stopped
+
+
+# --------------------------------------------------------------------------- typing, then Enter
+
+def chat(on_type=None, app="WhatsApp", ways="shift", box="Type a message"):
+    """A chat whose Send button (`on_type`: any change) appears only once there is text, as in WhatsApp."""
+    screen = SimScreen("chat", app, [Element(1, "text_field", name=box, bounds=(100, 900, 600, 40), focused=True, editable=True)],
+                       on_submit="sent")
+    dev = SimDevice(screens={"chat": screen, "sent": SimScreen("sent", app, [Element(1, "text", name="Sent", bounds=(0, 0, 100, 20))])}, start="chat")
+    done, perform = [], dev.perform
+
+    def spy(action, points):
+        done.append({k: action[k] for k in ("text", "submit", "breaks") if action.get(k)} or {"action": action["action"]})
+        r = perform(action, points)
+        if action.get("text") and on_type:
+            on_type(dev.screens["chat"])
+        return r
+
+    dev.perform, dev.line_breaks = spy, lambda action: ways
+    return dev, done
+
+
+def send_button(screen):
+    screen.elements.append(Element(2, "button", name="Send", bounds=(720, 900, 60, 40)))
+
+
+def typing(text, **more):
+    return [{"action": "type", "target": {"element": 1}, "text": text, "reason": "Writing", **more},
+            {"action": "done", "summary": "ok", "success": True}]
+
+
+def test_type_and_submit_is_checked_again_after_typing():
+    dev, done = chat(send_button, app="Notes app", box="Untitled")
+    ui = UI(approve=False)
+    a, fake, _ = agent(typing("hello", submit=True), ui, dev)
+    a.run("send hello to Sam")
+    assert [c for _, c in ui.approvals] == ["send"] and done == [{"text": "hello"}]  # typed; Enter waited for you
+    assert dev.current == "chat"
+
+
+def test_an_approved_enter_is_pressed_and_counts_as_one_step():
+    dev, done = chat(send_button)
+    a, fake, _ = agent(typing("hello", submit=True), UI(approve=True), dev)
+    res = a.run("send hello to Sam")
+    assert done == [{"text": "hello"}, {"submit": True}] and dev.current == "sent" and res.success
+    said = " ".join(str(m) for m in fake.requests[-1].messages)
+    assert said.count("hello") <= 2  # the task and one step
+
+
+def test_enter_is_not_pressed_when_another_app_came_to_the_front():
+    dev, done = chat(lambda screen: setattr(screen, "app", "Calculator"))
+    ui = UI(approve=True)
+    a, fake, _ = agent(typing("hello", submit=True), ui, dev)
+    a.run("send hello to Sam")
+    assert done == [{"text": "hello"}] and ui.approvals == []
+
+
+def test_a_search_is_typed_and_entered_without_asking():
+    dev, done = chat(app="Files", box="Search")
+    ui = UI()
+    a, fake, _ = agent(typing("tea", submit=True), ui, dev)
+    assert a.run("find the tea list").success
+    assert done == [{"text": "tea"}, {"submit": True}] and ui.approvals == [] and dev.current == "sent"
+
+
+@pytest.mark.parametrize("app,ways,asked,breaks", [
+    ("WhatsApp", "shift", False, "shift"),      # Shift+Enter is known to be a new line there
+    ("WhatsApp", "text", False, "text"),        # put in without any key
+    ("WhatsApp", "enter", True, None),          # the device can only press Enter
+    ("Acme Chat", "shift", True, None),         # an app nobody checked
+])
+def test_line_breaks_in_a_message_do_not_send_it(app, ways, asked, breaks):
+    dev, done = chat(app=app, ways=ways)
+    ui = UI(approve=False)
+    a, fake, _ = agent(typing("one\ntwo"), ui, dev)
+    a.run("write a message to Sam")
+    assert bool(ui.approvals) is asked
+    assert done == ([] if asked else [{"text": "one\ntwo", "breaks": breaks}])
+
+
+# --------------------------------------------------------------------------- whole turns, shared with Kotlin
+
+@pytest.mark.parametrize("case", spec.load_json("fixtures/gate_loop.json")["cases"], ids=lambda c: c["name"])
+def test_gate_through_the_loop(case):
+    dev = SimDevice(screens={"s": SimScreen("s", case["app"], [Element.from_dict(e) for e in case["elements"]])}, start="s")
+    screen = dev.screens["s"]
+    did, prompts = [], []
+
+    def perform(action, points):
+        if action.get("text"):
+            did.append(action["text"])
+            for e in screen.elements:
+                if e.id == case["field"]:
+                    e.value = case.get("value_after", e.value + action["text"])
+            screen.elements += [Element.from_dict(e) for e in case.get("appears", ())]
+            screen.app = case.get("app_after", screen.app)
+        if action.get("submit") or action["action"] == "hotkey":
+            did.append("[enter]")
+        return ActionResult(True)
+
+    class Cards(UI):
+        def approve(self, prompt, *a, **k):
+            prompts.append(prompt)
+            return super().approve(prompt, *a, **k)
+
+    dev.perform, dev.line_breaks = perform, lambda action: "shift"
+    a, fake, _ = agent([*case["script"], {"action": "done", "summary": "ok", "success": True}], Cards(approve=case["approve"]), dev)
+    a.run(case["task"])
+    assert case.get("told", "") in fake.requests[-1].messages[1].text
+    assert prompts == case["prompts"]
+    assert did == case["did"]

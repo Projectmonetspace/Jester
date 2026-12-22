@@ -1,6 +1,8 @@
 package dev.jester.agent
 
+import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.concurrent.thread
@@ -67,7 +69,7 @@ class LoopTest {
         val s = agent(email, UI(ok = true))
         val res = s.agent.run("email Sam")
         assertEquals("done", res.status); assertTrue(res.success)
-        assertEquals(listOf("Send?" to "send"), s.ui.approvals)
+        assertEquals(listOf("Jester can't see any text in the box. Send to sam@example.com?" to "send"), s.ui.approvals)
         assertEquals("sent", s.dev.current)
         assertEquals("sam@example.com", s.dev.screens.getValue("compose").elements[0].value)
     }
@@ -343,5 +345,93 @@ class LoopTest {
             user = grounders + mapOf("observation" to mapOf("zoom" to "off")))
         assertTrue(off.agent.run("play").success)
         assertEquals(3, off.fake.requests.size)
+    }
+
+    // ---- typing, then Enter
+
+    /** A chat whose Send button appears only once there is text, as in WhatsApp. */
+    private class Chat(app: String, box: String, private val ways: String, private val after: Chat.() -> Unit = {}) : SimDevice("android",
+        mapOf("chat" to SimScreen("chat", app, mutableListOf(Element(1, "text_field", listOf(100.0, 2200.0, 700.0, 60.0), name = box,
+                focused = true, editable = true)), onSubmit = "sent"),
+            "sent" to SimScreen("sent", app, mutableListOf(Element(1, "text", listOf(0.0, 0.0, 200.0, 40.0), name = "Sent")))), current = "chat") {
+        val did = mutableListOf<String>()
+        override fun lineBreaks(action: Map<String, Any?>) = ways
+        override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult {
+            did += action.str("text") + (if (truthy(action["submit"])) "[Enter]" else "") + action.str("breaks").let { if (it.isEmpty()) "" else "[$it]" }
+            return super.perform(action, points).also { if (action.str("text").isNotEmpty()) after() }
+        }
+    }
+
+    private fun typing(text: String, submit: Boolean = false) = listOf(mapOf("actions" to listOf(
+        act("action" to "type", "target" to el(1), "text" to text, "submit" to submit, "reason" to "Writing"))), mapOf("actions" to listOf(done)))
+
+    @Test fun enterIsCheckedAgainOnceTheTextIsThere() {
+        val button = Element(2, "button", listOf(850.0, 2200.0, 100.0, 60.0), name = "Send", clickable = true)
+        val showsSend: Chat.() -> Unit = { screens.getValue("chat").elements.let { if (it.size == 1) it += button } }
+        val no = Chat("Notes", "Untitled", "text", showsSend)
+        val s = agent(typing("hello", true), UI(ok = false), no)
+        s.agent.run("send hello to Sam")
+        assertEquals(listOf("hello"), no.did)
+        assertEquals(listOf("send"), s.ui.approvals.map { it.second })
+        val yes = Chat("Notes", "Untitled", "text", showsSend)
+        assertTrue(agent(typing("hello", true), UI(ok = true), yes).agent.run("send hello to Sam").success)
+        assertEquals(listOf("hello", "[Enter]"), yes.did)
+        assertEquals("sent", yes.current)
+    }
+
+    @Test fun aSearchIsEnteredWithoutAsking() {
+        val dev = Chat("Files", "Search", "text")
+        val s = agent(typing("tea", true), device = dev)
+        assertTrue(s.agent.run("find the tea list").success)
+        assertEquals(listOf("tea", "[Enter]"), dev.did)
+        assertTrue(s.ui.approvals.isEmpty())
+    }
+
+    @Test fun lineBreaksInAMessageDoNotSendIt() {
+        val put = Chat("WhatsApp", "Message", "text")
+        val s = agent(typing("one\ntwo"), device = put)
+        s.agent.run("write a message to Sam")
+        assertEquals(listOf("one\ntwo[text]"), put.did)
+        assertTrue(s.ui.approvals.isEmpty())
+        val keys = Chat("WhatsApp", "Message", "enter")
+        val t = agent(typing("one\ntwo"), device = keys)
+        t.agent.run("write a message to Sam")
+        assertTrue(keys.did.isEmpty())
+        assertEquals(listOf("send"), t.ui.approvals.map { it.second })
+    }
+
+    // ---- whole turns, shared with Python
+
+    private class GateDevice(val case: Map<String, Any?>) : SimDevice("desktop", mapOf("s" to SimScreen("s", case.str("app"),
+            case.list("elements").map { Element.fromMap(it.asMap()!!) }.toMutableList())), current = "s") {
+        val did = mutableListOf<String>()
+        private var app = ""
+        override fun observe(): Observation = super.observe().let { if (app.isEmpty()) it else
+            Observation(it.platform, it.width, it.height, it.elements, app = app, image = it.image, a11yAvailable = it.a11yAvailable) }
+        override fun lineBreaks(action: Map<String, Any?>) = "shift"
+        override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult {
+            val screen = screens.getValue("s"); val text = action.str("text")
+            if (text.isNotEmpty()) {
+                did += text
+                val at = screen.elements.indexOfFirst { it.id == (case["field"] as Number).toInt() }
+                if (at >= 0) screen.elements[at] = screen.elements[at].let { it.copy(value = case.str("value_after", it.value + text)) }
+                screen.elements += case.list("appears").map { Element.fromMap(it.asMap()!!) }
+                if ("app_after" in case) app = case.str("app_after")
+            }
+            if (truthy(action["submit"]) || action["action"] == "hotkey") did += "[enter]"
+            return ActionResult(true)
+        }
+    }
+
+    @TestFactory
+    fun theGateThroughTheLoop(): List<DynamicTest> = Spec.loadJson("fixtures/gate_loop.json").list("cases").map { it.asMap()!! }.map { c ->
+        DynamicTest.dynamicTest(c.str("name")) {
+            val dev = GateDevice(c)
+            val s = agent(c.list("script").map { mapOf("actions" to listOf(it)) } + mapOf("actions" to listOf(done)), UI(ok = truthy(c["approve"])), dev)
+            s.agent.run(c.str("task"))
+            assertEquals(c.strings("prompts"), s.ui.approvals.map { it.first })
+            assertEquals(c.strings("did"), dev.did)
+            assertTrue(c.str("told") in s.fake.prompt(s.fake.requests.size - 1))
+        }
     }
 }

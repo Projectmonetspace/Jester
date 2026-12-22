@@ -78,11 +78,22 @@ class ConformanceTest {
             Spec.validate("observation", mapOf("platform" to o["platform"], "timestamp" to 0L,
                 "screen" to mapOf("width" to o["width"], "height" to o["height"]), "elements" to o["elements"]))
             val obs = Observation(o.str("platform"), (o["width"] as Number).toInt(), (o["height"] as Number).toInt(),
-                o.list("elements").map { Element.fromMap(it.asMap()!!) }, app = o.str("app"))
-            val d = RiskGate().apply { setTask(c["task"] as String?) }.evaluate(c.map("action"), obs, c["last"].asMap())
+                o.list("elements").map { Element.fromMap(it.asMap()!!) }, app = o.str("app"), windowTitle = o.str("window_title"))
+            val d = RiskGate().apply { setTask(c["task"] as String?) }.evaluate(c.map("action"), obs, c["last"].asMap(),
+                typedIn = c["typed_in"]?.let { obs.element((it as Number).toInt()) }, breaks = c.str("breaks", "enter"))
             assertEquals(c["decision"], d.decision, d.reason)
             if ("category" in c) assertEquals(c["category"], d.category)
             if (d.decision == "approve") assertTrue(d.prompt.endsWith("?"), d.prompt)
+            if ("prompt" in c) assertEquals(c["prompt"], d.prompt)
+        }
+    }
+
+    @TestFactory
+    fun whatYourWordsAskFor(): List<DynamicTest> = cases("scope").map { c ->
+        dynamicTest(c.str("task")) {
+            val gate = RiskGate().apply { setTask(c.str("task")) }
+            assertEquals(emptyList(), c.strings("not_in").filter { gate.inScope(it) })
+            assertEquals(emptyList(), c.strings("in").filter { !gate.inScope(it) })
         }
     }
 

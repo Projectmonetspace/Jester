@@ -3,6 +3,7 @@ guard can tell your input from Jester's."""
 from __future__ import annotations
 
 import math
+import re
 import sys
 import threading
 import time
@@ -11,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 MAC = sys.platform == "darwin"
+LINE_BREAK = re.compile(r"\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]")
 
 _NAMED = {
     "ctrl": "ctrl", "control": "ctrl", "alt": "alt", "option": "alt", "opt": "alt", "altgr": "alt_gr",
@@ -208,14 +210,19 @@ class InputDriver:
                 self.log.keys_down.discard(k)
             self.log.mark(hold_s=0.2)
 
-    def type_text(self, text: str, clear: bool = False, submit: bool = False) -> None:
+    def type_text(self, text: str, clear: bool = False, submit: bool = False, shift_enter: bool = False) -> None:
+        """shift_enter: line breaks as Shift+Enter, where a plain Enter would send what was typed."""
         if clear:
             self.hotkey(["mod", "a"])
             self.hotkey(["backspace"])
-        for i in range(0, len(text), 32):  # chunks keep the guard's busy window fresh on long text
-            chunk = text[i:i + 32]
-            self.log.mark(hold_s=0.3 + 0.02 * len(chunk))
-            self._type(chunk)
+        text = text.replace("\r\n", "\n")
+        for n, line in enumerate(LINE_BREAK.split(text) if shift_enter else [text]):
+            if n:
+                self.hotkey(["shift", "enter"])
+            for i in range(0, len(line), 32):  # chunks keep the guard's busy window fresh on long text
+                chunk = line[i:i + 32]
+                self.log.mark(hold_s=0.3 + 0.02 * len(chunk))
+                self._type(chunk)
         if submit:
             self.hotkey(["enter"])
 

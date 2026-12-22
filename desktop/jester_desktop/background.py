@@ -142,6 +142,9 @@ class BackgroundDevice:
                 return min(here, key=lambda e: e.bounds[2] * e.bounds[3]).native_id
         return None
 
+    def line_breaks(self, action: dict[str, Any]) -> str:
+        return "text"  # the page puts it in, without any key
+
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name, ref = action["action"], self._ref(action, points)
         if ref is None and "target" in action:
@@ -161,7 +164,8 @@ class BackgroundDevice:
                                            "amount": int(action.get("amount", 3) or 3)})
                 return ActionResult(True) if r and r.get("moved") else ActionResult(False, "it doesn't scroll any further")
             elif name == "type":
-                self.ask("bg_type", {**at, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})
+                if action.get("text") or action.get("clear") or "target" in action:
+                    self.ask("bg_type", {**at, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})
                 if action.get("submit"):
                     self.ask("bg_enter")
             else:
@@ -283,7 +287,8 @@ class BackgroundInteraction:
         limit = float(self.bg.session.cfg.safety.get("background_approval_timeout_s", APPROVAL_S))
         card = {"state": "approval", "text": prompt[:200], "buttons": ["approve", "cancel"],
                 "approval": {"prompt": prompt, "category": category},
-                "reply": (self.details or f"{self.place}: {self.bg.current_text}\n{prompt}")[:600]}
+                "reply": (self.details if self.details not in ("", prompt)
+                          else f"{self.place}: {self.bg.current_text[:200]}\n{prompt}")[:900]}
         kind, _ = self._wait(card, {"approve"}, max(limit, timeout_s),
                              f"{self.who} asks: {prompt} Click Approve if that's right.")
         return kind == "approve"

@@ -156,6 +156,12 @@ class DesktopDevice:
             time.sleep(0.05)
         return False
 
+    def line_breaks(self, action: dict[str, Any]) -> str:
+        """The browser extension puts text into a field of the page without any key; elsewhere it is typed."""
+        target = action.get("target")
+        ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None
+        return "text" if ref is not None and self.page is not None and self.page.active else "shift"
+
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name = action["action"]
         target = action.get("target")
@@ -275,6 +281,9 @@ class DesktopDevice:
                 at = self._pt(points, "target") if "target" in points else None
                 self.input.scroll(action.get("direction", "down"), int(action.get("amount", 3) or 3), at)
             elif name == "type":
+                if action.get("breaks") == "text":  # the page didn't take it, and a key press could send it
+                    return ActionResult(False, "this box only takes text from the keyboard, where a line break may send "
+                                               "it. Nothing was typed. Write it as one paragraph")
                 if "target" in points:
                     at = self._on_it(points, ref)
                     if at is None:
@@ -282,7 +291,7 @@ class DesktopDevice:
                     self.input.click(*at)
                     time.sleep(0.12)
                 text = str(action.get("text", ""))
-                self.input.type_text(text, clear=bool(action.get("clear")))
+                self.input.type_text(text, clear=bool(action.get("clear")), shift_enter=action.get("breaks") == "shift")
                 self._drop_completion(text, bool(action.get("clear")))
                 if action.get("submit"):
                     self.input.hotkey(["enter"])

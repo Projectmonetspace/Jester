@@ -1,5 +1,48 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.6.2
+
+A safety update, for the desktop and for Android. Please install it: earlier versions could send a message, or press a delete
+or buy button in another language, without asking you.
+
+- **A line break never sends a message by itself.** A text of several lines went into a chat as Enter presses, so it could be
+  sent half written. Now the lines are typed with Shift+Enter, or put in without any key, where that is known to be safe
+  (WhatsApp, Telegram, Slack, Discord, Teams, Messenger, Gmail, Outlook…). Anywhere else that Enter may send, Jester asks first.
+- **"Type and send" is two steps.** Jester types, looks at the screen again, and then checks Enter on its own. If another app
+  came to the front meanwhile, it doesn't press Enter.
+- **Enter in a message, reply, comment or chat box always asks**, also when no Send button is on the screen (WhatsApp shows a
+  microphone until you type). Search boxes and address bars still don't ask.
+- **Approvals work in seven languages.** Buttons and tasks to send, call, delete, buy, submit or change settings are recognised
+  in English, Hindi (both scripts), Spanish, French, German, Portuguese and Arabic, with or without accents. A word that also
+  means something in English, or is a name ("llama", "Doe", "active"), counts only in a sentence of that language. Links and
+  tabs that only name a page ("Wissen", "3 Antworten") don't ask.
+- **The approval card shows what you approve.** For a message: the start of the text, and who gets it if the screen says so. For
+  a terminal: the whole command, and you are asked before anything is typed. If you decline, nothing is left there. For Enter on
+  its own, the card shows the command that waits, or says that Jester can't read it.
+- **Alt+S asks in Outlook**, where it sends the mail.
+- **A button Jester can't read** gets an approval card when it is beside a message box, or on a checkout or delete screen.
+- **The AI model can add an approval, never take one away.** Before, a delete it called "submit" was judged as a submit.
+
+**Android:** install 0.6.2 over the version you have; your key and settings stay.
+
+### Known limits
+
+- The translations were not checked by native speakers. If a button should ask and doesn't, or asks for nothing, please tell us.
+  You can add words yourself: `extra_risk_words` in the config.
+- In a language outside the seven, only common words are known. Away from a message box, a checkout or a delete question, such
+  a button is pressed without asking.
+- Jester can read what waits in a terminal on Linux, in terminals that support accessibility (GNOME, Xfce…). On Windows, on
+  macOS and in xterm the card says that it can't. Where it can, the last lines also go to your AI model, as the screenshot does.
+- Who gets a message is on the card only when the screen says it clearly.
+- A button drawn as a picture, which the system doesn't list at all, is judged only by what the model says it does.
+- In a chat app Jester doesn't know, if the message box has no name and no Send button is visible, Enter can send without asking.
+- In a chat app Jester doesn't know, a text of several lines asks before it is typed. If you approve, the app may send it at a
+  line break.
+- Enter in an online document that shows a Share, Reply or Comment button may ask for approval, or be refused.
+- The model decides the steps, so a task that worked once can still go differently the next time.
+- Tested automatically, and with two real AI models on simulated screens and a virtual Linux desktop; not yet by hand in the
+  real WhatsApp, Slack, Outlook or Gmail.
+
 ## What's new in 0.6.1
 
 Fixes only. Jester did ten everyday tasks with a live model on a Linux desktop (a sum, a note, renaming and moving files, a
@@ -34,8 +77,7 @@ web form…). What went wrong is fixed, and all ten now work, for about one US c
 
 ### Known limits
 
-- **A line break in typed text can send a message without asking.** When Jester types a text of several lines on the desktop
-  into a chat where Enter sends, the message goes out without an approval card. Keep an eye on it there, or ask for a single line.
+- A line break in typed text could send a message without asking. Fixed in 0.6.2.
 - Enter in an online document that shows a Share, Reply or Comment button may ask for approval, or be refused.
 - The model decides the steps, so a task that worked once can still go differently the next time.
 - The ten tasks were done on Linux only. These fixes are covered by automated tests on Windows, macOS and Android, but not yet
@@ -47,7 +89,7 @@ web form…). What went wrong is fixed, and all ten now work, for about one US c
   **Your computer**). Then "on my phone, open WhatsApp" works on the computer and "on my computer, find the invoice" on the
   phone. "Continue this on my phone" hands a task over. Questions and approvals show on both, and your tap on either
   counts. What you ask Jester to remember is shared, and files go both ways. The two talk directly on your own network,
-  encrypted, with no account and no server. [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/DEVICES.md).
+  encrypted, with no account and no server. [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.2/docs/DEVICES.md).
 - **Fixed: scheduled tasks on Android did not run in 0.5.0.** They stopped at once with "Settings problem". Reminders were
   not affected.
 - **Installers:** a setup file for Windows (no administrator password), a disk image for macOS, and a `.deb` for Debian,
@@ -65,7 +107,7 @@ simulated phone), and all of this with a live model.
   my email", "remind me at 6 pm to call Mum", "in 20 minutes …". They survive a restart, retry when something fails,
   and never run twice. Before a task takes your screen, a ten-second countdown lets you skip it. A locked phone waits
   for your tap. On the desktop also "when a new file appears in Downloads, …".
-  [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/BACKGROUND.md).
+  [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.6.2/docs/BACKGROUND.md).
 - **Background tasks (desktop).** "In the background, find the cheapest flight to Goa": Jester works in a browser tab of
   its own while you keep the mouse, the keyboard and the screen. Needs the browser extension.
 - **A second screen (Linux).** "On virtual, …" works on a hidden screen; `[workers]` in the config adds another Linux
@@ -86,7 +128,7 @@ a live model.
 - **Jester works inside your browser.** Connect Chrome or Edge once (tray → **Tools… → Browser**) and Jester uses
   the page itself: it clicks, types and scrolls without moving your mouse, reads whole pages, opens addresses and
   switches tabs. It talks only to Jester on your computer, only while a task runs, and never reads or fills
-  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/TOOLS.md).
+  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.6.2/docs/TOOLS.md).
 - **Skills.** When a task went well, say "save this as a skill called weekly report". Next time just say "weekly
   report". On the desktop and on Android, in English, Hinglish and Hindi. Sending, buying and deleting still ask.
 - **Files.** Choose folders Jester may use (tray → **Tools… → Folders**): it finds, reads, writes and sorts files
@@ -178,7 +220,7 @@ these tools with a live model.
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.6.1/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.6.2/docs/SETUP.md).
 
 ## Downloads
 

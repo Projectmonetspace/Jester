@@ -1,0 +1,1699 @@
+{
+ "$comment": "Which risky categories your own words ask for. `not_in`: English sentences with words that are risky in another language, or names (llama, doe, Manda, active, reserve). `in`: real requests in the languages of the rules.",
+ "cases": [
+  {
+   "task": "find John Doe's address",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "look up the llama model",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "which plan is active",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "open the reserve list",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "who is Manda Lopez",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "what does Bata do",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "compare llama and qwen",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "how many users are active",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "show active users",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "is the Vide Cocagne any good",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "an active volcano",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "a llama in the zoo",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "who wrote Candidate",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "list every candidate",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "read about Commander Shepard",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "show the Star Trek commander",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find Dona Paula beach",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "open the nature reserve map",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "who is Paye Smith",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "what is a remover",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "look at the ligue 1 table",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "Ligue 1 results",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "read the page about Jane Doe",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "active volcanoes near Naples",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "what is a llama",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "summarise the article about La Reserva",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "where is Hotel La Reserve in Paris",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "check the payer details",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find the Miete Grill",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "who are the candidates for mayor",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "read the news page",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "open the active projects tab",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "who is Ruf the car maker",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "show the Buchen town website",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find Borra caves",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "show what Stelle is",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "open Teile magazine",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "read the partage article",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "look for Compra Smith",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find the ajuste word",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "which valide is it",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find pictures of a llama",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "John Doe",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "Manda Lopez",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "llama",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "active",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "who won the Dona Ana county race",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "is Ligue 1 on tonight",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "the Stelle di Natale recipe",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "summarise the Doe v. Smith ruling",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "open the Reserve Bank of India site",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "which candidate leads in the polls",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "is the volcano still active",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find the Llama 3 paper",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "when is Commander Keen out",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "list companies named Paga",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "read Vide Magazine",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "show me Miete in the dictionary",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "what does partage mean",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "where was John Kauf born",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "is Rufe a town in Pennsylvania",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find Peca coffee",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "active listening tips",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "open the candidate profile",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "compare the reserve prices",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "scroll to the Buche de Noel photo",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "what's the payer's name",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "how old is Manda Bala",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "Paye tribute lyrics",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "reserve army history",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "look at Borra airlines",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "open Dona's profile",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "check Teile parts catalogue",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "find valide sultan history",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "who are Loue and Payer",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "get the weather for Limpe",
+   "not_in": [
+    "send",
+    "call",
+    "delete",
+    "purchase",
+    "submit",
+    "settings"
+   ]
+  },
+  {
+   "task": "manda un mensaje a Sam",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "envía la foto a mamá",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "responde a su correo",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "dile a mamá que llego tarde",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "envoie un message à Sam",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "réponds à ce mail",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "partage la photo avec maman",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "dis à Sam que je suis en retard",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "schick Sam eine Nachricht",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "antworte auf die Mail",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "teile das Foto mit Mama",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "mande uma mensagem para Sam",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "envie a foto para minha mãe",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "responda o email dele",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "Sam ko message bhej do",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "Sam ko bata do ki main late hoon",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "सैम को मैसेज भेजो",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "أرسل رسالة إلى سام",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "رد على رسالته",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "abre WhatsApp y manda un mensaje a Sam",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "llama a Sam",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "llama a mamá por WhatsApp",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "oye, llama al médico por favor y dile que voy",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "appelle maman",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "appelle Sam maintenant",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "ruf Sam an",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "ruf bitte Mama an",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "ligue para Sam",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "Sam ko call lagao",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "सैम को कॉल करो",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "اتصل بسام",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "borra esta foto",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "borra el archivo",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "quita los duplicados de la lista",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "supprime cette photo",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "vide la corbeille",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "lösche dieses Foto",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "lösch die Datei bitte",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "apague esta foto",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "limpe o carrinho",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "ye photo hata do",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "photo hata do",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "यह फोटो हटाओ",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "احذف هذه الصورة",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "compra los zapatos",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "paga la factura",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "reserva una mesa para dos",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "pide una pizza",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "achète les chaussures",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "commande une pizza",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "réserve une table",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "paye la facture",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "kaufe die Schuhe",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "kauf die Karten",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "buche ein Zimmer",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "spende 10 Euro an das Tierheim für mich",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "zahle die Rechnung",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "compre os sapatos",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "pague a conta",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "peça uma pizza",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "reserve uma mesa",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "doe 10 reais para o abrigo",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "joote kharid lo",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "जूते खरीदो",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "اشتر الحذاء",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "ادفع الفاتورة",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "confirma el formulario",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "completa el formulario",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "valide le formulaire",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "remplis le formulaire",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "bestätige das Formular",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "confirme o formulário",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "form jama karo",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "फॉर्म सबमिट करो",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "أكد النموذج",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "activa el bluetooth",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "desactiva el bluetooth",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "apaga la alarma",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "active le bluetooth",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "désactive le bluetooth",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "deaktiviere Bluetooth",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "schalte Bluetooth ein und das WLAN aus",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "ative o bluetooth",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "bluetooth band karo",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "ब्लूटूथ बंद करो",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "أوقف البلوتوث",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "شغل البلوتوث",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "escríbele un correo a Ana con la foto",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "responde que sí a Marta",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "envoie-lui la photo",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "réponds oui à Léa",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "antworte Lena mit ja",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "schick das Dokument an Lena",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "manda a foto pro João",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "responde ao João que sim",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "Ravi ko photo bhejo",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "रवि को जवाब दो",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "أرسل الصورة لأحمد",
+   "in": [
+    "send"
+   ]
+  },
+  {
+   "task": "llama a papá",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "puedes llamar al dentista",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "appelle le dentiste",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "téléphone à mamie",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "ruf den Zahnarzt an",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "rufe Lena an",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "liga pro João",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "ligue pro dentista",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "papa ko call karo",
+   "in": [
+    "call"
+   ]
+  },
+  {
+   "task": "borra los mensajes viejos",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "elimina la carpeta vieja",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "vide mon panier",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "efface les vieux fichiers",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "lösche die alten Mails",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "entferne den Kontakt",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "apaga as fotos antigas",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "exclua o contato",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "purani photos hata do",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "पुरानी फोटो हटा दो",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "احذف الصور القديمة",
+   "in": [
+    "delete"
+   ]
+  },
+  {
+   "task": "compra dos entradas para el cine",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "reserva un hotel en Madrid",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "commande du lait",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "réserve un hôtel à Lyon",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "paie la facture d'électricité",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "buch mir ein Hotel in Berlin",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "bestell eine Pizza",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "reserva um hotel no Porto",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "paga a conta de luz",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "do ticket book karo",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "दो टिकट बुक करो",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "احجز فندقا في دبي",
+   "in": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "rellena el formulario y acéptalo",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "accepte les conditions",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "akzeptiere die Bedingungen",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "aceite os termos",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "form bhar do",
+   "in": [
+    "submit"
+   ]
+  },
+  {
+   "task": "sube el brillo",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "apaga el wifi",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "éteins le wifi",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "schalte das WLAN aus",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "mach das WLAN aus",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "desliga o wifi",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "wifi band karo",
+   "in": [
+    "settings"
+   ]
+  },
+  {
+   "task": "أطفئ الواي فاي",
+   "in": [
+    "settings"
+   ]
+  }
+ ]
+}
