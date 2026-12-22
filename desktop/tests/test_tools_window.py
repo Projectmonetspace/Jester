@@ -1,0 +1,105 @@
+import json
+
+import pytest
+
+from jester_core import config as jconfig
+from jester_core import onboard, skills
+from jester_core.tools import mcp
+from jester_core.tools.kit import Kit
+from PySide6.QtCore import Qt
+
+
+@pytest.fixture
+def qapp():
+    from jester_desktop.app import ensure_qapp
+
+    return ensure_qapp()
+
+
+@pytest.fixture
+def win(qapp, tmp_path, monkeypatch):
+    from jester_desktop.tools_window import ToolsWindow
+
+    monkeypatch.setattr(onboard, "keychain_save", lambda name, value: name == "MY_TOKEN")
+    state = {"cfg": jconfig.load(), "loads": 0}
+    state["cfg"].browser["port"] = 0
+
+    def kit():
+        return state["kit"]
+
+    def reload():
+        state["loads"] += 1
+        state["cfg"] = jconfig.load(state["cfg"].source or None)
+        state["cfg"].browser["port"] = 0
+        state["kit"] = Kit(state["cfg"], link=state["kit"].browser)
+    state["kit"] = Kit(state["cfg"])
+    state["kit"].browser.start()
+    w = ToolsWindow(lambda: state["cfg"], kit, reload)
+    w.state = state
+    w.show()
+    yield w
+    w.close()
+    state["kit"].close()
+
+
+def test_folders(win, tmp_path):
+    d = tmp_path / "Reports"
+    d.mkdir()
+    win.add_folder(str(d))
+    assert win.state["loads"] == 1 and win.folders.count() == 1
+    assert str(d.resolve()) in jconfig.load().files["folders"][0]
+    win.add_folder("~")
+    assert "too much" in win.folder_error.text() and win.folders.count() == 1
+    win.folders.setCurrentRow(0)
+    win.remove_folder()
+    assert win.folders.count() == 0 and jconfig.load().files["folders"] == []
+
+
+def test_a_connection_is_shown_in_full_before_it_is_added(win):
+    win.paste.setPlainText('{"mcpServers": {"notes": {"command": "no-such-program-x", "args": ["--all"], "disabled": true,'
+                           ' "env": {"MY_TOKEN": "abc"}}}}')
+    win.add_server()
+    assert "no-such-program-x --all" in win.mcp_note.text() and mcp.load() == {}
+    win.cancel_server()
+    assert mcp.load() == {} and win.add_btn.text() == "Add"
+    win.add_server()
+    win.add_server()
+    assert mcp.load()["notes"]["env"] == {"MY_TOKEN": "${MY_TOKEN}"} and "keychain" in win.mcp_note.text()
+    win.paste.setPlainText("{broken")
+    win.add_server()
+    assert win.mcp_note.text() and list(mcp.load()) == ["notes"]
+
+
+def test_skills(win, tmp_path):
+    (tmp_path / "SKILL.md").write_text("---\nname: lead-research\n---\nLook on LinkedIn first.\n", encoding="utf-8")
+    win.import_skill(str(tmp_path / "SKILL.md"))
+    assert "only guides" in win.skill_note.text() and win.skill_list.count() == 1
+    win.skill_list.setCurrentRow(0)
+    win.delete_skill()
+    assert win.skill_list.count() == 0 and skills.Skills().items == []
+
+
+def test_pairing_shows_a_code_until_it_is_used(win):
+    import httpx
+
+    assert "No browser" in win.browser_state.text() and (win.folder_path / "manifest.json").is_file()
+    win.new_code()
+    code, link = win.code.text().replace(" ", ""), win.state["kit"].browser
+    assert len(code) == 6 and win.code.isVisible()
+    r = httpx.post(f"http://127.0.0.1:{link.port}/pair", content=json.dumps({"code": code, "name": "Google Chrome"}),
+                   headers={"Origin": "chrome-extension://" + "a" * 32}, trust_env=False)
+    assert r.status_code == 200
+    win.refresh()
+    assert not win.code.isVisible() and "Paired with Google Chrome" in win.browser_state.text()
+    win.unpair()
+    assert "No browser" in win.browser_state.text()
+
+
+def test_the_selection_survives_a_refresh(win):
+    s = skills.Skills()
+    s.save("one", "do one")
+    s.save("two", "do two")
+    win.refresh()
+    win.skill_list.setCurrentRow(1)
+    win.refresh()
+    assert win.skill_list.currentItem().data(Qt.ItemDataRole.UserRole) == "two"

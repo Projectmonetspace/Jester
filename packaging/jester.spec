@@ -15,6 +15,9 @@ ICONS = ROOT / "build" / "icons"
 datas = [(str(p), str(Path("jester_core/_spec") / p.parent.relative_to(SPEC)))
          for p in SPEC.rglob("*") if p.is_file() and "fixtures" not in p.relative_to(SPEC).parts]
 
+# The browser extension: Jester copies it to its data folder, and Chrome or Edge loads it from there.
+datas += [(str(p), "jester_desktop/extension") for p in (ROOT / "desktop" / "jester_desktop" / "extension").iterdir()]
+
 hidden = collect_submodules("jester_core") + collect_submodules("jester_desktop") + collect_submodules("keyring.backends")
 hidden += ["sounddevice", "_cffi_backend"]  # the microphone (PortAudio ships inside on Windows and macOS)
 if sys.platform == "win32":

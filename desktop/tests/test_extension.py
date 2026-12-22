@@ -178,6 +178,62 @@ def test_pairing_then_everything_a_task_needs(rig):
     assert "Add to basket" not in [e.label() for e in look(dev).elements]  # the scrolled one
 
 
+def test_a_whole_task_through_the_agent(rig):
+    """The real loop and approval gate with a scripted model: clicks and types in the page, reads all of it, and still
+    needs your click before it sends."""
+    from jester_core import config, tools
+    from jester_core.loop import Agent
+    from jester_core.providers.fake import FakeProvider
+    from jester_core.providers.router import Router
+    from jester_core.tools import browser
+
+    b, link, dev, url = rig
+    b.do("goto", url=url + "?task")
+    b.js("document.getElementById('swap').textContent = 'Send order'")
+    look(dev)
+    seen = []
+
+    def model(req):
+        text = req.messages[-1].text
+        seen.append(text)
+
+        def n(label):
+            return int(next(ln for ln in text.splitlines() if f'"{label}"' in ln and ln.startswith("[")).split("]")[0][1:])
+        return json.dumps([
+            lambda: {"actions": [{"action": "click", "target": {"element": n("Add to basket")}, "reason": "Adding"},
+                                 {"action": "type", "target": {"element": n("Name")}, "text": "Sam", "reason": "Name"}]},
+            lambda: {"actions": [{"action": "tool", "name": "browser.read", "args": {}, "reason": "Reading"}]},
+            lambda: {"actions": [{"action": "click", "target": {"element": n("Send order")}, "reason": "Sending"}]},
+            lambda: {"actions": [{"action": "done", "summary": "Sent order 4417", "success": True}]},
+        ][len(seen) - 1]())
+
+    asked = []
+
+    class You:
+        def hud(self, doc): ...
+        def ask(self, *a, **k): return None
+        def point(self, *a, **k): return True
+        def handoff(self, *a, **k): return False
+
+        def approve(self, prompt, category, *a, **k):
+            asked.append((prompt, category))
+            return True
+
+    cfg = config.load(None)
+    cfg.roles = {"planner": ["fake:demo"]}
+    cfg.planner["chooser"] = False
+    agent = Agent(cfg, dev, You(), Router(cfg, providers={"fake": FakeProvider("fake", responder=model)}), settle_s=0.2)
+    agent.tools = tools.ToolBox()
+    agent.tools.add_source(lambda: browser.tools(link))
+    dev.input.move(5, 5)
+    res = agent.run("add it to the basket, put Sam as the name and send the order")
+    assert res.status == "done" and res.success, res.summary
+    assert b.js("[document.getElementById('count').textContent, document.getElementById('name').value]") == ["1", "Sam"]
+    assert "order 4417" in seen[2]                                   # below the fold, read as a tool result
+    assert len(asked) == 1 and "Send order" in asked[0][0] and b.js("window.log") == ["swap"]
+    assert dev.input.position() == (5.0, 5.0)
+
+
 def test_paused_by_unpairing(rig):
     b, link, dev, url = rig
     link.forget_all()

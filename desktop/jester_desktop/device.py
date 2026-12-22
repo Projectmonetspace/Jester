@@ -26,6 +26,8 @@ INPUT_ACTIONS = POINTER_ACTIONS | {"hotkey", "open_app"}
 
 class DesktopDevice:
     platform = "desktop"
+    page: PageLink | None = None      # the browser extension, set by the runner while one may be connected
+    _refs: dict[int, str] = {}        # element id → its place in the page, for the last look (replaced, never changed)
 
     def __init__(self, cfg: dict[str, Any] | None = None, link: ScreenLink | None = None,
                  injected: InjectionLog | None = None, max_elements: int = 150) -> None:
@@ -42,8 +44,6 @@ class DesktopDevice:
         # share (default): wait until you let go of the mouse and keyboard, act, then put your pointer back.
         # stay: wait, but leave the pointer where Jester clicked. strict: no waiting (any input pauses Jester).
         self.pointer = str(cfg.get("pointer", "share"))
-        self.page: PageLink | None = None      # the browser extension, set by the runner while one may be connected
-        self._refs: dict[int, str] = {}        # element id → its place in the page, for the last look
         self.on_wait: Any = None  # set by the runner: shows "waiting for you" text on the HUD
 
     # ---------------------------------------------------------------- task lifecycle

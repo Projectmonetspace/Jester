@@ -14,6 +14,7 @@
   jester keys set OPENROUTER_API_KEY      store a key in the OS keychain
   jester keys list                        show where each key comes from
   jester tools [allow FOLDER | add SERVER]  what Jester may use besides the screen: files, MCP connections
+  jester browser [connect|status|forget]
   jester skills [add NAME "what to do" | import SKILL.md | export NAME | remove NAME]
   jester config init|path|show
 """
@@ -42,7 +43,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "skills", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "skills", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -522,14 +523,29 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         from .app import ensure_qapp
         from .commandbar import CommandBar
         from .hud.window import HudWindow
+        from jester_core.tools.kit import Kit
+
         from .setup_window import SetupWindow
+        from .tools_window import ToolsWindow
         app = ensure_qapp()
-        made = [HudWindow(True, True), CommandBar(True, True), SetupWindow()]
+        cfg = jconfig.load()
+        kit = Kit(cfg)
+        made = [HudWindow(True, True), CommandBar(True, True), SetupWindow(), ToolsWindow(lambda: cfg, lambda: kit, lambda: None)]
         app.processEvents()
         for w in made:
             w.close()
-        return f"Qt {__import__('PySide6').__version__}: HUD, command bar, setup window"
+        return f"Qt {__import__('PySide6').__version__}: HUD, command bar, setup and tools windows"
     check("windows", windows)
+
+    def extension() -> str:
+        from .page import extension_version, install_extension
+        folder = install_extension()
+        need = {"manifest.json", "background.js", "page.js", "popup.html", "popup.js", "popup.css", "icon48.png"}
+        gone = need - {p.name for p in folder.iterdir()}
+        if gone or not extension_version(folder):
+            raise RuntimeError(f"missing {', '.join(sorted(gone)) or 'version'}")
+        return f"{extension_version(folder)} in {folder}"
+    check("browser extension", extension)
 
     def offline_task() -> str:  # the real loop on simulated screens, with a scripted model
         import tempfile
@@ -719,6 +735,44 @@ def cmd_memory(args: argparse.Namespace) -> int:
         return 1
     print(f"Forgot {mem.clear()} things.")
     return 0
+
+
+def cmd_browser(args: argparse.Namespace) -> int:
+    """Connect Chrome or Edge, so Jester sees and uses pages directly."""
+    from jester_core.tools.browser import Link
+
+    from .page import prepare
+
+    cfg = _load(args)
+    link = Link(int(cfg.browser.get("port", 47831)))
+    if args.action == "forget":
+        link.forget_all()
+        print("Unpaired every browser." + ("" if link.start() else " Restart Jester for it to take effect."))
+        link.stop()
+        return 0
+    folder = prepare(link)
+    print(f"Extension folder: {folder}\nPaired: {', '.join(link.paired) or 'none yet'}")
+    if not (cfg.tools.get("enabled", True) and cfg.browser.get("enabled", True)):
+        print("Turned off in config.toml ([browser] or [tools] enabled = false).")
+    if args.action == "status":
+        return 0
+    if not link.start():
+        print(f"Can't pair here: {link.error}. If Jester is running, use its tray icon → Tools → Browser.")
+        return 1
+    print("\n1. Open chrome://extensions (Edge: edge://extensions) and turn on Developer mode."
+          "\n2. Press Load unpacked and choose the folder above."
+          f"\n3. Click Jester's icon in the browser and type this code: {link.new_code()}\n\nWaiting (Ctrl+C stops)…")
+    before, end = set(link._keys), time.monotonic() + 300
+    try:
+        while not set(link._keys) - before and time.monotonic() < end:
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        pass
+    ok = bool(set(link._keys) - before)
+    print("Connected. Jester uses it from the next task on." if ok else "No browser connected.")
+    time.sleep(0.5 if ok else 0)
+    link.stop()
+    return 0 if ok else 1
 
 
 def cmd_skills(args: argparse.Namespace) -> int:
@@ -958,6 +1012,10 @@ def build_parser() -> argparse.ArgumentParser:
     mem.add_argument("action", choices=["list", "add", "forget", "clear"], nargs="?", default="list")
     mem.add_argument("text", nargs="*")
     mem.set_defaults(func=cmd_memory)
+
+    brw = sub.add_parser("browser", help="connect Chrome or Edge, so Jester uses pages directly", parents=[common])
+    brw.add_argument("action", choices=["connect", "status", "forget"], nargs="?", default="connect")
+    brw.set_defaults(func=cmd_browser)
 
     skl = sub.add_parser("skills", help="tasks you saved under a name", parents=[common])
     skl.add_argument("action", choices=["list", "add", "import", "export", "remove"], nargs="?", default="list")

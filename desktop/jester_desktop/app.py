@@ -30,6 +30,7 @@ from .guard import DEFAULT_HOTKEYS
 from .hud.theme import BALLS
 from .hud.window import HudWindow
 from .listen import HandsFree
+from .page import prepare
 from .ptt import PushToTalk
 from .runner import Session
 from .speak import Speaker
@@ -95,6 +96,8 @@ class DesktopApp:
         stay = str((cfg.desktop or {}).get("stay_open", True)).lower() not in ("false", "0", "no", "off")
         # One task and out waits for the connections to be ready; the resident app starts them ahead of time.
         self.kit = Kit(cfg, wait_s=2.0 if resident else 30.0)
+        if resident:
+            prepare(self.kit.browser)
         self.kit.start()
         self.session = Session(cfg, self.hud, router=router, on_finished=self.bridge.finished.emit,
                                resident=resident and stay, kit=self.kit)
@@ -452,6 +455,7 @@ class DesktopApp:
         for label, fn in ((f"New task…  ({hotkey_label(self.hotkeys['command_bar'])})", self.open_bar),
                           (f"Stop  (Esc Esc / {hotkey_label(self.hotkeys['stop'])})", self.session.stop),
                           ("Models and keys…", self.open_setup),
+                          ("Tools…", self.open_tools),
                           ("Quit Jester", self.quit)):
             act = QAction(label, menu)
             act.triggered.connect(fn)
@@ -478,6 +482,18 @@ class DesktopApp:
         self._setup.raise_()
         self._setup.activateWindow()
 
+    def open_tools(self) -> None:
+        """Browser, folders, connections, skills."""
+        from .tools_window import ToolsWindow
+
+        if getattr(self, "_tools", None) is None:
+            self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools)
+            self._tools.setWindowIcon(jester_icon())
+        self._tools.refresh()
+        self._tools.show()
+        self._tools.raise_()
+        self._tools.activateWindow()
+
     def reload_config(self) -> None:
         from jester_core import config as jconfig
 
@@ -488,7 +504,7 @@ class DesktopApp:
             return
         self.cfg = cfg
         self.session.cfg = cfg
-        self.reload_tools()
+        self._new_kit()
         was = self.handsfree.active
         self.handsfree.stop()
         self.handsfree = self._make_handsfree(cfg)  # a new key means a new speech engine
@@ -499,9 +515,20 @@ class DesktopApp:
 
     def reload_tools(self) -> None:
         """Folders, connections or the browser changed: use the new set from the next task on."""
+        from jester_core import config as jconfig
+
+        try:
+            self.cfg = self.session.cfg = jconfig.load(self.cfg.source or None)
+        except Exception:
+            log.exception("config reload failed")
+            return
+        self._new_kit()
+
+    def _new_kit(self) -> None:
         old, self.kit = self.kit, Kit(self.cfg, wait_s=2.0, link=self.kit.browser)
         if old.browser is not None and old.browser is not self.kit.browser:
             old.browser.stop()  # free the port before the new one asks for it
+            prepare(self.kit.browser)
         self.kit.start()
         self.session.kit = self.kit
         threading.Thread(target=old.close, args=(self.kit.browser,), name="jester-tools-close", daemon=True).start()
