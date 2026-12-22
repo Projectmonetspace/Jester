@@ -431,6 +431,7 @@ class LoopTest {
             s.agent.run(c.str("task"))
             assertEquals(c.strings("prompts"), s.ui.approvals.map { it.first })
             assertEquals(c.strings("did"), dev.did)
+            assertTrue(c.str("told") in s.fake.prompt(s.fake.requests.size - 1))
         }
     }
 }

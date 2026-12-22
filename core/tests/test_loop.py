@@ -549,7 +549,8 @@ def test_gate_through_the_loop(case):
             return super().approve(prompt, *a, **k)
 
     dev.perform, dev.line_breaks = perform, lambda action: "shift"
-    a, _, _ = agent([*case["script"], {"action": "done", "summary": "ok", "success": True}], Cards(approve=case["approve"]), dev)
+    a, fake, _ = agent([*case["script"], {"action": "done", "summary": "ok", "success": True}], Cards(approve=case["approve"]), dev)
     a.run(case["task"])
+    assert case.get("told", "") in fake.requests[-1].messages[1].text
     assert prompts == case["prompts"]
     assert did == case["did"]

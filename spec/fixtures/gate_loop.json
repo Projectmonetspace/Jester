@@ -1,5 +1,5 @@
 {
- "$comment": "Whole turns through the Agent loop, in Python (core/tests/test_loop.py) and Kotlin (LoopTest.kt): the actions a model answers with (it declares no risk), what you are asked, word for word, and what the device then did. The device adds the typed text to `field` (0: a screen that can't be read), or shows `value_after`; `appears`: elements that are there once something is typed; `app_after`: the app in front by then; `approve`: your answer to every card.",
+ "$comment": "Whole turns through the Agent loop, in Python (core/tests/test_loop.py) and Kotlin (LoopTest.kt): the actions a model answers with (it declares no risk), what you are asked, word for word, and what the device then did. The device adds the typed text to `field` (0: a screen that can't be read), or shows `value_after`; `appears`: elements that are there once something is typed; `app_after`: the app in front by then; `told`: what the model reads about it afterwards (when Enter was left out, one model sent the same message twice); `approve`: your answer to every card.",
  "cases": [
   {
    "name": "a terminal command is approved before anything is typed",
@@ -309,7 +309,8 @@
    "did": [
     "On my way",
     "[enter]"
-   ]
+   ],
+   "told": "type 'On my way' and Enter"
   },
   {
    "name": "the Send button appears only after typing",

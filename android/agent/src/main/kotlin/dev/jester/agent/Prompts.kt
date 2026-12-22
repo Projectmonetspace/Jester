@@ -25,6 +25,7 @@ class Step(
             val v = if (raw is List<*>) raw.joinToString("+") { pyStr(it) } else pyStr(raw)
             bits += if (k == "text") pyRepr(v.take(40)) else v.take(40)
         }
+        if (a["action"] == "type" && truthy(a["submit"])) bits += "and Enter"  // left out, a model thought its message wasn't sent, and sent it again
         val reason = a.str("reason")
         val s = bits.joinToString(" ") + if (reason.isNotEmpty()) " — $reason" else ""
         return s + if (outcome.isNotEmpty()) " → $outcome" else ""

@@ -53,6 +53,8 @@ class Step:
             if k in a:
                 v = "+".join(a[k]) if isinstance(a[k], list) else str(a[k])
                 bits.append(repr(v[:40]) if k == "text" else v[:40])
+        if name == "type" and a.get("submit"):
+            bits.append("and Enter")    # left out, a model thought its message wasn't sent, and sent it again
         if name == "tool":
             bits.append(f"({toolbox.brief(a.get('args') or {}, 70)})")
         reason = a.get("reason", "")
