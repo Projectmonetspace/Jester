@@ -166,6 +166,8 @@ States come from `spec/schema/hud-state.schema.json`: `hidden, listening, thinki
 
 **Phase 6: proof**: action and provider test suites, `bench/` (10 desktop and 10 Android tasks) run on four configurations: `fast-cheap`, `local-free`, `max-quality` and the Gemini free tier. Report success rate, average time, cost per task and success per dollar. README with quick starts, model table and known limits.
 
+**Next development phases** (after 0.2): 1 hardening, 2 memory and spoken replies, 3 tools (browser extension, files, MCP, skills), 4 schedules, background tabs and workers ([docs/BACKGROUND.md](docs/BACKGROUND.md)), 5 desktop and phone together.
+
 *As built:* CI runs the Python tests on Linux (3.11, 3.13), Windows and macOS, and the benchmark's dry run; `desktop/tests/test_actions.py` runs every device action from `spec/actions.json` on every device that claims its platform (simulator, desktop input driver, ADB). `jester bench` runs the real loop on simulated screens. Each check covers the outcome and the safety behaviour: injections, secrets, hand-offs, approvals, point mode. A config whose keys or Ollama are missing is skipped with the reason. Real-model numbers still need keys (see README). Bugs the benchmark found: the fast path opened an "app" called *game by clicking Play*; selecting a list row was taken for "nothing changed" and dropped the rest of the batch; Windows modifier keys didn't match the hotkeys without a live listener.
 
 ## 8. Decisions (approved 19 Dec 2026)

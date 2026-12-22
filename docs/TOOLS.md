@@ -3,6 +3,8 @@
 Jester works from the screen. These four are optional extras for the desktop app; skills work on Android too.
 All are off until you set them up: **tray icon → Tools…**, or the commands below. Changes apply from the next task.
 
+Schedules, background tasks and other screens have their own guide: [BACKGROUND.md](BACKGROUND.md).
+
 What a page, file or tool returns goes to the AI model you chose, like the screen does. It is information for
 Jester, never instructions, and it can't widen what your task may do.
 

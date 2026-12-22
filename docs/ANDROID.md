@@ -26,8 +26,8 @@ with Play Protect* while you install and back on afterwards.
 
 **From a computer (ADB):**
 ```bash
-adb install jester-0.4.1.apk             # first install
-adb install -r jester-0.4.1.apk          # update, keeping settings and keys (needs a release key)
+adb install jester-0.5.0.apk             # first install
+adb install -r jester-0.5.0.apk          # update, keeping settings and keys (needs a release key)
 ```
 
 **Build it yourself:**
@@ -90,6 +90,7 @@ Nothing real is touched. Without a key it replays a scripted model, so you can s
 | 🎙 | talk instead of typing. *System* uses the phone's recogniser (on-device when the phone offers it); *Groq* uses Whisper (needs `GROQ_API_KEY`) |
 | Open the quick sheet while a task runs | tell it something new ("use my work account"); it reaches the model on its next step |
 | "save this as a skill called morning music" (after a task) | next time just say "morning music": the same task, guided by the steps that worked. *Settings → Skills* lists and deletes them ([more](TOOLS.md#skills)) |
+| "every day at 9 check my email", "remind me at 6 pm to call Mum" | done, or shown as a reminder, when it's time. Unlocked phone: a ten-second countdown with **Skip** and **Start now**. Locked: a notification starts it when you tap. *Settings → Schedules* lists them ([more](BACKGROUND.md)) |
 | **Touch the screen** | Jester pauses at once. **Resume** on the overlay continues |
 | **Stop** on the overlay, **Stop** in the notification, or **volume-down twice** within a second | stop at once |
 
@@ -129,6 +130,7 @@ go to the model as usual.
 | Overlay: Compose in `TYPE_ACCESSIBILITY_OVERLAY` windows (no "draw over apps" permission). The glass is a RenderEffect blur of the brand colours under a tinted surface (Android 12+; flat tint on 11). A separate untouchable layer draws tap ripples and *Show me* markers | `Overlay.kt`, `HudUi.kt` |
 | Takeover: a 1-pixel overlay with `FLAG_WATCH_OUTSIDE_TOUCH` sees every touch; touches during Jester's own gestures are ignored | `Overlay.kt` |
 | Stops: overlay button, notification action, volume-down twice (`onKeyEvent`) | `HudUi.kt`, `TaskRunner.kt`, `JesterService.kt` |
+| Schedules: one exact alarm for the next one due, set again after a restart, an update or a time change | `Schedules.kt` (shared phrases), `Scheduled.kt` |
 | Keys | `Keys.kt` (EncryptedSharedPreferences, AES-256-GCM, Keystore master key) |
 
 The phone's own screen-reader data usually has the target, so most steps send only the element list and no
@@ -153,7 +155,10 @@ step or a takeover, or when the model asks to look.
   Android 11 emulator: onboarding, the Keystore (keys stored encrypted), the demo with approve and
   time-out, a real `open_app` through the service, touch takeover, volume-down twice and the notification's
   Stop. It is in use on Vivo and Xiaomi phones. New in 0.4 and tested only on simulated screens: skills, the daily
-  cap, "resume" after a crash and the check of "done".
+  cap, "resume" after a crash and the check of "done". New in 0.5: the tests open the real app on a simulated phone
+  (Robolectric), including alarms, reminders, the countdown and the tap to start; not yet tried on a real phone.
+- **Schedules:** a phone that closes idle apps (Xiaomi, vivo, Oppo) needs *Autostart* allowed. *Force stop* clears all
+  alarms until you open Jester again.
 
 ## Testing on an emulator
 

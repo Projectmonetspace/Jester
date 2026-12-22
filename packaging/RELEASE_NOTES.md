@@ -1,5 +1,22 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.5.0
+
+- **Schedules and reminders**, on the desktop and on Android, in English, Hinglish and Hindi: "every morning at 9 check
+  my email", "remind me at 6 pm to call Mum", "in 20 minutes …". They survive a restart, retry when something fails,
+  and never run twice. Before a task takes your screen, a ten-second countdown lets you skip it. A locked phone waits
+  for your tap. On the desktop also "when a new file appears in Downloads, …".
+  [Guide](https://github.com/Projectmonetspace/Jester/blob/v0.5.0/docs/BACKGROUND.md).
+- **Background tasks (desktop).** "In the background, find the cheapest flight to Goa": Jester works in a browser tab of
+  its own while you keep the mouse, the keyboard and the screen. Needs the browser extension.
+- **A second screen (Linux).** "On virtual, …" works on a hidden screen; `[workers]` in the config adds another Linux
+  computer over SSH.
+- **Start Jester when you sign in:** tray → **Tools… → Schedule**.
+- Sending, buying and deleting still wait for your click, also in schedules and in the background.
+
+Not tried by hand yet: schedules on Windows, macOS and a real phone, a worker on a second computer, and all of this with
+a live model.
+
 ## What's new in 0.4.1
 
 - **Fixed: the desktop app of 0.4.0 closed with an error as soon as it was started.** If you have 0.4.0 on Windows,
@@ -10,7 +27,7 @@ Jester is an open-source assistant that sees your screen and does what you ask, 
 - **Jester works inside your browser.** Connect Chrome or Edge once (tray → **Tools… → Browser**) and Jester uses
   the page itself: it clicks, types and scrolls without moving your mouse, reads whole pages, opens addresses and
   switches tabs. It talks only to Jester on your computer, only while a task runs, and never reads or fills
-  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.4.1/docs/TOOLS.md).
+  passwords, card numbers or codes. [How to set it up](https://github.com/Projectmonetspace/Jester/blob/v0.5.0/docs/TOOLS.md).
 - **Skills.** When a task went well, say "save this as a skill called weekly report". Next time just say "weekly
   report". On the desktop and on Android, in English, Hinglish and Hindi. Sending, buying and deleting still ask.
 - **Files.** Choose folders Jester may use (tray → **Tools… → Folders**): it finds, reads, writes and sorts files
@@ -102,7 +119,7 @@ these tools with a live model.
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.4.1/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.5.0/docs/SETUP.md).
 
 ## Downloads
 

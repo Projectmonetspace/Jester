@@ -75,6 +75,8 @@ uv run pytest                                                # test suite (no ne
 | hear the answer | with hands-free on, replies, questions and approval prompts are read aloud with your system's own voices (free, offline). Talk over it and it stops. Hindi replies use a Hindi voice if one is installed. `[voice] speak = "always"` or `"never"` |
 | connect your browser | the page itself instead of pixels: Jester clicks, types and reads in Chrome or Edge without moving your mouse. Tray → *Tools…* ([how](docs/TOOLS.md)) |
 | allow folders, add connections | Jester finds, reads and tidies files in folders you choose, and uses apps through MCP servers; each use that changes something asks first ([how](docs/TOOLS.md)) |
+| "every morning at 9 check my email", "remind me at 6 pm to call Mum" | Jester does it, or reminds you, when it's time: a ten-second countdown lets you skip a task first ([more](docs/BACKGROUND.md)). On Android too |
+| "in the background, find the cheapest flight to Goa" | works in a browser tab of its own while you keep the mouse, keyboard and screen (needs the browser extension, [more](docs/BACKGROUND.md#background-tasks-desktop)). On Linux also on a hidden screen, or on another Linux computer |
 | "save this as a skill called weekly report" | next time just say "weekly report": the same task, guided by the steps that worked ([more](docs/TOOLS.md#skills)). On Android too |
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
 | hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
@@ -201,6 +203,7 @@ Accessibility (on Android 13+ first allow *restricted settings* in App info), al
 | turn on **Hands-free voice**, then just talk ("Jester, …") | no taps: the mic stays open and each sentence becomes a task, a correction or "stop"; after a task, just say the next one |
 | type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a glass pill at the top shows each step |
 | **Show me** | markers on screen instead of taps |
+| "every day at 9 …", "remind me in 20 minutes to …" | schedules and reminders, set by the phone's own alarm; on a locked phone a task waits for your tap ([more](docs/BACKGROUND.md)) |
 | touch the screen | Jester pauses; **Resume** on the pill continues |
 | **Stop** on the pill or in the notification, or **volume-down twice** | stop at once |
 
@@ -297,7 +300,14 @@ and 37 GB for the model, and the build environment had neither. To produce them 
   Windows or macOS. MCP connections are tested against the official Python and Node servers, without sign-in
   (OAuth). Files: no PDF text. No run with a live model used these tools yet. On Android, the daily cap, "resume" and
   the check of "done" are tested on simulated screens only.
-- **Desktop only:** the browser extension, folders and MCP connections. Skills and memory are on both.
+- **New in 0.5:** schedules are tested with real timers on Linux and on a simulated phone, not yet by hand on Windows,
+  macOS or a real phone. Background tabs are tested in Chromium on Linux; browsers slow hidden tabs down, so video,
+  maps and drawing pages may not work there. The hidden screen is Linux only and works; a second computer over SSH is
+  written but untried. No run with a live model used these yet ([details](docs/BACKGROUND.md#what-has-been-tried)).
+- **Schedules need Jester running:** on the desktop it has to be open (*Start Jester when I sign in* does that), and a
+  computer that is asleep runs nothing.
+- **Desktop only:** the browser extension, folders, MCP connections, background tasks and workers. Skills, memory and
+  schedules are on both.
 - **Linux/Wayland:** global capture, input and hotkeys are blocked for normal apps. Use an X11 or XWayland
   session.
 - **Android distribution:** APK from GitHub Releases only. Google Play restricts AccessibilityService apps,
@@ -320,6 +330,7 @@ and 37 GB for the model, and the build environment had neither. To produce them 
 - [RESEARCH.md](RESEARCH.md): survey of OpenAI Skydive and the open-source agents.
 - [ARCHITECTURE.md](ARCHITECTURE.md): design, safety model and phase plan.
 - [docs/TOOLS.md](docs/TOOLS.md): your browser, folders, MCP connections and skills.
+- [docs/BACKGROUND.md](docs/BACKGROUND.md): schedules, reminders, background tasks and workers.
 - [docs/ANDROID.md](docs/ANDROID.md): the Android app: install, setup, safety, limits, Play Store policy.
 - [docs/ADB.md](docs/ADB.md): driving a phone from your computer over ADB.
 - [bench/README.md](bench/README.md): the benchmark: tasks, configs, metrics.

@@ -165,6 +165,10 @@ computer, install Jester from source with local speech-to-text: `pip install 'je
 **Tools:** let Jester work inside Chrome or Edge without your mouse, use folders you choose, connect apps and save
 tasks as skills: tray icon → *Tools…*. Guide: [TOOLS.md](TOOLS.md).
 
+**Later, and beside you:** "every morning at 9 check my email", "remind me at 6 pm to call Mum", "in the background,
+find …". Tray icon → *Tools… → Schedule* lists them; tick *Start Jester when I sign in* there, as schedules run only
+while Jester is open. Guide: [BACKGROUND.md](BACKGROUND.md).
+
 **The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
 (macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
 A text log of each task is in the `logs` folder next to it (on Linux, `~/.local/share/jester`) and is deleted
@@ -246,6 +250,10 @@ replies*. Say or type "remember that …" and Jester keeps it on the phone for l
 remember?", "forget …", and *Settings → Memory → Forget all* manage it. Passwords, PINs, codes and card
 numbers are never kept.
 
+**Schedules and reminders.** "Every day at 9 check my email", "remind me in 20 minutes to check the oven". *Settings →
+Schedules* lists them. On a locked phone a task waits as a notification until you tap it. Xiaomi, vivo and Oppo phones
+also need **Autostart** allowed in *App info*, or alarms may not arrive. Guide: [BACKGROUND.md](BACKGROUND.md).
+
 ---
 
 ## 7. A phone from your computer
@@ -317,6 +325,7 @@ whether it can see images against OpenRouter's live list.
 | Hands-free starts tasks from the TV or a call | Keep the wake word on (`wake_word = "jester"`, the default). To stop it right away, say "Jester, stop listening" or untick **Hands-free listening** in the tray. |
 | Jester pauses by itself | It paused because you used the mouse or keyboard while it was acting. Press **Resume**. |
 | Clicks land in the wrong place | Check that display scaling is the same on all monitors, or set `monitor = 1` under `[desktop]`. |
+| A schedule didn't run | Desktop: Jester must be open and the computer awake; *Tools… → Schedule* shows what happened last time. Android: allow notifications, and on Xiaomi, vivo and Oppo *Autostart* and *Battery → No restrictions*. |
 | Android: *App blocked to protect your device* | Install with ADB ([Option A](#option-a-install-from-your-computer-over-usb-recommended)). |
 | Android: *App not installed* | Uninstall the older Jester first (different signing key). |
 | Android: Accessibility switch is grey | *App info → ⋮ → Allow restricted settings*. |
