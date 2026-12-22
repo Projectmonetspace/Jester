@@ -170,13 +170,14 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
         return out
     }
 
-    /** At start-up: runs that ended with the app. To tell you; they are not run again by themselves. */
-    @Synchronized fun cutOff(): List<String> {
-        val lost = items.filter { it.str("kind") == "task" && ("running" in it || over(it)) }.map { it.str("id") }.toSet()
+    /** At start-up: runs that ended with the app. To tell you; they are not run again by themselves.
+     *  [except]: these still wait for you to start them. */
+    @Synchronized fun cutOff(except: Set<String> = emptySet()): List<String> {
+        val lost = items.filter { it.str("kind") == "task" && it.str("id") !in except && ("running" in it || over(it)) }.map { it.str("id") }.toSet()
         if (lost.isEmpty()) return emptyList()
         val texts = items.filter { it.str("id") in lost }.map { it.str("text") }
         for (id in lost) change(id) { it.remove("running"); it["last"] = last(clock(), false, "cut off") }
-        items = items.filterNot(::over)
+        items = items.filterNot { it.str("id") in lost && over(it) }
         write()
         return texts
     }

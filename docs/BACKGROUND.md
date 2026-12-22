@@ -1,0 +1,95 @@
+# Schedules, background tasks and workers
+
+Jester can do things later, and beside you. All of it is optional and runs on your own devices: there is no Jester
+server.
+
+## Schedules and reminders
+
+Say or type when, then what. The desktop app and the Android app understand the same phrases.
+
+| Say | Jester |
+|---|---|
+| "every morning at 9 check my email and tell me what's urgent" | runs that task every day at 9:00 |
+| "every weekday at 6 pm …", "every monday and thursday at 10 …", "every 2 hours …" | repeats it (a task every 5 minutes at most) |
+| "tomorrow at 9 …", "in 20 minutes …", "on friday at 5 pm …" | runs it once |
+| "remind me at 6 pm to call Mum", "remind me every monday to water the plants" | a reminder, no task |
+| "roz subah 9 baje mera email check karo" | the same in Hinglish and Hindi |
+| "when a new file appears in Downloads, sort it" | (desktop) runs when a file arrives in a folder you allowed |
+| "when you start, open my notes" | (desktop) runs when Jester starts |
+| "what's scheduled?", "cancel the email schedule", "pause my schedules", "resume my schedules" | manages them |
+
+Jester answers with the time as it understood it. Check that line, and say "cancel that schedule" if it is wrong.
+A time inside a task ("book a table for 7 pm") stays part of the task.
+
+You'll also find them in **tray icon → Tools… → Schedule**, in Android's *Settings → Schedules*, and in the terminal:
+`jester schedule list`, `jester schedule add "every day at 9 check my email"`, `remove`, `pause`, `resume`, `run`.
+
+### What happens when it's time
+
+- **A task needs your screen**, so it doesn't just take it. Jester waits until it is free, then counts down ten
+  seconds on the pill: **Skip** (or Esc twice, or "stop") drops this run, **Start now** doesn't wait. Change the time
+  with `countdown_s` under `[schedules]`.
+- **The screen is locked:** the computer waits until you unlock it. The phone shows a notification and starts when
+  you tap it. Jester never unlocks anything.
+- **Approvals still need you.** Sending, buying, deleting and the like wait up to ten minutes for your click, with a
+  notification. No answer means no.
+- **It failed:** Jester tries again after 5 and after 15 minutes, unless you had already approved something in that
+  run. After five failed runs in a row it turns the schedule off and tells you.
+- **Jester was closed or the device was off:** a task up to 6 hours late is caught up once; an older one is only
+  reported. Reminders are always shown, with how late they are. A run that was cut off by a crash is reported, not repeated, so nothing is sent twice.
+- Each run counts towards your spending limits like any other task.
+- Passwords, PINs, codes and card numbers are never kept in a schedule.
+
+### So that it works every day
+
+**Desktop:** Jester has to be open. **Tools… → Schedule → Start Jester when I sign in**, or `jester autostart on`. A
+computer that is asleep or off runs nothing. `[schedules] enabled = false` turns schedules off.
+
+**Android:** Jester sets the phone's own alarm, which survives a restart. Allow notifications. Xiaomi, vivo, Oppo and
+some others close apps they think are idle, and *Force stop* cancels alarms: in *App info*, allow **Autostart** and set
+*Battery* to **No restrictions**.
+
+## Background tasks (desktop)
+
+"**In the background**, find the three cheapest flights to Goa on Friday." You keep the mouse, the keyboard and the
+screen; Jester works in a browser tab of its own, with your files and connections.
+
+- It needs the [browser extension](TOOLS.md#your-browser-chrome-edge-brave-opera). It never touches your other tabs.
+- One at a time; more wait in line. "What's running in the background?" and "stop the background task" work, and
+  Esc twice stops it too.
+- An approval appears on the pill once no other task is using it, with a notification. It waits ten minutes; no
+  answer means no.
+- Works in schedules: "every morning at 8, in the background, check the train to Pune".
+- Browsers slow down tabs nobody looks at, so some pages (video, maps, drawing) don't work there.
+
+## Workers: another screen
+
+A worker is a second screen for Jester. Start the task with its name: "**on virtual**, open the text editor and …".
+
+**A hidden screen on this computer (Linux).** With Xvfb installed (`sudo apt install xvfb openbox`), the worker called
+`virtual` is there already. It has its own window manager and its own browser profile (not signed in to anything), and
+is gone when the task ends.
+
+**Another computer.** Name the command that starts Jester there, in `config.toml`:
+
+```toml
+[workers.box]
+command = "ssh me@box jester worker --virtual"
+```
+
+Then "on box, …". The other computer needs Jester (from source) and SSH with a key. `jester worker --check box` tries it
+and saves a picture of what it shows.
+
+- Only looking, clicking and typing happen there. The models, your keys, approvals, limits and the log stay on your
+  computer, and no port is opened.
+- Without `--virtual` it uses that computer's real screen. Moving its mouse makes Jester wait, and Esc twice there
+  stops the task.
+- Over SSH, Windows and macOS don't let a program see the desktop, so another computer has to run Linux.
+
+## What has been tried
+
+- **Schedules:** the shared phrase tests, the desktop app on Linux with real timers, and the Android app on a simulated
+  phone. Not yet by hand on Windows, macOS or a real phone.
+- **Background tabs:** a real Chromium on Linux.
+- **Workers:** the hidden screen on Linux, with a real browser. The SSH command has not been tried on a second computer.
+- None of this has run with a live AI model yet.

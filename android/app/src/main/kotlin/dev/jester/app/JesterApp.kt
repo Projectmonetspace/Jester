@@ -49,15 +49,21 @@ class JesterApp : Application() {
                 setShowBadge(false)
             })
         getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_REMIND, "Reminders and schedules", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Your reminders, and scheduled tasks that wait for you or have finished."
+            })
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_LISTEN, "Hands-free listening", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while Jester listens for you, with a Stop listening button."
                 setShowBadge(false)
             })
+        android.os.Handler(mainLooper).post { runCatching { Scheduled.tick() } }  // what fell due while Jester was closed
     }
 
     companion object {
         const val CHANNEL_TASK = "task"
         const val CHANNEL_LISTEN = "listen"
+        const val CHANNEL_REMIND = "remind"
         lateinit var instance: JesterApp; private set
     }
 }

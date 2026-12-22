@@ -48,6 +48,7 @@ class JesterService : AccessibilityService(), Device {
         instance = this
         overlay = Overlay(this)
         connected.value = true
+        Scheduled.tick()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {

@@ -131,6 +131,8 @@ private fun buttons(state: Map<String, Any?>, pending: Pending?): List<Btn> = wh
         buildList {
             if ("stop" in b) add(Btn("Stop", "resume" !in b) { TaskRunner.stop() })
             if ("hide" in b) add(Btn("Hide", false) { TaskRunner.hideReady() })
+            if ("skip" in b) add(Btn("Skip", false) { Scheduled.skip() })
+            if ("start" in b) add(Btn("Start now", true) { Scheduled.startNow() })
             if ("resume" in b) add(Btn("Resume", true) { TaskRunner.resume() })
             if ("retry" in b) TaskRunner.lastTask?.let { (task, mode) ->
                 add(Btn("Retry", true) { JesterService.instance?.let { TaskRunner.start(it, task, mode) } })

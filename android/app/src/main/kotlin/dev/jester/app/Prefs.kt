@@ -114,13 +114,14 @@ class Prefs(context: Context) {
     }
 
     /** The agent configuration: catalogue + profile + these settings. Keys come only from the Keystore. */
-    fun agentConfig(keys: Keys): AgentConfig {
+    fun agentConfig(keys: Keys, approvalS: Long? = null): AgentConfig {
         val user = linkedMapOf<String, Any?>(
             "limits" to mapOf("max_steps" to maxSteps.toLong(), "max_cost_usd" to maxCostUsd.toDouble(),
                 "max_daily_usd" to maxDailyUsd.toDouble(),
                 "cost_warn_usd" to (maxCostUsd * 0.6).toDouble()),
             "observation" to mapOf("send_image" to sendImage),
         )
+        if (approvalS != null) user["safety"] = mapOf("approval_timeout_s" to approvalS)
         val chain = plannerChain.split(",").map { it.trim() }.filter { ":" in it }
         val grounder = grounderChain.split(",").map { it.trim() }.filter { ":" in it }
         val roles = linkedMapOf<String, Any?>()

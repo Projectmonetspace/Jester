@@ -74,7 +74,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) startTapped(intent)
         setContent { JesterTheme(isSystemInDarkTheme()) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() } } }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); startTapped(intent) }
+
+    /** The notification of a scheduled task that waits for you. */
+    private fun startTapped(intent: Intent?) {
+        val id = intent?.getStringExtra(Scheduled.EXTRA_START) ?: return
+        intent.removeExtra(Scheduled.EXTRA_START)
+        val problem = Scheduled.startTapped(id)
+        if (problem == null) moveTaskToBack(true) else android.widget.Toast.makeText(this, problem, android.widget.Toast.LENGTH_LONG).show()
     }
 
     override fun onResume() {
@@ -344,7 +355,7 @@ private fun HandsFreeCard() {
 // ---------------------------------------------------------------------------------------------- settings
 
 @Composable
-private fun SettingsScreen(onBack: () -> Unit) {
+internal fun SettingsScreen(onBack: () -> Unit) {
     val app = JesterApp.instance
     val prefs = app.prefs
     val keys = app.keys
@@ -499,6 +510,9 @@ private fun SettingsScreen(onBack: () -> Unit) {
             }
         }
 
+        Section("Schedules")
+        SchedulesList()
+
         Section("About")
         Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
         Spacer(Modifier.height(40.dp))
@@ -517,6 +531,42 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 }
             })
     }
+}
+
+/** Your schedules and reminders: on/off, delete, pause all. */
+@Composable
+internal fun SchedulesList() {
+    val context = LocalContext.current
+    val store = Scheduled.schedules
+    var items by remember { mutableStateOf(store.items) }
+    var paused by remember { mutableStateOf(store.paused) }
+    fun changed() { items = store.items; paused = store.paused; Scheduled.arm() }
+    Note("Say or type “every day at 9 check my email” or “remind me at 6 pm to call Mum”. Ask “what's scheduled” any time. " +
+        "A task needs the screen: if the phone is locked, a notification waits for your tap. Sending, buying and deleting still ask you.")
+    items.forEach { i ->
+        val id = i.str("id")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(i.str("text"), fontSize = 14.sp)
+                val last = i["last"].asMap()?.takeIf { it["ok"] == false }?.str("note")
+                Text((if (i.str("kind") == "remind") "Reminder, " else "") + dev.jester.agent.Schedules.describe(i.map("when"), java.time.LocalDateTime.now()) +
+                    (if (last.isNullOrEmpty()) "" else " · last time: $last"), fontSize = 12.sp, maxLines = 2)
+            }
+            Switch(i["on"] == true, { store.switch(id, it); changed() })
+            TextButton(onClick = { store.remove(setOf(id)); changed() }) { Text("Delete") }
+        }
+    }
+    if (items.isEmpty()) Text("Nothing scheduled yet", fontSize = 14.sp)
+    else Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Pause all", Modifier.weight(1f), fontSize = 14.sp)
+        Switch(paused, { store.setPaused(it); changed() })
+    }
+    if (items.isNotEmpty()) Scheduled.problem()?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+    Note("Xiaomi, vivo, Oppo and some other phones close apps they think are idle, and then nothing runs on time. In App info, allow " +
+        "Autostart and set Battery to “No restrictions”.")
+    TextButton(onClick = {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+    }) { Text("Open App info") }
 }
 
 // ---------------------------------------------------------------------------------------------- bits
