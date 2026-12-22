@@ -8,6 +8,24 @@ from .providers.base import Response
 
 
 @dataclass
+class Ran:
+    """One model that did one job in a task, as the replies reported it."""
+
+    role: str
+    provider: str
+    model: str                   # the model id in the reply
+    asked: str                   # the model id in the request
+    calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    reasoning_tokens: int = 0
+    cost_usd: float = 0.0
+    unknown_cost: bool = False
+    hosts: list[str] = field(default_factory=list)
+    instead_of: dict[str, str] = field(default_factory=dict)  # models that should have done it, and why they didn't
+
+
+@dataclass
 class UsageTracker:
     tokens_in: int = 0
     tokens_out: int = 0
@@ -15,10 +33,15 @@ class UsageTracker:
     unknown_cost_calls: int = 0
     estimated_usd: float = 0.0   # part of cost_usd that is a worst-case estimate (calls with no known price)
     calls: int = 0
+    reasoning_tokens: int = 0    # hidden thinking, billed as output (part of tokens_out)
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
+    ran: dict[tuple[str, str], Ran] = field(default_factory=dict)   # what really ran, per job and model
+    failed: dict[str, dict[str, str]] = field(default_factory=dict)  # job -> {model: why}, when no model answered
 
-    def add(self, resp: Response, price_in: float | None, price_out: float | None) -> float | None:
-        """Record one call. Returns its cost, or None when neither the provider nor the catalogue knows it."""
+    def add(self, resp: Response, price_in: float | None, price_out: float | None, *, role: str = "",
+            asked: str = "", skipped: dict[str, str] | None = None) -> float | None:
+        """Record one call. Returns its cost, or None when neither the provider nor the catalogue knows it.
+        role: the job it did. asked: the model id in the request. skipped: models tried before it, and why not."""
         u = resp.usage
         cost = u.cost_usd
         if cost is None and price_in is not None and price_out is not None:
@@ -36,6 +59,18 @@ class UsageTracker:
         m["tokens_in"] += u.tokens_in
         m["tokens_out"] += u.tokens_out
         m["cost_usd"] += cost or 0.0
+        self.reasoning_tokens += u.reasoning
+        if role:
+            r = self.ran.setdefault((role, key), Ran(role, resp.provider, resp.model, asked or resp.model))
+            r.calls += 1
+            r.tokens_in += u.tokens_in
+            r.tokens_out += u.tokens_out
+            r.reasoning_tokens += u.reasoning
+            r.cost_usd += cost or 0.0
+            r.unknown_cost = r.unknown_cost or cost is None
+            if resp.served_by and resp.served_by not in r.hosts:
+                r.hosts.append(resp.served_by)
+            r.instead_of.update(skipped or {})
         return cost
 
     @property

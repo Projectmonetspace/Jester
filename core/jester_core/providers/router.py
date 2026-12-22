@@ -18,7 +18,7 @@ from ..secrets import get_secret, redact
 from ..usage import UsageTracker
 from .anthropic import AnthropicProvider
 from .base import AllProvidersFailed  # noqa: F401  (re-exported: callers import it from here)
-from .base import (AuthError, BadRequest, Decision, Message, Provider, ProviderError, RateLimited, Request,
+from .base import (AuthError, BadRequest, Decision, Image, Message, Provider, ProviderError, RateLimited, Request,
                    Response)
 from .fake import FakeProvider
 from .gemini import GeminiProvider
@@ -131,19 +131,45 @@ class Router:
     def _request(self, info: ModelInfo, provider: Provider, messages: list[Message], max_tokens: int,
                  json_mode: bool, temperature: float, role: str = "planner") -> Request:
         msgs = messages if info.vision else _strip_images(messages)
+        s = self.slot(role)
+        temperature = float(s.get("temperature", temperature))
+        max_tokens = self._room(role, max_tokens)
         pcfg = self.cfg.providers.get(info.provider, {})
         cache_control = info.cache == "explicit" or (pcfg.get("kind") == "anthropic")
         if not pcfg.get("prompt_cache", pcfg.get("kind") == "anthropic"):
             cache_control = False
         return Request(messages=msgs, model=info.model, max_tokens=max_tokens, temperature=temperature,
                        json_mode=json_mode and info.json_mode, timeout_s=provider.timeout_s,
-                       routing=info.routing, cache_control=cache_control, extra_body=self._extra(info, role))
+                       routing=self._routing(info, s), cache_control=cache_control, extra_body=self._extra(info, role))
+
+    def slot(self, role: str) -> dict[str, Any]:
+        """Your settings for the job a role does ([slots.planner] …)."""
+        name = {"chooser": "clicker", "chooser_vision": "clicker", "actor": "planner"}.get(role, role)
+        return dict((self.cfg.slots or {}).get(name) or {})
+
+    def _room(self, role: str, max_tokens: int) -> int:
+        """The longest reply: your setting for the slot, else what the caller needs (more when it may think)."""
+        max_tokens = int(self.slot(role).get("max_tokens", max_tokens))
+        if role not in ("planner", "actor") and self.thinking(role) != "off":
+            return max(max_tokens, 2000)   # the thinking counts towards the reply's length
+        return max_tokens
+
+    @staticmethod
+    def _routing(info: ModelInfo, slot: dict[str, Any]) -> dict[str, Any] | None:
+        """Which OpenRouter host: the catalogue's order, or your preference for this slot."""
+        host = str(slot.get("host") or "auto").strip()
+        if info.provider != "openrouter" or host == "auto":
+            return info.routing
+        if host in ("price", "latency", "throughput"):
+            return {"sort": host}
+        return {"order": [host], "allow_fallbacks": True}
 
     def thinking(self, role: str) -> str:
-        """The reasoning setting for a role: only the planner may think (config, or one task's --think)."""
+        """The reasoning setting for a role: off unless you set the slot's, or one task's --think for the planner."""
+        mine = self.slot(role).get("thinking")
         if role not in ("planner", "actor"):
-            return "off"
-        return self.think or str((self.cfg.planner or {}).get("reasoning_effort", "off"))
+            return str(mine or "off")
+        return self.think or str(mine or (self.cfg.planner or {}).get("reasoning_effort", "off"))
 
     def _extra(self, info: ModelInfo, role: str = "planner") -> dict[str, Any] | None:
         """Catalogue extras, plus OpenRouter's `reasoning` field so models don't think at length by default."""
@@ -184,11 +210,13 @@ class Router:
     def _precheck(self, role: str, ref: str, est: float) -> None:
         self.budget.check(est, self.usage.cost_usd, f"a {role} call to {ref}")
 
-    def _cost(self, resp: Response, info: ModelInfo, est: float = 0.0, cut: bool = False) -> float | None:
+    def _cost(self, resp: Response, info: ModelInfo, est: float = 0.0, cut: bool = False, role: str = "",
+              attempts: list[Attempt] | None = None) -> float | None:
         """Record a finished call. When nobody can say what it cost, the worst-case estimate is counted instead,
         so an unknown price can never slip past the caps. cut: the reply was cut off, so its size is unknown too."""
         pin, pout = (None, None) if cut else self._prices(info)
-        cost = self.usage.add(resp, pin, pout)
+        skipped = {a.ref: a.outcome for a in attempts or [] if a.outcome != "ok"}
+        cost = self.usage.add(resp, pin, pout, role=role, asked=info.model, skipped=skipped)
         if cost is None and est > 0:
             self.usage.cost_usd += est
             self.usage.estimated_usd += est
@@ -197,8 +225,8 @@ class Router:
             self.budget.record(cost)
         return cost
 
-    @staticmethod
-    def _all_failed(role: str, attempts: list[Attempt]) -> AllProvidersFailed:
+    def _all_failed(self, role: str, attempts: list[Attempt]) -> AllProvidersFailed:
+        self.usage.failed.setdefault(role, {}).update({a.ref: a.outcome for a in attempts})
         detail = "; ".join(f"{a.ref}: {a.outcome}" for a in attempts)
         return AllProvidersFailed(f"all models for {role!r} failed ({detail})")
 
@@ -210,15 +238,15 @@ class Router:
         attempts: list[Attempt] = []
         texts, images = _sizes(messages)
         for ref, info, provider in self._candidates(role, chain, attempts):
-            est = self._estimate(info, texts, images, max_tokens)
-            self._precheck(role, ref, est)
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
+            est = self._estimate(info, texts, images, req.max_tokens)
+            self._precheck(role, ref, est)
             try:
                 resp = self._call(provider, req, cancel)
             except ProviderError as e:
                 self._failed(ref, info.provider, e, attempts)
                 continue
-            cost = self._cost(resp, info, est)
+            cost = self._cost(resp, info, est, role=role, attempts=attempts)
             attempts.append(Attempt(ref, "ok"))
             return RoutedResponse(resp, info, cost, attempts, info.vision and any(m.images for m in messages))
         raise self._all_failed(role, attempts)
@@ -233,12 +261,12 @@ class Router:
         attempts: list[Attempt] = []
         texts, images = _sizes(messages)
         for ref, info, provider in self._candidates(role, chain, attempts):
-            est = self._estimate(info, texts, images, max_tokens)
-            self._precheck(role, ref, est)
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
+            est = self._estimate(info, texts, images, req.max_tokens)
+            self._precheck(role, ref, est)
             st = RoutedStream(self, provider, req, info, attempts, cancel,
                               info.vision and any(m.images for m in messages))
-            st.estimate = est
+            st.estimate, st.role = est, role
             try:
                 st.start()
             except ProviderError as e:
@@ -253,7 +281,8 @@ class Router:
     def decide(self, role: str, state: Any, questions: dict[str, Any], *, cancel: threading.Event | None = None,
                chain: list[tuple[str, str]] | None = None, timeout_s: float = 15.0) -> RoutedDecision:
         """Ask the role's decision models (OpenRouter Decisions API) in order. `state` is text, or a list of
-        text and image parts; images are left out for a model that can't see."""
+        text and image parts; images are left out for a model that can't see. A chat model in the chain gets the
+        same questions as a prompt and answers in JSON (its confidence is then its own estimate)."""
         attempts: list[Attempt] = []
         for ref, info, provider in self._candidates(role, chain, attempts):
             sent = state
@@ -262,13 +291,14 @@ class Router:
                 sent = "\n".join(p for p in state if isinstance(p, str))
             parts = sent if isinstance(sent, list) else [sent]
             est = self._estimate(info, [p for p in parts if isinstance(p, str)] + [json.dumps(questions)],
-                                 sum(isinstance(p, dict) for p in parts), 64)
+                                 sum(isinstance(p, dict) for p in parts), 64 if info.decisions else self._room(role, 200))
             self._precheck(role, ref, est)
+            ask = provider.decide if info.decisions or info.provider == "fake" else self._chat_decide(provider, info, role)
             try:
                 if cancel is None:
-                    d = provider.decide(info.model, sent, questions, timeout_s)
+                    d = ask(info.model, sent, questions, timeout_s)
                 else:
-                    fut = self._pool.submit(provider.decide, info.model, sent, questions, timeout_s)
+                    fut = self._pool.submit(ask, info.model, sent, questions, timeout_s)
                     while True:
                         try:
                             d = fut.result(timeout=0.1)
@@ -282,10 +312,18 @@ class Router:
                 continue
             resp = Response(text="", provider=d.provider, model=d.model, usage=d.usage, latency_ms=d.latency_ms,
                             served_by=d.served_by)
-            cost = self._cost(resp, info, est)
+            cost = self._cost(resp, info, est, role=role, attempts=attempts)
             attempts.append(Attempt(ref, "ok"))
             return RoutedDecision(d, info, cost, attempts, has_images and info.vision)
         raise self._all_failed(role, attempts)
+
+    def _chat_decide(self, provider: Provider, info: ModelInfo, role: str) -> Callable[..., Decision]:
+        def ask(model: str, state: Any, questions: dict[str, Any], timeout_s: float) -> Decision:
+            req = self._request(info, provider, decision_prompt(state, questions), 200, True, 0.0, role)
+            req.timeout_s = timeout_s
+            r = provider.complete(req)
+            return Decision(read_decision(r.text, questions), r.provider, r.model, r.usage, r.latency_ms, r.served_by, r.raw)
+        return ask
 
     def _call(self, provider: Provider, req: Request, cancel: threading.Event | None) -> Response:
         if cancel is None:
@@ -314,6 +352,7 @@ class RoutedStream:
         self.attempts, self.cancel, self.sent_images = attempts, cancel, sent_images
         self.response: Response | None = None
         self.cost_usd: float | None = None
+        self.role = "planner"
         self.estimate = 0.0                # worst-case cost, counted if the provider never says what it cost
         self.ttft_ms: float | None = None
         self._q: queue.Queue[tuple[str, object]] = queue.Queue()
@@ -345,7 +384,8 @@ class RoutedStream:
                     # Cut off mid-reply (the user pressed Stop): tokens may still be billed, so count the call
                     # as one with an unknown price instead of silently dropping it.
                     cut = Response("", self.provider.id, self.req.model)
-                    self.cost_usd = self.router._cost(cut, self.info, self.estimate, cut=True)
+                    self.cost_usd = self.router._cost(cut, self.info, self.estimate, cut=True, role=self.role,
+                                                      attempts=self.attempts)
                     self.response = cut
         except BaseException as e:  # noqa: BLE001 - handed to the consumer thread
             self._q.put(("error", e))
@@ -400,7 +440,7 @@ class RoutedStream:
         if resp.ttft_ms is None:
             resp.ttft_ms = self.ttft_ms
         self.response = resp
-        self.cost_usd = self.router._cost(resp, self.info, self.estimate)
+        self.cost_usd = self.router._cost(resp, self.info, self.estimate, role=self.role, attempts=self.attempts)
 
     def close(self, abort: bool = False, wait_s: float = 1.0) -> None:
         """The caller has what it needs (e.g. the batch ended early).
@@ -426,6 +466,50 @@ class RoutedStream:
             self._thread.join(wait_s)
         if self.response is None:
             self._closed.set()
+
+
+def decision_prompt(state: Any, questions: dict[str, Any]) -> list[Message]:
+    """The typed questions of a decision request, as a chat prompt that asks for JSON."""
+    parts = state if isinstance(state, list) else [state]
+    images = []
+    for p in parts:
+        url = p.get("image_url", {}).get("url", "") if isinstance(p, dict) else ""
+        if url.startswith("data:") and ";base64," in url:
+            mime, _, data = url[5:].partition(";base64,")
+            images.append(Image(data, mime, 0, 0))
+    asked = []
+    for key, q in questions.items():
+        if q["type"] == "choice":
+            options = "\n".join(f"  {k}: {v}" for k, v in q["criteria"].items())
+            asked.append(f'"{key}": {q["instructions"]}\n{options}\n  Answer: {{"choice": one of the keys above, '
+                         '"confidence": 0 to 1}')
+        else:
+            asked.append(f'"{key}": {q["instructions"]}\n  Answer: {{"probability": 0 to 1 that it is true}}')
+    system = ("You answer questions about a screen. Reply with one JSON object and nothing else, with these keys:\n\n"
+              + "\n\n".join(asked) + "\n\nBe honest about confidence: below 0.6 when you are not sure.")
+    return [Message("system", system), Message("user", "\n\n".join(p for p in parts if isinstance(p, str)), images)]
+
+
+def read_decision(text: str, questions: dict[str, Any]) -> dict[str, Any]:
+    """A chat model's JSON as typed answers. Anything malformed is left out, which reads as "not answered"."""
+    try:
+        doc = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except ValueError:
+        return {}
+    out: dict[str, Any] = {}
+    for key, q in questions.items():
+        a = doc.get(key) if isinstance(doc, dict) else None
+        if not isinstance(a, dict):
+            continue
+        n = a.get("confidence" if q["type"] == "choice" else "probability")
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not 0 <= n <= 1:
+            continue
+        if q["type"] == "choice":
+            if a.get("choice") in q["criteria"]:
+                out[key] = {"type": "choice", "choice": a["choice"], "confidence": float(n)}
+        else:
+            out[key] = {"type": "noul", "noul": float(n)}
+    return out
 
 
 def _sizes(messages: list[Message]) -> tuple[list[str], int]:

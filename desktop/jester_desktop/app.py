@@ -146,7 +146,7 @@ class DesktopApp:
         b.hfSleep.connect(self._hf_sleep)
         b.hfDismiss.connect(self._hf_dismiss)
         b.hfError.connect(self._hf_error)
-        self.speaker = Speaker(cfg.voice)
+        self.speaker = Speaker(cfg=cfg)
         self.session.ui.say = self._say
         self.session.hush = self.speaker.stop
         self.handsfree = self._make_handsfree(cfg)
@@ -548,6 +548,8 @@ class DesktopApp:
             return
         self.cfg = cfg
         self.session.cfg = cfg
+        self.ptt.configure(cfg)       # a new key or model means a new speech engine, here too
+        self.speaker.configure(cfg)
         self._new_kit()
         was = self.handsfree.active
         self.handsfree.stop()

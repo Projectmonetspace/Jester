@@ -429,6 +429,12 @@
       "docs": "https://docs.x.ai",
       "models": []
     },
+    "sarvam": {
+      "kind": "openai",
+      "base_url": "https://api.sarvam.ai/v2",
+      "key_env": "SARVAM_API_KEY",
+      "models": []
+    },
     "deepseek": {
       "kind": "openai",
       "base_url": "https://api.deepseek.com/v1",
@@ -467,7 +473,7 @@
   },
   "profiles": {
     "instant": {
-      "description": "Default. A decision model (Liquid d1.3, via OpenRouter's Decisions API) picks the next click in one short call; DeepSeek V4.1 Flash, thinking off, plans, types and handles everything else. Qwen4 grounds pixels.",
+      "description": "Default. A decision model picks the next click in one short call; the planner, thinking off, plans, types and handles everything else.",
       "default": true,
       "roles": {
         "chooser": [
@@ -490,7 +496,7 @@
       }
     },
     "instant-free": {
-      "description": "$0 test profile: free decision models pick clicks, the Gemini free tier plans. Rate-limited; for trying the instant setup, not daily use.",
+      "description": "$0 test profile: free decision models pick clicks, a free tier plans. Rate-limited; for trying the instant setup, not daily use.",
       "roles": {
         "chooser": [
           "openrouter:perplexity/pplx-decider-v1.3:free",
@@ -510,7 +516,7 @@
       }
     },
     "fast-cheap": {
-      "description": "DeepSeek V4.1 Flash (thinking off) plans and picks every element; Qwen4 grounds pixels only when the accessibility tree has no target.",
+      "description": "The planner (thinking off) picks every element; the grounder finds pixels only when the accessibility tree has no target.",
       "roles": {
         "planner": [
           "openrouter:deepseek/deepseek-v4.1-flash-1214",
@@ -529,7 +535,7 @@
       ]
     },
     "local-free": {
-      "description": "Ollama only, $0. qwen4:35b-a3b does everything.",
+      "description": "Ollama only, $0. One local model does everything.",
       "roles": {
         "planner": [
           "ollama:qwen4:35b-a3b"
@@ -540,7 +546,7 @@
       }
     },
     "max-quality": {
-      "description": "Gemini 3.8 Flash plans (native computer use); same grounder chain. About 10x the cost of fast-cheap.",
+      "description": "A stronger planner with native computer use; same grounder chain. About 10x the cost of fast-cheap.",
       "roles": {
         "planner": [
           "gemini:gemini-3.8-flash",
@@ -560,6 +566,10 @@
     "step_tokens": {
       "in": 3000,
       "out": 200
+    },
+    "decision_tokens": {
+      "in": 1200,
+      "out": 0
     },
     "task_steps": 20,
     "min_context": 65536,

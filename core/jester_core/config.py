@@ -17,6 +17,7 @@ from .paths import config_dir
 
 DEFAULT_PROFILE = "instant"
 ROLES = ("planner", "grounder")
+OFF_OK = ("chooser", "chooser_vision", "grounder", "stt", "tts")   # an empty list turns these jobs off
 
 DEFAULTS: dict[str, Any] = {
     "limits": {"max_steps": 40, "max_cost_usd": 0.05, "cost_warn_usd": 0.03, "max_minutes": 15,
@@ -46,6 +47,11 @@ DEFAULTS: dict[str, Any] = {
     "schedules": {"enabled": True, "countdown_s": 10},
     # Your phone, once you have paired it (Tools → Phone). Nothing listens before that. It is a direct, encrypted link.
     "devices": {"enabled": True, "port": 47832, "share_memory": True, "approve_from_phone": True, "notify_phone": True},
+    # The model picker. frontier_top: closed models this high in the intelligence ranking are on the Frontier tab.
+    # uncensored: models you added to the Uncensored tab yourself.
+    "picker": {"frontier_top": 30, "uncensored": []},
+    # Per slot (clicker, planner, grounder, stt, tts): thinking, temperature, max_tokens, host, voice.
+    "slots": {},
     # Other screens a task can run on: [workers.box] command = "ssh me@box jester worker --virtual"
     "workers": {},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
@@ -148,6 +154,8 @@ class Config:
     workers: dict[str, Any] = field(default_factory=dict)
     schedules: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["schedules"]))
     devices: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["devices"]))
+    slots: dict[str, dict[str, Any]] = field(default_factory=dict)   # [slots.planner] thinking, temperature, host …
+    picker: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["picker"]))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
@@ -239,6 +247,8 @@ def _heuristics(provider: str, model: str, kind: str) -> dict[str, Any]:
     """Best guesses for models not in the catalogue. Users override in config.toml."""
     m = model.lower()
     out: dict[str, Any] = {}
+    if provider == "openrouter" and re.search(r"liquid/d1|/jev-\d|decider|decision", m):
+        return {"decisions": True, "vision": "ultra" in m}
     if "ui-tars" in m or "uitars" in m:
         return {"vision": True, "coords": "pixels_qwen_resized" if "1.5" in m or "1_5" in m else "norm1000",
                 "prompt_style": "uitars"}
@@ -301,7 +311,7 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
         user_roles["planner"] = user_roles["actor"]  # old name
     user_roles.pop("actor", None)
     for r, refs in user_roles.items():
-        if refs:
+        if refs or r in OFF_OK:
             roles[r] = list(refs)
     providers = copy.deepcopy(spec.catalog()["providers"])
     for pid, pover in (user.get("providers") or {}).items():
@@ -324,7 +334,8 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
                   profile=name, planner=merged["planner"], voice=merged["voice"], desktop=merged["desktop"],
                   memory=merged["memory"], tools=merged["tools"], files=merged["files"],
                   skills=merged["skills"], browser=merged["browser"], workers=merged["workers"],
-                 schedules=merged["schedules"], devices=merged["devices"])
+                  schedules=merged["schedules"], devices=merged["devices"], slots=merged["slots"],
+                  picker=merged["picker"])
 
 
 def expand_url(url: str) -> str:
@@ -336,10 +347,10 @@ EXAMPLE_TOML = """\
 # Jester configuration. Keys are never stored here: put them in the environment, the OS keychain
 # (`jester keys set OPENROUTER_API_KEY`) or a .env file. Run `jester doctor` after editing.
 
-# instant (default): a decision model (Liquid d1.3 on OpenRouter) picks each click in one short call;
-#   DeepSeek V4.1 Flash, thinking off, plans and types. Qwen4 grounds pixels.
-# fast-cheap: DeepSeek V4.1 Flash does every step.  instant-free: free models, rate-limited, for testing.
-# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.
+# instant (default): a decision model picks each click in one short call; a chat model plans and types.
+# fast-cheap: the chat model does every step.  instant-free: free models, rate-limited, for testing.
+# local-free: Ollama only, $0.  max-quality: a stronger planner, ~10x the cost.
+# `jester models --slots` shows which model does each job now.
 profile = "instant"
 
 # Uncomment to replace a profile's chain. Tried in order; on 429, 5xx, timeout or a missing key the next is used.
@@ -347,6 +358,8 @@ profile = "instant"
 # chooser = ["openrouter:liquid/d1.3", "openrouter:typesafe/jev-1.14"]
 # planner = ["openrouter:deepseek/deepseek-v4.1-flash-1214", "openrouter:qwen/qwen4-35b-a3b", "gemini:@free-flash"]
 # grounder = ["openrouter:qwen/qwen4-35b-a3b", "ollama:qwen4:35b-a3b"]
+# stt = ["openrouter:openai/whisper-large-v3-turbo", "local:base"]   # speech to text (default: [voice] engine)
+# tts = ["openrouter:hexgrad/kokoro-82m", "system:default"]           # spoken replies (default: system voices)
 
 [limits]
 max_steps = 40
@@ -374,6 +387,13 @@ wake_word = "jester"   # say "Jester, …" when the pill isn't waiting for you (
 pause_s = 0.7          # a pause this long ends a sentence
 speak = "auto"         # read replies aloud with your system's voices: auto (while hands-free is on), always, never
 speak_rate = 0         # -10 (slow) to 10 (fast)
+
+# Settings of one job (clicker, planner, grounder, stt, tts):
+# [slots.planner]
+# thinking = "off"       # off, low, high or default (the model decides)
+# temperature = 0.2
+# max_tokens = 900
+# host = "auto"          # OpenRouter host: auto, price, latency, throughput, or a host's name
 
 [desktop]
 monitor = "active"     # the monitor under the pointer when a task starts, or 1, 2, …

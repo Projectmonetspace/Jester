@@ -1,6 +1,6 @@
 """Speech to text. The planner never receives audio: speech becomes text here, then goes to the planner.
 
-Engines (``[voice] engine``):
+``roles.stt`` lists the models to use, in order. Without it, ``[voice] engine`` decides:
 - ``auto`` (default): on this machine if faster-whisper is installed (``pip install 'jester[voice]'``);
   otherwise in the cloud with a key you already saved: OpenRouter, then Gemini, then Groq.
 - ``local``: push-to-talk → Silero VAD trims silence → faster-whisper (base, int8 on CPU). Audio stays here.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import io
 import re
+import threading
 import wave
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ import httpx
 from .config import Config, expand_url, split_ref
 from .providers.base import AuthError, ProviderError, raise_for_status
 from .secrets import get_secret
+from .usage import Ran
 
 SAMPLE_RATE = 16_000
 SILENT_RMS = 60.0         # below this everywhere: no one spoke (no request, no cost)
@@ -38,6 +40,39 @@ class Transcript:
     engine: str
     language: str = ""
     seconds: float = 0.0
+
+
+# ---------------------------------------------------------------- what the speech models were used for
+
+_uses_lock = threading.Lock()
+_uses: dict[tuple[str, str], Ran] = {}
+
+
+def note_use(role: str, provider: str, model: str, usage: Any = None, *, asked: str = "",
+             instead_of: dict[str, str] | None = None) -> float | None:
+    """Count one speech call (role "stt" or "tts"), for "the models that ran". Returns the cost the reply gave."""
+    u = usage if isinstance(usage, dict) else {}
+
+    def num(*names: str) -> int:
+        return next((int(u[n]) for n in names if isinstance(u.get(n), (int, float))), 0)
+
+    cost = float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None
+    with _uses_lock:
+        r = _uses.setdefault((role, f"{provider}:{model}"), Ran(role, provider, model, asked or model))
+        r.calls += 1
+        r.tokens_in += num("prompt_tokens", "input_tokens")
+        r.tokens_out += num("completion_tokens", "output_tokens")
+        r.cost_usd += cost or 0.0
+        r.unknown_cost = r.unknown_cost or (cost is None and provider not in ("local", "system"))
+        r.instead_of.update(instead_of or {})
+    return cost
+
+
+def take_uses(role: str = "stt") -> list[Ran]:
+    """The speech calls since the last time this was asked."""
+    with _uses_lock:
+        keys = [k for k in _uses if k[0] == role]
+        return [_uses.pop(k) for k in keys]
 
 
 class Transcriber(Protocol):
@@ -98,6 +133,7 @@ class LocalWhisper:
             from faster_whisper import WhisperModel  # type: ignore[import-not-found]
         except ImportError as e:
             raise RuntimeError("local speech-to-text needs faster-whisper: pip install 'jester[voice]'") from e
+        self.model = model
         self._model = WhisperModel(model, device=device, compute_type=compute_type)
         self.vad = vad == "silero"
         self.language = language or None
@@ -114,6 +150,7 @@ class LocalWhisper:
             text = (text + " " + seg.text.strip()).strip()
             if partial:
                 partial(text)
+        note_use("stt", "local", self.model)
         return Transcript(text, "faster-whisper", info.language or "", len(pcm16) / 2 / SAMPLE_RATE)
 
 
@@ -141,7 +178,44 @@ class OpenAIAudioTranscriber:
         except httpx.HTTPError as e:
             raise ProviderError(f"{self.provider_id}: connection failed ({type(e).__name__})", self.provider_id) from e
         raise_for_status(r.status_code, r.text, self.provider_id, r.headers.get("retry-after"))
-        text = (r.json().get("text") or "").strip()
+        doc = r.json()
+        text = (doc.get("text") or "").strip()
+        note_use("stt", self.provider_id, self.model, doc.get("usage"))
+        if partial:
+            partial(text)
+        return Transcript(text, self.name, self.language, len(pcm16) / 2 / SAMPLE_RATE)
+
+
+class OpenRouterTranscriber:
+    """One of OpenRouter's speech-to-text models (POST /audio/transcriptions with the audio in the JSON)."""
+
+    def __init__(self, model: str, base_url: str, api_key: str | None, client: httpx.Client | None = None,
+                 language: str = "") -> None:
+        self.provider_id, self.model, self.base_url = "openrouter", model, base_url.rstrip("/")
+        self.name = f"openrouter:{model}"
+        self.api_key, self.language = api_key, language
+        self._client = client or httpx.Client(timeout=30)
+
+    def warm(self) -> None:
+        _warm_connection(self._client, self.base_url)
+
+    def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
+        body: dict[str, Any] = {"model": self.model, "input_audio": {
+            "data": base64.b64encode(to_wav(pcm16)).decode(), "format": "wav"}}
+        if self.language:
+            body["language"] = self.language
+        try:
+            r = self._client.post(f"{self.base_url}/audio/transcriptions", json=body,
+                                  headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})
+        except httpx.HTTPError as e:
+            raise ProviderError(f"openrouter: connection failed ({type(e).__name__})", "openrouter") from e
+        raise_for_status(r.status_code, r.text, "openrouter", r.headers.get("retry-after"))
+        try:
+            doc = r.json()
+            text = clean_transcript(str(doc.get("text") or ""))
+        except (ValueError, AttributeError) as e:
+            raise ProviderError("openrouter: unexpected response shape", "openrouter") from e
+        note_use("stt", "openrouter", self.model, doc.get("usage"))
         if partial:
             partial(text)
         return Transcript(text, self.name, self.language, len(pcm16) / 2 / SAMPLE_RATE)
@@ -226,6 +300,7 @@ class ChatAudioTranscriber:
                                          {"type": "input_audio", "input_audio": {"data": audio, "format": "wav"}}]}]}
         if self.provider_id == "openrouter":
             from . import reasoning
+            body["usage"] = {"include": True}
             want = reasoning.param(reasoning.model_meta(model))
             if want:
                 body["reasoning"] = want
@@ -239,7 +314,10 @@ class ChatAudioTranscriber:
             raise ProviderError(f"{self.provider_id}: connection failed ({type(e).__name__})", self.provider_id) from e
         raise_for_status(r.status_code, r.text, self.provider_id, r.headers.get("retry-after"))
         try:
-            return clean_transcript(r.json()["choices"][0]["message"].get("content") or "")
+            doc = r.json()
+            text = clean_transcript(doc["choices"][0]["message"].get("content") or "")
+            note_use("stt", self.provider_id, str(doc.get("model") or model), doc.get("usage"), asked=model)
+            return text
         except (KeyError, IndexError, ValueError, TypeError) as e:
             raise ProviderError(f"{self.provider_id}: unexpected response shape", self.provider_id) from e
 
@@ -292,6 +370,7 @@ class GeminiAudioTranscriber:
         try:
             parts = r.json()["candidates"][0]["content"]["parts"]
             text = clean_transcript("".join(p.get("text", "") for p in parts if not p.get("thought")))
+            note_use("stt", "gemini", self.model)
         except (KeyError, IndexError, ValueError, TypeError) as e:
             raise ProviderError("gemini: unexpected response shape", "gemini") from e
         if partial:
@@ -318,8 +397,36 @@ def local_available() -> bool:
     return True
 
 
+def _usable(cfg: Config, ref: str) -> bool:
+    pid = ref.split(":", 1)[0]
+    if pid == "local":
+        return local_available()
+    p = cfg.providers.get(pid)
+    return p is not None and (not p.get("key_env") or bool(get_secret(p["key_env"])))
+
+
+def chain(cfg: Config) -> list[str]:
+    """The speech-to-text models as they will be asked, in order (provider:model)."""
+    refs = cfg.roles.get("stt")
+    if refs is not None:
+        return [f"{pid}:{cfg.resolve_model(pid, mid)}" for pid, mid in map(split_ref, refs)]
+    v = cfg.voice or {}
+    engine = engine_for(cfg) or "openrouter"      # nothing can work yet: what an OpenRouter key would bring
+    if engine == "local":
+        return [f"local:{v.get('local_model', 'base')}"]
+    out = [f"{engine}:{cfg.resolve_model(engine, m)}" for m in DEFAULT_MODELS.get(engine, [])]
+    if v.get("cloud_model") and v.get("engine", "auto") != "auto":
+        pid, mid = split_ref(v["cloud_model"])
+        mine = f"{pid}:{mid}"
+        out = [mine] + [r for r in out if r != mine and pid == engine]
+    return out
+
+
 def engine_for(cfg: Config) -> str:
-    """The engine `auto` stands for right now: local, openrouter, gemini or groq ('' when none can work)."""
+    """The engine speech goes to right now: local, openrouter, gemini, groq… ('' when none can work)."""
+    refs = cfg.roles.get("stt")
+    if refs is not None:
+        return next((r.split(":", 1)[0] for r in refs if _usable(cfg, r)), "")
     engine = (cfg.voice or {}).get("engine", "auto")
     if engine != "auto":
         return engine
@@ -353,15 +460,96 @@ class BudgetedTranscriber:
         return out
 
 
+class ChainTranscriber:
+    """Your own list of speech-to-text models: the next one is asked when one fails."""
+
+    def __init__(self, links: list[tuple[str, Callable[[], Transcriber]]]) -> None:
+        self._links = links
+        self._made: dict[str, Transcriber] = {}
+        self.name = links[0][0]
+
+    def _get(self, ref: str, make: Callable[[], Transcriber]) -> Transcriber:
+        if ref not in self._made:
+            self._made[ref] = make()
+        return self._made[ref]
+
+    def warm(self) -> None:
+        warm = getattr(self._get(*self._links[0]), "warm", None)
+        if warm is not None:
+            warm()
+
+    def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
+        error: Exception | None = None
+        missed: dict[str, str] = {}
+        for ref, make in self._links:
+            try:
+                out = self._get(ref, make).transcribe(pcm16, partial=partial)
+            except (ProviderError, RuntimeError) as e:
+                error = e
+                missed[ref] = str(e)
+                continue
+            self.name = ref
+            if missed:
+                with _uses_lock:
+                    for (role, used), r in _uses.items():
+                        if role == "stt" and used == ref:
+                            r.instead_of.update(missed)
+            return out
+        raise error or VoiceSetupError(NO_VOICE)
+
+
 def make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transcriber:
-    t = _make_transcriber(cfg, client)
+    t = _from_roles(cfg, client) if cfg.roles.get("stt") is not None else _make_transcriber(cfg, client)
     if isinstance(t, LocalWhisper):
         return t
     pid = str(getattr(t, "provider_id", "") or getattr(t, "name", "").split(":", 1)[0])
     if (cfg.providers.get(pid) or {}).get("billing") == "free":
         return t
     from .budget import Budget
-    return BudgetedTranscriber(t, Budget(cfg.limits, task_limited=False))
+    return BudgetedTranscriber(t, Budget(cfg.limits, task_limited=False), _usd_per_s(cfg))
+
+
+def _usd_per_s(cfg: Config) -> float:
+    """The dearest known price of the models that may be asked, at least the default worst case."""
+    from . import catalogue
+    cat = catalogue.cached()
+    out = SPEECH_USD_PER_S
+    for ref in chain(cfg):
+        m = cat.get(ref)
+        price = catalogue.speech_price(m) if m is not None else None
+        if price is not None:
+            out = max(out, price[0] / 60)
+    return out
+
+
+def _from_roles(cfg: Config, client: httpx.Client | None = None) -> Transcriber:
+    refs = [r for r in chain(cfg) if _usable(cfg, r)]
+    if not refs:
+        raise VoiceSetupError(NO_VOICE if cfg.roles.get("stt") else "Voice is off: choose a speech-to-text model.")
+    links = [(ref, lambda ref=ref: _one(cfg, ref, client)) for ref in refs]
+    return links[0][1]() if len(links) == 1 else ChainTranscriber(links)
+
+
+def _one(cfg: Config, ref: str, client: httpx.Client | None = None) -> Transcriber:
+    """The transcriber for one provider:model."""
+    from . import catalogue
+    v = cfg.voice or {}
+    pid, model = split_ref(ref)
+    lang = v.get("language", "")
+    if pid == "local":
+        return LocalWhisper(model, v.get("compute_type", "int8"), v.get("device", "cpu"), v.get("vad", "silero"), lang)
+    p = cfg.providers.get(pid)
+    if p is None:
+        raise ProviderError(f"unknown speech-to-text provider {pid!r}", pid)
+    key, url = get_secret(p.get("key_env")), expand_url(p.get("base_url", ""))
+    if pid == "openrouter":
+        m = catalogue.cached().get(ref)
+        chat = model in OPENROUTER_VOICE or (m is not None and m.kind == "chat")
+        return ChatAudioTranscriber(pid, model, url, key, client) if chat else \
+            OpenRouterTranscriber(model, url, key, client, lang)
+    if pid == "gemini":
+        return GeminiAudioTranscriber(model, url, key, client)
+    return OpenAIAudioTranscriber(pid, model, url, key, client, lang)
 
 
 def _make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transcriber:
@@ -391,17 +579,18 @@ def _make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transc
 
 
 def describe(cfg: Config) -> str:
-    """One line for setup and doctor: what voice will use."""
-    engine = engine_for(cfg)
-    if engine == "local":
-        return "Voice: on this computer (faster-whisper); audio never leaves it."
-    if engine == "openrouter":
-        return "Voice: Gemini Flash-Lite through OpenRouter, about $0.0001 for ten seconds. Audio is sent to transcribe."
-    if engine == "gemini":
-        return "Voice: Gemini (free tier) with your Gemini key. Audio is sent to Google to transcribe."
-    if engine == "groq":
-        return "Voice: Whisper on Groq with your Groq key. Audio is sent to Groq to transcribe."
-    return "Voice: paste a key above to use it."
+    """One line for setup and doctor: what voice will use, from the models in force."""
+    from . import catalogue, slots
+    ref = next((r for r in chain(cfg) if _usable(cfg, r)), "")
+    if not ref:
+        return "Voice: add a key to use it."
+    pid = ref.split(":", 1)[0]
+    if pid == "local":
+        return f"Voice: {slots.display(ref)}; audio never leaves it."
+    m = catalogue.cached().get(ref)
+    price = catalogue.speech_price(m) if m is not None and m.kind == "stt" else None
+    cost = f", {catalogue.money(price[0])} {price[1]}" if price and price[0] else ""
+    return f"Voice: {slots.display(ref)} through {catalogue.provider_name(pid, cfg.providers.get(pid))}{cost}. Audio is sent there to transcribe."
 
 
 # How speech-to-text tends to hear "Jester" (and the Hindi spelling).

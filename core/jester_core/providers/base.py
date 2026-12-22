@@ -43,6 +43,7 @@ class Usage:
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float | None = None  # set when the provider reports it
+    reasoning: int = 0             # the part of tokens_out spent on hidden thinking, when the provider says
 
 
 @dataclass

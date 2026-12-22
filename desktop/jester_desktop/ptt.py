@@ -121,6 +121,12 @@ class PushToTalk:
         self._gen = 0
         self._tx_lock = threading.Lock()
 
+    def configure(self, cfg: Config) -> None:
+        """Use these settings from the next recording on."""
+        with self._tx_lock:
+            self.cfg, self._transcriber = cfg, None
+            self.local = engine_for(cfg) == "local"
+
     def transcriber(self) -> Transcriber:
         with self._tx_lock:
             if self._transcriber is None:

@@ -232,6 +232,15 @@
         "type": "string"
       },
       "description": "Tasks waiting their turn, oldest first."
+    },
+    "models": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "description": "After a task: one line per model that really ran (from the replies), with calls, tokens, cost and any fallback."
     }
   }
 }

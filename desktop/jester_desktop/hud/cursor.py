@@ -41,6 +41,7 @@ class CursorView:
         self._shown = False
         # words on the screen
         self.reply = ""
+        self.models = ""                           # which models did the task, in small print under the reply
         self.reply_in = Tween(0.3)
         self.marks: list[dict[str, Any]] = []      # {x, y, shape, text, age}
         self.toasts: list[dict[str, Any]] = []     # {text, ttl, age}
@@ -103,8 +104,9 @@ class CursorView:
 
     def _update_words(self, doc: dict[str, Any], state: str, to_local: Any) -> None:
         if (state == "hidden" and not doc.get("_keep")) or doc.get("clear_notes"):
-            self.reply, self.marks, self.toasts = "", [], []
+            self.reply, self.models, self.marks, self.toasts = "", "", [], []
         if "reply" in doc:
+            self.models = "\n".join(str(x) for x in doc.get("models") or [])
             self._set_reply(str(doc["reply"] or ""))  # "" takes the card away
         note = doc.get("note")
         if isinstance(note, dict) and note.get("text") is not None:
@@ -222,8 +224,9 @@ class CursorView:
         for text, a, main in items:
             tw, th_ = self._wrapped(text, f_body, CARD_W - 32, limit_h)
             head = 20.0 if main else 0.0
-            w = max(160.0 if main else 0.0, tw) + 32
-            h = th_ + head + 22
+            small = self._wrapped(self.models, font(11), CARD_W - 32) if main and self.models else (0.0, 0.0)
+            w = max(160.0 if main else 0.0, tw, small[0]) + 32
+            h = th_ + head + 22 + (small[1] + 8 if small[1] else 0)
             rects.append((QRectF(cx - w / 2, y, w, h), text, a, main))
             y += h + 8
         if rects and self.screen_h and y > self.screen_h - 8 and above > 0:
@@ -262,7 +265,16 @@ class CursorView:
             top += 20
         p.setFont(f_body)
         p.setPen(QColor(th.text))
-        p.drawText(QRectF(r.left() + 16, top, r.width() - 32, r.bottom() - top - 9), WRAP, text)
+        foot = 0.0
+        if main and self.models:
+            f_small = font(11)
+            foot = self._wrapped(self.models, f_small, r.width() - 32)[1] + 8
+            p.setFont(f_small)
+            p.setPen(_c(QColor(th.text), 0.68))
+            p.drawText(QRectF(r.left() + 16, r.bottom() - foot - 3, r.width() - 32, foot), WRAP, self.models)
+            p.setFont(f_body)
+            p.setPen(QColor(th.text))
+        p.drawText(QRectF(r.left() + 16, top, r.width() - 32, r.bottom() - foot - top - 9), WRAP, text)
         p.restore()
 
     def _paint_mark(self, p: QPainter, m: dict[str, Any]) -> None:

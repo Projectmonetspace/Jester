@@ -12,10 +12,11 @@ from typing import Any
 from . import config as jconfig
 from . import spec
 from .paths import config_dir
-from .secrets import get_secret, register
+from .secrets import _write_dotenv, get_secret, register
 
 KEY_PREFIXES = (("sk-or-", "OPENROUTER_API_KEY"), ("AIza", "GEMINI_API_KEY"), ("gsk_", "GROQ_API_KEY"),
-                ("sk-ant-", "ANTHROPIC_API_KEY"), ("csk-", "CEREBRAS_API_KEY"), ("xai-", "XAI_API_KEY"))
+                ("sk-ant-", "ANTHROPIC_API_KEY"), ("sk-proj-", "OPENAI_API_KEY"), ("csk-", "CEREBRAS_API_KEY"),
+                ("xai-", "XAI_API_KEY"), ("nvapi-", "NVIDIA_API_KEY"), ("hf_", "HF_TOKEN"))
 
 
 def detect_key(value: str) -> str | None:
@@ -89,11 +90,7 @@ def _write_private(path: Path, lines: list[str]) -> None:
 
 def _save_to_file(name: str, value: str) -> str:
     path = config_dir() / ".env"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    lines = [ln for ln in lines if ln.split("=", 1)[0].strip().removeprefix("export ").strip() != name]
-    lines.append(f"{name}={value}")
-    _write_private(path, lines)
+    _write_dotenv(path, name, value)
     return str(path)
 
 
@@ -108,7 +105,7 @@ def _save_table(table: str, comment: str, values: dict[str, str | None], path: s
     p = Path(path) if path else jconfig.default_path()
     text = p.read_text(encoding="utf-8") if p.exists() else ""
     lines = text.splitlines()
-    head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{table}\]\s*(#.*)?$", ln)), None)
+    head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{re.escape(table)}\]\s*(#.*)?$", ln)), None)
     if head is None:
         if lines and lines[-1].strip():
             lines.append("")
@@ -151,6 +148,38 @@ def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = Non
     return _write(p, out)
 
 
+def save_values(table: str, values: dict[str, Any], path: str | Path | None = None, comment: str = "") -> Path:
+    """Set plain settings (text, numbers, true/false, lists of text; None removes the line) under [table]."""
+    def text(v: Any) -> str | None:
+        if v is None:
+            return None
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, (int, float)):
+            return repr(v)
+        return _toml_list([str(x) for x in v]) if isinstance(v, (list, tuple)) else _toml_list([str(v)])[1:-1]
+    p, out, _ = _save_table(table, comment or f"# Set in Jester's settings: {table}.",
+                            {k: text(v) for k, v in values.items()}, path)
+    return _write(p, out)
+
+
+def drop_table(table: str, path: str | Path | None = None) -> Path:
+    """Remove [table] and its lines from config.toml, keeping the rest."""
+    p = Path(path) if path else jconfig.default_path()
+    lines = p.read_text(encoding="utf-8").splitlines()
+    head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{re.escape(table)}\]\s*(#.*)?$", ln)), None)
+    if head is not None:
+        end = next((i for i in range(head + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+        while end > head + 1 and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
+            end -= 1                         # blank lines and comments above the next table belong to it
+        if head and lines[head - 1].startswith("# A provider you added."):
+            head -= 1
+        del lines[head:end]
+    out = "\n".join(lines) + "\n"
+    spec.validate("model-config", tomllib.loads(out))
+    return _write(p, out)
+
+
 def save_folders(folders: list[str], path: str | Path | None = None) -> Path:
     """Set the folders the file tools may use."""
     p, out, doc = _save_table("files", "# Folders Jester may read and tidy files in, and nowhere else.",
@@ -172,9 +201,9 @@ def save_devices(path: str | Path | None = None, **values: bool) -> Path:
 _OLD_DEFAULT = ('# fast-cheap (default): DeepSeek V4.1 Flash on OpenRouter plans and picks elements, Qwen4 grounds pixels.\n'
                 '# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.\n'
                 'profile = "fast-cheap"\n')
-_NEW_DEFAULT = ('# instant (default): a decision model picks each click in one short call; DeepSeek V4.1 Flash, thinking\n'
-                '#   off, plans and types. fast-cheap: DeepSeek does every step.  instant-free: free models, for testing.\n'
-                '# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.\n'
+_NEW_DEFAULT = ('# instant (default): a decision model picks each click in one short call; a chat model, thinking off,\n'
+                '#   plans and types. fast-cheap: the chat model does every step.  instant-free: free models, for testing.\n'
+                '# local-free: Ollama only, $0.  max-quality: a stronger planner, ~10x the cost.\n'
                 f'profile = "{jconfig.DEFAULT_PROFILE}"\n')
 
 

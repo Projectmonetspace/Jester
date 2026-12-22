@@ -54,6 +54,7 @@ class HudModel:
     warning: str = ""
     transcript: str = ""
     queue: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)   # after a task: a line for each model that really ran
 
     @classmethod
     def from_doc(cls, doc: dict[str, Any], prev: HudModel | None = None) -> HudModel:
@@ -80,6 +81,8 @@ class HudModel:
             warning=str(doc.get("warning") or ""),
             transcript=str(doc.get("transcript") or ""),
             queue=[str(q) for q in (doc.get("queue", keep.queue) or [])][:20],
+            # kept until the next task starts working
+            models=[str(x) for x in (doc.get("models", [] if state in ("thinking", "acting") else keep.models) or [])][:8],
         )
         if state == "approval" and "stop" in m.buttons and len(m.buttons) > 2:
             m.buttons.remove("stop")  # the pill has room for two choices

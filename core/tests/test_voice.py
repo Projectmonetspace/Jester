@@ -41,7 +41,7 @@ def test_auto_voice_without_local_or_key_says_what_to_do(monkeypatch):
     monkeypatch.setitem(sys.modules, "faster_whisper", None)
     with pytest.raises(voice.VoiceSetupError, match="Models and keys"):
         voice.make_transcriber(config.load())
-    assert "paste a key" in voice.describe(config.load())
+    assert "add a key" in voice.describe(config.load())
 
 
 def test_auto_voice_uses_the_openrouter_key(monkeypatch):

@@ -282,6 +282,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         agent.router.close()
         kit.close()
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    print("Models: " + "\n        ".join(res.models))
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
@@ -339,6 +340,7 @@ def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
         print("\nStopped.")
         return 130
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    print("Models: " + "\n        ".join(res.models))
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
@@ -392,6 +394,7 @@ def _run_android(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
         device.close()
         agent.router.close()
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    print("Models: " + "\n        ".join(res.models))
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
@@ -544,28 +547,33 @@ def cmd_setup(args: argparse.Namespace) -> int:
             print(f"The setup window needs PySide6 ({e}); using the terminal instead.")
         else:
             return run_setup(cfg)
-    return _setup_text(cfg)
+    return _setup_text(cfg, args.measure)
 
 
-def _setup_text(cfg: jconfig.Config) -> int:
-    from jester_core import onboard, picks
+def _setup_text(cfg: jconfig.Config, measure: bool = False) -> int:
+    """Paste a key, then choose the planner from the top picks. Only --measure asks models to answer."""
+    from jester_core import catalogue, onboard, picks, slots, speedtest
 
     key = get_secret("OPENROUTER_API_KEY")
     if key:
-        print(f"OpenRouter key saved (…{key[-4:]}). Press Enter to keep it, or paste a new one.")
-    value = getpass.getpass("Paste an OpenRouter (sk-or-…) or Gemini (AIza…) key, input hidden: ").strip()
+        print(f"OpenRouter key saved (…{key[-4:]}). Press Enter to keep it, or paste a key (any provider).")
+    value = getpass.getpass("Paste an API key, input hidden: ").strip()
     if value:
         name = onboard.detect_key(value)
-        if name == "GEMINI_API_KEY":
-            where = _store_key(name, value)
-            if not key:
-                onboard.save_roles(onboard.gemini_only_roles(), cfg.source or None)
-            print(f"Saved to {where}. Jester will use Gemini Flash on the free tier." if not key
-                  else f"Saved to {where}, as the last fallback.")
-            return 0
-        if name != "OPENROUTER_API_KEY":
-            print("That doesn't look like an OpenRouter key (sk-or-…) or a Gemini key (AIza…).")
+        if name is None:
+            print("I can't tell which provider that key is for. Use:  jester keys set NAME_API_KEY  (jester keys list shows the names).")
             return 1
+        pid = next((p for p, d in cfg.providers.items() if d.get("key_env") == name), "")
+        label = catalogue.provider_name(pid, cfg.providers.get(pid))
+        if sys.stdin.isatty() and input(f"It looks like a key for {label}. Save it for {label}? [Y/n] ").strip().lower() in ("n", "no"):
+            print("Nothing saved. Use:  jester keys set NAME_API_KEY")
+            return 1
+        if name != "OPENROUTER_API_KEY":
+            print(f"Saved {label}'s key ({_store_key(name, value)}). Your other keys are unchanged.")
+            if name == "GEMINI_API_KEY" and not key:
+                onboard.save_roles(onboard.gemini_only_roles(), cfg.source or None)
+            print(slots.line(jconfig.load(cfg.source or None)))
+            return 0
         key = value
     if not key:
         print("No key entered.")
@@ -576,25 +584,30 @@ def _setup_text(cfg: jconfig.Config) -> int:
         return 1
     if value:
         print(f"Key saved ({_store_key('OPENROUTER_API_KEY', key)}).")
-    print("Loading OpenRouter's model list…")
-    models = picks.fetch_models()
-    sugg = picks.suggest(models)
-    ids = picks.candidates(sugg, models=models)
-    print(f"Measuring speed: one tiny request to each of {len(ids)} models…")
-    sugg = picks.suggest(models, latency=picks.measure(key, ids))
-    default = picks.default_choice(sugg, info["has_credits"])
+    print("Loading the model lists (free: no model is asked to answer)…")
+    cat = catalogue.refresh(cfg)
+    top = catalogue.top_picks(cat.models, speedtest.saved(), info["has_credits"])
+    if not top:
+        print("No usable model found." + (f" ({cat.problems})" if cat.problems else ""))
+        return 1
+    if measure:
+        ms = [m for _, m in top]
+        print(f"Measuring speed: one tiny request to each of {len(ms)} models ({speedtest.estimate_text(ms)})…")
+        speedtest.run(cfg, [m.ref for m in ms])
+        top = catalogue.top_picks(cat.models, speedtest.saved(), info["has_credits"])
     if not info["has_credits"]:
         print("This account has no credits, so only free models work (daily request limit). "
               "Add credits at https://openrouter.ai/credits for the others.")
-    for i, s in enumerate(sugg, 1):
-        print(f"  {i}. {picks.describe(s)}{'   ← default' if s['id'] == default else ''}")
-    ans = input(f"Choose 1-{len(sugg)} (Enter = default): ").strip() if sys.stdin.isatty() else ""
-    choice = sugg[int(ans) - 1]["id"] if ans.isdigit() and 1 <= int(ans) <= len(sugg) else default
-    if not choice:
-        print("No usable model found.")
-        return 1
-    path = onboard.save_roles(onboard.roles_to_save(choice, info["has_credits"]), cfg.source or None)
-    print(f"Jester will use {choice} (saved in {path}). Try:  jester \"open the downloads folder\"")
+    want = "recommended" if info["has_credits"] else "free"
+    default = next((i for i, (labels, _) in enumerate(top) if want in labels), 0)
+    took = speedtest.saved()
+    for i, (labels, m) in enumerate(top, 1):
+        print(f"  {i}. {m.maker} {m.name}: {', '.join(labels)}; {catalogue.cost_text(m)}; {catalogue.speed_text(m, took)}"
+              f"{'   ← default' if i - 1 == default else ''}")
+    ans = input(f"Choose the planner, 1-{len(top)} (Enter = default): ").strip() if sys.stdin.isatty() else ""
+    m = top[int(ans) - 1 if ans.isdigit() and 1 <= int(ans) <= len(top) else default][1]
+    path = slots.choose(cfg, "planner", m.ref)
+    print(f"{slots.line(jconfig.load(path))}\n(saved in {path}). Try:  jester \"open the downloads folder\"")
     return 0
 
 
@@ -752,8 +765,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"No working planner for profile {cfg.profile} yet. Options:\n"
           "  • instant (default) and fast-cheap: an OpenRouter key at openrouter.ai/keys, then  jester keys set OPENROUTER_API_KEY\n"
           "  • Gemini free tier:     a key at aistudio.google.com, then  jester keys set GEMINI_API_KEY\n"
-          "  • local-free:           install Ollama, then  ollama pull qwen4:35b-a3b  and  jester --profile local-free ...")
+          f"  • local-free:           install Ollama, then  ollama pull {_local_model()}  and  jester --profile local-free ...")
     return 1
+
+
+def _local_model() -> str:
+    return str(jconfig.profiles()["local-free"]["roles"]["planner"][0]).split(":", 1)[1]
 
 
 def cmd_bench(args: argparse.Namespace) -> int:
@@ -783,6 +800,18 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 def cmd_models(args: argparse.Namespace) -> int:
     cfg = _load(args)
+    if args.slots:
+        from jester_core import slots
+        print(f"Preset: {slots.current_preset(cfg)}")
+        for name in slots.SLOTS:
+            s = slots.now(cfg, name)
+            rest = [r for r in s.chain if r != s.ref]
+            print(f"  {s.title:<15} {s.name}" + (f"  ({s.ref})" if s.ref else "")
+                  + (f"\n{'':<18}then {', '.join(rest)}" if rest else ""))
+        last = slots.last()
+        if last is not None:
+            print("Last task:\n  " + "\n  ".join(slots.ran_lines(last) or ["No model was needed."]))
+        return 0
     if args.refresh:
         models.refresh(cfg, [args.provider] if args.provider else None,
                        progress=lambda pid, msg: print(f"  {pid}: {msg}"))
@@ -1176,6 +1205,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     stp = sub.add_parser("setup", help="paste a key; Jester loads the models and picks one", parents=[common])
     stp.add_argument("--text", action="store_true", help="in the terminal instead of a window")
+    stp.add_argument("--measure", action="store_true",
+                     help="with --text: time the top picks with one tiny paid request each (at most five)")
     stp.set_defaults(func=cmd_setup)
 
     slf = sub.add_parser("selftest", parents=[common])  # hidden: checks a packaged build
@@ -1203,6 +1234,7 @@ def build_parser() -> argparse.ArgumentParser:
     mod.add_argument("--vision", action="store_true")
     mod.add_argument("--free", action="store_true")
     mod.add_argument("--json", action="store_true")
+    mod.add_argument("--slots", action="store_true", help="which model does each job, and what ran last")
     mod.set_defaults(func=cmd_models)
 
     keys = sub.add_parser("keys", help="manage API keys", parents=[common])

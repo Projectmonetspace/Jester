@@ -28,7 +28,7 @@ WARN_H = 24.0
 GAP = 8.0
 STEP_H = 22.0
 BOX_W = MAX_PILL + 2 * MARGIN
-BOX_H = MARGIN + PILL_H + GAP + WARN_H + 6 + 350 + MARGIN
+BOX_H = MARGIN + PILL_H + GAP + WARN_H + 6 + 530 + MARGIN
 
 
 def _c(hex_or_rgba: Any, alpha: float | None = None) -> QColor:
@@ -259,7 +259,17 @@ class HudView:
 
     def _panel_content_h(self) -> float:
         n = max(1, len(self.model.steps))
-        return 14 + 14 + 38 + 8 + 14 + n * STEP_H + 12 + 1 + 12 + 18 + 4 + 18 + 8 + 4 + 14 + 32 + 14
+        ran = self._models_h()
+        return (14 + ran + 12 if ran else 0) + 14 + 14 + 38 + 8 + 14 + n * STEP_H + 12 + 1 + 12 + 18 + 4 + 18 + 8 + 4 + 14 + 32 + 14
+
+    def _models_h(self) -> float:
+        """Height of the "models used" lines (0 while a task runs)."""
+        if not self.model.models:
+            return 0.0
+        fm = QFontMetricsF(self._f_small)
+        w = max(PANEL_W, self.pill_w.value) - 32
+        return min(150.0, fm.boundingRect(QRectF(0, 0, w, 1e4), Qt.TextFlag.TextWordWrap,
+                                          "\n".join(self.model.models)).height() + 2)
 
     def hit(self, x: float, y: float) -> str | None:
         if self.model.state == "hidden" or self.appear.value < 0.5:
@@ -659,6 +669,15 @@ class HudView:
             self._paint_step(p, QRectF(x, y, w, STEP_H), s)
             y += STEP_H
         y += 12
+        ran = self._models_h()
+        if ran:
+            label("MODELS USED", y)
+            y += 14
+            p.setFont(self._f_small)
+            p.setPen(_c(th.text))
+            p.drawText(QRectF(x, y + 2, w, ran), Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignTop,
+                       "\n".join(m.models))
+            y += ran + 12
         p.fillRect(QRectF(x, y, w, 1), _c(th.border))
         y += 1 + 12
         # model, then spend against the limit

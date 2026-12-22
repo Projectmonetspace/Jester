@@ -17,7 +17,15 @@ from typing import Any
 
 STAGE_W, STAGE_H = 1600, 1000
 TRANSCRIPT = "find me a cheap flight to lisbon next friday"
-MODEL = "deepseek-v4.1-flash-1214 · Sail Research"
+
+
+def _demo_model() -> str:
+    """The planner of the default mode, as the pill would show it."""
+    from jester_core.config import DEFAULT_PROFILE, profiles
+    return str(profiles()[DEFAULT_PROFILE]["roles"]["planner"][0])
+
+
+MODEL = _demo_model()
 
 # Points on the fake desktop the cursor visits (stage pixels; scaled to your screen live).
 P = {

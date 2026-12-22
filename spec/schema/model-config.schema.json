@@ -56,6 +56,11 @@
               "free"
             ],
             "description": "free: the key is on a free tier, so costs are counted as $0."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The name shown for a provider you added."
           }
         }
       }
@@ -109,6 +114,24 @@
             "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
           },
           "description": "Decision models used when a screenshot goes with the element list. Falls back to chooser when empty."
+        },
+        "stt": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Speech to text, tried in order: openrouter:<model>, groq:<model>, gemini:<model>, local:base (faster-whisper on this computer). Absent: [voice] engine decides."
+        },
+        "tts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Reads replies aloud, tried in order: openrouter:<model> or system:default (your system's own voices, the default)."
         }
       }
     },
@@ -644,6 +667,203 @@
           "type": "integer",
           "minimum": 1024,
           "maximum": 65535
+        }
+      }
+    },
+    "slots": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Settings of each model slot.",
+      "properties": {
+        "clicker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "planner": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "grounder": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "stt": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "tts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        }
+      }
+    },
+    "picker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frontier_top": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Closed models this high in OpenRouter's intelligence ranking are on the Frontier tab (default 30)."
+        },
+        "uncensored": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$"
+          },
+          "description": "Models you added to the Uncensored tab."
         }
       }
     }

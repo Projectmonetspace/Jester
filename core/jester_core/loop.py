@@ -24,7 +24,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, prompts, spec, taskstore, tools
+from . import chooser, fastpath, prompts, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -190,6 +190,7 @@ class TaskResult:
     timings: list[dict[str, float]] = field(default_factory=list)  # one per action step, see stats.py
     chooser_steps: int = 0   # steps whose click a decision model picked (the rest were the planner's)
     verified: bool | None = None  # see _Finish.verified: Jester's own check of "done", not the model's word
+    models: list[str] = field(default_factory=list)   # what really ran: a line per model, from the replies
 
 
 # --------------------------------------------------------------------------- helpers
@@ -337,6 +338,10 @@ _NEXT = "next"      # carry on with the batch
 _PLAN = "plan"      # the chooser passes: let the planner take this turn
 
 
+def _short(lines: list[str]) -> list[str]:
+    return [ln if len(ln) <= 200 else ln[:199] + "…" for ln in lines[:8]]
+
+
 # --------------------------------------------------------------------------- the agent
 
 class Agent:
@@ -467,24 +472,27 @@ class Agent:
             self._hud_step("", "done" if f.success else "failed")
             for s, t in sorted(self._timing.items()):
                 logger.write(s, "verify", timing=t, message="timing")
+            rows = slots.ran(self.usage, voice.take_uses())
+            slots.keep_last(rows)
+            models = slots.ran_lines(rows) or ["No model was needed for this one."]
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
-                         action={"status": f.status, "usage": self.usage.summary()})
+                         action={"status": f.status, "usage": self.usage.summary(), "models": models})
             logger.close()
             if f.status == "done" and f.success and f.verified is False:
                 f.summary = (f.summary + " " if f.summary else "") + "(Jester couldn't confirm this on the screen.)"
             if f.status == "done" and f.success:
-                self._hud("done", f.summary or "Done", auto_hide_ms=self.done_hide_ms,
+                self._hud("done", f.summary or "Done", auto_hide_ms=self.done_hide_ms, models=_short(models),
                           **({"reply": f.summary[:600]} if f.summary else {}))
             elif f.status == "stopped":
                 self._hud("hidden", "Stopped")
             else:
-                self._hud("error", f.summary, buttons=["retry"],
+                self._hud("error", f.summary, buttons=["retry"], models=_short(models),
                           **({"reply": f.summary[:600]} if len(f.summary) > 40 else {}))
             timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
             return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
                               str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps,
-                              f.verified)
+                              f.verified, models)
 
         queued = fastpath.match(task, self.platform) if mode == "act" else None
 

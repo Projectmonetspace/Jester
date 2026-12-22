@@ -1,5 +1,6 @@
-"""Jester's voice on the desktop: replies read aloud with the voices your system already has. Free, offline, no
-download, nothing sent anywhere.
+"""Jester's voice on the desktop: replies read aloud with the voices your system already has (the default: free,
+offline, nothing sent anywhere), or with a text-to-speech model you chose (roles.tts; the reply's text is sent to it,
+and the system's voice takes over when it fails).
 
 - Windows: the built-in speech engine (System.Speech, through PowerShell with no window).
 - macOS: `say`.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +26,11 @@ import threading
 import time
 from typing import Any
 
-from jester_core import speech
+from jester_core import catalogue, speech, voice
+from jester_core.budget import Budget, BudgetExceeded
+from jester_core.config import Config, expand_url, split_ref
+from jester_core.providers.base import ProviderError, raise_for_status
+from jester_core.secrets import get_secret, redact
 
 log = logging.getLogger(__name__)
 
@@ -84,23 +90,116 @@ def command(text: str, lang: str = "en", *, platform: str | None = None, rate: i
     return None
 
 
+# What a character costs at worst when the model's price isn't known (dearest per-character price listed: $0.00008).
+UNKNOWN_USD_PER_CHAR = 0.0001
+
+
+class CloudVoice:
+    """Text to speech through OpenRouter (POST /audio/speech): plays the audio as it arrives."""
+
+    def __init__(self, cfg: Config, model: str, voice_name: str = "", client: Any = None, player: Any = None) -> None:
+        self.cfg, self.model, self.voice_name = cfg, model, voice_name
+        self._client, self._player = client, player
+        self.budget = Budget(cfg.limits, task_limited=False)
+        self._stop = threading.Event()
+        self._done = threading.Event()
+
+    # The same two calls Speaker uses on a system voice's process.
+    def poll(self) -> int | None:
+        return 0 if self._done.is_set() else None
+
+    def terminate(self) -> None:
+        self._stop.set()
+
+    def wait(self) -> None:
+        self._done.wait()
+
+    def _voice(self) -> str:
+        m = catalogue.cached().get(f"openrouter:{self.model}")
+        names = m.voices if m is not None else []
+        return self.voice_name if self.voice_name and (not names or self.voice_name in names) else (names[0] if names else "")
+
+    def play(self, text: str) -> None:
+        """Say it, blocking until done or stopped. Raises ProviderError before any sound when it can't."""
+        import httpx
+
+        m = catalogue.cached().get(f"openrouter:{self.model}")
+        price = catalogue.speech_price(m) if m is not None else None
+        est = len(text) * UNKNOWN_USD_PER_CHAR
+        if price is not None:
+            est = len(text) * price[0] / 1000 if "character" in price[1] else len(text) / 12 / 60 * price[0]
+        body = {"model": self.model, "input": text, "response_format": "pcm"}
+        if self._voice():
+            body["voice"] = self._voice()
+        p = self.cfg.providers["openrouter"]
+        try:
+            self.budget.check(est, 0.0, "reading a reply aloud")
+            client = self._client or httpx.Client(timeout=30)
+            with client.stream("POST", expand_url(p["base_url"]).rstrip("/") + "/audio/speech", json=body,
+                               headers={"Authorization": f"Bearer {get_secret(p['key_env'])}"}) as r:
+                if r.status_code >= 400:
+                    r.read()
+                    raise_for_status(r.status_code, r.text, "openrouter", r.headers.get("retry-after"))
+                kind = r.headers.get("content-type", "")
+                rate = re.search(r"rate=(\d+)", kind)
+                if "audio/pcm" not in kind:
+                    raise ProviderError(f"openrouter: unexpected audio format {kind[:40]!r}", "openrouter")
+                # Billed from here on; the reply carries no cost, so the list price is counted.
+                self.budget.record(est)
+                voice.note_use("tts", "openrouter", self.model, {"cost": est} if price is not None else None)
+                self._sound(r.iter_bytes(4800), int(rate.group(1)) if rate else 24000)
+        except httpx.HTTPError as e:
+            raise ProviderError(f"openrouter: connection failed ({type(e).__name__})", "openrouter") from e
+        finally:
+            self._done.set()
+
+    def _sound(self, chunks: Any, rate: int) -> None:
+        if self._player is not None:
+            self._player(chunks, rate, self._stop)
+            return
+        import sounddevice as sd  # type: ignore[import-not-found]
+
+        out = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16")
+        out.start()
+        odd = b""
+        for chunk in chunks:
+            if self._stop.is_set():
+                out.abort()
+                break
+            data = odd + chunk
+            odd = data[len(data) - len(data) % 2:]
+            out.write(data[:len(data) - len(data) % 2])
+        else:
+            out.stop()
+        out.close()
+
+
 class Speaker:
     """Says one thing at a time; saying something new or stop() cuts off what it was saying."""
 
     def __init__(self, voice_cfg: dict[str, Any] | None = None, *, runner: Any = subprocess.Popen,
-                 clock: Any = time.monotonic) -> None:
-        v = dict(voice_cfg or {})
-        try:
-            self.rate = int(v.get("speak_rate", 0) or 0)
-        except (TypeError, ValueError):
-            self.rate = 0
-        self.voice = str(v.get("speak_voice", "") or "")
+                 clock: Any = time.monotonic, cfg: Config | None = None) -> None:
         self._runner, self.clock = runner, clock
         self._proc: Any = None
         self._lock = threading.Lock()
         self._said = ""
         self._until = 0.0          # when what it said stops counting as a possible echo
         self._mac_voices: tuple[str, ...] | None = None
+        self.cloud: Any = CloudVoice   # tests replace it
+        self.configure(cfg, voice_cfg)
+
+    def configure(self, cfg: Config | None, voice_cfg: dict[str, Any] | None = None) -> None:
+        """Use these settings from the next reply on."""
+        v = dict((cfg.voice if cfg is not None else voice_cfg) or {})
+        self.cfg = cfg
+        refs = (cfg.roles.get("tts") if cfg is not None else None) or []
+        self.models = [m for p, m in map(split_ref, refs) if p == "openrouter"]
+        self.model_voice = str(((cfg.slots if cfg is not None else {}).get("tts") or {}).get("voice", "") or "")
+        try:
+            self.rate = int(v.get("speak_rate", 0) or 0)
+        except (TypeError, ValueError):
+            self.rate = 0
+        self.voice = str(v.get("speak_voice", "") or "")
 
     def available(self) -> bool:
         return command("test", platform=sys.platform) is not None
@@ -115,6 +214,44 @@ class Speaker:
         t = speech.clean(text)
         if not t:
             return False
+        if self.cfg is not None and self.models and get_secret(self.cfg.providers["openrouter"].get("key_env")):
+            self.stop()
+            v = self.cloud(self.cfg, self.models[0], self.model_voice)
+            with self._lock:
+                self._proc = v
+                self._heard_from_now(t)
+            threading.Thread(target=self._say_cloud, args=(v, t), name="jester-voice", daemon=True).start()
+            return True
+        return self._say_system(t)
+
+    def _heard_from_now(self, t: str) -> None:
+        self._said = t
+        self._until = self.clock() + len(t) / 12 + speech.rules()["echo_after_s"]  # ~12 characters a second
+
+    def _say_cloud(self, v: Any, t: str) -> None:
+        """Try your models in order, then the system's voice, unless you interrupted meanwhile."""
+        for i, model in enumerate(self.models):
+            if i:
+                v = self.cloud(self.cfg, model, self.model_voice)
+                with self._lock:
+                    if self._proc is None:
+                        return
+                    self._proc = v
+            try:
+                v.play(t)
+                self._watch(v)
+                return
+            except (ProviderError, BudgetExceeded, OSError, ImportError) as e:
+                log.warning("%s couldn't speak: %s", model, redact(str(e))[:200])
+            except Exception:  # noqa: BLE001 - PortAudio errors: no speaker, busy device
+                log.warning("couldn't play the voice", exc_info=True)
+                break
+        with self._lock:
+            if self._proc is not v:
+                return   # stopped, or something newer is being said
+        self._say_system(t)
+
+    def _say_system(self, t: str) -> bool:
         lang = speech.language(t)
         cmd = command(t, lang, rate=self.rate, voice=self.voice, mac_voices=self._mac() if lang == "hi" else ())
         if cmd is None:
@@ -126,8 +263,7 @@ class Speaker:
             with self._lock:
                 self._proc = self._runner(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL, creationflags=flags)
-                self._said = t
-                self._until = self.clock() + len(t) / 12 + speech.rules()["echo_after_s"]  # ~12 characters a second
+                self._heard_from_now(t)
         except OSError as e:
             log.warning("couldn't start the voice: %s", e)
             return False

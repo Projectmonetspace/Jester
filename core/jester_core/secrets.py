@@ -13,7 +13,7 @@ SERVICE = "jester"
 _known: set[str] = set()
 # (pattern, keep the first group as a prefix?)
 _PATTERNS: list[tuple[re.Pattern[str], bool]] = [
-    (re.compile(r"\b(?:sk|pk|rk|gsk|xai|csk|nvapi|hf|ghp|github_pat|sk-or-v1|sk-ant-api\d\d)[-_][A-Za-z0-9_\-]{12,}"), False),
+    (re.compile(r"\b(?:sk|pk|rk|gsk|xai|csk|nvapi|hf|ghp|github_pat|sk-or-v1|sk-ant-api\d\d|sk-proj)[-_][A-Za-z0-9_\-]{12,}"), False),
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"), False),
     (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{8,}"), True),
     (re.compile(r"(?i)((?:api[_-]?key|x-api-key|x-goog-api-key|token|key)[\"']?\s*[:=]\s*[\"']?)[A-Za-z0-9._\-]{8,}"), True),
@@ -37,6 +37,25 @@ def _read_dotenv(path: Path) -> dict[str, str]:
     except OSError:
         pass
     return out
+
+
+def _write_dotenv(path: Path, name: str, value: str | None) -> None:
+    """Set one line of a private .env file (None removes it), keeping every other line."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines = [ln for ln in lines if ln.split("=", 1)[0].strip().removeprefix("export ").strip() != name]
+    if value is not None:
+        lines.append(f"{name}={value}")
+    if not any(ln.strip() for ln in lines) and path.exists():
+        path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
 
 
 def get_secret(name: str | None) -> str | None:
