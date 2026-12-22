@@ -5,22 +5,9 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Looper
 import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import dev.jester.agent.CloudSpeech
 import dev.jester.agent.Ears
 import dev.jester.agent.HearsWhere.Where
@@ -118,23 +105,6 @@ class VoicePrivacyTest {
         assertEquals(Where.NOBODY, ListenService.hearsWhere(app).where)
     }
 
-    @Test fun `the question itself`() {
-        app.keys.set("OPENROUTER_API_KEY", "sk-or-test")
-        raw.edit().clear().commit()
-        screen { HandsFreeEngine() }
-        picture("engine")
-        tap("OpenRouter for every sentence")
-        assertEquals("", app.prefs.handsFreeEngine)                           // not before you said yes
-        assertTrue(texts().toString(), "Everything you say near the phone will be sent to OpenRouter" in texts())
-        picture("consent")
-        tap("No")
-        assertEquals("", app.prefs.cloudYes)
-        tap("OpenRouter for every sentence")
-        tap("Yes, send it")
-        assertEquals("cloud" to "openrouter", app.prefs.handsFreeEngine to app.prefs.cloudYes)
-        assertEquals(Where.CLOUD, ListenService.hearsWhere(app).where)
-    }
-
     @Test fun `Jester's own detector is offered and never fetched by itself`() {
         app.keys.set("OPENROUTER_API_KEY", "sk-or-test")
         raw.edit().clear().putString("hands_free_engine", "jester").commit()
@@ -152,10 +122,7 @@ class VoicePrivacyTest {
     private fun service(vararg heard: Any): org.robolectric.android.controller.ServiceController<ListenService> {
         app.keys.set("OPENROUTER_API_KEY", "sk-or-test")
         raw.edit().clear().putString("hands_free_engine", "jester").commit()
-        val dir = File(app.noBackupFilesDir, "wake")                           // files are "here"; the pretend detector doesn't read them
-        for (f in listOf("libvosk.so") + (dev.jester.agent.Spec.loadJson("wake.json")["models"] as Map<*, *>).let { m ->
-                ((m["en"] as Map<*, *>)["files"] as Map<*, *>).keys.map { "wake-model/$it" } })
-            File(dir, f).apply { parentFile!!.mkdirs(); writeText("x") }
+        pretendDetector(app)
         val todo = java.util.concurrent.LinkedBlockingQueue(heard.toList())
         ListenService.openEars = { object : Ears {
             override fun hear(pcm: ByteArray) = todo.poll().let { if (it is Throwable) throw it else it as LocalEars.Heard? ?: LocalEars.Heard("") }
@@ -177,11 +144,6 @@ class VoicePrivacyTest {
 
     private fun say() { (Segmenter.tone(0.6, 40) + Segmenter.tone(0.8, 4000) + Segmenter.tone(1.0, 40)).toList().chunked(960).forEach { sounds.put(it.toByteArray()) } }
 
-    private fun wait(what: String, done: () -> Boolean) {
-        repeat(500) { shadowOf(Looper.getMainLooper()).idle(); if (done()) return; Thread.sleep(10) }
-        throw AssertionError("$what never happened; log: ${ListenService.log.value.take(6)}")
-    }
-
     private fun stayed() = ListenService.log.value.count { "stayed on this phone" in it }
 
     @Test fun `with Jester's own detector the service sends nothing before the wake word`() {
@@ -190,18 +152,18 @@ class VoicePrivacyTest {
         assertEquals(Where.JESTER, ListenService.where.value?.where)
         assertFalse(note, "goes to" in note)
         say(); say()
-        wait("two private sentences") { stayed() >= before + 2 }
+        until("two private sentences") { stayed() >= before + 2 }
         assertEquals(emptyList<String>(), asked.toList())
         say()
-        wait("the call") { "POST" in asked }
-        wait("the notification") { "OpenRouter" in note }                      // while a follow-up would go there
+        until("the call") { "POST" in asked }
+        until("the notification") { "OpenRouter" in note }                      // while a follow-up would go there
         s.destroy()
     }
 
     @Test fun `when the detector breaks twice the service stops and nothing was sent`() {
         val s = service(RuntimeException("boom"), UnsatisfiedLinkError("boom"))
         say(); say()
-        wait("the end") { ListenService.log.value.any { "can't listen for the wake word any more" in it } }
+        until("the end") { ListenService.log.value.any { "can't listen for the wake word any more" in it } }
         assertEquals(emptyList<String>(), asked.toList())
         assertTrue(shadowOf(s.get()).isStoppedBySelf)
         s.destroy()
@@ -231,46 +193,9 @@ class VoicePrivacyTest {
     @Test fun `the choice in setup on the pretend phone`() {
         raw.edit().clear().putString("hands_free_engine", "phone").commit()
         recogniser(onDevice = false)
-        screen { VoiceChoice() }
+        val screen = Screen { VoiceChoice() }
         assertFalse(app.prefs.handsFree)
-        picture("voice-choice")
-    }
-
-    // ------------------------------------------------------------------ the screen
-
-    private fun screen(content: @androidx.compose.runtime.Composable () -> Unit) {
-        val c = Robolectric.buildActivity(MainActivity::class.java).create()
-        c.get().setContent { JesterTheme(false) { Surface { Column(Modifier.padding(24.dp)) { content() } } } }
-        c.start().resume().visible()
-        shadowOf(Looper.getMainLooper()).idle()
-    }
-
-    /** Every window's root, the newest (a dialog) last. */
-    private fun roots() = android.view.inspector.WindowInspector.getGlobalWindowViews()
-
-    private fun nodes(): List<Pair<android.view.View, SemanticsNode>> = roots().flatMap { root ->
-        val out = mutableListOf<Pair<android.view.View, SemanticsNode>>()
-        fun find(v: android.view.View) {
-            if (v is RootForTest) { fun walk(n: SemanticsNode) { out += v to n; n.children.forEach(::walk) }; walk(v.semanticsOwner.rootSemanticsNode) }
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))
-        }
-        find(root); out
-    }
-
-    private fun text(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-    private fun texts() = nodes().flatMap { text(it.second) }
-
-    private fun tap(label: String) {
-        val n = nodes().map { it.second }.last { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && label in text(n) }
-        n.config[SemanticsActions.OnClick].action!!.invoke()
-        shadowOf(Looper.getMainLooper()).idle()
-    }
-
-    private fun picture(name: String) {
-        val dir = System.getenv("JESTER_PICTURES") ?: return
-        val v = roots().last()
-        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-        v.draw(Canvas(b))
-        File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        screen.picture("voice-choice")
+        screen.close()
     }
 }

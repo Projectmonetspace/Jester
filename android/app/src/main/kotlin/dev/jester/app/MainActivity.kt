@@ -402,9 +402,10 @@ private fun HandsFreeCard() {
             Switch(active, { on -> if (on) turnOn() else { prefs.handsFree = false; ListenService.stop(context); problem = null } })
         }
         val now by ListenService.where.collectAsState()
-        Text(remember(now, active) { (now ?: ListenService.hearsWhere(context)).long }, fontSize = 13.sp,
+        val who = remember(now, active) { (now ?: ListenService.hearsWhere(context)).long }
+        Text(who, fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-        problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+        problem?.takeIf { it != who }?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
         val blocked by ListenService.blocked.collectAsState()
         if (active && blocked) Text("Jester can't hear you right now: another app has the microphone, or Android paused it. " +
             "It comes back by itself when the microphone is free.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)

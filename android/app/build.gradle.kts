@@ -42,10 +42,13 @@ android {
         }
     }
 
-    // One APK for all ABIs is fine: the only native code is JNA's (0.4 MB for all of them).
+    // One APK for all ABIs is fine: the only native code is JNA's (0.1 MB for each).
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "DebugProbesKt.bin", "kotlin/**")
     }
+
+    // JNA also brings processors no Android 8 phone has.
+    packaging.jniLibs.excludes += setOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -54,7 +57,10 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     lint { abortOnError = false }
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions { unitTests {
+        isIncludeAndroidResources = true
+        all { it.forkEvery = 1 }  // see Screen.kt
+    } }
 }
 
 dependencies {
