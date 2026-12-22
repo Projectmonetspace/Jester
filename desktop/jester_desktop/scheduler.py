@@ -197,7 +197,7 @@ class Scheduler:
         if self._pill_due and self._ends == 0 and self.session.free():
             self._pill_due = False
             n = len(self._pill)
-            self.session.show_card("Reminder" if n == 1 else f"Reminders ({n})", "\n".join(self._pill[-6:]), ["hide"])
+            self.session.show_card(f"Reminder: {self._pill[0]}" if n == 1 else f"Reminders ({n})", "\n".join(self._pill[-6:]), ["hide"])
 
     def remind_again(self) -> None:
         """Something else was on the pill for a moment: put the reminders back."""
@@ -257,7 +257,7 @@ class Scheduler:
         if left <= 0:
             self._launch(run)
             return
-        text = f"{COUNTING} {math.ceil(left)} s"
+        text = f"{COUNTING} {math.ceil(left)} s: {run.item['text']}"[:200]
         if m.text != text:
             s.show_card(text, f"Scheduled: {run.item['text']}", ["start", "skip"])
 

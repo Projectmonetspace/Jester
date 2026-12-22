@@ -54,7 +54,7 @@ def test_a_reminder_stays_on_the_pill(plan):
     assert s.told == []
     s.clock.on(minutes=10)
     s.cd.tick()
-    assert s.told == [("Reminder", "call Mum")] and s.hud.shown == ("ready", "Reminder")
+    assert s.told == [("Reminder", "call Mum")] and s.hud.shown == ("ready", "Reminder: call Mum")
     assert s.hud.last["reply"] == "call Mum" and s.schedules.items == []
     s.schedules.handle("remind me in 5 minutes to drink water")
     s.clock.on(minutes=65)
@@ -73,7 +73,7 @@ def test_a_screen_task_counts_down_and_runs(plan):
     s.submit("every day at 3 pm read the news")
     s.clock.on(hours=1)
     s.cd.tick()
-    assert s.hud.shown == ("ready", "Starting in 60 s") and s.hud.last["buttons"] == ["start", "skip"]
+    assert s.hud.shown == ("ready", "Starting in 60 s: read the news") and s.hud.last["buttons"] == ["start", "skip"]
     assert not s.running and s.told[-1] == ("Starting in 60 seconds", "read the news")
     s.script += [reply({"action": "scroll", "direction": "down", "reason": "Looking"}), reply(DONE)]
     s.on_button("start", False)
@@ -106,7 +106,7 @@ def test_you_go_first(plan):
     s.clock.on(hours=1)
     s.typing = lambda: True
     s.cd.tick()
-    assert s.hud.shown[1] != "Starting in 60 s" and len(s.cd.waiting) == 1
+    assert not s.hud.shown[1].startswith("Starting") and len(s.cd.waiting) == 1
     s.typing = lambda: False
     s.locked = True
     s.cd.tick()
