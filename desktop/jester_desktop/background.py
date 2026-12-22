@@ -21,13 +21,15 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from jester_core.datatypes import ActionResult, Element, Observation
+from jester_core.datatypes import ActionResult, DeviceLost, Element, Observation
 from jester_core.loop import Agent, AgentControl, TaskResult
 from jester_core.paths import data_dir
 from jester_core.taskstore import TaskStore
 from jester_core.tools import ToolBox, ToolError
 from jester_core.tools.browser import Link
+from jester_core.usage import UsageTracker
 
+from . import workers
 from .page import UNSURE, _parse
 
 if TYPE_CHECKING:
@@ -270,6 +272,8 @@ class BackgroundInteraction:
         return kind == "approve"
 
     def handoff(self, prompt: str, control: AgentControl) -> bool:
+        if getattr(self.device, "virtual", False):
+            return False            # nobody can sit down at a virtual screen
         show = ["show"] if isinstance(self.device, BackgroundDevice) and self.device.tab is not None else []
         card = {"state": "paused", "text": prompt[:200], "buttons": [*show, "resume", "stop"],
                 "reply": f"{prompt}\nThis is for the background task: {self.bg.current_text}"[:600]}
@@ -302,7 +306,6 @@ class Background:
         self.control: AgentControl | None = None
         self.ui: BackgroundInteraction | None = None
         self.doing = ""
-        self.device_for: Callable[[Job], tuple[Any, ToolBox | None]] = self._tab
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
         self._tabs: list[BackgroundDevice] = []
@@ -344,8 +347,16 @@ class Background:
                 return "Nothing is running in the background."
             more = f" ({len(self.queue)} more waiting)" if self.queue else ""
             return f"In the background: {self.current.text}{more}. {self.doing}".strip()
+        job = self.job(text)
+        return None if job is None else self.submit(job)
+
+    def job(self, text: str) -> Job | None:
+        """The background job these words ask for, if they do."""
+        on = workers.wanted(text, self.session.cfg)
+        if on is not None:
+            return Job(on[1], where=on[0])
         task = wanted(text)
-        return None if task is None else self.submit(Job(task))
+        return None if task is None else Job(task)
 
     def submit(self, job: Job) -> str:
         why = "" if job.where else self.why_not()
@@ -413,9 +424,11 @@ class Background:
                 self.store.begin(job.text, None, waiting)
             try:
                 res = self._one(job, control, approved)
+            except DeviceLost as e:
+                res = None if control.stopped else TaskResult("", "error", str(e), False, 0, UsageTracker())
             except Exception as e:  # noqa: BLE001 - told below; the next one still runs
                 log.exception("background task crashed")
-                res = None if control.stopped else TaskResult("", "error", str(e)[:300], False, 0, None)  # type: ignore[arg-type]
+                res = None if control.stopped else TaskResult("", "error", str(e)[:300], False, 0, UsageTracker())
             finally:
                 if self.store is not None:
                     self.store.end()
@@ -436,9 +449,19 @@ class Background:
         dev = BackgroundDevice(kit.browser)
         return dev, kit.background_box(dev.ask)
 
+    def _worker(self, job: Job, control: AgentControl) -> tuple[Any, ToolBox | None]:
+        """Another screen. Your files are only offered to one on this computer; no browser tab, it has its own."""
+        self.doing = f"Connecting to {job.where}…"
+        command = workers.available(self.session.cfg).get(job.where)
+        if command is None:
+            raise DeviceLost(f"there is no worker called {job.where} any more")
+        dev = workers.WorkerDevice(job.where, command, control.stop)
+        kit = self.session.kit
+        return dev, None if kit is None else kit.worker_box(files=job.where == workers.VIRTUAL)
+
     def _one(self, job: Job, control: AgentControl, approved: list[str]) -> TaskResult:
         s = self.session
-        device, box = self.device_for(job)
+        device, box = self._worker(job, control) if job.where else self._tab(job)
         ui = self.ui = BackgroundInteraction(self, control, device)
         agent = Agent(s.cfg, device, ui, s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))

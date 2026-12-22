@@ -37,6 +37,12 @@ class Kit:
         box.add_source(lambda: browser.own_tab_tools(ask, self._never) if self.browser and self.browser.connected else [])
         return box
 
+    def worker_box(self, files: bool) -> ToolBox:
+        """The tools of a task on another screen: your connections, and your files if that screen is on this computer."""
+        box = ToolBox(t for t in self.files.tools() if files and t.name != "files.open")
+        box.add_source(self._mcp_tools)
+        return box
+
     def _mcp_tools(self) -> list:
         self.mcp.wait(self.wait_s)
         return self.mcp.tools()

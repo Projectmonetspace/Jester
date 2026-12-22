@@ -95,6 +95,10 @@ class Observation:
         return d
 
 
+class DeviceLost(Exception):
+    """The screen this task works on is gone (a worker's connection dropped). The message is for the user."""
+
+
 @dataclass
 class ActionResult:
     ok: bool

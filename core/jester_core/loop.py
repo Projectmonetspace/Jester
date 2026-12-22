@@ -25,7 +25,7 @@ from typing import Any, Callable, Protocol
 
 from . import chooser, fastpath, prompts, spec, tools
 from .config import Config, ModelInfo
-from .datatypes import ActionResult, Element, Observation
+from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, BatchStreamParser, parse_batch
 from .grounding import som
 from .grounding.coords import to_pixels
@@ -487,6 +487,8 @@ class Agent:
                         out = self._planner_turn(st, obs, capture_ms)
                 if isinstance(out, _Finish):
                     return finish(out)
+        except DeviceLost as e:
+            return finish(_Finish("error", str(e)[:1].upper() + str(e)[1:], False))
         except Exception as e:
             log.exception("task crashed")
             logger.write(st.step, "error", message=f"{type(e).__name__}: {e}")

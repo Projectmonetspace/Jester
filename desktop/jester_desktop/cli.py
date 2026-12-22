@@ -43,7 +43,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "skills", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "worker", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "skills", "config", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -423,6 +423,40 @@ def cmd_app(args: argparse.Namespace) -> int:
     finally:
         if router is not None:
             router.close()
+
+
+def cmd_worker(args: argparse.Namespace) -> int:
+    """A screen for another Jester (started by it, see workers.py), or a try-out of one you set up."""
+    from . import workers
+
+    if args.check is not None:
+        cfg = _load(args)
+        known = workers.available(cfg)
+        name = args.check.lower()
+        if name not in known:
+            print(f"No worker called {args.check!r}. " + (f"There are: {', '.join(known)}." if known else
+                  "Add one to config.toml, see docs/BACKGROUND.md."), file=sys.stderr)
+            return 1
+        t0 = time.monotonic()
+        try:
+            dev = workers.WorkerDevice(name, known[name])
+            try:
+                obs = dev.observe()
+            finally:
+                dev.close()
+        except Exception as e:  # noqa: BLE001
+            print(f"✗ {e}", file=sys.stderr)
+            return 1
+        out = os.path.abspath(f"worker-{name}.jpg")
+        obs.image.save(out)
+        print(f"✓ {name}: {obs.width}x{obs.height}, ready in {time.monotonic() - t0:.1f} s. What it shows: {out}")
+        return 0
+    if sys.stdin is None or sys.stdin.isatty():
+        print("This is started by another Jester, with a command like: ssh me@box jester worker --virtual\n"
+              "Set it up in config.toml ([workers.box] command = \"…\"), then try it: jester worker --check box",
+              file=sys.stderr)
+        return 1
+    return workers.serve(virtual=args.virtual, size=args.size)
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
@@ -969,6 +1003,12 @@ def build_parser() -> argparse.ArgumentParser:
     appp.add_argument("-q", "--quiet", action="store_true")
     appp.add_argument("--fake-script", metavar="FILE.json", help=argparse.SUPPRESS)
     appp.set_defaults(func=cmd_app)
+
+    wrk = sub.add_parser("worker", help="lend this computer's screen (or a virtual one) to another Jester", parents=[common])
+    wrk.add_argument("--virtual", action="store_true", help="a screen of its own that nobody sees (Linux, needs Xvfb)")
+    wrk.add_argument("--size", default="1280x800", help="of the virtual screen")
+    wrk.add_argument("--check", metavar="NAME", help="try a worker from your config.toml and save what it shows")
+    wrk.set_defaults(func=cmd_worker)
 
     stp = sub.add_parser("setup", help="paste a key; Jester loads the models and picks one", parents=[common])
     stp.add_argument("--text", action="store_true", help="in the terminal instead of a window")

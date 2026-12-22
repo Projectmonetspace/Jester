@@ -48,6 +48,24 @@ def _has(bits: int, n: int) -> bool:
     return bool(bits >> n & 1)
 
 
+def active_title() -> str:
+    """The title of the window in front, from the X window manager ("" on Wayland or without one)."""
+    try:
+        from Xlib import X
+        from Xlib.display import Display
+        d = Display()
+        try:
+            root = d.screen().root
+            got = root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType)
+            win = d.create_resource_object("window", int(got.value[0]))
+            name = win.get_full_property(d.intern_atom("_NET_WM_NAME"), X.AnyPropertyType)
+            return name.value.decode("utf-8", "replace") if name is not None else str(win.get_wm_name() or "")
+        finally:
+            d.close()
+    except Exception:
+        return ""
+
+
 class AtspiBackend:
     name = "at-spi"
 
@@ -120,7 +138,11 @@ class AtspiBackend:
     # ---------------------------------------------------------------- snapshot
 
     def active_window(self) -> tuple[tuple[str, str], str, str] | None:
-        """(window ref, app name, window title) of the active top-level window."""
+        """(window ref, app name, window title) of the active top-level window.
+
+        A browser that was already in front when something first read it never says it is active; then the window
+        manager's word counts, by the window's title."""
+        showing: list[tuple[tuple[str, str], tuple[str, str]]] = []
         for app in self._children(("org.a11y.atspi.Registry", ROOT)):
             if app[1] == NULL:
                 continue
@@ -130,8 +152,19 @@ class AtspiBackend:
                 continue
             for w in wins:
                 try:
-                    if _has(self._state(w), S_ACTIVE):
+                    bits = self._state(w)
+                    if _has(bits, S_ACTIVE):
                         return w, self._name(app), self._name(w)
+                    if _has(bits, S_SHOWING):
+                        showing.append((app, w))
+                except Exception:
+                    continue
+        title = active_title() if showing else ""
+        if title:
+            for app, w in showing:
+                try:
+                    if self._name(w) == title:
+                        return w, self._name(app), title
                 except Exception:
                     continue
         return None

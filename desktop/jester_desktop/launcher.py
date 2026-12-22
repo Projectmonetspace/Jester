@@ -66,6 +66,22 @@ def find_desktop_entry(name: str) -> tuple[str, list[str]] | None:
     return (best[1], best[2]) if best else None
 
 
+def _own_profile(argv: list[str]) -> list[str]:
+    """On a worker's virtual screen a browser needs a profile of its own: with yours it would open a window on your
+    screen, in the browser that is already running there."""
+    base = os.environ.get("JESTER_VIRTUAL")
+    if not base:
+        return argv
+    what = " ".join(argv).lower()
+    if any(b in what for b in ("chrom", "brave", "edge", "vivaldi", "opera")):
+        return [*argv, f"--user-data-dir={base}/chromium", "--no-first-run", "--no-default-browser-check",
+                "--force-renderer-accessibility"]
+    if "firefox" in what or "librewolf" in what:
+        Path(base, "firefox").mkdir(exist_ok=True)
+        return [*argv, "--no-remote", "--profile", f"{base}/firefox"]
+    return argv
+
+
 def _open_linux(name: str) -> tuple[bool, str]:
     if shutil.which("wmctrl"):
         r = subprocess.run(["wmctrl", "-a", name], capture_output=True, timeout=3)
@@ -74,14 +90,14 @@ def _open_linux(name: str) -> tuple[bool, str]:
     entry = find_desktop_entry(name)
     if entry:
         did, argv = entry
-        if shutil.which("gtk-launch"):
+        if shutil.which("gtk-launch") and not os.environ.get("JESTER_VIRTUAL"):
             _popen(["gtk-launch", did])
         else:
-            _popen(argv)
+            _popen(_own_profile(argv))
         return True, f"started {did}"
     exe = shutil.which(name.lower()) or shutil.which(name)
     if exe:
-        _popen([exe])
+        _popen(_own_profile([exe]))
         return True, f"started {Path(exe).name}"
     return False, f"no app called “{name}” found"
 

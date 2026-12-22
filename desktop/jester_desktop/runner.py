@@ -261,7 +261,7 @@ class Session:
 
     def background_ended(self, job: Job, res: TaskResult | None) -> None:
         """Tell you how a background task went, without getting in the way of what is on screen."""
-        if res is None or res.status == "stopped":
+        if res is None or (res.status == "stopped" and res.summary == "Stopped by you"):
             return
         self.tell("Done in the background" if res.success else "A background task didn't finish",
                   res.summary or job.text)
