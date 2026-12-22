@@ -30,6 +30,8 @@ class DesktopDevice:
     platform = "desktop"
     on_hands: Any = None              # set by the runner: True = using your mouse or keyboard now, False = not
     page: PageLink | None = None      # the browser extension, set by the runner while one may be connected
+    _menus: list[tuple[float, float, float, float]] = []  # where menus and drop-down lists are, for the last look
+    _later: tuple[tuple[float, float], tuple[float, float]] | None = None  # (your pointer's place, where it waits now)
     _refs: dict[int, str] = {}        # element id → its place in the page, for the last look (replaced, never changed)
 
     def __init__(self, cfg: dict[str, Any] | None = None, link: ScreenLink | None = None,
@@ -59,6 +61,11 @@ class DesktopDevice:
     def end_task(self) -> None:
         self.capturer.unlock()
         self.input.release_all()
+        if self._later is not None:
+            try:
+                self._put_back(self._home())
+            except Exception:
+                log.debug("couldn't put the pointer back", exc_info=True)
 
     # ---------------------------------------------------------------- observe
 
@@ -82,6 +89,7 @@ class DesktopDevice:
         if self.page is not None:
             snap = self.page.join(page, snap, sys.platform != "darwin")
         elements = a11y.to_elements(snap, frame.map, self.max_elements) if snap else []
+        self._menus = [e.bounds for e in elements if e.role in ("menu_item", "combo_box")]
         self._refs = {e.id: e.native_id[len(PREFIX):] for e in elements if e.native_id.startswith(PREFIX)}
         self.timings = {"grab_ms": (t1 - t0) * 1000, "a11y_ms": (time.monotonic() - t1) * 1000}
         if masked:
@@ -167,7 +175,7 @@ class DesktopDevice:
         home = None
         if self.pointer == "share" and points and name in POINTER_ACTIONS:
             try:
-                home = self.input.position()
+                home = self._home()
             except Exception:
                 home = None
         try:
@@ -175,9 +183,29 @@ class DesktopDevice:
         finally:
             if home is not None:
                 try:
-                    self.input.put_back(home)
+                    if name == "click" and (action.get("button") == "right" or self._on_menu(points["target"])):
+                        self._later = (home, self.input.position())
+                    else:
+                        self._put_back(home)
                 except Exception:
                     log.debug("couldn't put the pointer back", exc_info=True)
+
+    def _on_menu(self, at: tuple[int, int]) -> bool:
+        """An open menu follows the pointer: going back over the menu bar would open the menu that is there instead."""
+        return any(x <= at[0] <= x + w and y <= at[1] <= y + h for x, y, w, h in self._menus)
+
+    def _home(self) -> tuple[float, float]:
+        """Where your pointer belongs: where it is, or, if it still waits on a menu, where it was before that."""
+        now = self.input.position()
+        if self._later is not None:
+            home, left = self._later
+            if abs(now[0] - left[0]) <= 2 and abs(now[1] - left[1]) <= 2:
+                return home
+        return now
+
+    def _put_back(self, home: tuple[float, float]) -> None:
+        self._later = None
+        self.input.put_back(home)
 
     def _hands(self, using: bool) -> None:
         if self.on_hands is not None and self.page is not None and self.page.active:

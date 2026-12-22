@@ -3,6 +3,7 @@ is refused by the others. Devices: the simulator, the desktop (input driver reco
 from __future__ import annotations
 
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 from jester_core import spec
@@ -82,6 +83,34 @@ def test_desktop_puts_your_pointer_back_after_clicking(monkeypatch):
     d.pointer = "stay"
     assert d.perform({"action": "click", "target": {"element": 1}}, POINTS).ok
     assert [c[0] for c in d.input.calls] == ["click"]
+
+
+def test_the_pointer_stays_on_a_menu_while_it_is_open(monkeypatch):
+    """Going back over the menu bar opened the menu under your pointer (Edit) in place of the one clicked (File)."""
+    d = desktop(monkeypatch)
+    at = [(5.0, 7.0)]
+    d.input.position = lambda: at[0]
+    d.input.click = lambda x, y, *a, **k: at.__setitem__(0, (float(x), float(y)))
+
+    def did():
+        calls, d.input.calls = [(c[0], c[1][0]) for c in d.input.calls if c[0] == "put_back"], []
+        return calls
+    click = {"action": "click", "target": {"element": 1}}
+    d.capturer = SimpleNamespace(unlock=lambda: None)
+    d._menus = [(290, 390, 40, 20)]                                    # File, around POINTS["target"]
+    assert d.perform(click, POINTS).ok and did() == []                  # File
+    assert d.perform(click, POINTS).ok and did() == []                  # Save As
+    d._menus = []
+    assert d.perform(click, POINTS).ok and did() == [("put_back", (5.0, 7.0))]   # to your place, not the menu's
+    at[0] = (5.0, 7.0)
+    assert d.perform({**click, "button": "right"}, POINTS).ok and did() == []    # a right click opens a menu too
+    at[0] = (900.0, 50.0)                                               # you moved it: that's its place now
+    assert d.perform(click, POINTS).ok and did() == [("put_back", (900.0, 50.0))]
+    d._menus = [(290, 390, 40, 20)]
+    at[0] = (5.0, 7.0)
+    assert d.perform(click, POINTS).ok and did() == []
+    d.end_task()
+    assert did() == [("put_back", (5.0, 7.0))]
 
 
 def test_desktop_waits_until_you_let_go(monkeypatch):
