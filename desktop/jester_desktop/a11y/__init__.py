@@ -103,7 +103,7 @@ def to_elements(snap: Snapshot, smap: ScreenMap, limit: int = 150) -> list[Eleme
     for i, (_p, n, b) in enumerate(keep, start=1):
         out.append(Element(
             id=i, role=n.role, bounds=tuple(round(v, 1) for v in b), name=n.name[:120],
-            value="" if n.password else n.value[:200], description=n.description[:120], enabled=n.enabled,
+            value="" if n.password else n.value[:400], description=n.description[:120], enabled=n.enabled,
             focused=n.focused, editable=n.editable, clickable=n.role in ACTIONABLE, checked=n.checked,
             password=n.password, selected=n.selected, native_id=n.native_id[:80]))
     return out

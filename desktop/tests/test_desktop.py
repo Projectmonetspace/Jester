@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import os
 import queue
+import shutil
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -16,11 +19,11 @@ from PIL import Image
 
 from jester_core.config import DEFAULTS, load
 from jester_core.loop import AgentControl
-from jester_desktop import a11y
+from jester_desktop import a11y, launcher
 from jester_desktop.a11y import Node, Snapshot, to_elements
 from jester_desktop.capture import Monitor, ScreenMap, mask_rects
 from jester_desktop.guard import Guard, GuardCallbacks
-from jester_desktop.input import InjectionLog
+from jester_desktop.input import InjectionLog, key_code, key_for
 from jester_desktop.link import ScreenLink
 
 
@@ -225,6 +228,139 @@ def test_link_blocks_and_hides_for_capture():
 
 
 # --------------------------------------------------------------------------- launcher
+
+def test_late_echoes_of_jesters_own_input_are_not_yours():
+    """On a slow computer the listener hears Jester's click well after it happened: it paused with "You clicked"."""
+    from pynput import keyboard as kb
+    g, log, calls = _guard()
+    g.arm((0, 0))
+    log.expect((400.0, 400.0), (400.0, 400.0), 0xFF0D)
+    log.busy_until = 0
+    g._on_click(400, 400, None, True)
+    g._on_click(400, 400, None, False)
+    g._on_press(kb.KeyCode.from_vk(0xFF0D))
+    assert not calls and log.user_at == 0
+    g._on_click(400, 400, None, True)         # each is claimed once: this one is yours
+    assert len(calls) == 1
+
+
+def test_esc_twice_stops_while_jester_types():
+    from pynput import keyboard as kb
+    g, log, calls = _guard()
+    g.arm((0, 0))
+    log.mark(hold_s=5)
+    g._on_press(kb.Key.esc)
+    g._on_press(kb.Key.esc)
+    assert "stop" in [c if isinstance(c, str) else c[0] for c in calls]
+    calls.clear()
+    log.expect(key_code(kb.Key.esc))          # Jester's own Esc (closing a menu) is not half of yours
+    g._on_press(kb.Key.esc)
+    assert not calls
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not os.environ.get("DISPLAY"), reason="X11")
+def test_jesters_own_keys_and_clicks_never_pause_it():
+    """The whole way round: sent to the X server, heard by the listeners, with the time window long over."""
+    from jester_desktop.input import InputDriver
+    g, log, calls = _guard()
+    log.busy = lambda: False                   # as on a slow computer
+    assert g.start()
+    try:
+        time.sleep(0.4)
+        d = InputDriver(log)
+        d.move(200, 200)
+        time.sleep(0.2)
+        g.arm(d.position())
+        for keys in (["esc"], ["ctrl", "s"], ["enter"], ["shift", "tab"]):
+            d.hotkey(keys)
+        d.type_text("Ab 1!\nz")
+        d.click(200, 200, count=2)
+        time.sleep(0.5)
+        assert calls == []
+        d.kb.press(key_for("f9"))              # a key it did not announce is somebody else's
+        d.kb.release(key_for("f9"))
+    finally:
+        g.stop_listening()
+
+
+def test_a_minimised_window_comes_back_by_title_or_kind():
+    """Asked for "browser" with one open but minimised, it knew only the installed apps."""
+    from jester_desktop import launcher
+    if not os.environ.get("DISPLAY") or not shutil.which("openbox") or shutil.which("xterm") is None:
+        pytest.skip("needs an X11 screen, openbox and xterm")
+    from Xlib import X
+    from Xlib.display import Display
+
+    def start(*cmd):
+        started.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+
+    started = []
+    try:
+        start("openbox")
+        d, end = Display(), time.time() + 15
+        while time.time() < end and not d.screen().root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType):
+            time.sleep(0.05)                   # a window that opens before the window manager is up waits 5 s
+        d.close()
+        start("xterm", "-T", "Corner Shop", "-class", "Chromium-browser", "-e", "sleep", "60")
+        start("xterm", "-T", "Notes", "-e", "sleep", "60")
+        while len(launcher.windows()) < 2 and time.time() < end:
+            time.sleep(0.1)
+        assert set(launcher.windows()) == {"Corner Shop", "Notes"}
+        for name in ("corner shop", "browser"):
+            subprocess.run(["xdotool", "search", "--name", "Corner Shop", "windowminimize"], check=False)
+            assert launcher.windows(go_to="Notes") == ["Notes"]
+            time.sleep(0.3)
+            assert launcher.windows()[0] == "Notes"
+            assert launcher.open_app(name) == (True, "switched")
+            time.sleep(0.3)
+            assert launcher.windows()[0] == "Corner Shop"
+        ok, why = launcher.open_app("Spreadsheet Wizard")
+        assert not ok and "Open windows: “Corner Shop”, “Notes”" in why
+    finally:
+        for p in started:
+            p.terminate()
+
+
+def test_an_app_that_is_not_there_names_those_that_are(tmp_path, monkeypatch):
+    from jester_desktop import launcher
+    apps = tmp_path / "applications"
+    apps.mkdir()
+    for stem, extra in (("galculator", "Name=Galculator"), ("xterm", "Name=XTerm\nCategories=System;TerminalEmulator;"),
+                        ("top", "Name=Top\nTerminal=true")):
+        (apps / f"{stem}.desktop").write_text(f"[Desktop Entry]\nType=Application\nExec={stem}\n{extra}\n", encoding="utf-8")
+    monkeypatch.setattr(launcher, "_desktop_dirs", lambda: [apps])
+    monkeypatch.setattr(launcher.shutil, "which", lambda name: None)
+    assert launcher._open_linux("calculator") == (False, "no app called “calculator” found. Installed: Galculator")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="X11")
+def test_text_is_typed_with_real_key_presses():
+    """Terminals ignore synthetic events: what Jester typed there was lost."""
+    from jester_desktop.input import InputDriver
+    from Xlib import X
+    from Xlib.display import Display
+    try:
+        d = Display()
+    except Exception:
+        pytest.skip("no X server")
+    win = d.screen().root.create_window(0, 0, 80, 60, 0, X.CopyFromParent, event_mask=X.KeyPressMask, override_redirect=True)
+    win.map()
+    d.sync()
+    win.set_input_focus(X.RevertToParent, X.CurrentTime)
+    d.sync()
+    InputDriver().type_text("Ab 1!é/")
+    time.sleep(0.3)
+    d.sync()
+    got = []
+    while d.pending_events():
+        e = d.next_event()
+        if e.type == X.KeyPress and not 0xFFE1 <= (sym := d.keycode_to_keysym(e.detail, 0)) <= 0xFFEE:
+            got.append((d.keycode_to_keysym(e.detail, 1 if e.state & X.ShiftMask else 0), bool(e.send_event)))
+    win.destroy()
+    d.close()
+    real = "".join(chr(s) for s, sent in got if not sent)
+    assert real == "Ab 1!/" and sum(1 for _, sent in got if sent) == 1       # é is on no key of this keyboard
+
 
 def test_find_desktop_entry(tmp_path, monkeypatch):
     apps = tmp_path / "applications"

@@ -29,6 +29,10 @@ _KEY_ALIASES = {"control": "ctrl", "cmd": "cmd", "command": "cmd", "meta": "cmd"
 _VERBS = {"send": "Send", "call": "Call", "delete": "Delete", "purchase": "Pay or buy", "submit": "Submit",
           "settings": "Change a setting", "other": "Continue"}
 _POINTER_ACTIONS = {"click", "tap", "long_press"}
+_SELECT_ALL = ({"ctrl", "a"}, {"cmd", "a"}, {"ctrl", "shift", "end"}, {"ctrl", "shift", "home"},
+               {"cmd", "shift", "down"}, {"cmd", "shift", "up"})
+_REMOVES = ({"delete"}, {"backspace"}, {"ctrl", "x"}, {"cmd", "x"})
+OVERWRITES = "it replaces a file that is already there"
 
 
 @dataclass
@@ -57,6 +61,10 @@ def _has_phrase(text: str, phrases: list[str]) -> str | None:
         if _phrase_re(p).search(t):
             return p
     return None
+
+
+def _combo(action: dict[str, Any]) -> set[str]:
+    return {_KEY_ALIASES.get(str(k).lower(), str(k).lower()) for k in action.get("keys", [])}
 
 
 def luhn_ok(digits: str) -> bool:
@@ -150,7 +158,25 @@ class RiskGate:
         where = f"{obs.app} {obs.window_title}".lower()
         return next((a for a in self.blocked_apps if a in where), None)
 
-    def evaluate(self, action: dict[str, Any], obs: Observation) -> GateDecision:
+    def _replaces_long_text(self, name: str, action: dict[str, Any], obs: Observation, el: Element | None,
+                            last: dict[str, Any] | None, last_label: str) -> bool:
+        """It would replace or remove a whole text of which the model saw only the start. `last`: the action before."""
+        last = last or {}
+        selected = (last.get("action") == "hotkey" and _combo(last) in _SELECT_ALL) or (
+            last.get("action") in _POINTER_ACTIONS and _norm(last_label) == "select all")
+        if name == "type":
+            if not action.get("clear") and not (selected and not action.get("target")):
+                return False
+        elif not (name == "hotkey" and selected and _combo(action) in _REMOVES):
+            return False
+        field = (el if name == "type" else None) or obs.focused()
+        if field is None or not field.editable:
+            return False
+        text, rule = field.value.strip(), self.rules["long_text"]
+        return (len(text) > rule["shown"] and "\n" in text) or (len(text) >= rule["cut"] and " " in text)
+
+    def evaluate(self, action: dict[str, Any], obs: Observation, last: dict[str, Any] | None = None,
+                 last_label: str = "") -> GateDecision:
         name = action["action"]
         declared = action.get("risk", "none") or "none"
         el = target_element(obs, action.get("target"))
@@ -171,6 +197,15 @@ class RiskGate:
             if why:
                 return self._handoff(why, field)
 
+        if self._replaces_long_text(name, action, obs, el, last, last_label):
+            if not self.in_scope("replace_text"):
+                return GateDecision("block", "delete", self.rules["long_text"]["advice"], element=el)
+            return GateDecision("approve", "delete", "it replaces a whole text", "Replace all of this text?", el)
+
+        if name == "hotkey" and action.get("keys") in (["enter"], ["return"], ["space"]):
+            on = obs.focused()
+            if on is not None and on.role in ("button", "image_button", "menu_item", "link"):
+                el, name = on, "click"  # it presses what has the keyboard
         category, why = self._detect(name, action, obs, el)
         if declared not in ("none", "credential"):
             category, why = declared, why or f"the model marked this step as {declared}"
@@ -180,7 +215,8 @@ class RiskGate:
         if category in self.never:
             return GateDecision("block", category, f"the user has set Jester never to do this ({verb.lower()}), "
                                 "not even with approval; tell them it's theirs to do", element=el)
-        prompt = self._prompt(category, action, el)
+        prompt = "Replace the file that is already there?" if why == OVERWRITES else \
+            self._prompt(category, action, el, self.is_terminal(obs))
         if not self.in_scope(category):
             policy = self.out_of_scope.get(category, self.out_of_scope.get("other", "ask"))
             if policy == "block":
@@ -234,6 +270,10 @@ class RiskGate:
         app = (obs.app or "").lower()
         return any(app == s or app.endswith("." + s) or s in app for s in self.rules["settings_apps"])
 
+    def is_terminal(self, obs: Observation) -> bool:
+        app = _norm(obs.app or "")
+        return bool(app) and any(app == t or f" {t} " in f" {app} " for t in map(_norm, self.rules["terminal_apps"]))
+
     # ---------------------------------------------------------------- internals
 
     def _credential_text(self, text: str, field: Element | None) -> str | None:
@@ -265,6 +305,10 @@ class RiskGate:
                 return "settings", f"the target is labelled “{label[:40]}”"
             if settings_app and el.role in ("switch", "checkbox", "radio", "slider"):
                 return "settings", "toggling a control in system settings"
+            over = self.rules["overwrite"]
+            if el.role in ("button", "image_button") and _has_phrase(label, over["labels"]) and \
+                    any(_has_phrase(e.label(), over["signs"]) for e in obs.elements):
+                return "other", OVERWRITES
         if name in _POINTER_ACTIONS and (el is None or not el.label().strip()):
             # Nothing on screen names the target (a canvas app, or a point from the vision grounder), so the
             # step's own reason is the only description of what it hits.
@@ -285,6 +329,12 @@ class RiskGate:
                         if focused is not None and focused.editable:
                             continue  # deleting a character while editing text
                     return cat, f"the key combination {'+'.join(action['keys'])} has side effects"
+        if self.is_terminal(obs):
+            keys = _combo(action)
+            runs = (name == "type" and (action.get("submit") or re.search(r"[\r\n]", str(action.get("text", ""))))) or (
+                name == "hotkey" and ("enter" in keys or (len(keys) > 1 and keys & {"j", "m", "o", "v", "insert"})))
+            if runs:  # a command can do anything, and no label or key says what
+                return "other", "it runs a command in a terminal"
         if name == "type" and action.get("submit"):
             send_button = next((e for e in obs.elements if e.role in ("button", "image_button")
                                 and _has_phrase(e.label(), self.labels.get("send", []))), None)
@@ -300,9 +350,13 @@ class RiskGate:
         return GateDecision("handoff", "credential", why,
                             "This step needs your password, code or payment details. Please do it yourself, then press Resume.", el)
 
-    def _prompt(self, category: str, action: dict[str, Any], el: Element | None) -> str:
+    def _prompt(self, category: str, action: dict[str, Any], el: Element | None, terminal: bool = False) -> str:
         """Approval text built from what is on screen, not from the model's words (which could be steered)."""
         verb = _VERBS.get(category, "Continue")
+        if terminal and action["action"] == "type":
+            return f"Run in the terminal: “{' '.join(str(action.get('text', '')).split())[:200]}”?"
+        if terminal and action["action"] == "hotkey":
+            return f"In the terminal, press {'+'.join(action['keys'])}?"
         if el is not None and el.label():
             label = el.label()[:30]
             return f"{verb}: “{label}”?" if _norm(label) != _norm(verb) else f"{verb}?"

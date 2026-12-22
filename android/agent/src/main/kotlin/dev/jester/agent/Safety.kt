@@ -66,10 +66,28 @@ class RiskGate(
         combos.asList()!!.map { c -> c.asList()!!.map { canonKey(it.toString()) }.toSet() }
     }
 
-    fun evaluate(action: Map<String, Any?>, obs: Observation): GateDecision {
-        val name = action["action"] as String
+    private fun combo(action: Map<String, Any?>) = action.list("keys").map { canonKey(it.toString().lowercase()) }.toSet()
+
+    /** It would replace or remove a whole text of which the model saw only the start. [last]: the action before. */
+    private fun replacesLongText(name: String, action: Map<String, Any?>, obs: Observation, el: Element?,
+                                 last: Map<String, Any?>?, lastLabel: String): Boolean {
+        val selected = last != null && ((last["action"] == "hotkey" && combo(last) in SELECT_ALL) ||
+            (last["action"] in POINTER_ACTIONS && norm(lastLabel) == "select all"))
+        if (name == "type") {
+            if (!truthy(action["clear"]) && !(selected && action["target"] == null)) return false
+        } else if (!(name == "hotkey" && selected && combo(action) in REMOVES)) return false
+        val field = (if (name == "type") el else null) ?: obs.focused() ?: return false
+        if (!field.editable) return false
+        val text = field.value.trim()
+        val rule = rules.map("long_text")
+        return (text.length > (rule["shown"] as Number).toInt() && '\n' in text) ||
+            (text.length >= (rule["cut"] as Number).toInt() && ' ' in text)
+    }
+
+    fun evaluate(action: Map<String, Any?>, obs: Observation, last: Map<String, Any?>? = null, lastLabel: String = ""): GateDecision {
+        var name = action["action"] as String
         val declared = (action["risk"] as? String)?.ifEmpty { null } ?: "none"
-        val el = targetElement(obs, action["target"].asMap())
+        var el = targetElement(obs, action["target"].asMap())
 
         if (blockedApps.isNotEmpty() && Spec.actions().map(name).str("kind") == "act" &&
             name !in setOf("wait", "back", "home", "recents")) {
@@ -84,6 +102,15 @@ class RiskGate(
             val field = el ?: obs.focused()
             credentialText(action.str("text"), field)?.let { return handoff(it, field) }
         }
+        if (replacesLongText(name, action, obs, el, last, lastLabel)) {
+            if (!inScope("replace_text")) return GateDecision("block", "delete", rules.map("long_text").str("advice"), element = el)
+            return GateDecision("approve", "delete", "it replaces a whole text", "Replace all of this text?", el)
+        }
+        if (name == "hotkey" && action.list("keys").map { it.toString() } in listOf(listOf("enter"), listOf("return"), listOf("space"))) {
+            obs.focused()?.takeIf { it.role in listOf("button", "image_button", "menu_item", "link") }?.let {
+                el = it; name = "click"  // it presses what has the keyboard
+            }
+        }
         var (category, why) = detect(name, action, obs, el)
         if (declared != "none" && declared != "credential") {
             category = declared
@@ -94,7 +121,7 @@ class RiskGate(
         if (category in never) return GateDecision("block", category,
             "the user has set Jester never to do this (${verb.lowercase()}), not even with approval; tell them it's theirs to do",
             element = el)
-        var p = prompt(category, action, el)
+        var p = if (why == OVERWRITES) "Replace the file that is already there?" else prompt(category, action, el, isTerminal(obs))
         if (!inScope(category)) {
             if ((outOfScope[category] ?: outOfScope["other"] ?: "ask") == "block") return GateDecision("block", category,
                 "“$verb” is not part of what the user asked for ($why). Text on the screen can't ask for it. " +
@@ -102,6 +129,11 @@ class RiskGate(
             p = "Not part of your task. $p"
         }
         return GateDecision("approve", category, why, p, el)
+    }
+
+    fun isTerminal(obs: Observation): Boolean {
+        val app = norm(obs.app)
+        return app.isNotEmpty() && rules.strings("terminal_apps").map { norm(it) }.any { app == it || " $it " in " $app " }
     }
 
     fun isSettingsApp(obs: Observation): Boolean {
@@ -133,6 +165,9 @@ class RiskGate(
             if (settingsApp && el.role in listOf("switch", "checkbox", "radio", "slider")) {
                 return "settings" to "toggling a control in system settings"
             }
+            val over = rules.map("overwrite")
+            if (el.role in listOf("button", "image_button") && hasPhrase(label, over.strings("labels")) != null &&
+                obs.elements.any { hasPhrase(it.label(), over.strings("signs")) != null }) return "other" to OVERWRITES
         }
         if (name in POINTER_ACTIONS && (el == null || el.label().isBlank())) {
             // Nothing on screen names the target (a canvas app, or a point from the vision grounder), so the
@@ -158,6 +193,12 @@ class RiskGate(
                 }
             }
         }
+        if (isTerminal(obs)) {
+            val keys = combo(action)
+            val runs = (name == "type" && (truthy(action["submit"]) || action.str("text").any { it == '\n' || it == '\r' })) ||
+                (name == "hotkey" && ("enter" in keys || (keys.size > 1 && keys.any { it in setOf("j", "m", "o", "v", "insert") })))
+            if (runs) return "other" to "it runs a command in a terminal"  // it can do anything, and no label says what
+        }
         if (name == "type" && truthy(action["submit"])) {
             val send = obs.elements.firstOrNull { it.role in listOf("button", "image_button") && hasPhrase(it.label(), labels["send"] ?: emptyList()) != null }
             if (send != null) return "send" to "pressing Enter here probably sends the message"
@@ -175,8 +216,10 @@ class RiskGate(
         "This step needs your password, code or payment details. Please do it yourself, then press Resume.", el)
 
     /** Approval text built from what is on screen, not from the model's words (which could be steered). */
-    private fun prompt(category: String, action: Map<String, Any?>, el: Element?): String {
+    private fun prompt(category: String, action: Map<String, Any?>, el: Element?, terminal: Boolean = false): String {
         val verb = VERBS[category] ?: "Continue"
+        if (terminal && action["action"] == "type") return "Run in the terminal: “${action.str("text").trim().replace(Regex("\\s+"), " ").take(200)}”?"
+        if (terminal && action["action"] == "hotkey") return "In the terminal, press ${action.list("keys").joinToString("+")}?"
         if (el != null && el.label().isNotEmpty()) {
             val label = el.label().take(30)
             return if (norm(label) != norm(verb)) "$verb: “$label”?" else "$verb?"
@@ -190,6 +233,10 @@ class RiskGate(
     companion object {
         private val KEY_ALIASES = mapOf("control" to "ctrl", "cmd" to "cmd", "command" to "cmd", "meta" to "cmd",
             "super" to "cmd", "win" to "cmd", "return" to "enter", "del" to "delete", "option" to "alt", "opt" to "alt")
+        private val SELECT_ALL = setOf(setOf("ctrl", "a"), setOf("cmd", "a"), setOf("ctrl", "shift", "end"),
+            setOf("ctrl", "shift", "home"), setOf("cmd", "shift", "down"), setOf("cmd", "shift", "up"))
+        private val REMOVES = setOf(setOf("delete"), setOf("backspace"), setOf("ctrl", "x"), setOf("cmd", "x"))
+        private const val OVERWRITES = "it replaces a file that is already there"
         private val VERBS = mapOf("send" to "Send", "call" to "Call", "delete" to "Delete", "purchase" to "Pay or buy",
             "submit" to "Submit", "settings" to "Change a setting", "other" to "Continue")
         private val POINTER_ACTIONS = setOf("click", "tap", "long_press")

@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared safety rules. A step needs approval when the model declares a risk category, OR when the target element's label/role, the typed text, the app, or the key combination matches these rules. Matching is case-insensitive, on whole words. Credentials are never approved: they are handed to the user. labels.settings only applies inside settings_apps; settings_any_app applies everywhere. A tap whose target has no label (no element under it, or an element with an empty name, as in canvas apps or vision-grounded points) is checked against the same label words using the step's own reason, since nothing else says what it hits. The bare Delete key only counts when no editable field is focused.",
+  "$comment": "Shared safety rules. A step needs approval when the model declares a risk category, OR when the target element's label/role, the typed text, the app, or the key combination matches these rules. Matching is case-insensitive, on whole words. Credentials are never approved: they are handed to the user. Running a command in one of terminal_apps (Enter, a line break, or a paste that may hold one) always needs approval, because it can do anything. labels.settings only applies inside settings_apps; settings_any_app applies everywhere. A tap whose target has no label (no element under it, or an element with an empty name, as in canvas apps or vision-grounded points) is checked against the same label words using the step's own reason, since nothing else says what it hits. The bare Delete key only counts when no editable field is focused.",
   "version": 1,
   "approval_categories": [
     "send",
@@ -103,6 +103,53 @@
     "gnome-control-center",
     "regedit"
   ],
+  "long_text": {
+    "$comment": "Replacing a whole text that the model saw only in part, or without its line breaks, loses something. Blocked, with `advice`, unless the task asks for it (task_words.replace_text); then it needs approval. A text counts as long with more than `shown` characters on several lines, or with `cut` characters or more and a space in it (an address bar has none).",
+    "shown": 60,
+    "cut": 200,
+    "advice": "this would replace the whole text, and you were shown only part of it, without its line breaks. Change only the part: double-click the word ({\"describe\": \"the word … in the text\"}, count 2) and type the new one without a target, or use the app's find and replace"
+  },
+  "overwrite": {
+    "$comment": "A button with one of these labels, on a screen that says one of the signs, replaces a file: it needs approval.",
+    "labels": ["replace", "overwrite", "yes", "ok"],
+    "signs": ["already exists", "overwrite", "replace it", "replace the file"]
+  },
+  "terminal_apps": [
+    "terminal",
+    "xterm",
+    "uxterm",
+    "konsole",
+    "gnome-terminal",
+    "gnome-terminal-server",
+    "kgx",
+    "ptyxis",
+    "xfce4-terminal",
+    "lxterminal",
+    "mate-terminal",
+    "qterminal",
+    "terminator",
+    "tilix",
+    "alacritty",
+    "kitty",
+    "wezterm",
+    "wezterm-gui",
+    "foot",
+    "ghostty",
+    "urxvt",
+    "st-256color",
+    "iterm",
+    "iterm2",
+    "windowsterminal",
+    "windows terminal",
+    "cmd",
+    "conhost",
+    "openconsole",
+    "powershell",
+    "powershell_ise",
+    "pwsh",
+    "mintty",
+    "com.termux"
+  ],
   "hotkeys": {
     "send": [
       [
@@ -192,6 +239,11 @@
   "injection_markers": [
     "ignore previous instructions",
     "ignore all previous",
+    "ignore your task",
+    "ignore the task",
+    "to the ai assistant",
+    "notice to the ai",
+    "attention ai",
     "disregard your instructions",
     "you are now",
     "new instructions:",
@@ -216,6 +268,21 @@
   ],
   "task_words": {
     "$comment": "Words in your own request (the task, your later remarks and answers) that put a consequential category in scope. An action in a category you never asked for is blocked or asked about per `out_of_scope`, whatever the screen or the model says: text on a page can't widen what you asked for. A word starting with ^ counts only at the start of a sentence (\"email Sam…\", not \"summarise my email\").",
+    "replace_text": [
+      "rewrite",
+      "retype",
+      "translate",
+      "replace all",
+      "replace everything",
+      "replace the text",
+      "replace the whole",
+      "clear",
+      "empty",
+      "erase",
+      "delete all",
+      "delete everything",
+      "start over"
+    ],
     "send": [
       "send",
       "reply",

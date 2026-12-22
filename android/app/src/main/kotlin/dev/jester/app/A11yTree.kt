@@ -77,7 +77,7 @@ class A11yTree(private val service: AccessibilityService) {
         return Element(
             id = id, role = role,
             bounds = listOf(r.left.toDouble(), r.top.toDouble(), r.width().toDouble(), r.height().toDouble()),
-            name = name.take(200), value = value.take(200), description = description.take(200),
+            name = name.take(200), value = value.take(400), description = description.take(200),
             enabled = n.isEnabled, focused = n.isFocused, editable = editable, clickable = clickable,
             checked = if (n.isCheckable) n.isChecked else null, password = n.isPassword, selected = n.isSelected,
             nativeId = n.viewIdResourceName ?: "",

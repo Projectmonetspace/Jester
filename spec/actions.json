@@ -59,7 +59,7 @@
       "kind": "act",
       "expects_change": true,
       "fields": "name (or package on Android)",
-      "doc": "Open or switch to an app by name."
+      "doc": "Open an app by name, or switch to it. On a computer, words from a window's title bring that window to the front, also when it is hidden or minimised."
     },
     "wait": {
       "platforms": [

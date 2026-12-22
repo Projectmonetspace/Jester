@@ -66,6 +66,10 @@
       "type": "integer",
       "minimum": 0
     },
+    "cost_limit_usd": {
+      "type": "number",
+      "description": "The spending limit for this task"
+    },
     "cost_usd": {
       "type": [
         "number",

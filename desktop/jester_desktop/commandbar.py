@@ -57,6 +57,7 @@ class CommandBar(QWidget):
         self.history: list[str] = _load_history()
         self._hist_i: int | None = None
         self._draft = ""
+        self._cut = plat.CutOut(self)
         for a in (Qt.WidgetAttribute.WA_TranslucentBackground, Qt.WidgetAttribute.WA_NoSystemBackground):
             self.setAttribute(a)
         self.setFixedSize(W, H)
@@ -231,6 +232,7 @@ class CommandBar(QWidget):
     def showEvent(self, e: Any) -> None:  # noqa: N802
         self.editor.setGeometry(self._rects()["edit"].toRect())
         super().showEvent(e)
+        self._cut.check()
 
     def _hit(self, pos: QPointF) -> str | None:
         r = self._rects()
@@ -283,10 +285,14 @@ class CommandBar(QWidget):
         self.editor.setFont(font(17))
 
     def paintEvent(self, _e: Any) -> None:  # noqa: N802
+        p = QPainter(self)
+        self._cut.paint(p, self._paint)
+        p.end()
+
+    def _paint(self, p: QPainter) -> None:
         th = self.theme
         r = self._rects()
         a = max(0.0, min(1.0, self.appear.value))
-        p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(a)
         s = 0.96 + 0.04 * a
@@ -305,7 +311,6 @@ class CommandBar(QWidget):
         p.setFont(font(12))
         p.setPen(QColor(th.text_dim))
         p.drawText(chip, Qt.AlignmentFlag.AlignCenter, fm.elidedText(self.hint, Qt.TextElideMode.ElideRight, hw - 20))
-        p.end()
 
     def _paint_mark(self, p: QPainter, rect: QRectF) -> None:
         """Three juggled balls: Jester's mark, gently orbiting while dictating."""

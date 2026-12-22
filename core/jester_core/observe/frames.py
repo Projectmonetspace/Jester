@@ -6,7 +6,7 @@ import base64
 import io
 from dataclasses import dataclass
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 def dhash(img: Image.Image, size: int = 16) -> str:
@@ -33,6 +33,18 @@ def hamming(a: str, b: str) -> int:
     if not a or not b or len(a) != len(b):
         return 10**6
     return bin(int(a, 16) ^ int(b, 16)).count("1")
+
+
+SMALL_CHANGE = 20  # pixels: a blinking cursor is 4, one typed letter 33, a file leaving a folder's window 50 or more
+
+
+def small_change(a: Image.Image, b: Image.Image) -> bool:
+    """Something small changed that the fingerprint can't see: compared at 320 pixels wide, in grey."""
+    if a.size != b.size:
+        return True
+    size = (320, max(1, round(a.height * 320 / a.width)))
+    x, y = (i.convert("L").resize(size, Image.Resampling.BOX) for i in (a, b))
+    return sum(ImageChops.difference(x, y).histogram()[25:]) >= SMALL_CHANGE
 
 
 class FrameGate:

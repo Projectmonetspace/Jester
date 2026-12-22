@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import re
 import threading
 import time
 import unicodedata
@@ -26,7 +27,7 @@ from typing import Any, Callable, Protocol
 from . import chooser, fastpath, prompts, spec, taskstore, tools
 from .config import Config, ModelInfo
 from .datatypes import ActionResult, DeviceLost, Element, Observation
-from .grounding.batch import TERMINAL, BatchStreamParser, parse_batch
+from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
 from .grounding import som
 from .grounding.coords import to_pixels
 from .grounding.grounder import grounder_prompt, parse_point
@@ -34,7 +35,7 @@ from .grounding.parse import ParseError, normalise, parse_action
 from .budget import BudgetExceeded
 from .log import StepLogger, new_task_id
 from .memory import Memory
-from .observe.frames import FrameGate, encode, hamming
+from .observe.frames import FrameGate, encode, hamming, small_change
 from .providers.base import Image, Message, ProviderError, Response
 from .providers.router import AllProvidersFailed, Cancelled, Router
 from .safety import injection
@@ -201,6 +202,20 @@ def _fold(text: str) -> str:
                             for c in t).split())
 
 
+_PATH = re.compile(r"""(?:~|\b[A-Za-z]:|(?<![\w.]))[/\\][^"“”*?<>|:]*\.\w{1,5}(?!\w)""")  # a file's, as in a title
+_FOLDER = re.compile(r"\b(?:(Documents|Desktop|Downloads|Pictures|Music|Videos)\b|([\w-]+) folder\b)", re.I)
+
+
+def _wrong_folder(task: str, title: str) -> str:
+    """The path in the window title, if the task names its file and a folder that the path isn't in; else ""."""
+    m = _PATH.search(title)
+    folders = {(a or b).lower() for a, b in _FOLDER.findall(task)} - {"a", "the", "my", "this", "that", "same", "new", "home"}
+    if m is None or not folders:
+        return ""
+    *path, name = re.split(r"[/\\]", m.group(0).lower())
+    return m.group(0) if name in task.lower() and not folders & set(path) else ""
+
+
 def _sig(obs: Observation) -> tuple:
     # selected: picking a row or tab is a real change even when its highlight is too faint for the image hash
     return tuple((e.role, e.label(), e.value, e.focused, e.checked, e.selected, tuple(round(b) for b in e.bounds))
@@ -210,7 +225,10 @@ def _sig(obs: Observation) -> tuple:
 def _changed(before: Observation, after: Observation, threshold: int) -> bool:
     if before.frame_hash and after.frame_hash and hamming(before.frame_hash, after.frame_hash) > threshold:
         return True
-    return _sig(before) != _sig(after) or before.app != after.app
+    if _sig(before) != _sig(after) or before.app != after.app:
+        return True
+    # A file moved in a window that doesn't tell what's in it: too small for the hash, but it did happen.
+    return before.image is not None and after.image is not None and small_change(before.image, after.image)
 
 
 ZOOM_MIN_SHRINK = 2.0  # auto zoom when the screenshot was sent at half size or less
@@ -285,12 +303,14 @@ class _State:
     mode: str
     history: list[prompts.Step] = field(default_factory=list)
     plan: str = ""
+    thoughts: list[str] = field(default_factory=list)  # of the last turns: what it read on screens that are gone
     steering: list[str] = field(default_factory=list)
     failures: int = 0
     step: int = 0
     turn: int = 0
     prev_obs: Observation | None = None
     pending_verify: tuple[int, dict[str, Any], float] | None = None  # (step, action, time acted)
+    no_change: tuple[int, prompts.Step, Observation] | None = None  # the last action, if nothing was seen to happen yet
     grounded: set[str] = field(default_factory=set)  # descriptions already grounded in this task
     force_image: bool = False
     look: bool = False
@@ -363,6 +383,9 @@ class Agent:
         doc: dict[str, Any] = {"state": state, "text": text[:200], "task": self.said,
                                "steps": self._hud_steps[-5:], "model": self._model[:80],
                                "tokens": self.usage.tokens, "cost_usd": round(self.usage.cost_usd, 6)}
+        cap = float(self.cfg.limits.get("max_cost_usd") or 0)
+        if cap:
+            doc["cost_limit_usd"] = cap
         if self._warning:
             doc["warning"] = self._warning[:80]
         doc.update(extra)
@@ -525,6 +548,13 @@ class Agent:
         found = _fold(evidence) in _fold(" ".join(t for t in texts if t))
         st.logger.write(st.step, "verify", result={"ok": found, "changed": found},
                         message=f"done check: {'found' if found else 'not found'} {evidence[:80]!r}")
+        elsewhere = _wrong_folder(self._task, obs.window_title)
+        if elsewhere:
+            st.logger.write(st.step, "verify", result={"ok": False, "changed": False}, message=f"done check: it is in {elsewhere[:200]}")
+            if st.verify_retries < 1:
+                return self._send_back(st, action, f"not finished: the file is in the wrong folder, {elsewhere[:200]}. Save it "
+                                                   "again under the right one: type folder and name together, like ~/Documents/notes.txt")
+            return False
         if found:
             return True
         if st.verify_retries < 1:
@@ -551,7 +581,7 @@ class Agent:
                 self.control.sleep(0.1)
             if self.control.stopped:
                 return _Finish("stopped", "Stopped by you", False)
-            st.force_image = True
+            st.force_image, st.no_change = True, None
             st.history.append(prompts.Step({"action": "wait", "reason": "user took over"},
                                            "the user used the device; re-check the screen"))
         why = st.limits.exceeded(st.step, self.usage, st.failures)
@@ -574,9 +604,11 @@ class Agent:
             vstep, _vaction, acted_at = st.pending_verify
             t1 = time.monotonic()
             moved = _changed(st.prev_obs, obs, self.frames.threshold)
+            st.no_change = None
             if moved:
                 st.failures = 0  # a step that visibly worked ends the failure streak
             else:
+                st.no_change = (vstep, st.history[-1], st.prev_obs)
                 st.history[-1].outcome = "no visible change"
                 st.failures += 1
                 # Let the planner see the screen, unless it already has exactly this frame.
@@ -585,6 +617,12 @@ class Agent:
             self._time(vstep, "verify_ms", (t0 - acted_at) * 1000 + (time.monotonic() - t1) * 1000)
             st.logger.write(vstep, "verify", result={"ok": moved, "changed": moved})
             st.pending_verify = None
+        elif st.no_change and _changed(st.no_change[2], obs, self.frames.threshold):
+            # Slow apps show it only now. Left at "no visible change", the model would do it again or undo it.
+            vstep, past, _before = st.no_change
+            past.outcome = "worked, a moment later"
+            st.failures, st.no_change = 0, None
+            st.logger.write(vstep, "verify", result={"ok": True, "changed": True}, message="late")
         for el, marker in injection.scan(obs):
             st.logger.write(st.step, "observe", message=f"possible injection in [{el.id}]: {marker!r}")
         shot = st.logger.screenshot(st.step + 1, obs.image, hide=_password_rects(obs))
@@ -697,7 +735,8 @@ class Agent:
         ctx = prompts.PromptContext(self._task, self.platform, obs, st.history,
                                     st.plan, st.steering, st.mode, send_image,
                                     int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch,
-                                    memory=self._facts, skill=self._skill, tools=self._tools, results=st.results)
+                                    memory=self._facts, skill=self._skill, tools=self._tools, results=st.results,
+                                    thoughts=st.thoughts)
         images: list[Image] = []
         if send_image:
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
@@ -750,9 +789,14 @@ class Agent:
 
         def actions() -> Any:
             nonlocal logged
+            remembered = False
             try:
                 for delta in rs:
                     for raw in parser.feed(delta):
+                        if parser.emitted and parser.head is not None:  # now: the batch may end before the reply does
+                            self._remember(st, parser.head)
+                            parser.head = None
+                            remembered = True
                         yield raw, False
             except Cancelled:
                 return
@@ -773,8 +817,8 @@ class Agent:
                     st.history.append(prompts.Step({"action": "invalid"}, f"your reply was invalid: {e}"[:300]))
                     st.logger.write(st.step, "error", message=f"parse: {e}")
                 return
-            if rest.plan:
-                st.plan = rest.plan[:600]
+            if not remembered:
+                self._remember(st, rest)
             for raw in rest.actions:
                 yield raw, False
 
@@ -785,13 +829,19 @@ class Agent:
             if not logged and rs.response is not None:  # batch ended before the reply did
                 self._log_model(st, "planner", rs.response, rs.cost_usd, rs.ttft_ms)
 
+    @staticmethod
+    def _remember(st: _State, b: Batch) -> None:
+        if b.plan:
+            st.plan = b.plan[:600]
+        if b.thought:
+            st.thoughts = [*st.thoughts, " ".join(b.thought.split())[:240]][-prompts.THOUGHTS:]
+
     def _parse_complete(self, st: _State, text: str, info: ModelInfo, size: tuple[int, int]
                         ) -> list[tuple[dict[str, Any], bool]] | None:
         try:
             if info.prompt_style == "json":
                 b = parse_batch(text)
-                if b.plan:
-                    st.plan = b.plan[:600]
+                self._remember(st, b)
                 return [(a, False) for a in b.actions]
             act = parse_action(text, platform=self.platform, prompt_style=info.prompt_style,
                                convention=info.coords, image_size=size)
@@ -973,7 +1023,8 @@ class Agent:
             return self._note(st, action, obs)
 
         # ---- gate
-        decision = self.gate.evaluate(action, obs)
+        last = self._last_act(st)
+        decision = self.gate.evaluate(action, obs, *last)
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
         asked_at = time.monotonic()
         stop = self._gated(st, action, decision)
@@ -983,7 +1034,7 @@ class Agent:
             # You took your time (a background task waits for minutes): what you approved must still be what is there.
             fresh, _ = self._observe(st)
             again = self._remap(action, True, obs, fresh)
-            if again is None or self.gate.evaluate(again, fresh).prompt != decision.prompt:
+            if again is None or self.gate.evaluate(again, fresh, *last).prompt != decision.prompt:
                 st.history.append(prompts.Step(action, "not done: the screen changed while waiting for the user's OK"))
                 return _END
             action, obs = again, fresh
@@ -1044,6 +1095,14 @@ class Agent:
             st.failures = 0
         self.control.sleep(self.settle_s)
         return _END if risky else _NEXT
+
+    @staticmethod
+    def _last_act(st: _State) -> tuple[dict[str, Any] | None, str]:
+        """The last action that touched the screen, and what its target was called."""
+        for past in reversed(st.history):
+            if past.action.get("action") not in ("look", "note", "wait", "tool") and not past.outcome.startswith("blocked"):
+                return past.action, past.label
+        return None, ""
 
     def _gated(self, st: _State, action: dict[str, Any], decision: GateDecision, details: str = "") -> Any:
         """Carry out the gate's decision: None to go ahead, else what ends the batch (or the task)."""

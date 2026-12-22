@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -138,3 +141,136 @@ def test_cli_demo_flag_is_not_a_task(monkeypatch):
     assert cli.main(["--demo-hud", "--shots", "out", "--theme", "light"]) == 0
     a = got["args"]
     assert (a.shots, a.theme, a.record) == ("out", "light", None)
+
+
+SEE_THROUGH = """
+import sys, time
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QWidget
+from jester_desktop.capture import new_mss
+from jester_desktop.hud import platform as plat
+from jester_desktop.hud.window import HudWindow
+app = QApplication([])
+if app.platformName() != "xcb" or plat.composited():
+    sys.exit(77)
+back = QWidget(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.X11BypassWindowManagerHint)
+back.setStyleSheet("background: #ff0000")
+back.setGeometry(app.primaryScreen().geometry())
+back.show()
+hud = HudWindow()
+hud.show_state({"state": "approval", "approval": {"prompt": "Send it?", "timeout_ms": 60000},
+                "note": {"text": "Hello", "x": 200, "y": 300}, "cursor": {"x": 300, "y": 400}})
+end = time.monotonic() + 2
+while time.monotonic() < end:
+    app.processEvents()
+    time.sleep(0.01)
+with new_mss() as s:
+    shot = s.grab(s.monitors[1])
+n = shot.width * shot.height
+red = sum(px == (255, 0, 0) for row in shot.pixels for px in row)
+black = shot.rgb.count(bytes(3 * 40))
+print(red / n, black, hud.isVisible(), hud.overlay.isVisible())
+from Xlib import Xatom
+from Xlib.display import Display
+d = Display()
+for w in (hud, hud.overlay):       # a window manager offering it the keyboard would leave no window with it
+    have = d.create_resource_object("window", int(w.winId())).get_full_property(d.intern_atom("WM_PROTOCOLS"), Xatom.ATOM)
+    assert d.intern_atom("WM_TAKE_FOCUS") not in have.value
+sys.exit(0 if 0.85 < red / n < 0.999 and black == 0 and hud.overlay.isVisible() else 1)
+"""
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") or sys.platform != "linux", reason="needs an X11 screen")
+def test_the_screen_stays_visible_without_a_compositor():
+    """Transparent windows are drawn black there: the overlay covered the whole screen."""
+    r = subprocess.run([sys.executable, "-c", SEE_THROUGH], env={**os.environ, "QT_QPA_PLATFORM": "xcb"},
+                       capture_output=True, text=True, timeout=40)
+    if r.returncode == 77 or "could not connect to display" in r.stderr or "no Qt platform plugin" in r.stderr:
+        pytest.skip("a compositor is running, or Qt has no X11 here")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+CLICKS = """
+import shutil, subprocess, sys, time
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QApplication, QWidget
+from Xlib import X
+from Xlib.display import Display
+from Xlib.ext import xtest
+from jester_desktop.hud.window import HudWindow
+wm = subprocess.Popen(["openbox"], stderr=subprocess.DEVNULL) if sys.argv[1] == "openbox" else None
+app = QApplication([])
+if app.platformName() != "xcb":
+    sys.exit(77)
+def spin(s):
+    end = time.monotonic() + s
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.005)
+spin(0.6)
+class Back(QWidget):
+    got = 0
+    def mousePressEvent(self, e):
+        Back.got += 1
+back = Back()                      # an ordinary window: openbox puts a full-screen one above everything
+back.setGeometry(100, 300, 600, 400)
+back.show()
+spin(0.4)
+hud = HudWindow()
+hud.show_state({"state": "acting", "text": "Clicking", "cursor": {"x": 300, "y": 500}})
+spin(1.2)                          # the drawn pointer has arrived: its tip is on the target
+d, n = Display(), 0
+for _ in range(5):
+    assert hud.overlay.isVisible()
+    drawn = hud.overlay.mask()     # without a compositor: exactly the pixels it draws
+    at = drawn.boundingRect().center() if not drawn.isEmpty() else QPoint(302, 503)
+    at = next((r.center() for r in drawn if r.width() > 3), at)
+    xtest.fake_input(d, X.MotionNotify, x=at.x(), y=at.y())
+    for kind in (X.ButtonPress, X.ButtonRelease):
+        xtest.fake_input(d, kind, 1)
+    d.sync()
+    n += 1
+    spin(0.12)
+if wm is not None:
+    wm.terminate()
+print(Back.got, "of", n, "clicks arrived")
+sys.exit(0 if Back.got == n else 1)
+"""
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") or sys.platform != "linux", reason="needs an X11 screen")
+@pytest.mark.parametrize("wm", ["none", "openbox"])
+def test_clicks_go_through_the_drawn_pointer(wm):
+    """openbox puts a frame around the overlay, and the frame took the clicks: an approved Submit did nothing."""
+    if wm != "none" and not shutil.which(wm):
+        pytest.skip(f"{wm} is not installed")
+    r = subprocess.run([sys.executable, "-c", CLICKS, wm], env={**os.environ, "QT_QPA_PLATFORM": "xcb"},
+                       capture_output=True, text=True, timeout=40)
+    if r.returncode == 77 or "could not connect to display" in r.stderr or "no Qt platform plugin" in r.stderr:
+        pytest.skip("Qt has no X11 here")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+STEER = """
+import time
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from jester_desktop.hud.window import HudWindow
+app = QApplication([])
+hud = HudWindow()
+hud.show_state({"state": "acting", "text": "x", "task": "t"})
+hud.show_state({"_toggle_panel": True})
+end = time.monotonic() + 5
+while not hud.editor.isVisible() and time.monotonic() < end:
+    app.processEvents()
+    time.sleep(0.01)
+QTest.mouseClick(hud.editor, Qt.MouseButton.LeftButton)
+assert hud._focus_mode       # it asks for the keyboard
+"""
+
+
+def test_a_click_on_the_steering_box_takes_the_keyboard():
+    r = subprocess.run([sys.executable, "-c", STEER], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+                       capture_output=True, text=True, timeout=40)
+    assert r.returncode == 0, r.stdout + r.stderr

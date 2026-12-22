@@ -103,6 +103,12 @@ private object Plan  // the chooser passes: let the planner take this turn
 private class LoopState(val log: StepLog, val limits: Limits, val mode: String) {
     val history = mutableListOf<Step>()
     var plan = ""
+    /** Of the last turns: what it read on screens that are gone. */
+    var thoughts = listOf<String>()
+    fun remember(b: Batch) {
+        if (b.plan.isNotEmpty()) plan = b.plan.take(600)
+        if (b.thought.isNotEmpty()) thoughts = (thoughts + b.thought.trim().split(Rx.u("\\s+")).joinToString(" ").take(240)).takeLast(Prompts.THOUGHTS)
+    }
     var steering = mutableListOf<String>()
     var failures = 0
     var step = 0
@@ -455,7 +461,8 @@ class Agent(
         var info = router.firstAvailable("planner") ?: return Finish("error", "No model available. Add a key in Settings.", false)
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
-            (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill)
+            (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill,
+            thoughts = st.thoughts)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)
@@ -505,8 +512,12 @@ class Agent(
         val parser = BatchStreamParser()
         var logged = false
         val actions = iterator<Pair<Map<String, Any?>, Boolean>> {
+            var remembered = false
             try {
-                for (delta in s) for (raw in parser.feed(delta)) yield(raw to false)
+                for (delta in s) for (raw in parser.feed(delta)) {
+                    parser.head?.let { st.remember(it); parser.head = null; remembered = true }  // the batch may end before the reply does
+                    yield(raw to false)
+                }
             } catch (e: Cancelled) {
                 return@iterator
             } catch (e: ProviderError) {
@@ -526,7 +537,7 @@ class Agent(
                 }
                 return@iterator
             }
-            if (rest.plan.isNotEmpty()) st.plan = rest.plan.take(600)
+            if (!remembered) st.remember(rest)
             for (raw in rest.actions) yield(raw to false)
         }
         try {
@@ -541,7 +552,7 @@ class Agent(
         try {
             if (info.promptStyle == "json") {
                 val b = Batches.parse(text)
-                if (b.plan.isNotEmpty()) st.plan = b.plan.take(600)
+                st.remember(b)
                 b.actions.map { it to false }
             } else {
                 listOf(Parse.parseAction(text, platform, info.promptStyle, info.coords, size) to true)
@@ -717,7 +728,8 @@ class Agent(
             return Next
         }
 
-        val decision = gate.evaluate(action, obs)
+        val last = st.history.lastOrNull { it.action["action"] !in setOf("look", "note", "wait", "tool") && !it.outcome.startsWith("blocked") }
+        val decision = gate.evaluate(action, obs, last?.action, last?.label ?: "")
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
         when (decision.decision) {
             "block" -> {

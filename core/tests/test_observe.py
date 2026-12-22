@@ -31,6 +31,14 @@ def test_encode_downscales_and_compresses():
     assert f.data_url.startswith("data:image/jpeg;base64,")
 
 
+def test_the_text_being_worked_on_is_shown_in_full_when_it_fits():
+    """A 200-character note was cut after 60: asked what it says, Jester answered "the rest is cut off"."""
+    note = "About the garden\n" + "We plant beans in May. " * 8 + "Anna brings the tools."
+    box = lambda **k: Observation("desktop", 1920, 1080, [Element(1, "text_field", (0, 0, 900, 600), editable=True, **k)])  # noqa: E731
+    assert "Anna brings the tools." in som.render(box(value=note, focused=True))
+    assert "Anna" not in som.render(box(value=note))
+
+
 def test_som_render_orders_filters_and_hides_passwords():
     els = [Element(2, "button", (1500, 900, 200, 50), name="Send", clickable=True),
            Element(1, "text_field", (100, 100, 600, 40), name="To", value="sam@x.com", editable=True, focused=True),

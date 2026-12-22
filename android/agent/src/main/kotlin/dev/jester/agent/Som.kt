@@ -27,6 +27,8 @@ object Som {
         return keep.sortedWith(compareBy<Element>({ pyRound(it.bounds[1] / row) }, { it.bounds[0] }))
     }
 
+    private const val FIELD_TEXT = 360  // characters shown of the field you are in
+
     private fun q(text: String, limit: Int = 60): String {
         var t = Injection.neutralise(text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "))
         if (t.length > limit) t = t.take(limit - 1) + "…"
@@ -42,8 +44,8 @@ object Som {
             val (cx, cy) = e.center
             val parts = mutableListOf("[${e.id}] ${e.role}")
             val label = e.label()
-            if (label.isNotEmpty()) parts += "\"${q(label)}\""
-            if (e.editable && e.value.isNotEmpty() && e.value != label && !e.password) parts += "value=\"${q(e.value, 40)}\""
+            if (label.isNotEmpty()) parts += "\"${q(label, if (e.focused && e.editable) FIELD_TEXT else 60)}\""
+            if (e.editable && e.value.isNotEmpty() && e.value != label && !e.password) parts += "value=\"${q(e.value, if (e.focused) FIELD_TEXT else 40)}\""
             val flags = mutableListOf<String>()
             if (!e.enabled) flags += "disabled"
             if (e.focused) flags += "focused"

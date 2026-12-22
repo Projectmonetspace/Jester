@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .input import InjectionLog
+from .input import InjectionLog, key_code
 
 log = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ class Guard:
             self._takeover("You moved the mouse, so I paused")
 
     def _on_click(self, x: float, y: float, button: Any, pressed: bool, injected: bool = False) -> None:
-        if self._ours(injected, (x, y)):
+        if injected or self.injected.claim((float(x), float(y)), self.deadband_px) or self._ours(injected, (x, y)):
             return
         self.injected.user_input()
         if pressed and self.armed:
@@ -173,10 +173,13 @@ class Guard:
         return _norm_key(kl.canonical(key) if kl is not None else key)
 
     def _on_press(self, key: Any, injected: bool = False) -> None:
-        if key is None or self._ours(injected):
+        if key is None:
+            return
+        from pynput.keyboard import Key
+        # Esc is yours unless Jester sent one, also while it is typing: Esc twice must always stop it
+        if injected or self.injected.claim(key_code(key)) or (key != Key.esc and self._ours(injected)):
             return
         self.injected.user_input(key=True)
-        from pynput.keyboard import Key
         k = self._canon(key)
         self._pressed.add(k)
         if key == Key.esc:

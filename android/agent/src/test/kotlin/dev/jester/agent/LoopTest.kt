@@ -39,6 +39,22 @@ class LoopTest {
     private val done = act("action" to "done", "summary" to "", "success" to true)
     private fun FakeProvider.prompt(i: Int) = requests[i].messages[1].text
 
+    /** The reply is streamed: a batch ending in look stopped reading it, and plan and thought were lost. */
+    @Test
+    fun whatItReadSurvivesABatchThatEndsEarly() {
+        val s = agent(listOf(
+            act("thought" to "Tea 4.20 + honey 7.35 = 11.55", "plan" to "type 11.55 in the editor",
+                "actions" to listOf(act("action" to "click", "target" to el(1), "reason" to "Opening Mail"), act("action" to "look"))),
+            act("thought" to "The editor is open", "actions" to listOf(act("action" to "look"))),
+            act("actions" to listOf(done))), stream = true)
+        s.agent.run("add the prices up")
+        for (later in 1..2) {
+            val seen = s.fake.prompt(later)
+            assertTrue("Plan:\ntype 11.55 in the editor" in seen, seen)
+            assertTrue("- Tea 4.20 + honey 7.35 = 11.55" in seen, seen)
+        }
+    }
+
     private val email = listOf(
         act("action" to "click", "target" to el(1), "reason" to "Opening Mail"),
         act("action" to "click", "target" to el(1), "reason" to "Compose"),

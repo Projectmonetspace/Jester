@@ -119,7 +119,7 @@ def _parse(raw: Any) -> dict[str, Any]:
         if len(box) != 4 or box[2] <= 0 or box[3] <= 0 or it.get("role") not in ROLES:
             continue
         items.append({**it, "box": box, "name": " ".join(str(it.get("name") or "").split())[:200],
-                      "value": str(it.get("value") or "")[:200], "ref": str(it["ref"])[:80]})
+                      "value": str(it.get("value") or "")[:400], "ref": str(it["ref"])[:80]})
     holes = [[_num(v) for v in h][:4] for h in list(raw.get("holes") or [])[:20]]
     return {**raw, "items": items, "holes": [h for h in holes if len(h) == 4]}
 

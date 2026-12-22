@@ -66,7 +66,7 @@ class ConformanceTest {
                 "screen" to mapOf("width" to o["width"], "height" to o["height"]), "elements" to o["elements"]))
             val obs = Observation(o.str("platform"), (o["width"] as Number).toInt(), (o["height"] as Number).toInt(),
                 o.list("elements").map { Element.fromMap(it.asMap()!!) }, app = o.str("app"))
-            val d = RiskGate().evaluate(c.map("action"), obs)
+            val d = RiskGate().apply { setTask(c["task"] as String?) }.evaluate(c.map("action"), obs, c["last"].asMap())
             assertEquals(c["decision"], d.decision, d.reason)
             if ("category" in c) assertEquals(c["category"], d.category)
             if (d.decision == "approve") assertTrue(d.prompt.endsWith("?"), d.prompt)

@@ -67,6 +67,7 @@ class BatchStreamParser:
     def __init__(self) -> None:
         self.buf: list[str] = []
         self._pos = 0
+        self._start = 0                        # where the reply starts, after any thinking
         self._depth = 0
         self._in_str = False
         self._esc = False
@@ -78,6 +79,7 @@ class BatchStreamParser:
         self._obj_start: int | None = None
         self._text = ""
         self.emitted = 0
+        self.head: Batch | None = None  # plan and thought, known before the first action: a batch may end early
 
     def feed(self, delta: str) -> list[dict[str, Any]]:
         self._text += delta
@@ -108,7 +110,7 @@ class BatchStreamParser:
                     if end < 0:
                         self._pos = i
                         break
-                    self._pos = end + 8
+                    self._pos = self._start = end + 8
                     continue
                 if "<think>".startswith(head) and i + len(head) == len(t):
                     self._pos = i
@@ -123,6 +125,11 @@ class BatchStreamParser:
                 self._depth += 1
                 if ch == "[" and self._depth == 2 and self._key_for_value == "actions" and self._array_depth is None:
                     self._array_depth = 2
+                    try:
+                        obj = json.loads(t[t.index("{", self._start):i] + "[]}")
+                        self.head = Batch([], str(obj.get("plan") or ""), str(obj.get("thought") or ""))
+                    except ValueError:
+                        pass  # finish() reads it
                 elif ch == "{" and self._array_depth is not None and self._depth == self._array_depth + 1:
                     self._obj_start = i
                 self._key_for_value = None

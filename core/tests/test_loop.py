@@ -65,6 +65,49 @@ def test_send_needs_approval_and_runs_when_approved():
     assert dev.screens["compose"].elements[0].value == "sam@example.com"
 
 
+def test_what_it_read_survives_a_batch_that_ends_early():
+    """The reply is streamed: a batch ending in look stopped reading it, and plan and thought were lost."""
+    a, fake, dev = agent([
+        {"thought": "Tea 4.20 + honey 7.35 = 11.55", "plan": "type 11.55 in the editor",
+         "actions": [{"action": "click", "target": {"element": 1}, "reason": "Opening Mail"}, {"action": "look"}]},
+        {"thought": "The editor is open", "actions": [{"action": "look"}]},
+        {"actions": [{"action": "done", "summary": "ok", "success": True}]}])
+    a.run("add the prices up")
+    for later in (1, 2):
+        seen = fake.requests[later].messages[-1].text
+        assert "Plan:\ntype 11.55 in the editor" in seen and "- Tea 4.20 + honey 7.35 = 11.55" in seen
+    assert seen.index("Tea 4.20") < seen.index("The editor is open") and "11.55" not in fake.requests[0].messages[-1].text
+
+
+@pytest.mark.parametrize("task, title, wrong", [
+    ("write summary.txt in my Documents folder", "/home/sam/summary.txt - Mousepad", "/home/sam/summary.txt"),
+    ("write summary.txt in my Documents folder", "/home/sam/Documents/summary.txt - Mousepad", ""),
+    ("write summary.txt in my Documents folder", "summary.txt - Notepad", ""),                       # no path shown
+    ("write summary.txt", "/home/sam/summary.txt - Mousepad", ""),                                   # no folder named
+    ("open plan.txt from Downloads and save it in the Work folder", "/home/sam/Work/plan.txt", ""),
+    ("write summary.txt in Documents", "/home/sam/other.txt - Mousepad", ""),                        # another file
+    ("save my notes.txt in Documents", "*C:\\Users\\Sam Lee\\notes.txt - Notepad++", "C:\\Users\\Sam Lee\\notes.txt"),
+    ("save my notes.txt in Documents", "C:\\Users\\Sam Lee\\Documents\\notes.txt - Notepad++", ""),
+])
+def test_done_is_checked_against_the_folder_in_the_title(task, title, wrong):
+    from jester_core.loop import _wrong_folder
+    assert _wrong_folder(task, title) == wrong
+
+
+def test_a_file_saved_in_the_wrong_folder_is_not_done():
+    class Home(SimDevice):
+        def observe(self):
+            obs = super().observe()
+            obs.window_title = "/home/sam/summary.txt - Editor"
+            return obs
+
+    done = {"action": "done", "summary": "Saved in Documents", "success": True, "evidence": "summary.txt"}
+    a, fake, _ = agent([{"action": "click", "target": {"element": 1}}, done, done], device=Home())
+    res = a.run("write summary.txt in my Documents folder")
+    assert "the file is in the wrong folder, /home/sam/summary.txt" in fake.requests[2].messages[-1].text
+    assert res.verified is False                       # said so twice: "couldn't confirm", never a plain done
+
+
 def test_denied_approval_cancels_without_acting():
     ui = UI(approve=False)
     a, fake, dev = agent(EMAIL, ui)
@@ -180,6 +223,36 @@ def test_on_change_policy_sends_image_only_when_screen_changes():
     assert sent == [True, False, False, True]
 
 
+class SlowFolder(SimDevice):
+    """A folder window that names nothing in it, and shows a moved file only at the `late`-th look after the drag."""
+    def __init__(self, late):
+        super().__init__()
+        self.late, self.looks = late, None
+
+    def observe(self):
+        from PIL import ImageDraw
+        obs = super().observe()
+        if self.looks is not None:
+            self.looks += 1
+        if self.looks is None or self.looks < self.late:
+            ImageDraw.Draw(obs.image).rectangle((1200, 900, 1250, 960), fill=(120, 120, 120))
+        return obs
+
+    def perform(self, action, points):
+        self.looks = 0 if action["action"] == "drag" else self.looks
+        return super().perform(action, points)
+
+
+@pytest.mark.parametrize("late, said", [(1, "ok"), (2, "worked, a moment later")])
+def test_a_small_or_late_change_is_seen(late, said):
+    """A file moved in a file manager: "no visible change" made the model look for it for the rest of the task."""
+    a, fake, _ = agent([{"action": "drag", "from": {"x": 0.64, "y": 0.86}, "to": {"x": 0.9, "y": 0.9}},
+                        {"action": "look"}, {"action": "done", "summary": "", "success": True}], device=SlowFolder(late))
+    a.run("move the file")
+    last = fake.requests[-1].messages[1].text
+    assert said in last and "no visible change" not in last
+
+
 def test_auto_policy_acts_from_tree_and_looks_only_when_needed():
     script = [{"action": "look", "reason": "check the icons"},
               {"action": "click", "target": {"element": 1}},
@@ -220,6 +293,7 @@ def test_hud_states_match_schema():
     a.run("email Sam")
     for s in ui.states:
         spec.validate("hud-state", s)
+        assert s["cost_limit_usd"] == a.cfg.limits["max_cost_usd"]   # the limit in force, not a default
     assert ui.states[-1]["state"] == "done"
 
 

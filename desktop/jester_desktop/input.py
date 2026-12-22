@@ -2,6 +2,7 @@
 guard can tell your input from Jester's."""
 from __future__ import annotations
 
+import math
 import sys
 import threading
 import time
@@ -43,6 +44,17 @@ def is_modifier(name: str) -> bool:
     return n in ("mod", "primary", "cmdorctrl") or _NAMED.get(n) in _MODIFIERS
 
 
+SENT_S = 3.0
+
+
+def key_code(key: Any) -> Any:
+    """One number per key, however pynput spells it."""
+    key = getattr(key, "value", key)
+    char = getattr(key, "char", None)
+    code = ord(char.lower()) if char and len(char) == 1 else getattr(key, "vk", None)
+    return 0xFF09 if code == 0xFE20 else code  # X11 hears Shift+Tab as a key of its own
+
+
 @dataclass
 class InjectionLog:
     """What Jester injected recently (thread-safe enough for the guard's heuristics)."""
@@ -52,6 +64,25 @@ class InjectionLog:
     lock: threading.Lock = field(default_factory=threading.Lock)
     user_at: float = 0.0  # when you last moved, clicked, scrolled or typed (monotonic seconds)
     key_at: float = 0.0   # the same, keyboard only
+    sent: list[tuple[Any, float]] = field(default_factory=list)  # what Jester sent and has not yet heard back, and when
+
+    def expect(self, *what: Any) -> None:
+        """Jester is about to send this: a key's code, or a click's (x, y). On a slow computer the listener hears it long
+        after `busy` is over."""
+        now = time.monotonic()
+        with self.lock:
+            self.sent = [s for s in self.sent if now - s[1] < SENT_S] + [(w, now) for w in what]
+
+    def claim(self, what: Any, within: float = 0.0) -> bool:
+        """The listener heard this: was it Jester's? Each thing sent is claimed once, so yours after it still counts."""
+        now = time.monotonic()
+        with self.lock:
+            for i, (w, t) in enumerate(self.sent):
+                if now - t < SENT_S and isinstance(w, tuple) == isinstance(what, tuple) and (
+                        math.hypot(w[0] - what[0], w[1] - what[1]) <= within if isinstance(w, tuple) else w == what):
+                    del self.sent[i]
+                    return True
+        return False
 
     def user_input(self, key: bool = False) -> None:
         self.user_at = time.monotonic()
@@ -100,7 +131,10 @@ class InputDriver:
     def click(self, x: float, y: float, button: str = "left", count: int = 1) -> None:
         self.move(x, y)
         self.log.mark(hold_s=0.3)
-        self.mouse.click(self._buttons.get(button, self._buttons["left"]), max(1, min(3, int(count))))
+        n = max(1, min(3, int(count)))
+        if sys.platform.startswith("linux"):
+            self.log.expect(*[(float(round(x)), float(round(y)))] * (2 * n))  # each press and release
+        self.mouse.click(self._buttons.get(button, self._buttons["left"]), n)
 
     def drag(self, x1: float, y1: float, x2: float, y2: float, button: str = "left") -> None:
         b = self._buttons.get(button, self._buttons["left"])
@@ -138,7 +172,14 @@ class InputDriver:
             return
         mods = [key_for(k) for k in keys[:-1]]
         last = key_for(keys[-1])
+        if getattr(last, "char", None):  # a real key press here too (see _type)
+            keysym, shift = ((self._x11_keys() if sys.platform.startswith("linux") else None) or {}).get(last.char, (0, True))
+            if not shift:
+                from pynput.keyboard import KeyCode
+                last = KeyCode.from_vk(keysym)
         self.log.mark(hold_s=0.4)
+        if sys.platform.startswith("linux"):  # elsewhere the system says which keys were sent
+            self.log.expect(*map(key_code, (*mods, last)))
         pressed: list[Any] = []
         try:
             for k in mods:
@@ -160,9 +201,57 @@ class InputDriver:
         for i in range(0, len(text), 32):  # chunks keep the guard's busy window fresh on long text
             chunk = text[i:i + 32]
             self.log.mark(hold_s=0.3 + 0.02 * len(chunk))
-            self.kb.type(chunk)
+            self._type(chunk)
         if submit:
             self.hotkey(["enter"])
+
+    def _type(self, text: str) -> None:
+        """On X11 pynput sends characters as synthetic events, which terminals and some other apps ignore: the text is
+        simply lost. Real key presses (XTest) reach them all, but say the right thing only on the first keyboard
+        layout and without Caps Lock; otherwise, and for characters no key has, it stays pynput's way."""
+        real = self._x11_keys() if sys.platform.startswith("linux") else None
+        if real is None:
+            self.log.expect(*[{"\n": 0xFF0D, "\r": 0xFF0D, "\t": 0xFF09}[c] for c in text if c in "\n\r\t"])
+            self.kb.type(text)
+            return
+        from pynput.keyboard import Key, KeyCode
+        for ch in text:
+            keysym, shift = real.get(ch, (0, False))
+            if not keysym:
+                self.log.expect(*[{"\n": 0xFF0D, "\r": 0xFF0D, "\t": 0xFF09}[c] for c in ch if c in "\n\r\t"])
+                self.kb.type(ch)
+                continue
+            self.log.expect(*[key_code(Key.shift)] * shift, ord(ch.lower()))
+            key = KeyCode.from_vk(keysym)
+            if shift:
+                self.log.keys_down.add(Key.shift)
+                self.kb.press(Key.shift)
+            try:
+                self.kb.press(key)
+                self.kb.release(key)
+            finally:
+                if shift:
+                    self.kb.release(Key.shift)
+                    self.log.keys_down.discard(Key.shift)
+
+    def _x11_keys(self) -> dict[str, tuple[int, bool]] | None:
+        """What each character's key is: (keysym, with Shift). None: don't use real key presses now."""
+        try:
+            from Xlib import X
+            from Xlib.display import Display
+            d = Display()
+            try:
+                if d.screen().root.query_pointer().mask & (X.LockMask | 0x6000):  # Caps Lock, or a second layout
+                    return None
+            finally:
+                d.close()
+            keys = {}
+            for keysym, (_, state) in self.kb.keyboard_mapping.items():
+                if 0x20 <= keysym <= 0x7E and state in (0, X.ShiftMask):
+                    keys[chr(keysym)] = (keysym, bool(state))
+            return keys
+        except Exception:
+            return None
 
     def position(self) -> tuple[float, float]:
         x, y = self.mouse.position

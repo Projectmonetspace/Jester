@@ -19,6 +19,16 @@ BACKGROUND_RULES = (
     "user sees nothing but your summary, so put what you found in it.")
 
 
+THOUGHTS = 5  # how many of its own last thoughts the model is shown
+DESKTOP_RULES = (
+    "11. Never guess the path of the user's home folder. In a save or open window, a path may start with ~ "
+    "(~/Documents/notes.txt), or with %USERPROFILE% on Windows. Whatever full path the screen then shows for it is the "
+    "right one. When the task names a folder, type folder and name together in the name field: one click on a folder "
+    "there only selects it.\n"
+    "12. To change part of a text, change only that part: double-click the word and type the new one, or use find and "
+    "replace. Never select all and retype it: you are not shown all of a long text, nor its line breaks.")
+
+
 @dataclass
 class Step:
     """One past step, as shown to the model in the history block."""
@@ -67,6 +77,7 @@ class PromptContext:
     skill: dict | None = None  # the saved skill that guides this task (see skills.py)
     tools: dict[str, toolbox.Tool] = field(default_factory=dict)  # offered in this task (see tools/)
     results: toolbox.Results = field(default_factory=toolbox.Results)
+    thoughts: list[str] = field(default_factory=list)  # its own, from the last turns
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -93,7 +104,14 @@ def _history(ctx: PromptContext) -> str:
     skipped = len(ctx.history) - len(recent)
     head = f"(… {skipped} earlier steps)\n" if skipped else ""
     body = "\n".join(f"{i}. {s.line()}" for i, s in enumerate(recent, skipped + 1))
-    return f"\nSteps so far:\n{head}{body}\n"
+    return f"\nSteps so far:\n{head}{body}\n" + _thoughts(ctx)
+
+
+def _thoughts(ctx: PromptContext) -> str:
+    if not ctx.thoughts:
+        return ""
+    body = "\n".join(f"- {som.neutralise(t)}" for t in ctx.thoughts)
+    return f"\nWhat you noted in your last turns, oldest first (what you read then still counts):\n{body}\n"
 
 
 def _steering(ctx: PromptContext) -> str:
@@ -123,7 +141,7 @@ def system_prompt(ctx: PromptContext) -> str:
     cache it: it holds nothing from the screen or the task."""
     v = {"platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
          "mode_rules": spec.load_text("prompts/mode_point.md").strip() if ctx.mode == "point" else
-         BACKGROUND_RULES if ctx.platform == "browser" else "",
+         BACKGROUND_RULES if ctx.platform == "browser" else DESKTOP_RULES if ctx.platform == "desktop" else "",
          "actions": actions_block(ctx.platform, ctx.mode) + toolbox.block(ctx.tools).rstrip(),
          "max_batch": str(max(1, ctx.max_batch))}
     return fill(spec.load_text("prompts/system.md"), v).strip()

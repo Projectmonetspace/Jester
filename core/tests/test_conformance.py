@@ -56,7 +56,9 @@ def test_risk(case):
                                   "screen": {"width": o["width"], "height": o["height"]},
                                   "elements": o["elements"]})
     obs = Observation(o["platform"], o["width"], o["height"], [Element.from_dict(e) for e in o["elements"]], app=o["app"])
-    d = RiskGate().evaluate(case["action"], obs)
+    gate = RiskGate()
+    gate.set_task(case.get("task"))
+    d = gate.evaluate(case["action"], obs, case.get("last"))
     assert d.decision == case["decision"], d.reason
     if "category" in case:
         assert d.category == case["category"]

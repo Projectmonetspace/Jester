@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -35,10 +36,8 @@ def _desktop_dirs() -> list[Path]:
     return [d for d in dirs if d.is_dir()]
 
 
-def find_desktop_entry(name: str) -> tuple[str, list[str]] | None:
-    """Best .desktop match for ``name``: (desktop id, Exec argv)."""
-    want = _norm(name)
-    best: tuple[int, str, list[str]] | None = None
+def _entries() -> Iterator[tuple[Path, configparser.SectionProxy]]:
+    """The apps in the menu."""
     for d in _desktop_dirs():
         for f in d.glob("*.desktop"):
             cp = configparser.ConfigParser(interpolation=None, strict=False)
@@ -49,21 +48,85 @@ def find_desktop_entry(name: str) -> tuple[str, list[str]] | None:
                 continue
             if e.get("NoDisplay", "false").lower() == "true" or e.get("Type", "Application") != "Application":
                 continue
-            names = [e.get("Name", ""), e.get("GenericName", ""), f.stem]
-            score = 0
-            for n in names:
-                nn = _norm(n)
-                if not nn:
-                    continue
-                if nn == want:
-                    score = max(score, 3)
-                elif nn.startswith(want) or want in nn:
-                    score = max(score, 2)
-            if score and (best is None or score > best[0]):
-                argv = [a for a in shlex.split(e.get("Exec", "")) if not (a.startswith("%") and len(a) == 2)]
-                if argv:
-                    best = (score, f.stem, argv)
+            yield f, e
+
+
+def find_desktop_entry(name: str) -> tuple[str, list[str]] | None:
+    """Best .desktop match for ``name``: (desktop id, Exec argv)."""
+    want = _norm(name)
+    best: tuple[int, str, list[str]] | None = None
+    for f, e in _entries():
+        score = 0
+        for n in (e.get("Name", ""), e.get("GenericName", ""), f.stem):
+            nn = _norm(n)
+            if not nn:
+                continue
+            if nn == want:
+                score = max(score, 3)
+            elif nn.startswith(want) or want in nn:
+                score = max(score, 2)
+        if score and (best is None or score > best[0]):
+            argv = [a for a in shlex.split(e.get("Exec", "")) if not (a.startswith("%") and len(a) == 2)]
+            if argv:
+                best = (score, f.stem, argv)
     return (best[1], best[2]) if best else None
+
+
+def installed(limit: int = 40) -> list[str]:
+    """Names to choose from when the one asked for isn't there ("Calculator" may be called Galculator). No terminals:
+    not finding an app is no reason to open one."""
+    names = {e.get("Name", "").strip() for _, e in _entries()
+             if "TerminalEmulator" not in e.get("Categories", "") and e.get("Terminal", "false").lower() != "true"}
+    return sorted(names - {""}, key=str.lower)[:limit]
+
+
+_BROWSERS = ("chrom", "firefox", "brave", "edge", "vivaldi", "opera", "librewolf", "epiphany", "falkon")
+
+
+def windows(go_to: str | None = None) -> list[str]:
+    """Titles of the open windows (X11), front first, minimised ones too. With `go_to` (a title or an app, or part of
+    one) the first that fits comes to the front, and only its title is returned."""
+    try:
+        from Xlib import X
+        from Xlib.display import Display
+        from Xlib.protocol.event import ClientMessage
+        d = Display()
+    except Exception:
+        return []
+    try:
+        root, any_type = d.screen().root, X.AnyPropertyType
+        ids = root.get_full_property(d.intern_atom("_NET_CLIENT_LIST_STACKING"), any_type)
+        found: list[tuple[int, str, str]] = []
+        for wid in reversed(ids.value if ids is not None else []):
+            w = d.create_resource_object("window", int(wid))
+            try:
+                pid = w.get_full_property(d.intern_atom("_NET_WM_PID"), any_type)
+                name = w.get_full_property(d.intern_atom("_NET_WM_NAME"), any_type)
+                title = name.value.decode("utf-8", "replace") if name is not None else str(w.get_wm_name() or "")
+                app = " ".join(w.get_wm_class() or ())
+            except Exception:
+                continue  # it just closed
+            if title and not (pid is not None and pid.value[0] == os.getpid()):  # not Jester's own
+                found.append((int(wid), title, app))
+        if go_to is None:
+            return [t for _, t, _ in found]
+        want = _norm(go_to)
+        apps = _BROWSERS if want in ("browser", "webbrowser", "internetbrowser") else (want,)
+        for fits in (lambda t, a: want in _norm(t), lambda t, a: any(x in _norm(a) for x in apps)):
+            for wid, title, app in found:
+                if want and fits(title, app):
+                    w = d.create_resource_object("window", wid)
+                    msg = ClientMessage(window=w, client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
+                                        data=(32, [2, X.CurrentTime, 0, 0, 0]))  # 2: as a taskbar would ask
+                    root.send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+                    d.sync()
+                    return [title]
+        return []
+    except Exception:
+        log.debug("couldn't list the windows", exc_info=True)
+        return []
+    finally:
+        d.close()
 
 
 def _own_profile(argv: list[str]) -> list[str]:
@@ -83,10 +146,8 @@ def _own_profile(argv: list[str]) -> list[str]:
 
 
 def _open_linux(name: str) -> tuple[bool, str]:
-    if shutil.which("wmctrl"):
-        r = subprocess.run(["wmctrl", "-a", name], capture_output=True, timeout=3)
-        if r.returncode == 0:
-            return True, "switched"
+    if windows(go_to=name):
+        return True, "switched"
     entry = find_desktop_entry(name)
     if entry:
         did, argv = entry
@@ -99,7 +160,9 @@ def _open_linux(name: str) -> tuple[bool, str]:
     if exe:
         _popen(_own_profile([exe]))
         return True, f"started {Path(exe).name}"
-    return False, f"no app called “{name}” found"
+    have, open_now = ", ".join(installed()), ", ".join(f"“{t[:60]}”" for t in windows()[:12])
+    return False, (f"no app called “{name}” found" + (f". Open windows: {open_now}" if open_now else "")
+                   + (f". Installed: {have}" if have else ""))
 
 
 # ------------------------------------------------------------------ macOS

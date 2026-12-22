@@ -48,8 +48,8 @@ def _has(bits: int, n: int) -> bool:
     return bool(bits >> n & 1)
 
 
-def active_title() -> str:
-    """The title of the window in front, from the X window manager ("" on Wayland or without one)."""
+def in_front() -> tuple[str, str]:
+    """(app, title) of the window in front, from the X window manager ("" on Wayland or without one)."""
     try:
         from Xlib import X
         from Xlib.display import Display
@@ -59,11 +59,12 @@ def active_title() -> str:
             got = root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType)
             win = d.create_resource_object("window", int(got.value[0]))
             name = win.get_full_property(d.intern_atom("_NET_WM_NAME"), X.AnyPropertyType)
-            return name.value.decode("utf-8", "replace") if name is not None else str(win.get_wm_name() or "")
+            title = name.value.decode("utf-8", "replace") if name is not None else str(win.get_wm_name() or "")
+            return str((win.get_wm_class() or ("", ""))[1]), title
         finally:
             d.close()
     except Exception:
-        return ""
+        return "", ""
 
 
 class AtspiBackend:
@@ -159,7 +160,7 @@ class AtspiBackend:
                         showing.append((app, w))
                 except Exception:
                     continue
-        title = active_title() if showing else ""
+        title = in_front()[1] if showing else ""
         if title:
             for app, w in showing:
                 try:
@@ -178,7 +179,8 @@ class AtspiBackend:
             self._conn = None
             return None
         if not found:
-            return Snapshot(ms=timer.ms)
+            app, title = in_front()     # an app without accessibility still has a name (a terminal, say)
+            return Snapshot(app=app, title=title, ms=timer.ms)
         win, app, title = found
         nodes = self._from_cache(win, timer, max_nodes)
         if nodes is None:

@@ -109,6 +109,88 @@ class Backdrop:
             return None
 
 
+def composited() -> bool:
+    """False on an X11 desktop with nothing to blend windows (openbox, i3, "compositing off"): there everything
+    transparent is drawn black."""
+    try:
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() != "xcb":
+            return True
+        from Xlib.display import Display
+        d = Display()
+        try:
+            return bool(d.get_selection_owner(d.intern_atom(f"_NET_WM_CM_S{d.get_default_screen()}")))
+        finally:
+            d.close()
+    except Exception:
+        return True
+
+
+def refuse_focus(win_id: int) -> None:
+    """X11: when a dialog closes, some window managers (openbox) offer the keyboard to the pill, which never takes it, and
+    then no window has it. Without WM_TAKE_FOCUS among its protocols it isn't asked. The steering box still works:
+    it asks for the keyboard itself."""
+    try:
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() != "xcb":
+            return
+        from Xlib import Xatom
+        from Xlib.display import Display
+        d = Display()
+        try:
+            win, protocols = d.create_resource_object("window", win_id), d.intern_atom("WM_PROTOCOLS")
+            have = win.get_full_property(protocols, Xatom.ATOM)
+            take = d.intern_atom("WM_TAKE_FOCUS")
+            if have is not None and take in have.value:
+                win.change_property(protocols, Xatom.ATOM, 32, [a for a in have.value if a != take])
+                d.sync()
+        finally:
+            d.close()
+    except Exception:
+        log.debug("could not change the window's protocols", exc_info=True)
+
+
+class CutOut:
+    """Without a compositor, a transparent window is cut to the shape of what it draws instead."""
+
+    def __init__(self, widget: Any) -> None:
+        self.widget = widget
+        self.on = False
+        self._mask: Any = None
+
+    def check(self) -> None:
+        """Call before the window appears."""
+        from PySide6.QtGui import QRegion
+        self.on = not composited()
+        if self.on and self._mask is None:
+            self.widget.setMask(QRegion(0, 0, 1, 1))  # nothing drawn yet: no black flash
+        elif not self.on and self._mask is not None:
+            self.widget.clearMask()
+            self._mask = None
+
+    def paint(self, p: Any, draw: Any) -> None:
+        """Run `draw(painter)` for a paint event whose painter is `p`."""
+        if not self.on:
+            draw(p)
+            return
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QBitmap, QImage, QPainter
+        w, dpr = self.widget, self.widget.devicePixelRatioF()
+        img = QImage(w.size() * dpr, QImage.Format.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.GlobalColor.transparent)
+        ip = QPainter(img)
+        draw(ip)
+        ip.end()
+        p.drawImage(0, 0, img)
+        mask = img.createAlphaMask()
+        if mask != self._mask:
+            self._mask = mask
+            small = mask if dpr == 1 else mask.scaled(w.size())
+            small.setDevicePixelRatio(1)
+            w.setMask(QBitmap.fromImage(small))
+
+
 class _XRect(ctypes.Structure):
     _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short), ("width", ctypes.c_ushort), ("height", ctypes.c_ushort)]
 

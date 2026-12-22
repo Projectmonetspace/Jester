@@ -38,6 +38,15 @@ object Batches {
         throw ParseError("no JSON object with an \"actions\" list found; reply with exactly one JSON object")
     }
 
+    /** The plan and the thought of a reply whose actions haven't arrived yet. */
+    fun head(text: String): Batch? {
+        val raw = strip(text)
+        val obj = raw.indices.firstNotNullOfOrNull { i ->
+            if (raw[i] != '{') null else try { Json.decodeAt(raw, i).first.asMap() } catch (e: Json.Error) { null }
+        } ?: return null
+        return Batch(emptyList(), pyStrOrEmpty(obj["plan"]), pyStrOrEmpty(obj["thought"]))
+    }
+
     private fun pyStrOrEmpty(v: Any?): String = if (truthy(v)) pyStr(v) else ""
 
     fun looksLikeTextStyle(text: String?): Boolean {
@@ -64,6 +73,8 @@ class BatchStreamParser {
     private var objStart: Int? = null
     var emitted = 0
         private set
+    /** Plan and thought, known before the first action: a batch may end before the reply does. */
+    var head: Batch? = null
 
     val full: String get() = text.toString()
 
@@ -89,7 +100,10 @@ class BatchStreamParser {
                 ':' -> { keyForValue = if (depth == 1) awaitColonKey else null; awaitColonKey = null }
                 '{', '[' -> {
                     depth++
-                    if (ch == '[' && depth == 2 && keyForValue == "actions" && arrayDepth == null) arrayDepth = 2
+                    if (ch == '[' && depth == 2 && keyForValue == "actions" && arrayDepth == null) {
+                        arrayDepth = 2
+                        head = try { Batches.head(t.substring(0, i) + "[]}") } catch (e: ParseError) { null }
+                    }
                     else if (ch == '{' && arrayDepth != null && depth == arrayDepth!! + 1) objStart = i
                     keyForValue = null
                 }

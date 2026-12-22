@@ -40,6 +40,9 @@ def select(obs: Observation, max_elements: int = 150) -> list[Element]:
     return keep
 
 
+FIELD_TEXT = 360  # characters shown of the field you are in
+
+
 def _q(text: str, limit: int = 60) -> str:
     text = neutralise(" ".join(text.split()))
     if len(text) > limit:
@@ -57,9 +60,9 @@ def render(obs: Observation, max_elements: int = 150) -> str:
         parts = [f"[{e.id}] {e.role}"]
         label = e.label()
         if label:
-            parts.append(f'"{_q(label)}"')
+            parts.append(f'"{_q(label, FIELD_TEXT if e.focused and e.editable else 60)}"')
         if e.editable and e.value and e.value != label and not e.password:
-            parts.append(f'value="{_q(e.value, 40)}"')
+            parts.append(f'value="{_q(e.value, FIELD_TEXT if e.focused else 40)}"')
         if e.options:
             parts.append(f'value="{_q(e.value, 40)}" options="{_q(" | ".join(e.options), 240)}"')
         flags = []

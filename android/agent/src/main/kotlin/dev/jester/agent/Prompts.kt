@@ -45,10 +45,12 @@ class PromptContext(
     val maxBatch: Int = 5,
     val memory: List<String> = emptyList(),  // facts the user asked Jester to remember, for this task
     val skill: Map<String, Any?>? = null,    // the saved skill that guides this task
+    val thoughts: List<String> = emptyList(),  // its own, from the last turns
 )
 
 /** Renders the shared prompt templates in spec/prompts for each prompt style. */
 object Prompts {
+    const val THOUGHTS = 5  // how many of its own last thoughts the model is shown
     val PLATFORM_NAMES = mapOf("desktop" to "computer", "android" to "Android phone")
     private val SLOT = Rx.u("\\{\\{(\\w+)\\}\\}")
 
@@ -67,7 +69,13 @@ object Prompts {
         val skipped = ctx.history.size - recent.size
         val head = if (skipped > 0) "(… $skipped earlier steps)\n" else ""
         val body = recent.mapIndexed { i, s -> "${skipped + 1 + i}. ${s.line()}" }.joinToString("\n")
-        return "\nSteps so far:\n$head$body\n"
+        return "\nSteps so far:\n$head$body\n" + thoughts(ctx)
+    }
+
+    private fun thoughts(ctx: PromptContext): String {
+        if (ctx.thoughts.isEmpty()) return ""
+        return "\nWhat you noted in your last turns, oldest first (what you read then still counts):\n" +
+            ctx.thoughts.joinToString("\n") { "- ${Injection.neutralise(it)}" } + "\n"
     }
 
     private fun steering(ctx: PromptContext): String {

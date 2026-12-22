@@ -30,13 +30,17 @@ def _flags(extra: Qt.WindowType = Qt.WindowType(0)) -> Qt.WindowType:
 
 class CursorOverlay(QWidget):
     def __init__(self, view: CursorView, above: QWidget | None = None) -> None:
-        super().__init__(None, _flags(Qt.WindowType.WindowTransparentForInput))
+        # Some X11 window managers (openbox) put a frame around it that takes clicks, though the window itself lets
+        # them through: a click under the drawn pointer was lost. Without the window manager there is no frame.
+        super().__init__(None, _flags(Qt.WindowType.WindowTransparentForInput
+                                      | Qt.WindowType.X11BypassWindowManagerHint))
         self.view = view
         self.above = above  # kept on top of the overlay
         for a in (Qt.WidgetAttribute.WA_TranslucentBackground, Qt.WidgetAttribute.WA_TransparentForMouseEvents,
                   Qt.WidgetAttribute.WA_ShowWithoutActivating, Qt.WidgetAttribute.WA_NoSystemBackground):
             self.setAttribute(a)
         self._excluded = False
+        self._cut = plat.CutOut(self)
 
     def place(self, geo: QRect) -> None:
         self.setGeometry(geo)
@@ -44,6 +48,8 @@ class CursorOverlay(QWidget):
     def sync(self) -> None:
         if self.view.visible:
             if not self.isVisible():
+                self._cut.check()
+                plat.refuse_focus(int(self.winId()))
                 self.show()
                 if not self._excluded:
                     self._excluded = plat.exclude_from_capture(int(self.winId()))
@@ -55,7 +61,7 @@ class CursorOverlay(QWidget):
 
     def paintEvent(self, _e: Any) -> None:  # noqa: N802
         p = QPainter(self)
-        self.view.paint(p)
+        self._cut.paint(p, self.view.paint)
         p.end()
 
 
@@ -106,6 +112,7 @@ class HudWindow(QWidget):
         self._user_offset: QPoint | None = None   # where you dragged the HUD, per session
         self._region_key: tuple | None = None
         self._excluded = False
+        self._cut = plat.CutOut(self)
         self._backdrop = plat.Backdrop()
         self._backdrop_timer = QTimer(self)
         self._backdrop_timer.timeout.connect(self._refresh_backdrop)
@@ -297,6 +304,8 @@ class HudWindow(QWidget):
 
     def showEvent(self, e: Any) -> None:  # noqa: N802
         super().showEvent(e)
+        self._cut.check()
+        plat.refuse_focus(int(self.winId()))
         if not self._excluded:
             self._excluded = plat.exclude_from_capture(int(self.winId()))
         if self._backdrop.enabled:
@@ -313,7 +322,7 @@ class HudWindow(QWidget):
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
         p.fillRect(self.rect(), Qt.GlobalColor.transparent)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        self.view.paint(p)
+        self._cut.paint(p, self.view.paint)
         p.end()
         self._sync_input_region()
         self._sync_editor()
@@ -370,6 +379,8 @@ class HudWindow(QWidget):
             self.editor.clear()
             self._stop_typing()
             return True
+        if obj is self.editor and ev.type() == ev.Type.MouseButtonPress:
+            self._start_typing()  # the box itself gets the click, not the window
         if obj is self.editor and ev.type() == ev.Type.FocusOut:
             self._stop_typing()
         return False
