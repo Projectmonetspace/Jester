@@ -1,0 +1,39 @@
+{
+ "$comment": "Your computer and your phone working together. Shared by desktop (peer.py) and Android (Peer.kt), checked by fixtures/devices.json. The link is TLS 1.3 straight between the two on your own network; there is no server in between. Patterns are matched case-insensitively against the whole sentence.",
+ "version": 1,
+ "port": 47832,
+ "max_json": 2000000,
+ "max_before_hello": 4096,
+ "chunk": 65536,
+ "max_file_mb": 2048,
+ "code_alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
+ "code_length": 10,
+ "code_iterations": 200000,
+ "code_valid_s": 300,
+ "code_tries": 5,
+ "name_length": 40,
+ "ping_s": 40,
+ "ping_idle_s": 240,
+ "answer_s": 600,
+ "task_wait_s": 3600,
+ "phone": "(?:my )?(?:android |mobile |cell ?)?(?:phone|mobile|android)",
+ "computer": "(?:my |the )?(?:desktop |windows )?(?:computer|pc|laptop|desktop|mac|macbook)",
+ "phone_hi": "(?:mere |मेरे )?(?:phone|mobile|फ़ोन|फोन|मोबाइल)",
+ "computer_hi": "(?:mere |मेरे )?(?:computer|laptop|pc|कंप्यूटर|कम्प्यूटर|लैपटॉप)",
+ "do_there": [
+  "^(?:(?:hey |ok )?jester,? )?(?:please )?(?:on|using|use) (?<where>{device})(?:,|:| to|, please)? (?:please )?(?<task>.+)$",
+  "^(?<where>{device_hi}) (?:par|pe|mein|me|पर|में|पे),? (?<task>.+)$",
+  "^(?<task>\\S+ .+?),? on (?<where>{device})(?:,? please)?[.!]?$"
+ ],
+ "continue_there": [
+  "^(?:please )?(?:continue|finish|carry on with|carry on|move|take) (?:this|it|that|the task|this task)?(?: over)? ?(?:on|to) (?<where>{device})[.!]?$",
+  "^(?:ise|isko|baaki|इसे|बाकी) (?<where>{device_hi}) (?:par|pe|पर|पे) (?:karo|poora karo|continue karo|करो|पूरा करो)[.!]?$"
+ ],
+ "send_there": [
+  "^(?:please )?(?:send|copy|transfer|beam) (?:the |my |this )?(?:file )?(?<file>.+?) (?:to|onto) (?<where>{device})[.!]?$"
+ ],
+ "stop_there": [
+  "^(?:please )?(?:stop|cancel|end) (?:it |that |the task |everything |what you(?:'re|’re| are) doing )?on (?<where>{device})[.!]?$"
+ ],
+ "not_a_task": ["it", "this", "that", "do it", "do this", "do that", "what is", "what's"]
+}

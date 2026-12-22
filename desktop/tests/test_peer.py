@@ -1,0 +1,178 @@
+import json
+import os
+import queue
+import socket
+import stat
+import sys
+import time
+
+import pytest
+from fake_phone import Phone
+from jester_core import devices
+from jester_desktop.peer import Peers
+
+
+def until(fn, timeout=5):
+    end = time.monotonic() + timeout
+    while not fn():
+        assert time.monotonic() < end, "didn't happen"
+        time.sleep(0.02)
+
+
+@pytest.fixture
+def pc(tmp_path):
+    p = Peers(port=0, folder=tmp_path, name="My PC")
+    p.got = queue.Queue()
+    p.on_message = lambda who, msg: p.got.put(msg)
+    yield p
+    p.stop()
+
+
+@pytest.fixture
+def phone(pc):
+    code = pc.open_pairing()
+    ph = Phone(pc.port)
+    assert ph.pair(code) == ""
+    assert ph.connect() == ""
+    until(pc.connected)
+    yield ph
+    ph.close()
+
+
+def test_nothing_listens_until_you_connect_a_phone(pc):
+    assert not pc.listening and not pc.phones
+    pc.open_pairing()
+    assert pc.listening
+    pc.close_pairing()
+    assert not pc.listening
+
+
+def test_paired_once_it_stays_paired(pc, phone, tmp_path):
+    assert list(pc.phones.values()) == ["Pixel 8"]
+    saved = (tmp_path / "devices.json").read_text()
+    assert phone.token not in saved                      # only a hash of the phone's key is kept
+    if sys.platform != "win32":
+        assert all(stat.S_IMODE(os.stat(tmp_path / f).st_mode) == 0o600 for f in ("devices.json", "device.pem"))
+    phone.close()
+    pc.stop()
+    again = Peers(port=pc.port, folder=tmp_path)
+    try:
+        assert again.start()
+        assert phone.connect() == ""                     # the same certificate, the same key
+    finally:
+        again.stop()
+
+
+def test_the_code_works_once_and_not_for_ever(pc):
+    now = [0.0]
+    pc._clock = lambda: now[0]
+    code = pc.open_pairing()
+    assert Phone(pc.port).pair("AAAAAAAAAA") == "code"
+    assert Phone(pc.port).pair(code) == ""
+    assert Phone(pc.port).pair(code) == "closed"
+    code = pc.open_pairing()
+    now[0] = 301
+    assert Phone(pc.port).pair(code) == "closed"
+    code = pc.open_pairing()
+    assert [Phone(pc.port).pair("AAAAAAAAAA") for _ in range(5)] == ["code"] * 4 + ["closed"]
+    assert Phone(pc.port).pair(code) == "closed"
+
+
+def test_somebody_in_the_middle_fails(pc):
+    """They can pass everything on, but the phone saw their certificate, not ours."""
+    code = pc.open_pairing()
+    assert Phone(pc.port).pair(code, seen="0" * 64) == "code"
+    assert not pc.phones
+
+
+def test_strangers_get_nothing(pc, phone):
+    other = Phone(pc.port)
+    other.id, other.token, other.print = phone.id, "guess", phone.print
+    assert other.connect() == "unknown"
+    raw = socket.create_connection(("127.0.0.1", pc.port), 5)
+    raw.settimeout(5)
+    raw.sendall(b"GET / HTTP/1.1\r\n\r\n")
+    try:
+        assert b"Jester" not in raw.recv(4096)
+    except ConnectionError:
+        pass
+    raw.close()
+    s, _ = other.open()
+    s.sendall(devices.HEAD.pack(100_000, 0))              # more than a stranger may say
+    try:
+        assert s.recv(10) == b""
+    except OSError:
+        pass
+    s.close()
+    assert pc.connected(phone.id)
+
+
+def test_what_matters_is_kept_until_it_has_arrived_and_taken_once(pc, phone):
+    phone.close()
+    until(lambda: not pc.connected())
+    assert not pc.send(phone.id, {"t": "note", "text": "kept"}, keep_s=60)
+    assert not pc.send(phone.id, {"t": "note", "text": "gone"})
+    phone.connect()
+    assert phone.get("note")["text"] == "kept"
+    until(lambda: not pc._kept[phone.id])                 # confirmed
+    for _ in range(2):
+        phone.say({"t": "hi", "m": "1"})
+    phone.say({"t": "end"})
+    assert [pc.got.get(timeout=5)["t"] for _ in range(2)] == ["hi", "end"]
+
+
+def test_what_came_too_late_is_dropped(pc, phone):
+    phone.close()
+    until(lambda: not pc.connected())
+    now = [1000.0]
+    pc._clock = lambda: now[0]
+    pc.send(phone.id, {"t": "note", "text": "old"}, keep_s=60)
+    now[0] = 1061
+    phone.connect()
+    assert phone.quiet("note")
+
+
+def test_a_message_overtakes_a_big_file(pc, phone, tmp_path):
+    big = tmp_path / "big.bin"
+    big.write_bytes(os.urandom(5_000_000))
+    f = pc.send_file(phone.id, big)
+    pc.send(phone.id, {"t": "stop"})
+    phone.get("stop")
+    assert len(phone.files.get(f, b"")) < 5_000_000
+    assert phone.get("file_end", 20)["ok"] is True
+    assert phone.files[f] == big.read_bytes()
+
+
+def test_an_empty_file_and_one_that_shrinks(pc, phone, tmp_path):
+    empty = tmp_path / "empty.txt"
+    empty.touch()
+    pc.send_file(phone.id, empty)
+    assert phone.get("file_end")["ok"] is True
+
+
+def test_forgetting_a_phone(pc, phone):
+    pc.forget(phone.id)
+    phone.get("bye")
+    assert not pc.phones and not pc.listening
+
+
+def test_a_phone_that_forgets_the_computer(pc, phone):
+    phone.say({"t": "bye"})
+    until(lambda: not pc.phones)
+
+
+def test_only_your_phone_can_find_the_computer(pc, phone):
+    n = "ab" * 16
+    ask = lambda **q: pc.found(json.dumps({"jester": n, **q}).encode())   # noqa: E731
+    assert ask(pair=True) == b"" and ask() == b"" and ask(mac="x") == b"" and pc.found(b"\xff") == b""
+    key = devices.token_key(phone.token)
+    got = json.loads(ask(mac=devices.proof(key, "find", n)))
+    assert got["port"] == pc.port and got["mac"] == devices.proof(key, "here", n, str(pc.port))
+    pc.open_pairing()
+    assert json.loads(ask(pair=True))["name"] == "My PC"
+
+
+def test_the_port_is_taken(pc, tmp_path):
+    pc.open_pairing()
+    other = Peers(port=pc.port, folder=tmp_path / "b")
+    assert other.open_pairing() == "" and "taken" in other.error

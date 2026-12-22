@@ -1,0 +1,333 @@
+{
+ "$comment": "Checked by core/tests/test_devices.py and DevicesTest.kt.",
+ "names": [
+  "Pixel 8",
+  "Work PC"
+ ],
+ "say": [
+  {
+   "side": "phone",
+   "say": "on my phone, open whatsapp",
+   "want": {
+    "intent": "do",
+    "text": "open whatsapp",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "Open the clock on my phone.",
+   "want": {
+    "intent": "do",
+    "text": "Open the clock",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "Jester, on my phone open the camera",
+   "want": {
+    "intent": "do",
+    "text": "open the camera",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "on my Pixel 8 set an alarm for 7",
+   "want": {
+    "intent": "do",
+    "text": "set an alarm for 7",
+    "where": "Pixel 8"
+   }
+  },
+  {
+   "side": "phone",
+   "say": "on Pixel 8, set an alarm for 7",
+   "want": {
+    "intent": "do",
+    "text": "set an alarm for 7",
+    "where": "Pixel 8"
+   }
+  },
+  {
+   "side": "phone",
+   "say": "phone par whatsapp kholo",
+   "want": {
+    "intent": "do",
+    "text": "whatsapp kholo",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "फोन पर कैमरा खोलो",
+   "want": {
+    "intent": "do",
+    "text": "कैमरा खोलो",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "continue this on my phone",
+   "want": {
+    "intent": "continue",
+    "text": "",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "finish it on my phone",
+   "want": {
+    "intent": "continue",
+    "text": "",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "continue on my phone",
+   "want": {
+    "intent": "continue",
+    "text": "",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "isko phone par karo",
+   "want": {
+    "intent": "continue",
+    "text": "",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "send report.pdf to my phone",
+   "want": {
+    "intent": "send",
+    "text": "report.pdf",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "send the file holiday.jpg to Pixel 8",
+   "want": {
+    "intent": "send",
+    "text": "holiday.jpg",
+    "where": "Pixel 8"
+   }
+  },
+  {
+   "side": "phone",
+   "say": "stop it on my phone",
+   "want": {
+    "intent": "stop",
+    "text": "",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "stop on my phone",
+   "want": {
+    "intent": "stop",
+    "text": "",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "open notepad",
+   "want": null
+  },
+  {
+   "side": "phone",
+   "say": "do it on my phone",
+   "want": null
+  },
+  {
+   "side": "phone",
+   "say": "find photos of my phone",
+   "want": null
+  },
+  {
+   "side": "phone",
+   "say": "turn on my phone",
+   "want": null
+  },
+  {
+   "side": "phone",
+   "say": "buy a case for my phone",
+   "want": null
+  },
+  {
+   "side": "phone",
+   "say": "send a message to Sam on my phone",
+   "want": {
+    "intent": "do",
+    "text": "send a message to Sam",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "call mum on my phone please",
+   "want": {
+    "intent": "do",
+    "text": "call mum",
+    "where": ""
+   }
+  },
+  {
+   "side": "phone",
+   "say": "on my computer open notes",
+   "want": null
+  },
+  {
+   "side": "computer",
+   "say": "on my computer open the downloads folder",
+   "want": {
+    "intent": "do",
+    "text": "open the downloads folder",
+    "where": ""
+   }
+  },
+  {
+   "side": "computer",
+   "say": "use my laptop to find the invoice",
+   "want": {
+    "intent": "do",
+    "text": "find the invoice",
+    "where": ""
+   }
+  },
+  {
+   "side": "computer",
+   "say": "मेरे लैपटॉप पर क्रोम खोलो",
+   "want": {
+    "intent": "do",
+    "text": "क्रोम खोलो",
+    "where": ""
+   }
+  },
+  {
+   "side": "computer",
+   "say": "laptop pe gaana chalao",
+   "want": {
+    "intent": "do",
+    "text": "gaana chalao",
+    "where": ""
+   }
+  },
+  {
+   "side": "computer",
+   "say": "on Work PC, open Excel",
+   "want": {
+    "intent": "do",
+    "text": "open Excel",
+    "where": "Work PC"
+   }
+  },
+  {
+   "side": "computer",
+   "say": "send this photo to my computer",
+   "want": {
+    "intent": "send",
+    "text": "photo",
+    "where": ""
+   }
+  },
+  {
+   "side": "computer",
+   "say": "carry on with this on my pc",
+   "want": {
+    "intent": "continue",
+    "text": "",
+    "where": ""
+   }
+  },
+  {
+   "side": "computer",
+   "say": "turn on the computer",
+   "want": null
+  },
+  {
+   "side": "computer",
+   "say": "on my phone, open whatsapp",
+   "want": null
+  },
+  {
+   "side": "computer",
+   "say": "open the calculator on the computer",
+   "want": {
+    "intent": "do",
+    "text": "open the calculator",
+    "where": ""
+   }
+  }
+ ],
+ "codes": [
+  {
+   "typed": "K7QF2-M9XRT",
+   "clean": "K7QF2M9XRT"
+  },
+  {
+   "typed": " k7qf2 m9xrt ",
+   "clean": "K7QF2M9XRT"
+  },
+  {
+   "typed": "o0iIlL",
+   "clean": "001111"
+  },
+  {
+   "typed": "K7QF2_M9XRT!",
+   "clean": "K7QF2M9XRT"
+  }
+ ],
+ "code_key": {
+  "code": "k7qf2 m9xrt",
+  "salt": "000102030405060708090a0b0c0d0e0f",
+  "key": "67cc90a17966bdc79a03142011abeaddee45b705730414ccad81dda5e0d5d52a"
+ },
+ "proof": {
+  "key": "67cc90a17966bdc79a03142011abeaddee45b705730414ccad81dda5e0d5d52a",
+  "parts": [
+   "phone",
+   "ab",
+   "é नमस्ते",
+   ""
+  ],
+  "mac": "38c1de77c11d66ac8829a4c800c240061763bf8a2efba0a3f44440a083a85fdb"
+ },
+ "token": {
+  "token": "tok-en_1",
+  "key": "a14aa41bfb482e0eed6d7fe5ff8073839f9ce2cd4287d9e30cea8961df979db8"
+ },
+ "device_names": [
+  {
+   "raw": "Pixel 8",
+   "clean": "Pixel 8"
+  },
+  {
+   "raw": "  Sam's\n<b>phone</b>  ",
+   "clean": "Sam's b phone /b"
+  },
+  {
+   "raw": "",
+   "clean": "Phone"
+  },
+  {
+   "raw": "{}",
+   "clean": "Phone"
+  },
+  {
+   "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "clean": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+ ]
+}

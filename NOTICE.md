@@ -56,6 +56,7 @@ These are installed separately and are not included in this repository:
 | pynput (desktop input, listeners and hotkeys) | LGPL-3.0; used unmodified, replaceable by the user |
 | python-xlib (pulled in by pynput on Linux) | LGPL-2.1+; used unmodified |
 | jeepney (AT-SPI over D-Bus, Linux) | MIT |
+| cryptography (makes this computer's certificate for the link to your phone) | Apache-2.0 or BSD-3-Clause |
 | comtypes (UI Automation, Windows) | MIT |
 | pyobjc (AX, NSWorkspace, macOS; pulled in by pynput) | MIT |
 | sounddevice (push-to-talk, `voice` extra) | MIT; uses PortAudio (MIT-style) |
