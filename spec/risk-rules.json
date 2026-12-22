@@ -200,9 +200,13 @@
     ]
   },
   "enter_only_searches": {
-    "$comment": "Enter in a field with one of these labels opens an address or searches, though a Send button is somewhere on the screen (a mail page under the address bar). Not when the label also has a word of `but_not`.",
+    "$comment": "Enter in a field whose name or description has one of these labels (never the text typed in it) opens an address or searches, though a Send button is somewhere on the screen (a mail page under the address bar). Not when the label also has a word of `but_not`.",
     "labels": ["search", "address bar", "web address", "enter address", "url", "omnibox", "find", "khojo", "खोजें"],
     "but_not": ["message", "reply", "comment", "chat"]
+  },
+  "enter_not_typing": {
+    "$comment": "With the keyboard on one of these, Enter as a key of its own opens or chooses it and sends no message. Anywhere else, also when nothing says where the keyboard is, it asks if a Send button is on the screen.",
+    "roles": ["list_item", "tab", "checkbox", "radio", "switch", "slider"]
   },
   "submit_on_enter_roles": [
     "text_field",
@@ -289,6 +293,8 @@
       "start over"
     ],
     "send": [
+      "press enter",
+      "hit enter",
       "send",
       "reply",
       "respond",

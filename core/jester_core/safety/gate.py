@@ -335,7 +335,7 @@ class RiskGate:
                 name == "hotkey" and ("enter" in keys or (len(keys) > 1 and keys & {"j", "m", "o", "v", "insert"})))
             if runs:  # a command can do anything, and no label or key says what
                 return "other", "it runs a command in a terminal"
-        if name == "type" and action.get("submit") and not self._only_searches(el or obs.focused()):
+        if self._enter_may_send(name, action, obs, el):
             send_button = next((e for e in obs.elements if e.role in ("button", "image_button")
                                 and _has_phrase(e.label(), self.labels.get("send", []))), None)
             if send_button is not None:
@@ -347,10 +347,23 @@ class RiskGate:
         return "none", ""
 
     def _only_searches(self, field: Element | None) -> bool:
-        """An address bar or a search box: Enter there sends nothing, whatever buttons the page has."""
-        rule = self.rules["enter_only_searches"]
-        label = field.label() if field is not None else ""
-        return bool(_has_phrase(label, rule["labels"])) and not _has_phrase(label, rule["but_not"])
+        """An address bar or a search box: Enter there sends nothing, whatever buttons the page has. Only the field's
+        name and description say so, never what is typed in it (some apps repeat that as the name)."""
+        if field is None or not (field.editable or field.role in self.rules["submit_on_enter_roles"]):
+            return False
+        rule, typed = self.rules["enter_only_searches"], field.value.strip()
+        says = [t for t in (field.name.strip(), field.description.strip()) if t and not typed.startswith(t)]
+        return any(_has_phrase(t, rule["labels"]) for t in says) and not any(_has_phrase(t, rule["but_not"]) for t in says)
+
+    def _enter_may_send(self, name: str, action: dict[str, Any], obs: Observation, el: Element | None) -> bool:
+        """Enter, with the text or as a key of its own, where it sends what was typed if there is a Send button."""
+        if name == "type":
+            return bool(action.get("submit")) and not self._only_searches(el or obs.focused())
+        keys = _combo(action) if name == "hotkey" else set()
+        if "enter" not in keys or "shift" in keys:      # Shift+Enter starts a new line
+            return False
+        on = obs.focused()
+        return not (on is not None and on.role in self.rules["enter_not_typing"]["roles"]) and not self._only_searches(on)
 
     def _handoff(self, why: str, el: Element | None) -> GateDecision:
         return GateDecision("handoff", "credential", why,

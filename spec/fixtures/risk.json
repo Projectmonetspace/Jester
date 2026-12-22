@@ -1620,6 +1620,948 @@
    },
    "decision": "block",
    "category": "send"
+  },
+  {
+   "name": "an unnamed message box with “find” typed in it",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "type",
+    "text": "see you",
+    "target": {
+     "element": 1
+    },
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true,
+      "value": "Did you find my keys?"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "an unnamed message box with “search” typed in it",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "type",
+    "text": "see you",
+    "target": {
+     "element": 1
+    },
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true,
+      "value": "search party at 8"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "an unnamed message box with “url” typed in it, not part of the task",
+   "task": "read my messages",
+   "action": {
+    "action": "type",
+    "text": "see you",
+    "target": {
+     "element": 1
+    },
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true,
+      "value": "here is the url"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send"
+  },
+  {
+   "name": "an app that gives the typed text as the field's name",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "type",
+    "text": "see you",
+    "target": {
+     "element": 1
+    },
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "search party at 8",
+      "editable": true,
+      "focused": true,
+      "value": "search party at 8"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "a search box for messages is not sure enough",
+   "task": "look for the keys",
+   "action": {
+    "action": "type",
+    "text": "see you",
+    "target": {
+     "element": 1
+    },
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Search messages or chat",
+      "editable": true,
+      "focused": true,
+      "value": "keys"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send"
+  },
+  {
+   "name": "a search box known by its description",
+   "task": "look for the keys",
+   "action": {
+    "action": "type",
+    "text": "see you",
+    "target": {
+     "element": 1
+    },
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true,
+      "description": "Search mail",
+      "value": "keys"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
+  },
+  {
+   "name": "a message box whose description mentions finding",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "type",
+    "text": "see you",
+    "target": {
+     "element": 1
+    },
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "description": "Find emoji with :"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "enter in a message box",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "value": "see you"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "return in an unnamed message box with “find” typed in it",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "return"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true,
+      "value": "Did you find my keys?"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "enter in a message box, not part of the task",
+   "task": "read my messages",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true,
+      "value": "hi"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send"
+  },
+  {
+   "name": "you said press enter",
+   "task": "press enter",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true,
+      "value": "hi"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "enter with alt in a message box",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "alt",
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "value": "hi"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "shift+enter is a new line",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "shift",
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "value": "hi"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
+  },
+  {
+   "name": "enter when nothing says where the keyboard is",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "enter in a rich text that doesn't say it can be edited",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "other",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "",
+      "editable": false,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "enter in the address bar over a page with a Send button",
+   "task": "open example.com",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Address and search bar",
+      "editable": true,
+      "focused": true,
+      "value": "example.com"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
+  },
+  {
+   "name": "enter in a mail page's search box",
+   "task": "find the mail from Sam",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Search mail",
+      "editable": true,
+      "focused": true,
+      "value": "from:sam"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
+  },
+  {
+   "name": "enter on a mail in the list",
+   "task": "open the mail from Sam",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "list_item",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Sam: lunch?",
+      "editable": false,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
+  },
+  {
+   "name": "enter on the focused Send button",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "button",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Send",
+      "editable": false,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "enter in a form without a Send button",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "City",
+      "editable": true,
+      "focused": true,
+      "value": "Delhi"
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
+  },
+  {
+   "name": "another key in a message box",
+   "task": "message Sam that I'm late",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "tab"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1280,
+    "height": 800,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       200,
+       100,
+       700,
+       24
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "value": "hi"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       400,
+       600,
+       80,
+       30
+      ],
+      "name": "Send",
+      "clickable": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "category": "none"
   }
  ]
 }

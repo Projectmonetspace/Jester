@@ -84,11 +84,25 @@ class RiskGate(
             (text.length >= (rule["cut"] as Number).toInt() && ' ' in text)
     }
 
-    /** An address bar or a search box: Enter there sends nothing, whatever buttons the page has. */
+    /**
+     * An address bar or a search box: Enter there sends nothing, whatever buttons the page has. Only the field's
+     * name and description say so, never what is typed in it (some apps repeat that as the name).
+     */
     private fun onlySearches(field: Element?): Boolean {
-        val rule = rules.map("enter_only_searches"); val label = field?.label() ?: return false
-        fun has(key: String) = hasPhrase(label, rule.list(key).map { it.toString() }) != null
+        if (field == null || !(field.editable || field.role in rules.strings("submit_on_enter_roles"))) return false
+        val rule = rules.map("enter_only_searches"); val typed = field.value.trim()
+        val says = listOf(field.name.trim(), field.description.trim()).filter { it.isNotEmpty() && !typed.startsWith(it) }
+        fun has(key: String) = says.any { hasPhrase(it, rule.strings(key)) != null }
         return has("labels") && !has("but_not")
+    }
+
+    /** Enter, with the text or as a key of its own, where it sends what was typed if there is a Send button. */
+    private fun enterMaySend(name: String, action: Map<String, Any?>, obs: Observation, el: Element?): Boolean {
+        if (name == "type") return truthy(action["submit"]) && !onlySearches(el ?: obs.focused())
+        val keys = if (name == "hotkey") combo(action) else emptySet()
+        if ("enter" !in keys || "shift" in keys) return false  // Shift+Enter starts a new line
+        val on = obs.focused()
+        return !(on != null && on.role in rules.map("enter_not_typing").strings("roles")) && !onlySearches(on)
     }
 
     fun evaluate(action: Map<String, Any?>, obs: Observation, last: Map<String, Any?>? = null, lastLabel: String = ""): GateDecision {
@@ -206,7 +220,7 @@ class RiskGate(
                 (name == "hotkey" && ("enter" in keys || (keys.size > 1 && keys.any { it in setOf("j", "m", "o", "v", "insert") })))
             if (runs) return "other" to "it runs a command in a terminal"  // it can do anything, and no label says what
         }
-        if (name == "type" && truthy(action["submit"]) && !onlySearches(el ?: obs.focused())) {
+        if (enterMaySend(name, action, obs, el)) {
             val send = obs.elements.firstOrNull { it.role in listOf("button", "image_button") && hasPhrase(it.label(), labels["send"] ?: emptyList()) != null }
             if (send != null) return "send" to "pressing Enter here probably sends the message"
         }
