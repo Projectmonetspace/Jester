@@ -350,7 +350,8 @@ internal fun VoiceChoice() {
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         set(ok); problem = if (ok) null else "Hands-free needs the microphone permission"
     }
-    val where = ListenService.hearsWhere(context)
+    var changed by remember { mutableIntStateOf(0) }
+    val where = remember(changed) { ListenService.hearsWhere(context) }
     val word = prefs.wakeWord.ifEmpty { "jester" }.replaceFirstChar { it.uppercase() }
     @Composable fun option(title: String, text: String, on: Boolean, enabled: Boolean, pick: () -> Unit) =
         Row(Modifier.fillMaxWidth().selectable(on, enabled, Role.RadioButton, onClick = pick).padding(vertical = 10.dp)) {
@@ -368,6 +369,10 @@ internal fun VoiceChoice() {
         else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
     problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+    if (!ListenService.hasRecogniser(context)) HandsFreeEngine {
+        changed++
+        if (ListenService.hearsWhere(context).where == HearsWhere.Where.NOBODY) set(false)
+    }
     Note("You can change this on Jester's home screen at any time.")
 }
 
@@ -508,19 +513,9 @@ internal fun SettingsScreen(onBack: () -> Unit) {
                 if (ListenService.active.value) { ListenService.stop(context); ListenService.start(context) }
             })
         }
-        var phoneEars by remember { mutableStateOf(prefs.handsFreeEngine == "phone") }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Use the phone's own speech recognition (free, like Voice Access; recommended)", Modifier.weight(1f), fontSize = 14.sp)
-            Switch(phoneEars, { on ->
-                phoneEars = on; prefs.handsFreeEngine = if (on) "phone" else "cloud"
-                if (ListenService.active.value) { ListenService.stop(context); ListenService.start(context) }
-            })
-        }
+        HandsFreeEngine()
         Note("After a task the pill takes your next sentence for 30 seconds without the wake word. A short “stop” always " +
-            "works, “thanks” puts the pill away, and “stop listening” turns the microphone off. With the phone's speech " +
-            "recognition, what you say stays on the phone if it has your language on it; otherwise the recogniser (Google's on " +
-            "most phones) may use the internet. Turned off, Jester finds your sentences itself and sends every one of them to your " +
-            "OpenRouter, Gemini or Groq key, also those without “Jester”; only silence stays on the phone. Approvals still need a tap, so a video or a call can't approve anything.")
+            "works, “thanks” puts the pill away, and “stop listening” turns the microphone off. Approvals still need a tap, so a video or a call can't approve anything.")
 
         Section("Step log")
         var logs by remember { mutableStateOf(prefs.keepLogs) }

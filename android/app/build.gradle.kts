@@ -42,7 +42,7 @@ android {
         }
     }
 
-    // One APK for all ABIs is fine: there is no native code.
+    // One APK for all ABIs is fine: the only native code is JNA's (0.4 MB for all of them).
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "DebugProbesKt.bin", "kotlin/**")
     }
@@ -59,6 +59,8 @@ android {
 
 dependencies {
     implementation(project(":agent"))
+    // Lets the app call the wake word library, which is not in the APK: you can download it in Settings (WakeFiles.kt).
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

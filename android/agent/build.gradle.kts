@@ -33,6 +33,9 @@ tasks.processTestResources { dependsOn(syncFixtures) }
 
 dependencies {
     api("com.squareup.okhttp3:okhttp:4.12.0") // in the public API (Router, providers)
+    // Calls the optional wake word library (Vosk.kt). The app brings JNA's Android build, with its phone libraries.
+    compileOnly("net.java.dev.jna:jna:5.18.1")
+    testImplementation("net.java.dev.jna:jna:5.18.1")
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

@@ -95,6 +95,30 @@ object Wake {
         return null
     }
 
+    /**
+     * The same for a sentence the wake word was already heard in on this phone: the transcript may spell the name its
+     * own way ("Jessta, open Chrome"), so the first word (after a greeting) goes if it sounds alike.
+     */
+    fun stripCalled(text: String, word: String = "jester"): String {
+        val t = norm(text)
+        val m = Regex("^($GREETING)([\\p{L}]+)[\\s,.:;!?-]*", RegexOption.IGNORE_CASE).find(t) ?: return t
+        return if (alike(m.groupValues[2].lowercase(), word.lowercase()) >= 0.6) t.substring(m.range.last + 1).trim() else t
+    }
+
+    /** How alike two words are, 0 to 1 (Python's difflib ratio: the longest common pieces). */
+    internal fun alike(a: String, b: String): Double {
+        fun same(x: String, y: String): Int {
+            var best = 0; var ai = 0; var bi = 0
+            for (i in x.indices) for (j in y.indices) {
+                var n = 0
+                while (i + n < x.length && j + n < y.length && x[i + n] == y[j + n]) n++
+                if (n > best) { best = n; ai = i; bi = j }
+            }
+            return if (best == 0) 0 else best + same(x.take(ai), y.take(bi)) + same(x.drop(ai + best), y.drop(bi + best))
+        }
+        return if (a.isEmpty() && b.isEmpty()) 1.0 else 2.0 * same(a, b) / (a.length + b.length)
+    }
+
     /** "Stop listening", "mic off": turn hands-free listening off. */
     fun isSleep(text: String) = SLEEP.matches(norm(text).trim(' ', ','))
 
@@ -122,6 +146,8 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
     private val levels = mutableListOf<Double>()
     /** Sentences thrown away as steady noise (a fan, a hum). */
     var dropped = 0; private set
+    /** The sound just thrown away as too short for a sentence: a click, a cough, or a quick "stop". */
+    var short: ByteArray? = null; private set
     private var dur = 0.0; private var loud = 0.0; private var quiet = 0.0; private var run = 0.0
 
     private fun secs(b: ByteArray) = b.size / 2.0 / rate
@@ -160,6 +186,7 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
         if (quiet >= pauseS || dur >= maxS) {
             val out = concat(buf); val heard = loud; val lv = levels.sorted()
             reset()
+            short = if (heard > startS && heard < minSpeechS) out else null
             if (heard < minSpeechS) return null
             if (lv.isNotEmpty()) {
                 val low = lv[lv.size / 5]; val high = lv[minOf(lv.size - 1, lv.size * 9 / 10)]
@@ -206,20 +233,30 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
 }
 
 /** Where what you say goes while hands-free listens, in words for the pill, the notification, setup and Settings. */
-class HearsWhere(val where: Where, val service: String = "") {
+class HearsWhere(val where: Where, val service: String = "", val open: Boolean = false, val why: String = "") {
     enum class Where {
         PHONE,      // Android's on-device recogniser: it never uses the network
         UNTRIED,    // the phone has one, but whether it knows your language shows only when it listens
         ONLINE,     // the phone's usual recogniser (Google's on most phones): it may use the internet
-        CLOUD,      // Jester's own detector, then your speech model: every sentence is sent
-        NOBODY,     // no recogniser and no key
+        JESTER,     // Jester's own detector on the phone; what follows "Jester" goes to your speech model
+        CLOUD,      // your speech model alone: every sentence is sent. Only after you said yes to that service
+        NOBODY,     // hands-free can't start; [why] says so
     }
 
     /** One line. Empty while nothing leaves the phone. */
     val short: String get() = when (where) {
         Where.ONLINE -> "What you say may go over the internet (the phone's speech recogniser)"
         Where.CLOUD -> "Every sentence goes to $service"
+        Where.JESTER -> if (open) "What you say goes to $service" else ""
         else -> ""
+    }
+
+    companion object {
+        const val NOBODY = "Hands-free is off: this phone has no speech recogniser of its own, and Jester doesn't send what you say " +
+            "anywhere by itself. In Settings → Hands-free you can get Jester's own detector, which listens on this phone."
+
+        /** What you say yes to before a service gets every sentence. */
+        fun consent(service: String) = "Everything you say near the phone will be sent to $service"
     }
 
     /** What to know before you turn it on. */
@@ -229,9 +266,12 @@ class HearsWhere(val where: Where, val service: String = "") {
             "language; if not, Android's usual recogniser takes over, and that one may use the internet. Jester shows it when that happens."
         Where.ONLINE -> "Your phone's own speech recogniser listens (Google's on most phones). It hears everything said near " +
             "the phone, also before the wake word, and it may send that over the internet."
+        Where.JESTER -> "This phone listens for “Jester” itself: until it hears that, no sound leaves the phone. Then that " +
+            "sentence goes to $service to be turned into text, and so do follow-ups: what you say in the next 20 seconds, while " +
+            "Jester waits for your next task, or when it asks you something. Jester shows it while that is so."
         Where.CLOUD -> "Every sentence said near the phone goes to $service to be turned into text, also the ones without the " +
             "wake word. Silence is not sent."
-        Where.NOBODY -> "This phone has no speech recogniser. Add an OpenRouter, Gemini or Groq key first."
+        Where.NOBODY -> why.ifEmpty { NOBODY }
     }
 }
 
@@ -247,18 +287,25 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
     @Volatile var openUntil = 0.0; private set
 
     fun openWindow(seconds: Double = followS) { openUntil = maxOf(openUntil, clock() + seconds) }
-    fun closeWindow() { openUntil = 0.0 }
+    fun closeWindow(back: Double = 0.0) { openUntil = back }
+    fun now() = clock()
+    fun windowOpen() = clock() < openUntil
+    fun waiting() = engaged()
     fun listeningFreely() = wakeWord.isBlank() || clock() < openUntil || engaged()
 
-    /** kind: empty | suspicious | ignored | stop | wake | sleep | dismiss | command. [seconds]: length of the audio. */
-    fun hear(raw: String, seconds: Double = 0.0): Heard {
+    /**
+     * kind: empty | suspicious | ignored | stop | wake | sleep | dismiss | command. [seconds]: length of the audio.
+     * With Jester's own detector: [called] says the wake word was heard in it on the phone, [free] that it needed none.
+     */
+    fun hear(raw: String, seconds: Double = 0.0, called: Boolean = false, free: Boolean? = null): Heard {
         val text = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
         if (text.isEmpty() || text.none { it.isLetterOrDigit() } || Wake.noSpeech(text)) return Heard("empty")
         if (Wake.suspicious(text, seconds)) return Heard("suspicious", text)
         val rest = if (wakeWord.isBlank()) null else Wake.strip(text, wakeWord)
+            ?: if (called) Wake.stripCalled(text, wakeWord).takeIf { it != text } else null
         // "Jester stop", "no no wait", "ruko": stops the task at once, wake word or not.
         if (busy() && Wake.isHalt(rest ?: text)) { closeWindow(); return Heard("stop", "stop") }
-        if (rest == null && !listeningFreely()) {
+        if (rest == null && !(free ?: listeningFreely())) {
             if (busy() && text.split(" ").size <= 3 && Wake.isStop(text)) return Heard("stop", "stop")
             return Heard("ignored", text)
         }

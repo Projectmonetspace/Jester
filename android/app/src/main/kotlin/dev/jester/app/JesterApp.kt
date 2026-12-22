@@ -23,6 +23,10 @@ class JesterApp : Application() {
     /** The running task on disk: one that was cut off (a crash, a killed app) is offered back, never re-run by itself. */
     val tasks by lazy { TaskStore(File(filesDir, "tasks.json")).also { it.recover() } }
 
+    /** Jester's own wake word detector: not in the app, but a download you can choose (Settings → Hands-free). */
+    val wakeFiles by lazy { dev.jester.agent.WakeFiles(File(noBackupFilesDir, "wake"), android.os.Build.SUPPORTED_ABIS.toList(),
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()) }
+
     /** The spending limits for cloud speech: only the daily one applies. */
     fun speechBudget(cfg: AgentConfig) = Budget(cfg.limits, ledger, taskLimited = false)
 

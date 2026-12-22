@@ -73,7 +73,7 @@ fun rolesLine(app: JesterApp): String = try {
     val cfg = app.prefs.agentConfig(app.keys)
     val phone = "this phone's speech recogniser"
     // Hands-free and the microphone button each have their own setting; name the one that is listening.
-    Slots.line(cfg, if (ListenService.active.value) (if (app.prefs.handsFreeEngine == "cloud") CloudSpeech(cfg).model?.let { Slots.display(it) } ?: "no key" else phone)
+    Slots.line(cfg, if (ListenService.active.value) (if (app.prefs.handsFreeEngine != "phone") CloudSpeech(cfg).model?.let { Slots.display(it) } ?: "no key" else phone)
         else if (app.prefs.voiceEngine == "groq" && app.keys.has("GROQ_API_KEY")) CloudSpeech.GROQ else phone)
 } catch (e: Exception) { Redact.apply(e.message ?: e.javaClass.simpleName) }
 

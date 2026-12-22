@@ -60,13 +60,24 @@ class Prefs(context: Context) {
 
     /**
      * How hands-free turns speech into text. phone: Android's own speech recogniser, restarted after every phrase
-     * (how Google's Voice Access listens; free, no key, on-device where the phone can). cloud: our own sentence
-     * detector, then the OpenRouter, Gemini or Groq key.
+     * (how Google's Voice Access listens; free, no key, on-device where the phone can). jester: Jester's own detector
+     * (an optional download) hears the wake word on the phone, then the OpenRouter, Gemini or Groq key gets what follows.
+     * cloud: that key gets every sentence, only after a yes ([cloudYes]). "": none, on a phone without a recogniser: hands-free stays off.
      */
     var handsFreeEngine: String
         get() = p.getString("hands_free_engine", "")!!.ifEmpty {
-            if (android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) "phone" else "cloud" }
+            if (android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) "phone" else "" }
         set(v) = p.edit().putString("hands_free_engine", v).apply()
+
+    /** The provider you said yes to for "Everything you say near the phone will be sent to …". Another one asks again. */
+    var cloudYes: String
+        get() = p.getString("hands_free_cloud_yes", "")!!
+        set(v) = p.edit().putString("hands_free_cloud_yes", v).apply()
+
+    /** "I also speak Hindi": Jester's own detector also listens with its Hindi model. */
+    var hindi: Boolean
+        get() = p.getBoolean("hindi", false)
+        set(v) = p.edit().putBoolean("hindi", v).apply()
 
     /** The last crash, so the home screen can show it (Android only says "malfunctioning"). Never holds keys. */
     var lastCrash: String

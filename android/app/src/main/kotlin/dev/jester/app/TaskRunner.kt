@@ -305,7 +305,7 @@ object TaskRunner {
         else { publish(mapOf("state" to "hidden")); overlay()?.hideIdle() }
     }
 
-    private fun message(text: String, state: String = "error") {
+    internal fun message(text: String, state: String = "error") {
         val ov = overlay()
         if (ov == null) { android.widget.Toast.makeText(JesterApp.instance, text, android.widget.Toast.LENGTH_LONG).show(); return }
         val seq = ++readySeq
