@@ -68,15 +68,18 @@ class Prefs(context: Context) {
             if (android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) "phone" else "cloud" }
         set(v) = p.edit().putString("hands_free_engine", v).apply()
 
-    /** Hands-free: the microphone stays open while Jester runs, and each sentence you say is a task. */
     /** The last crash, so the home screen can show it (Android only says "malfunctioning"). Never holds keys. */
     var lastCrash: String
         get() = p.getString("last_crash", "")!!
         set(v) { p.edit().putString("last_crash", v).commit() }
 
+    /** Hands-free: the microphone stays open while Jester runs, and each sentence you say is a task. You turn it on. */
     var handsFree: Boolean
-        get() = p.getBoolean("hands_free", true)
+        get() = p.getBoolean("hands_free", false)
         set(v) = p.edit().putBoolean("hands_free", v).apply()
+
+    /** Hands-free used to be on unless you turned it off: a phone that was already set up keeps that. Runs at every start. */
+    fun settleHandsFree() { if (!p.contains("hands_free")) handsFree = onboarded }
 
     /** Say this first when the pill isn't waiting for you ("Jester, open WhatsApp"). Empty: every sentence counts. */
     var wakeWord: String

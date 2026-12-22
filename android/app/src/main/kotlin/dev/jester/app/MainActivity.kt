@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,12 +59,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.jester.agent.AgentConfig
+import dev.jester.agent.HearsWhere
 import dev.jester.agent.Spec
 import dev.jester.agent.Updates
 import dev.jester.agent.asMap
@@ -135,7 +138,10 @@ private fun Root() {
     androidx.compose.runtime.LaunchedEffect(wanted) { wanted?.let { screen = it; MainActivity.wanted.value = null } }
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         when {
-            !onboarded -> Onboarding { prefs.onboarded = true; onboarded = true }
+            !onboarded -> {
+                val context = LocalContext.current
+                Onboarding { prefs.onboarded = true; onboarded = true; if (prefs.handsFree) ListenService.start(context) }
+            }
             screen == "settings" -> { BackHandler { screen = "home" }; SettingsScreen { screen = "home" } }
             screen == "computer" -> { BackHandler { screen = "home" }; ComputerScreen { screen = "home" } }
             else -> Home(onSettings = { screen = "settings" }, onComputer = { screen = "computer" })
@@ -189,6 +195,11 @@ private fun Onboarding(onDone: () -> Unit) {
                 Body("Paste an OpenRouter key (every model, pay per use; openrouter.ai/keys) or a Gemini key (free tier; aistudio.google.com/apikey). Jester checks it, loads the models and picks one; you can choose another. The key is encrypted with the Android Keystore, stays on this phone and is never logged.")
                 KeyAndModels()
                 Note("You can also point Jester at Ollama or LM Studio on your computer in Settings.")
+                Next("Next") { step++ }
+            }
+            4 -> {
+                Title("How do you want to talk to Jester?")
+                VoiceChoice()
                 Next("Next") { step++ }
             }
             else -> {
@@ -328,6 +339,38 @@ private fun UnfinishedCard(onResume: () -> Unit) {
     }
 }
 
+/** Setup: tap to talk (the default), or hands-free, with what each one means for your privacy. */
+@Composable
+internal fun VoiceChoice() {
+    val context = LocalContext.current
+    val prefs = JesterApp.instance.prefs
+    var hands by rememberSaveable { mutableStateOf(prefs.handsFree) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun set(on: Boolean) { hands = on; prefs.handsFree = on }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        set(ok); problem = if (ok) null else "Hands-free needs the microphone permission"
+    }
+    val where = ListenService.hearsWhere(context)
+    val word = prefs.wakeWord.ifEmpty { "jester" }.replaceFirstChar { it.uppercase() }
+    @Composable fun option(title: String, text: String, on: Boolean, enabled: Boolean, pick: () -> Unit) =
+        Row(Modifier.fillMaxWidth().selectable(on, enabled, Role.RadioButton, onClick = pick).padding(vertical = 10.dp)) {
+            RadioButton(on, null, enabled = enabled)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(text, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    option("Tap to talk", "Tap the microphone and speak. It is off the rest of the time.", !hands, true) { problem = null; set(false) }
+    option("Hands-free", "The microphone stays open while Jester runs. Say “$word, …” and what you want. " + where.long,
+        hands, where.where != HearsWhere.Where.NOBODY) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { problem = null; set(true) }
+        else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+    Note("You can change this on Jester's home screen at any time.")
+}
+
 /** The hands-free switch: the microphone stays open and every sentence you say is a task. */
 @Composable
 private fun HandsFreeCard() {
@@ -353,6 +396,9 @@ private fun HandsFreeCard() {
             }
             Switch(active, { on -> if (on) turnOn() else { prefs.handsFree = false; ListenService.stop(context); problem = null } })
         }
+        val now by ListenService.where.collectAsState()
+        Text(remember(now, active) { (now ?: ListenService.hearsWhere(context)).long }, fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
         val blocked by ListenService.blocked.collectAsState()
         if (active && blocked) Text("Jester can't hear you right now: another app has the microphone, or Android paused it. " +
@@ -472,9 +518,9 @@ internal fun SettingsScreen(onBack: () -> Unit) {
         }
         Note("After a task the pill takes your next sentence for 30 seconds without the wake word. A short “stop” always " +
             "works, “thanks” puts the pill away, and “stop listening” turns the microphone off. With the phone's speech " +
-            "recognition, Android turns speech into text (on the phone where it can, otherwise Google's service). Turned off, " +
-            "Jester finds your sentences itself and sends only those to your OpenRouter, Gemini or Groq key: silence never " +
-            "leaves the phone. Approvals still need a tap, so a video or a call can't approve anything.")
+            "recognition, what you say stays on the phone if it has your language on it; otherwise the recogniser (Google's on " +
+            "most phones) may use the internet. Turned off, Jester finds your sentences itself and sends every one of them to your " +
+            "OpenRouter, Gemini or Groq key, also those without “Jester”; only silence stays on the phone. Approvals still need a tap, so a video or a call can't approve anything.")
 
         Section("Step log")
         var logs by remember { mutableStateOf(prefs.keepLogs) }

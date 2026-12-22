@@ -28,6 +28,9 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.jester.agent.CloudSpeech
 import dev.jester.agent.HandsFreeRules
+import dev.jester.agent.HearsWhere
+import dev.jester.agent.HearsWhere.Where
+import dev.jester.agent.KeyCheck
 import dev.jester.agent.Redact
 import dev.jester.agent.Segmenter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,8 +45,10 @@ import kotlin.concurrent.thread
  * Hands-free: the microphone stays open (a foreground service with the "microphone" type, so Android lets it
  * listen while you use other apps) and every sentence you say becomes a task, a correction or "stop".
  *
- * A loudness detector on the phone cuts the audio into sentences at a short pause; only those are sent to be
- * turned into text, so silence costs nothing and never leaves the phone. Which sentences count follows the
+ * Who turns speech into text: the phone's own recogniser (on the phone where it has your language, otherwise maybe over
+ * the internet), or your OpenRouter, Gemini or Groq key. For that one a loudness detector on the phone cuts the audio into
+ * sentences at a short pause, and every sentence is sent, before the wake word is looked for (the desktop detects the wake
+ * word itself; that engine would make this app ten times larger). [hearsWhere] says which it is, everywhere it matters. Which sentences count follows the
  * desktop: while the pill waits for your next task, or Jester asked you something, just say it; otherwise start
  * with "Jester, …". A short "stop" always works. Approvals stay tap-only: a voice from a video can't approve.
  */
@@ -92,6 +97,7 @@ class ListenService : Service() {
         }
         running = true
         instance = this
+        _where.value = hearsWhere(this)
         _active.value = true
         if (phone) ears.open() else worker = thread(name = "jester-listen") { listenForever() }
         event("Listening started (${if (phone) "phone speech recognition" else "cloud: ${speech.engine}"}, build ${BuildConfig.GIT_SHA})")
@@ -102,6 +108,7 @@ class ListenService : Service() {
         running = false
         instance = null
         _active.value = false
+        _where.value = null
         recordingCallback?.let { audio?.unregisterAudioRecordingCallback(it) }
         ears.close()
         event("Listening stopped")
@@ -208,6 +215,14 @@ class ListenService : Service() {
         main.post { runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification()) } }
     }
 
+    /** The phone's recogniser changed (this language isn't on the phone): say so at once in the notification and on the pill. */
+    private fun goesTo(where: Where) {
+        if (_where.value?.where == where) return
+        _where.value = HearsWhere(where)
+        if (where == Where.ONLINE) event(HearsWhere(where).short)
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification()) }
+    }
+
     /** Android 10+ says when it silences our recording for another app. */
     private fun watchSilencing(session: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
@@ -261,6 +276,7 @@ class ListenService : Service() {
                 else SpeechRecognizer.createSpeechRecognizer(this@ListenService)
             } catch (e: Exception) { event("Phone speech recognition unavailable (${e.javaClass.simpleName})"); restart(2000); return@post }
             rec = r
+            goesTo(if (local) Where.PHONE else Where.ONLINE)
             speaking = false
             r.setRecognitionListener(listener(local))
             startedAt = System.currentTimeMillis()
@@ -390,14 +406,17 @@ class ListenService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val open = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val word = JesterApp.instance.prefs.wakeWord.trim()
+        val say = if (word.isEmpty()) "Just say what you want" else "Say “${word.replaceFirstChar { it.uppercase() }}, …” and what you want"
+        val leaves = _where.value?.short.orEmpty()
         return Notification.Builder(this, JesterApp.CHANNEL_LISTEN)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (silenced) "Jester can't hear you" else "Jester is listening")
             .setContentText(when {
                 silenced -> "Another app has the microphone, or Android paused it. Tap to open Jester."
-                word.isEmpty() -> "Just say what you want"
-                else -> "Say “${word.replaceFirstChar { it.uppercase() }}, …” and what you want"
+                leaves.isNotEmpty() -> leaves
+                else -> say
             })
+            .setStyle(if (silenced || leaves.isEmpty()) null else Notification.BigTextStyle().bigText("$leaves.\n$say."))
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop task", stopTask).build())
@@ -449,6 +468,19 @@ class ListenService : Service() {
         @Volatile var instance: ListenService? = null; private set
         private val _active = MutableStateFlow(false)
         val active: StateFlow<Boolean> = _active
+
+        private val _where = MutableStateFlow<HearsWhere?>(null)
+        /** Where what you say goes right now. null: not listening. */
+        val where: StateFlow<HearsWhere?> = _where
+
+        /** The same, before it listens. */
+        fun hearsWhere(context: Context): HearsWhere {
+            val app = JesterApp.instance
+            if (app.prefs.handsFreeEngine == "phone" && SpeechRecognizer.isRecognitionAvailable(context))
+                return HearsWhere(if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) Where.UNTRIED else Where.ONLINE)
+            val pid = try { CloudSpeech(app.prefs.agentConfig(app.keys)).engine } catch (e: Exception) { null }
+            return if (pid == null) HearsWhere(Where.NOBODY) else HearsWhere(Where.CLOUD, KeyCheck.name(pid))
+        }
 
         /** Push-to-talk in the command sheet has the microphone. */
         @Volatile var muted = false

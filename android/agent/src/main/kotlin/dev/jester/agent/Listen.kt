@@ -205,6 +205,36 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
     }
 }
 
+/** Where what you say goes while hands-free listens, in words for the pill, the notification, setup and Settings. */
+class HearsWhere(val where: Where, val service: String = "") {
+    enum class Where {
+        PHONE,      // Android's on-device recogniser: it never uses the network
+        UNTRIED,    // the phone has one, but whether it knows your language shows only when it listens
+        ONLINE,     // the phone's usual recogniser (Google's on most phones): it may use the internet
+        CLOUD,      // Jester's own detector, then your speech model: every sentence is sent
+        NOBODY,     // no recogniser and no key
+    }
+
+    /** One line. Empty while nothing leaves the phone. */
+    val short: String get() = when (where) {
+        Where.ONLINE -> "What you say may go over the internet (the phone's speech recogniser)"
+        Where.CLOUD -> "Every sentence goes to $service"
+        else -> ""
+    }
+
+    /** What to know before you turn it on. */
+    val long: String get() = when (where) {
+        Where.PHONE -> "Your phone's own speech recogniser listens, and what you say stays on this phone."
+        Where.UNTRIED -> "Your phone's own speech recogniser listens. What you say stays on this phone if it has your " +
+            "language; if not, Android's usual recogniser takes over, and that one may use the internet. Jester shows it when that happens."
+        Where.ONLINE -> "Your phone's own speech recogniser listens (Google's on most phones). It hears everything said near " +
+            "the phone, also before the wake word, and it may send that over the internet."
+        Where.CLOUD -> "Every sentence said near the phone goes to $service to be turned into text, also the ones without the " +
+            "wake word. Silence is not sent."
+        Where.NOBODY -> "This phone has no speech recogniser. Add an OpenRouter, Gemini or Groq key first."
+    }
+}
+
 /**
  * Which sentences are meant for Jester. engaged() is true while Jester waits on you (the ready pill, a question);
  * busy() while a task runs (then a short "stop" works without the wake word).

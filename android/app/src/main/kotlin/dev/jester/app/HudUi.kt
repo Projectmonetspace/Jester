@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -98,6 +99,12 @@ fun HudPill(state: Map<String, Any?>, pending: Pending?, dark: Boolean) {
                     val mark = when (st.str("status")) { "done" -> "✓"; "failed" -> "✗"; else -> "•" }
                     Text("$mark  ${st.str("text")}", color = g.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            // While the microphone is open for you: who gets what you say, if it can leave the phone.
+            val where by ListenService.where.collectAsState()
+            where?.short?.takeIf { it.isNotEmpty() && pending == null && s in setOf("ready", "listening") }?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = g.dim, fontSize = 12.sp)
             }
             state.str("warning").takeIf { it.isNotEmpty() }?.let { Text(it, color = JColors.stateColor("approval"), fontSize = 12.sp) }
             if (pending is Pending.Approve) Countdown(pending.deadline, accent)
