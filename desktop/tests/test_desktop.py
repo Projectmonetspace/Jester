@@ -90,6 +90,13 @@ def test_to_elements_scales_clips_orders_and_hides_passwords():
     assert pw.password and pw.value == ""                          # never shown to the model
 
 
+def test_a_terminals_text_is_kept_even_when_it_fills_the_screen():
+    smap = ScreenMap(Monitor(1, 0, 0, 1000, 500), 1000, 500)
+    els = to_elements(_snap(Node("text", (0, 0, 1000, 500), name="Terminal", value="$ rm old", focused=True),
+                            Node("text", (0, 0, 1000, 500), name="Window")), smap)
+    assert [e.value for e in els] == ["$ rm old"]                  # the approval card shows what waits there
+
+
 def test_to_elements_limit_keeps_actionable():
     smap = ScreenMap(Monitor(1, 0, 0, 1000, 1000), 1000, 1000)
     nodes = [Node("text", (10, i * 10, 100, 8), name=f"label {i}") for i in range(50)]

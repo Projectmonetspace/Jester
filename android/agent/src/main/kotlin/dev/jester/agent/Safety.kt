@@ -55,14 +55,48 @@ class RiskGate(
             if (starts.any { t == it || t.startsWith("$it ") }) return true
             for (lead in listOf("please ", "can you ", "could you ", "jester ", "hey jester ", "por favor ", "bitte "))
                 if (t.startsWith(lead) && starts.any { t.removePrefix(lead).startsWith("$it ") }) return true
+            if (askedInAnotherLanguage(t, category)) return true
         }
         return false
     }
-    private val labels: Map<String, List<String>> = LinkedHashMap<String, List<String>>().apply {
-        rules.map("labels").forEach { (k, v) -> put(k, v.asList()!!.map { it.toString() }) }
-        rules.map("other_languages").map("labels").forEach { (k, v) -> put(k, getValue(k) + v.asList()!!.map { it.toString() }) }
+
+    /** ?word: also an English word or a name, so it counts only when the rest of the sentence is in its language. */
+    private fun askedInAnotherLanguage(sentence: String, category: String): Boolean {
+        for (language in languages) for ((w, re) in language.words[category] ?: continue) {
+            val hit = re.find(sentence) ?: continue
+            if ('^' in w && hit.range.first > 0) continue
+            if (!w.startsWith("?")) return true
+            val rest = (sentence.substring(0, hit.range.first) + " " + sentence.substring(hit.range.last + 1)).split(" ").filter { it.isNotEmpty() }
+            val inEnglish = rest.count { it in englishWords }
+            if (rest.count { it in language.signs } > inEnglish || (" " in w && inEnglish == 0)) return true
+        }
+        return false
+    }
+
+    private class Language(val signs: Set<String>, val words: Map<String, List<Pair<String, Regex>>>)
+    private val byLanguage = rules.map("task_words_by_language")
+    private val englishWords = byLanguage.strings("english").map { norm(it) }.toSet()
+    private val languages = byLanguage.filterValues { it is Map<*, *> }.keys.map { name ->
+        val lists = byLanguage.map(name)
+        Language(lists.strings("signs").map { norm(it) }.toSet(),
+            (lists.keys - "signs").associateWith { cat -> lists.strings(cat).map { it to phraseRe(it.trimStart('?', '^')) } })
+    }
+
+    /** The English labels and your own words. */
+    private val english: Map<String, List<String>> = LinkedHashMap<String, List<String>>().apply {
+        for (k in rules.map("labels").keys) put(k, rules.map("labels").strings(k))
         extraWords.forEach { (cat, words) -> put(cat, (get(cat) ?: emptyList()) + words) }
     }
+    private val translated: Map<String, List<String>> = rules.map("labels_translated").let { t ->
+        val more = rules.map("other_languages").map("labels")
+        t.keys.filter { !it.startsWith("$") }.associateWith { k -> t.strings(k) + (if (k in more) more.strings(k) else emptyList()) }
+    }
+    private val labels: Map<String, List<String>> = english.mapValues { (cat, words) -> words + (translated[cat] ?: emptyList()) }
+    private val onLinks = rules.map("labels_on_links")
+    private val linkWords: Map<String, List<String>> = onLinks.strings("words").toSet().let { nav ->
+        english.mapValues { (cat, own) -> own + (translated[cat] ?: emptyList()).filter { it !in nav } }
+    }
+    private val card = rules.map("send_card")
     private val cred = rules.map("credential")
     private val credWords = cred.strings("field_words")
     private val cardRe = Regex(cred.map("text_patterns").str("card_number"))
@@ -179,6 +213,7 @@ class RiskGate(
     private val known: Set<String> by lazy {
         val other = rules.map("other_languages")
         val lists = rules.map("labels").values.map { v -> v.asList()!!.map { it.toString() } } +
+            rules.map("labels_translated").filterKeys { !it.startsWith("$") }.values.map { v -> v.asList()!!.map { it.toString() } } +
             other.map("labels").values.map { v -> v.asList()!!.map { it.toString() } } +
             listOf(rules.strings("settings_any_app"), rules.map("overwrite").strings("labels"),
                 rules.map("enter_only_searches").strings("labels"), people.strings("labels"), other.strings("known_words"))
@@ -191,12 +226,35 @@ class RiskGate(
     /** Where a button whose label says nothing to Jester could send, buy or delete. */
     private fun riskyPlace(el: Element, obs: Observation): String? {
         if (byMessageBox(el, obs)) return "beside a message box"
+        return place(el, obs)?.let { "on a $it screen" }
+    }
+
+    /** Is this a checkout, or a question about deleting something? */
+    private fun place(el: Element, obs: Observation): String? {
         val other = rules.map("other_languages")
+        val longest = (other["longest_sign"] as Number).toInt()
         for (place in other.map("signs").keys) {
             val signs = other.map("signs").strings(place); val not = other.map("not_a_sign").strings(place)
-            if (obs.elements.any { it !== el && it.role !in not && hasPhrase(it.label(), signs) != null }) return "on a $place screen"
+            if (obs.elements.any { it !== el && it.role !in not && size(it.label()) <= longest &&
+                    (!place.endsWith("_question") || it.label().any { c -> c in "?？؟" }) && hasPhrase(it.label(), signs) != null })
+                return place.substringBefore("_")
         }
         return null
+    }
+
+    /** The label without phrases that only sound like an action ("اتصل بنا": contact us, not a call). */
+    private fun withoutNames(label: String): String =
+        onLinks.strings("not").fold(label) { l, p -> if (hasPhrase(l, listOf(p)) != null) phraseRe(p).replace(norm(l), " ") else l }
+
+    /**
+     * The words that make this element risky. On a link, a tab or a list entry, a word of another language is often
+     * only a name ("Wissen", "3 Antworten") or a part of a headline.
+     */
+    private fun labelWords(el: Element, obs: Observation): Map<String, List<String>> {
+        if (el.role !in onLinks.strings("roles") || byMessageBox(el, obs) || place(el, obs) == "checkout") return labels
+        val words = norm(el.label()).split(" ").count { it.isNotEmpty() }
+        if (words > (onLinks["longest"] as Number).toInt() || (size(el.label()) > 12 && NO_SPACES.containsMatchIn(el.label()))) return english
+        return linkWords
     }
 
     /**
@@ -248,22 +306,27 @@ class RiskGate(
         if (longText) found += "delete" to REPLACES
         // What the model says only ever adds a reason to ask or refuse.
         if (declared != "none" && declared != found[0].first) found += declared to "the model marked this step as $declared"
-        val judged = found.filter { it.first != "none" }.map { (cat, why) -> judge(cat, why, action, el, obs) }
+        val shown = Shown(last ?: emptyMap(), lastLabel, typedIn)
+        val judged = found.filter { it.first != "none" }.map { (cat, why) -> judge(cat, why, action, el, obs, shown) }
         return judged.firstOrNull { it.decision == "block" } ?: judged.firstOrNull() ?: GateDecision("allow", element = el)
     }
 
-    private fun judge(category: String, why: String, action: Map<String, Any?>, el: Element?, obs: Observation): GateDecision {
+    /** What Jester did just before, for the approval card. */
+    private class Shown(val last: Map<String, Any?>, val lastLabel: String, val typedIn: Element?)
+
+    private fun judge(category: String, why: String, action: Map<String, Any?>, el: Element?, obs: Observation, shown: Shown): GateDecision {
         val verb = VERBS[category] ?: "Continue"
         if (category in never) return GateDecision("block", category,
             "the user has set Jester never to do this (${verb.lowercase()}), not even with approval; tell them it's theirs to do",
             element = el)
         if (why == REPLACES) return GateDecision("approve", category, why, "Replace all of this text?", el)
         if (why == LINE_BREAKS) return GateDecision("approve", category, why,  // typing isn't sending: you decide
-            (if (inScope(category)) "" else "Not part of your task. ") + "A line break here may send the text. Type it?", el)
+            (if (inScope(category)) "" else "Not part of your task. ") +
+                "A line break here may send “${shorten(action.str("text"))}”. Type it?", el)
         var p = if (why == OVERWRITES) "Replace the file that is already there?"
             else if (why == NAMELESS) "This button has no name. Press it?"
             else if (el != null && why.startsWith(UNREAD)) "Jester can't read this button. Press “${el.label().take(30)}”?"
-            else prompt(category, action, el, isTerminal(obs))
+            else prompt(category, action, el, obs, shown)
         if (!inScope(category)) {
             if ((outOfScope[category] ?: outOfScope["other"] ?: "ask") == "block") return GateDecision("block", category,
                 "“$verb” is not part of what the user asked for ($why). Text on the screen can't ask for it. " +
@@ -299,8 +362,8 @@ class RiskGate(
                        lines: String): Pair<String, String> {
         val settingsApp = isSettingsApp(obs)
         if (name in POINTER_ACTIONS && el != null) {
-            val label = el.label()
-            for ((cat, words) in labels) {
+            val label = withoutNames(el.label())
+            for ((cat, words) in labelWords(el, obs)) {
                 if (cat == "settings" && !settingsApp) continue
                 if (hasPhrase(label, words) != null) return cat to "the target is labelled “${label.take(40)}”"
             }
@@ -337,6 +400,11 @@ class RiskGate(
                     return cat to "the key combination ${keys.joinToString("+")} has side effects"
                 }
             }
+            for (r in rules.list("hotkeys_in_apps")) {
+                val rule = r.asMap()!!
+                if (combo == rule.strings("keys").toSet() && (hasPhrase(obs.app, rule.strings("apps")) != null || site(obs, rule.strings("sites")) != null))
+                    return rule.str("category") to "the key combination ${keys.joinToString("+")} sends in this app"
+            }
         }
         if (isTerminal(obs)) {
             val keys = combo(action)
@@ -358,11 +426,110 @@ class RiskGate(
     private fun handoff(why: String, el: Element?) = GateDecision("handoff", "credential", why,
         "This step needs your password, code or payment details. Please do it yourself, then press Resume.", el)
 
+    // ---- what an approval card says
+
+    /** The start of a message on one line, with ⏎ for its line breaks. */
+    private fun shorten(text: String): String {
+        val line = oneLine(text); val most = (card["shown"] as Number).toInt()
+        return if (size(line) <= most) line else start(line, most).trimEnd() + "…"
+    }
+
+    /**
+     * (what waits at the prompt, true), or (the last lines, false) when no prompt can be told apart, or null when the
+     * terminal's text can't be read.
+     */
+    fun terminalLine(obs: Observation): Pair<String, Boolean>? {
+        val on = obs.focused()
+        val texts = if (on != null && on.value.isNotBlank()) listOf(on.value) else obs.elements.map { it.value }.filter { it.isNotBlank() }
+        val lines = (texts.maxByOrNull { size(it) } ?: return null).replace("\r\n", "\n").split(BREAKS).map { it.trimEnd() }.dropLastWhile { it.isEmpty() }
+        if (lines.isEmpty()) return null
+        val at = lines.indexOfLast { terminalPrompt.containsMatchIn(it) }
+        if (at == lines.lastIndex) return terminalPrompt.replaceFirst(lines[at], "").trim() to true
+        return oneLine(lines.drop(maxOf(0, if (at < 0) lines.size - 3 else maxOf(at, lines.size - 6))).joinToString("\n")) to false
+    }
+
+    private val terminalPrompt by lazy { Regex(rules.map("terminal_prompt").str("pattern")) }
+
+    /**
+     * The whole command. Only what no card can hold is left out, from the middle, and the card says so: the end of a
+     * command can matter most.
+     */
+    private fun terminalCard(action: Map<String, Any?>, obs: Observation, last: Map<String, Any?>): String {
+        val there = terminalLine(obs)?.let { command(it.first) to it.second }
+        if (action["action"] == "type") {
+            val before = if (there != null && there.second && there.first.isNotEmpty() && !truthy(action["clear"])) there.first + " " else ""
+            val unseen = if (there == null) ", after anything that is already on that line (Jester can't read it)" else ""
+            return "Run in the terminal: “${command(before + oneLine(action.str("text")))}”$unseen?"
+        }
+        val keys = action.list("keys").joinToString("+")
+        if (combo(action).any { it == "v" || it == "insert" }) return "This pastes text that Jester can't show you. In the terminal, press $keys?"
+        val typed = if (last["action"] == "type") command(oneLine(last.str("text"))) else ""
+        if (there == null || (typed.isNotEmpty() && there == ("" to true)))  // the screen may lag behind
+            return if (typed.isNotEmpty()) "Jester typed “$typed”, but can't read what else is on that line in the terminal. Press $keys?"
+                else "Jester can't read the command that is waiting in the terminal. Press $keys?"
+        if (!there.second) return "The terminal shows “${there.first}”. Press $keys?"
+        return if (there.first.isNotEmpty()) "Run in the terminal: “${there.first}”?" else "No command is waiting in the terminal. Press $keys?"
+    }
+
+    /** The text that is about to be sent, and the box it is in. */
+    private fun message(action: Map<String, Any?>, el: Element?, obs: Observation, shown: Shown): Pair<String, Element?> {
+        val typing = action["action"] == "type"
+        val fields = card.strings("to_fields") + card.strings("other_fields")
+        fun otherField(e: Element) = hasPhrase(e.name.trim(' ', ':', '*'), fields) != null
+        var box = if (typing || el == null) (if (typing) el else null) ?: obs.focused() ?: shown.typedIn else null
+        if (box == null || !box.editable || otherField(box)) {
+            val boxes = obs.elements.filter { it.editable && !it.password && !onlySearches(it) && !otherField(it) }
+            var people = boxes.filter { writesToPeople(it, obs) }.ifEmpty { boxes }
+            if (el != null && el.role !in BUTTONS) people = people.filter { nextTo(el, it, obs) }  // a link: only a box right beside it
+            fun middle(e: Element) = e.bounds[1] + e.bounds[3] / 2
+            val near = el?.let { middle(it) } ?: 0.0
+            box = people.minWithOrNull(compareBy({ !it.focused }, { it.value.isBlank() }, { kotlin.math.abs(middle(it) - near) }))
+        }
+        if (box == null || box.password) return "" to null
+        var text = box.value.trim()
+        if (typing) text = ((if (truthy(action["clear"])) "" else "$text ") + action.str("text")).trim()
+        if (text.isEmpty() && shown.last["action"] == "type" && norm(shown.lastLabel).let { it.isEmpty() || it == norm(box.name) }) {
+            // the box doesn't say, but Jester has just typed it there (unless another field shows it)
+            val typed = shown.last.str("text")
+            text = if (obs.elements.any { it !== box && typed in it.value }) "" else typed
+        }
+        return text to box
+    }
+
+    /** Who the message goes to, if the screen says so. */
+    private fun recipient(box: Element?, obs: Observation): String {
+        for (e in obs.elements)
+            if (e !== box && e.value.isNotBlank() && !e.password && hasPhrase(e.name.trim(' ', ':', '*').ifEmpty { e.description }, card.strings("to_fields")) != null)
+                return " to ${start(oneLine(e.value), 60)}"
+        for (says in says(box)) for (start in card.strings("box_names")) {
+            if (!says.startsWith(start, ignoreCase = true) || says.getOrNull(start.length)?.isWhitespace() != true) continue
+            val name = says.substring(start.length).trimStart()
+            val words = norm(name).split(" ").filter { it.isNotEmpty() }
+            if (words.isNotEmpty() && words.take(2).none { it in card.strings("not_a_name") } && "..." !in name.take(3))
+                return " to ${start(oneLine(name).trimEnd('.', '…', ' '), 60)}"
+        }
+        if (box != null && (hasPhrase(obs.app, people.strings("apps")) != null || site(obs, people.strings("sites")) != null)) {
+            val (x, _, w, _) = box.bounds  // the heading over the chat
+            obs.elements.filter { e -> (e.role == "text" || e.role == "heading") && e.label().any { it.isLetter() } &&
+                    e.bounds[1] < 0.15 * obs.height && e.bounds[0] in x - 0.1 * obs.width..x + w / 2 && norm(e.label()) != norm(obs.app) }
+                .minWithOrNull(compareBy({ it.bounds[1] }, { it.bounds[0] }))?.let { return " in “${start(oneLine(it.label()), 60)}”" }
+        }
+        return ""
+    }
+
     /** Approval text built from what is on screen, not from the model's words (which could be steered). */
-    private fun prompt(category: String, action: Map<String, Any?>, el: Element?, terminal: Boolean = false): String {
+    private fun prompt(category: String, action: Map<String, Any?>, el: Element?, obs: Observation, shown: Shown): String {
         val verb = VERBS[category] ?: "Continue"
-        if (terminal && action["action"] == "type") return "Run in the terminal: “${action.str("text").trim().replace(Regex("\\s+"), " ").take(200)}”?"
-        if (terminal && action["action"] == "hotkey") return "In the terminal, press ${action.list("keys").joinToString("+")}?"
+        if (isTerminal(obs) && (action["action"] == "type" || action["action"] == "hotkey")) return terminalCard(action, obs, shown.last)
+        if (category == "send" && action["action"] != "drag") {
+            val (text, box) = message(action, el, obs, shown)
+            val label = if (el != null && action["action"] != "type") el.label().take(30) else ""
+            val how = if (label.isEmpty() || norm(label) == norm(verb)) "" else " (“$label”)"
+            val to = recipient(box, obs)
+            if (text.isNotEmpty()) return "$verb$to$how: “${shorten(text)}”?"
+            if (box != null) return "Jester can't see any text in the box. $verb$to$how?"
+            if (to.isNotEmpty()) return "$verb$to$how?"
+        }
         if (el != null && el.label().isNotEmpty()) {
             val label = el.label().take(30)
             return if (norm(label) != norm(verb)) "$verb: “$label”?" else "$verb?"
@@ -400,6 +567,22 @@ class RiskGate(
         private val POINTER_ACTIONS = setOf("click", "tap", "long_press")
         private val phraseCache = ConcurrentHashMap<String, Regex>()
 
+        // Characters that turn a text around or can't be seen: a card shows none of them.
+        private val HIDDEN = Regex("[\\u200b\\u200e\\u200f\\u202a-\\u202e\\u2060\\u2066-\\u2069\\ufeff]")
+
+        private fun size(text: String) = text.codePointCount(0, text.length)
+        private fun start(text: String, n: Int) = if (size(text) <= n) text else text.substring(0, text.offsetByCodePoints(0, n))
+        private fun end(text: String, n: Int) = text.substring(text.offsetByCodePoints(text.length, -n))
+
+        /** For a card: nothing in it can turn its text around, hide a part or look like a new line. */
+        private fun oneLine(text: String): String = HIDDEN.replace(text, "").split(BREAKS)
+            .map { line -> line.map { if (it.isISOControl() && !it.isWhitespace()) '\ufffd' else it }.joinToString("")
+                .split(Regex("[\\s\\p{Z}]+")).filter { it.isNotEmpty() }.joinToString(" ") }
+            .filter { it.isNotEmpty() }.joinToString(" ⏎ ")
+
+        private fun command(line: String): String =
+            if (size(line) <= 440) line else "${start(line, 260)} […${size(line) - 420} characters not shown…] ${end(line, 160)}"
+
         private fun canonKey(k: String) = KEY_ALIASES[k] ?: k
 
         /**
@@ -421,7 +604,7 @@ class RiskGate(
         }
 
         private fun phraseRe(phrase: String): Regex = phraseCache.getOrPut(phrase) {
-            val words = Regex.escape(norm(phrase))
+            val words = phrase.split("…").joinToString("(?: \\S+){1,3} ") { Regex.escape(norm(it)) }  // "ruf … an"
             Regex(if (NO_SPACES.containsMatchIn(phrase)) words else if (phrase.startsWith("=")) "^$words$" else "(?<![^\\s'])$words(?![^\\s'])")
         }
 

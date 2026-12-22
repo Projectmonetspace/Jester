@@ -80,7 +80,8 @@ fun HudPill(state: Map<String, Any?>, pending: Pending?, dark: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StateDot(accent, busy = s in setOf("thinking", "acting", "listening", "ready") && pending == null)
                 Spacer(Modifier.width(10.dp))
-                Text(headline(state, pending), color = g.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 3,
+                Text(headline(state, pending), color = g.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    maxLines = if (pending is Pending.Approve) 18 else 3,  // what you approve is never cut
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             // Replies and notes are wrapped in full, never cut to the pill's width.

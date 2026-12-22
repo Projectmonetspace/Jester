@@ -120,7 +120,7 @@ class ChooserTest {
         val res = s.agent.run("send the draft")
         assertTrue(res.success); assertEquals("sent", s.dev.current)
         assertEquals(3, s.fake.requests.size)         // the chooser's Send pick was not acted on
-        assertEquals(listOf("Send?" to "send"), s.ui.approvals)
+        assertEquals(listOf("Jester can't see any text in the box. Send?" to "send"), s.ui.approvals)
         assertEquals(0, res.chooserSteps)
     }
 

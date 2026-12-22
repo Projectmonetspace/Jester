@@ -48,6 +48,7 @@ from .usage import UsageTracker
 log = logging.getLogger("jester.loop")
 
 Point = tuple[int, int]
+PILL_CHARS = 40          # what the pill shows of an approval; a longer one is shown whole on the card under it
 STALE_APPROVAL_S = 8.0   # an approval that took longer than this is checked against the screen again
 
 
@@ -1043,7 +1044,10 @@ class Agent:
         risk = action.get("risk", "none") or "none"
         typing = {k: v for k, v in action.items() if k != "submit" and (k != "risk" or risk == "credential")}
         done = len(st.history)
-        out = self._act(st, typing, obs, settle_s=min(self.settle_s, 0.25))
+        # In a terminal you are asked about the whole command first: without your OK, nothing is even typed.
+        command = self.gate.is_terminal(obs)
+        before = self.gate.terminal_line(obs) if command else None
+        out = self._act(st, typing, obs, settle_s=min(self.settle_s, 0.25), judged=action if command else None)
         if isinstance(out, _Finish) or len(st.history) == done or st.history[-1].outcome != "ok":
             return out
         st.pending_verify = None  # what counts is what Enter does
@@ -1057,9 +1061,10 @@ class Agent:
             again = rematch(field.id, obs, fresh)
             field = fresh.element(again) if again is not None else None
         press = {"action": "type", "text": "", "submit": True, "reason": "Press Enter", **({"risk": risk} if risk != "none" else {})}
+        approved = command and self._is_what_you_approved(action, before, self.gate.terminal_line(fresh))
         typed = st.history[-1]
         done = len(st.history)
-        enter = self._act(st, press, fresh, typed_in=field)
+        enter = self._act(st, press, fresh, typed_in=field, approved=approved)
         out = enter if out == _NEXT else _END if enter == _NEXT else enter  # you were asked about the text: look again
         if len(st.history) > done and st.history[-1].outcome == "ok":
             st.history.pop()       # for the model it was one step
@@ -1068,25 +1073,38 @@ class Agent:
             typed.outcome = "ok, Enter not pressed"
         return out
 
+    @staticmethod
+    def _is_what_you_approved(action: dict[str, Any], before: tuple[str, bool] | None, now: tuple[str, bool] | None) -> bool:
+        """Is the command at the prompt the one on the card? The screen may lag behind, so its start is enough; where
+        the terminal can't be read, there is nothing to compare. Anything else, and you are asked again."""
+        if now is None or not now[1]:
+            return True
+        there = before[0] if before is not None and before[1] and not action.get("clear") else ""
+        return re.sub(r"\s", "", there + str(action["text"])).startswith(re.sub(r"\s", "", now[0]))
+
     def _act(self, st: _State, action: dict[str, Any], obs: Observation, *, typed_in: Element | None = None,
-             settle_s: float | None = None) -> Any:
-        """One action on the screen: the gate, your approval, then the device."""
+             settle_s: float | None = None, judged: dict[str, Any] | None = None, approved: bool = False) -> Any:
+        """One action on the screen: the gate, your approval, then the device. `judged`: the whole of which this action
+        is the first part, for the gate and the card. `approved`: you have already said yes to exactly this."""
         logger, step, name = st.logger, st.step, action["action"]
         # ---- gate
         last = self._last_act(st)
         how = getattr(self.device, "line_breaks", None)
         ways = {"typed_in": typed_in, "breaks": how(action) if how is not None and name == "type" else "enter"}
-        decision = self.gate.evaluate(action, obs, *last, **ways)
+        whole = judged or action
+        decision = GateDecision("allow") if approved else self.gate.evaluate(whole, obs, *last, **ways)
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
         asked_at = time.monotonic()
-        stop = self._gated(st, action, decision)
+        details = decision.prompt if len(decision.prompt) > PILL_CHARS else ""  # the pill is short, its card isn't
+        stop = self._gated(st, action, decision, details)
         if stop is not None:
             return stop
         if decision.decision == "approve" and time.monotonic() - asked_at > STALE_APPROVAL_S:
             # You took your time (a background task waits for minutes): what you approved must still be what is there.
             fresh, _ = self._observe(st)
             again = self._remap(action, True, obs, fresh)
-            if again is None or self.gate.evaluate(again, fresh, *last, **ways).prompt != decision.prompt:
+            if again is None or self.gate.evaluate({**again, **({"submit": True} if judged else {})}, fresh, *last,
+                                                   **ways).prompt != decision.prompt:
                 st.history.append(prompts.Step(action, "not done: the screen changed while waiting for the user's OK"))
                 return _END
             action, obs = again, fresh

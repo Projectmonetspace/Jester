@@ -13,7 +13,13 @@ or buy button in another language, without asking you.
 - **Enter in a message, reply, comment or chat box always asks**, also when no Send button is on the screen (WhatsApp shows a
   microphone until you type). Search boxes and address bars still don't ask.
 - **Approvals work in seven languages.** Buttons and tasks to send, call, delete, buy, submit or change settings are recognised
-  in English, Hindi (both scripts), Spanish, French, German, Portuguese and Arabic, with or without accents.
+  in English, Hindi (both scripts), Spanish, French, German, Portuguese and Arabic, with or without accents. A word that also
+  means something in English, or is a name ("llama", "Doe", "active"), counts only in a sentence of that language. Links and
+  tabs that only name a page ("Wissen", "3 Antworten") don't ask.
+- **The approval card shows what you approve.** For a message: the start of the text, and who gets it if the screen says so. For
+  a terminal: the whole command, and you are asked before anything is typed. If you decline, nothing is left there. For Enter on
+  its own, the card shows the command that waits, or says that Jester can't read it.
+- **Alt+S asks in Outlook**, where it sends the mail.
 - **A button Jester can't read** gets an approval card when it is beside a message box, or on a checkout or delete screen.
 - **The AI model can add an approval, never take one away.** Before, a delete it called "submit" was judged as a submit.
 
@@ -25,7 +31,11 @@ or buy button in another language, without asking you.
   You can add words yourself: `extra_risk_words` in the config.
 - In a language outside the seven, only common words are known. Away from a message box, a checkout or a delete question, such
   a button is pressed without asking.
+- Jester can read what waits in a terminal on Linux, in terminals that support accessibility (GNOME, Xfce…). On Windows, on
+  macOS and in xterm the card says that it can't. Where it can, the last lines also go to your AI model, as the screenshot does.
+- Who gets a message is on the card only when the screen says it clearly.
 - A button drawn as a picture, which the system doesn't list at all, is judged only by what the model says it does.
+- In a chat app Jester doesn't know, if the message box has no name and no Send button is visible, Enter can send without asking.
 - In a chat app Jester doesn't know, a text of several lines asks before it is typed. If you approve, the app may send it at a
   line break.
 - Enter in an online document that shows a Share, Reply or Comment button may ask for approval, or be refused.

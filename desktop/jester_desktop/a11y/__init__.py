@@ -85,8 +85,8 @@ def to_elements(snap: Snapshot, smap: ScreenMap, limit: int = 150) -> list[Eleme
         x0, y0, x1, y1 = max(0.0, x), max(0.0, y), min(float(W), x + w), min(float(H), y + h)
         if x1 - x0 < 3 or y1 - y0 < 3:
             continue  # off this monitor, or too small to hit
-        if x1 - x0 > W * 0.98 and y1 - y0 > H * 0.9 and n.role not in ACTIONABLE:
-            continue  # window-sized containers say nothing
+        if x1 - x0 > W * 0.98 and y1 - y0 > H * 0.9 and n.role not in ACTIONABLE and not n.value.strip():
+            continue  # window-sized containers say nothing (a terminal's text does)
         useful = n.role in ACTIONABLE or (n.role in ("text", "image") and (n.name or n.value).strip())
         if not useful:
             continue

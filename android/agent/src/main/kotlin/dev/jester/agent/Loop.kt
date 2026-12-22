@@ -757,7 +757,10 @@ class Agent(
         val risk = (action["risk"] as? String)?.ifEmpty { null } ?: "none"
         val typing = action.filterKeys { it != "submit" && (it != "risk" || risk == "credential") }
         val before = st.history.size
-        val out = act(st, typing, obs, settle = minOf(settleS, 0.25))
+        // In a terminal you are asked about the whole command first: without your OK, nothing is even typed.
+        val command = gate.isTerminal(obs)
+        val line = if (command) gate.terminalLine(obs) else null
+        val out = act(st, typing, obs, settle = minOf(settleS, 0.25), judged = if (command) action else null)
         if (out is Finish || st.history.size == before || st.history.last().outcome != "ok") return out
         st.pendingVerify = null  // what counts is what Enter does
         val fresh = observe(st).first
@@ -771,7 +774,7 @@ class Agent(
         if (risk != "none") press["risk"] = risk
         val typed = st.history.lastIndex
         val size = st.history.size
-        val enter = act(st, press, fresh, typedIn = field)
+        val enter = act(st, press, fresh, typedIn = field, approved = command && isWhatYouApproved(action, line, gate.terminalLine(fresh)))
         if (st.history.size > size && st.history.last().outcome == "ok") {
             st.history.removeAt(st.history.lastIndex)  // for the model it was one step
             st.history[typed] = Step(action, "ok", st.history[typed].label)
@@ -779,14 +782,29 @@ class Agent(
         return if (out === Next || enter is Finish) enter else End  // you were asked about the text: look again
     }
 
-    /** One action on the screen: the gate, your approval, then the device. */
-    private fun act(st: LoopState, action: Map<String, Any?>, obs: Observation, typedIn: Element? = null, settle: Double = settleS): Any {
+    /**
+     * Is the command at the prompt the one on the card? The screen may lag behind, so its start is enough; where the
+     * terminal can't be read, there is nothing to compare. Anything else, and you are asked again.
+     */
+    private fun isWhatYouApproved(action: Map<String, Any?>, before: Pair<String, Boolean>?, now: Pair<String, Boolean>?): Boolean {
+        if (now == null || !now.second) return true
+        val there = if (before != null && before.second && !truthy(action["clear"])) before.first else ""
+        fun plain(s: String) = s.filterNot { it.isWhitespace() }
+        return plain(there + action.str("text")).startsWith(plain(now.first))
+    }
+
+    /**
+     * One action on the screen: the gate, your approval, then the device. [judged]: the whole of which this action is
+     * the first part, for the gate and the card. [approved]: you have already said yes to exactly this.
+     */
+    private fun act(st: LoopState, action: Map<String, Any?>, obs: Observation, typedIn: Element? = null, settle: Double = settleS,
+                    judged: Map<String, Any?>? = null, approved: Boolean = false): Any {
         val log = st.log
         val step = st.step
         val name = action["action"] as String
         val spec = Spec.actions().map(name)
         val last = st.history.lastOrNull { it.action["action"] !in setOf("look", "note", "wait", "tool") && !it.outcome.startsWith("blocked") }
-        val decision = gate.evaluate(action, obs, last?.action, last?.label ?: "", typedIn,
+        val decision = if (approved) GateDecision("allow") else gate.evaluate(judged ?: action, obs, last?.action, last?.label ?: "", typedIn,
             if (name == "type") device.lineBreaks(action) else "enter")
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
         when (decision.decision) {

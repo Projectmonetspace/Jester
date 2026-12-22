@@ -84,6 +84,16 @@ class ConformanceTest {
             assertEquals(c["decision"], d.decision, d.reason)
             if ("category" in c) assertEquals(c["category"], d.category)
             if (d.decision == "approve") assertTrue(d.prompt.endsWith("?"), d.prompt)
+            if ("prompt" in c) assertEquals(c["prompt"], d.prompt)
+        }
+    }
+
+    @TestFactory
+    fun whatYourWordsAskFor(): List<DynamicTest> = cases("scope").map { c ->
+        dynamicTest(c.str("task")) {
+            val gate = RiskGate().apply { setTask(c.str("task")) }
+            assertEquals(emptyList(), c.strings("not_in").filter { gate.inScope(it) })
+            assertEquals(emptyList(), c.strings("in").filter { !gate.inScope(it) })
         }
     }
 

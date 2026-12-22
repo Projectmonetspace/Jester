@@ -1,6 +1,8 @@
 package dev.jester.agent
 
+import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.concurrent.thread
@@ -67,7 +69,7 @@ class LoopTest {
         val s = agent(email, UI(ok = true))
         val res = s.agent.run("email Sam")
         assertEquals("done", res.status); assertTrue(res.success)
-        assertEquals(listOf("Send?" to "send"), s.ui.approvals)
+        assertEquals(listOf("Jester can't see any text in the box. Send to sam@example.com?" to "send"), s.ui.approvals)
         assertEquals("sent", s.dev.current)
         assertEquals("sam@example.com", s.dev.screens.getValue("compose").elements[0].value)
     }
@@ -396,5 +398,39 @@ class LoopTest {
         t.agent.run("write a message to Sam")
         assertTrue(keys.did.isEmpty())
         assertEquals(listOf("send"), t.ui.approvals.map { it.second })
+    }
+
+    // ---- whole turns, shared with Python
+
+    private class GateDevice(val case: Map<String, Any?>) : SimDevice("desktop", mapOf("s" to SimScreen("s", case.str("app"),
+            case.list("elements").map { Element.fromMap(it.asMap()!!) }.toMutableList())), current = "s") {
+        val did = mutableListOf<String>()
+        private var app = ""
+        override fun observe(): Observation = super.observe().let { if (app.isEmpty()) it else
+            Observation(it.platform, it.width, it.height, it.elements, app = app, image = it.image, a11yAvailable = it.a11yAvailable) }
+        override fun lineBreaks(action: Map<String, Any?>) = "shift"
+        override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult {
+            val screen = screens.getValue("s"); val text = action.str("text")
+            if (text.isNotEmpty()) {
+                did += text
+                val at = screen.elements.indexOfFirst { it.id == (case["field"] as Number).toInt() }
+                if (at >= 0) screen.elements[at] = screen.elements[at].let { it.copy(value = case.str("value_after", it.value + text)) }
+                screen.elements += case.list("appears").map { Element.fromMap(it.asMap()!!) }
+                if ("app_after" in case) app = case.str("app_after")
+            }
+            if (truthy(action["submit"]) || action["action"] == "hotkey") did += "[enter]"
+            return ActionResult(true)
+        }
+    }
+
+    @TestFactory
+    fun theGateThroughTheLoop(): List<DynamicTest> = Spec.loadJson("fixtures/gate_loop.json").list("cases").map { it.asMap()!! }.map { c ->
+        DynamicTest.dynamicTest(c.str("name")) {
+            val dev = GateDevice(c)
+            val s = agent(c.list("script").map { mapOf("actions" to listOf(it)) } + mapOf("actions" to listOf(done)), UI(ok = truthy(c["approve"])), dev)
+            s.agent.run(c.str("task"))
+            assertEquals(c.strings("prompts"), s.ui.approvals.map { it.first })
+            assertEquals(c.strings("did"), dev.did)
+        }
     }
 }

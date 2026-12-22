@@ -7611,6 +7611,3772 @@
    "decision": "block",
    "category": "purchase",
    "task": "confirm the form"
+  },
+  {
+   "name": "terminal: the card shows the command",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "rm -rf ~/projects/old",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “rm -rf ~/projects/old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: a long command is shown whole",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "find ~/projects -name '*.pyc' -not -path '*/venv/*' -print0 | xargs -0 rm -f && rm -rf ~/projects/old/build && echo finished cleaning up everything that was left over from the old build",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “find ~/projects -name '*.pyc' -not -path '*/venv/*' -print0 | xargs -0 rm -f && rm -rf ~/projects/old/build && echo finished cleaning up everything that was left over from the old build”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: a command too long for any card says so and shows its end",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa && rm -rf ~/projects/old",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa […210 characters not shown…] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa && rm -rf ~/projects/old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: several lines are kept apart",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "cd ~/projects\nrm -rf old\n"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “cd ~/projects ⏎ rm -rf old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: what already waits on the line is part of the command",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "~/projects/old",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "$ ls\nold\n$ sudo rm -rf",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “sudo rm -rf ~/projects/old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: Enter alone shows the command that waits",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ls\nold  new\nsam@pc:~$ rm -rf ~/projects/old",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “rm -rf ~/projects/old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: only the Enter after a text",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ rm -rf ~/projects/old",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “rm -rf ~/projects/old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: PowerShell",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WindowsTerminal",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "PS C:\\Users\\sam> Remove-Item old -Recurse",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “Remove-Item old -Recurse”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: Command Prompt",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "cmd",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "C:\\Users\\sam>del /q old",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “del /q old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: a redirect is not the prompt",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ echo 5 > notes.txt",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “echo 5 > notes.txt”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: nothing waits",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "No command is waiting in the terminal. Press enter?",
+   "round": 2
+  },
+  {
+   "name": "terminal: a program asks something",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ./clean.sh\nDelete 12 files? [Y/n]",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "The terminal shows “sam@pc:~$ ./clean.sh ⏎ Delete 12 files? [Y/n]”. Press enter?",
+   "round": 2
+  },
+  {
+   "name": "terminal: a wrapped command is shown to its end",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ rm -rf ~/projects/old/a\n ~/projects/old/b",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "The terminal shows “sam@pc:~$ rm -rf ~/projects/old/a ⏎ ~/projects/old/b”. Press enter?",
+   "round": 2
+  },
+  {
+   "name": "terminal: it can't be read",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "xterm",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Jester can't read the command that is waiting in the terminal. Press enter?",
+   "round": 2
+  },
+  {
+   "name": "terminal: it can't be read, but Jester typed something",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "xterm",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Jester typed “rm -rf ~/projects/old”, but can't read what else is on that line in the terminal. Press enter?",
+   "last": {
+    "action": "type",
+    "text": "rm -rf ~/projects/old"
+   },
+   "round": 2
+  },
+  {
+   "name": "terminal: a question with a price is no prompt",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ./order\nThis costs 5$ now. Go on? [y/N]",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "The terminal shows “sam@pc:~$ ./order ⏎ This costs 5$ now. Go on? [y/N]”. Press enter?",
+   "round": 2
+  },
+  {
+   "name": "terminal: a percentage is no prompt",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "50% of the files will be deleted. OK?",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "The terminal shows “50% of the files will be deleted. OK?”. Press enter?",
+   "round": 2
+  },
+  {
+   "name": "terminal: root in brackets",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "[root@pc old]# rm -rf ~/projects/old",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “rm -rf ~/projects/old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: zsh",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Terminal",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@mac ~ % rm -rf ~/projects/old",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “rm -rf ~/projects/old”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: the screen doesn't show the text yet",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Jester typed “rm -rf ~/projects/old”, but can't read what else is on that line in the terminal. Press enter?",
+   "last": {
+    "action": "type",
+    "text": "rm -rf ~/projects/old"
+   },
+   "round": 2
+  },
+  {
+   "name": "terminal: pasting can't be shown",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "ctrl",
+     "shift",
+     "v"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "sam@pc:~$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "This pastes text that Jester can't show you. In the terminal, press ctrl+shift+v?",
+   "round": 2
+  },
+  {
+   "name": "terminal: a command can't turn its text around on the card",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "rm ‮blo​ fr\u0007",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "gnome-terminal-server",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       100,
+       1600,
+       800
+      ],
+      "name": "Terminal",
+      "value": "$ ",
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “rm blo fr�”?",
+   "round": 2
+  },
+  {
+   "name": "terminal: typing into one that can't be read",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "rm -rf ~/projects/old",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "xterm",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "other",
+   "task": "clean up the old project",
+   "prompt": "Run in the terminal: “rm -rf ~/projects/old”, after anything that is already on that line (Jester can't read it)?",
+   "round": 2
+  },
+  {
+   "name": "never asked for (purchase): find John Doe's address",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Buy"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "purchase",
+   "task": "find John Doe's address",
+   "round": 2
+  },
+  {
+   "name": "never asked for (call): look up the llama model",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Call"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "call",
+   "task": "look up the llama model",
+   "round": 2
+  },
+  {
+   "name": "never asked for (settings): which plan is active",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Settings",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Turn off"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "which plan is active",
+   "prompt": "Not part of your task. Change a setting: “Turn off”?",
+   "round": 2
+  },
+  {
+   "name": "never asked for (purchase): open the reserve list",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Buy"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "purchase",
+   "task": "open the reserve list",
+   "round": 2
+  },
+  {
+   "name": "never asked for (send): who is Manda Lopez",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "who is Manda Lopez",
+   "round": 2
+  },
+  {
+   "name": "asked for (send): manda un mensaje a Sam",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "manda un mensaje a Sam",
+   "round": 2
+  },
+  {
+   "name": "asked for (call): llama a Sam",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Call"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "call",
+   "task": "llama a Sam",
+   "round": 2
+  },
+  {
+   "name": "asked for (delete): borra esta foto",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Delete"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "delete",
+   "task": "borra esta foto",
+   "round": 2
+  },
+  {
+   "name": "asked for (purchase): compra los zapatos",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Buy"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "purchase",
+   "task": "compra los zapatos",
+   "round": 2
+  },
+  {
+   "name": "asked for (submit): confirma el formulario",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Submit"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "submit",
+   "task": "confirma el formulario",
+   "prompt": "Submit?",
+   "round": 2
+  },
+  {
+   "name": "asked for (settings): activa el bluetooth",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Settings",
+    "elements": [
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Turn off"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "settings",
+   "task": "activa el bluetooth",
+   "prompt": "Change a setting: “Turn off”?",
+   "round": 2
+  },
+  {
+   "name": "a link “Wissen” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Wissen"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “3 Antworten” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "3 Antworten"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Spenden” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Spenden"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a tab “Antworten” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "tab",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Antworten"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Teilen” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Teilen"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Abonnieren” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Abonnieren"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Zahlen des Tages” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Zahlen des Tages"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a list_item “Kommentieren” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "list_item",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Kommentieren"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a tab “Buchen” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "tab",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Buchen"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Registrieren” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Registrieren"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Bundestag will Steuern senken und mehr Geld senden” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Bundestag will Steuern senken und mehr Geld senden"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Compartir” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Compartir"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Suscribirse” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Suscribirse"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Cómo eliminar manchas de la ropa blanca” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Cómo eliminar manchas de la ropa blanca"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “S'abonner” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "S'abonner"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Faire un don” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Faire un don"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “12 commentaires” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "12 commentaires"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a tab “Partager” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "tab",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Partager"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Assinar” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Assinar"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Compartilhar” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Compartilhar"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “اتصل بنا” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "اتصل بنا"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a button “تسجيل الدخول” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "تسجيل الدخول"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a tab “تعليق” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "tab",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "تعليق"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “शेयर करें” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "शेयर करें"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Rispondi” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Rispondi"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “购买力持续下降的原因和影响分析” on a news page",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "购买力持续下降的原因和影响分析"
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a paragraph about deleting is no delete dialog",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Spenden"
+     },
+     {
+      "id": 3,
+      "role": "text",
+      "bounds": [
+       100,
+       500,
+       400,
+       40
+      ],
+      "name": "Der Minister will die alten Daten löschen. Der Minister will die alten Daten löschen. Der Minister will die alten Daten löschen. Der Minister will die alten Daten löschen. Der Minister will die alten Daten löschen. Der Minister will die alten Daten löschen. "
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a button “Wissen” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Wissen"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a button “Antworten” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Antworten"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a button “Spenden” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Spenden"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "purchase",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a button “Compartir” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Compartir"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Löschen” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Löschen"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Jetzt kaufen” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Jetzt kaufen"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "purchase",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Senden” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Senden"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a tab “Eliminar” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "tab",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Eliminar"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Supprimer” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Supprimer"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Send” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a tab “Delete” that nobody asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       20,
+       400,
+       40
+      ],
+      "name": "Nachrichten"
+     },
+     {
+      "id": 2,
+      "role": "tab",
+      "bounds": [
+       200,
+       300,
+       160,
+       40
+      ],
+      "name": "Delete"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "delete",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Antworten” beside a message box",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Kommentar",
+      "editable": true,
+      "focused": true,
+      "value": "Hallo"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       1320,
+       900,
+       90,
+       40
+      ],
+      "name": "Antworten"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "a link “Zahlen” at a checkout",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text",
+      "bounds": [
+       100,
+       160,
+       400,
+       40
+      ],
+      "name": "Zahlungsart"
+     },
+     {
+      "id": 2,
+      "role": "link",
+      "bounds": [
+       300,
+       600,
+       400,
+       40
+      ],
+      "name": "Zahlen"
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "purchase",
+   "task": "read the news page",
+   "round": 2
+  },
+  {
+   "name": "send card: the text and who gets it",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     },
+     {
+      "id": 3,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       400,
+       40
+      ],
+      "name": "To",
+      "editable": true,
+      "value": "sam@example.com"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send to sam@example.com: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "send card: a long text is shortened",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "value": "I'm running about twenty minutes late because the train stopped outside the station, please start the meeting without me and I'll catch up"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send: “I'm running about twenty minutes late because the train stopped outside the station, please start th…”?",
+   "round": 2
+  },
+  {
+   "name": "send card: line breaks are shown",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true,
+      "value": "one\ntwo"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send: “one ⏎ two”?",
+   "round": 2
+  },
+  {
+   "name": "send card: the box names the person",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message Sam Lee",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send to Sam Lee: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "send card: a channel",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Slack",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message #general",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send to #general: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "send card: “Message Body” is no name",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message Body",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "send card: the heading over a chat",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "WhatsApp",
+    "elements": [
+     {
+      "id": 2,
+      "role": "text",
+      "bounds": [
+       120,
+       30,
+       400,
+       40
+      ],
+      "name": "Sam Lee"
+     },
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Type a message",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send in “Sam Lee”: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "send card: the box doesn't say, but Jester typed it",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send: “On my way”?",
+   "last": {
+    "action": "type",
+    "text": "On my way"
+   },
+   "round": 2
+  },
+  {
+   "name": "send card: nothing to see",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Jester can't see any text in the box. Send?",
+   "round": 2
+  },
+  {
+   "name": "send card: an e-mail whose text can't be seen",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       400,
+       40
+      ],
+      "name": "To",
+      "editable": true,
+      "value": "sam@example.com",
+      "focused": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     },
+     {
+      "id": 3,
+      "role": "text_field",
+      "bounds": [
+       100,
+       150,
+       400,
+       40
+      ],
+      "name": "Subject",
+      "editable": true,
+      "value": "Late"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send to sam@example.com?",
+   "round": 2
+  },
+  {
+   "name": "send card: the button's own words",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Nachricht",
+      "editable": true,
+      "focused": true,
+      "value": "Bin unterwegs"
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Senden"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "schick Sam eine Nachricht",
+   "prompt": "Send (“Senden”): “Bin unterwegs”?",
+   "round": 2
+  },
+  {
+   "name": "send card: never a password",
+   "since": "0.6.2",
+   "action": {
+    "action": "click",
+    "target": {
+     "element": 2
+    }
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       400,
+       40
+      ],
+      "name": "Password",
+      "editable": true,
+      "value": "hunter2",
+      "password": true
+     },
+     {
+      "id": 2,
+      "role": "button",
+      "bounds": [
+       1320,
+       900,
+       80,
+       40
+      ],
+      "name": "Send"
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send?",
+   "round": 2
+  },
+  {
+   "name": "send card: typing and Enter in one",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "On my way",
+    "submit": true
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "Send: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "send card: a line break",
+   "since": "0.6.2",
+   "action": {
+    "action": "type",
+    "text": "line one\nline two"
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Acme Desk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "message Sam that I'm late",
+   "prompt": "A line break here may send “line one ⏎ line two”. Type it?",
+   "round": 2
+  },
+  {
+   "name": "Alt+S in OUTLOOK",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "alt",
+     "s"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "OUTLOOK",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message body",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     },
+     {
+      "id": 3,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       400,
+       40
+      ],
+      "name": "To",
+      "editable": true,
+      "value": "Sam Lee"
+     }
+    ],
+    "window_title": "Untitled - Message (HTML)"
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "email Sam that I'm on my way",
+   "prompt": "Send to Sam Lee: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "Alt+S in olk",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "alt",
+     "s"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "olk",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message body",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     },
+     {
+      "id": 3,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       400,
+       40
+      ],
+      "name": "To",
+      "editable": true,
+      "value": "Sam Lee"
+     }
+    ],
+    "window_title": "Mail - Outlook"
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "email Sam that I'm on my way",
+   "prompt": "Send to Sam Lee: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "Alt+S in Google Chrome",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "alt",
+     "s"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Google Chrome",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message body",
+      "editable": true,
+      "focused": true,
+      "value": "On my way"
+     },
+     {
+      "id": 3,
+      "role": "text_field",
+      "bounds": [
+       100,
+       100,
+       400,
+       40
+      ],
+      "name": "To",
+      "editable": true,
+      "value": "Sam Lee"
+     }
+    ],
+    "window_title": "Mail - Sam Lee - Outlook - Google Chrome"
+   },
+   "decision": "approve",
+   "category": "send",
+   "task": "email Sam that I'm on my way",
+   "prompt": "Send to Sam Lee: “On my way”?",
+   "round": 2
+  },
+  {
+   "name": "Alt+S in Outlook, never asked for",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "alt",
+     "s"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "OUTLOOK",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "Message body",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "block",
+   "category": "send",
+   "task": "read my mail",
+   "round": 2
+  },
+  {
+   "name": "Alt+S in a text editor",
+   "since": "0.6.2",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "alt",
+     "s"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "notepad",
+    "elements": [
+     {
+      "id": 1,
+      "role": "text_field",
+      "bounds": [
+       100,
+       900,
+       1200,
+       40
+      ],
+      "name": "",
+      "editable": true,
+      "focused": true
+     }
+    ]
+   },
+   "decision": "allow",
+   "task": "write a note",
+   "round": 2
   }
  ]
 }

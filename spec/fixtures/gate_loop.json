@@ -1,0 +1,433 @@
+{
+ "$comment": "Whole turns through the Agent loop, in Python (core/tests/test_loop.py) and Kotlin (LoopTest.kt): the actions a model answers with (it declares no risk), what you are asked, word for word, and what the device then did. The device adds the typed text to `field` (0: a screen that can't be read), or shows `value_after`; `appears`: elements that are there once something is typed; `app_after`: the app in front by then; `approve`: your answer to every card.",
+ "cases": [
+  {
+   "name": "a terminal command is approved before anything is typed",
+   "task": "clean up the old project",
+   "app": "gnome-terminal-server",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text",
+     "bounds": [
+      100,
+      100,
+      1600,
+      800
+     ],
+     "name": "Terminal",
+     "value": "sam@pc:~$ ",
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "rm -rf ~/projects/old",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": true,
+   "prompts": [
+    "Run in the terminal: “rm -rf ~/projects/old”?"
+   ],
+   "did": [
+    "rm -rf ~/projects/old",
+    "[enter]"
+   ]
+  },
+  {
+   "name": "declined: nothing is left typed",
+   "task": "clean up the old project",
+   "app": "gnome-terminal-server",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text",
+     "bounds": [
+      100,
+      100,
+      1600,
+      800
+     ],
+     "name": "Terminal",
+     "value": "sam@pc:~$ ",
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "rm -rf ~/projects/old",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": false,
+   "prompts": [
+    "Run in the terminal: “rm -rf ~/projects/old”?"
+   ],
+   "did": []
+  },
+  {
+   "name": "declined in a terminal that can't be read",
+   "task": "clean up the old project",
+   "app": "xterm",
+   "elements": [],
+   "field": 0,
+   "script": [
+    {
+     "action": "type",
+     "text": "rm -rf ~/projects/old",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": false,
+   "prompts": [
+    "Run in the terminal: “rm -rf ~/projects/old”, after anything that is already on that line (Jester can't read it)?"
+   ],
+   "did": []
+  },
+  {
+   "name": "approved in a terminal that can't be read",
+   "task": "clean up the old project",
+   "app": "xterm",
+   "elements": [],
+   "field": 0,
+   "script": [
+    {
+     "action": "type",
+     "text": "rm -rf ~/projects/old",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": true,
+   "prompts": [
+    "Run in the terminal: “rm -rf ~/projects/old”, after anything that is already on that line (Jester can't read it)?"
+   ],
+   "did": [
+    "rm -rf ~/projects/old",
+    "[enter]"
+   ]
+  },
+  {
+   "name": "typed first, Enter on its own later",
+   "task": "clean up the old project",
+   "app": "gnome-terminal-server",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text",
+     "bounds": [
+      100,
+      100,
+      1600,
+      800
+     ],
+     "name": "Terminal",
+     "value": "sam@pc:~$ ",
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "rm -rf ~/projects/old",
+     "reason": "Typing"
+    },
+    {
+     "action": "hotkey",
+     "keys": [
+      "enter"
+     ],
+     "reason": "Press Enter"
+    }
+   ],
+   "approve": false,
+   "prompts": [
+    "Run in the terminal: “rm -rf ~/projects/old”?"
+   ],
+   "did": [
+    "rm -rf ~/projects/old"
+   ]
+  },
+  {
+   "name": "typed first, and the terminal can't be read",
+   "task": "clean up the old project",
+   "app": "xterm",
+   "elements": [],
+   "field": 0,
+   "script": [
+    {
+     "action": "type",
+     "text": "rm -rf ~/projects/old",
+     "reason": "Typing"
+    },
+    {
+     "action": "hotkey",
+     "keys": [
+      "enter"
+     ],
+     "reason": "Press Enter"
+    }
+   ],
+   "approve": false,
+   "prompts": [
+    "Jester typed “rm -rf ~/projects/old”, but can't read what else is on that line in the terminal. Press enter?"
+   ],
+   "did": [
+    "rm -rf ~/projects/old"
+   ]
+  },
+  {
+   "name": "something else ended up on the line: you are asked again",
+   "task": "clean up the old project",
+   "app": "gnome-terminal-server",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text",
+     "bounds": [
+      100,
+      100,
+      1600,
+      800
+     ],
+     "name": "Terminal",
+     "value": "sam@pc:~$ ",
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "ls",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": true,
+   "prompts": [
+    "Run in the terminal: “ls”?",
+    "Run in the terminal: “sudo rm -rf / ls”?"
+   ],
+   "did": [
+    "ls",
+    "[enter]"
+   ],
+   "value_after": "sam@pc:~$ sudo rm -rf / ls"
+  },
+  {
+   "name": "another app came to the front while typing",
+   "task": "clean up the old project",
+   "app": "gnome-terminal-server",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text",
+     "bounds": [
+      100,
+      100,
+      1600,
+      800
+     ],
+     "name": "Terminal",
+     "value": "sam@pc:~$ ",
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "ls",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": true,
+   "prompts": [
+    "Run in the terminal: “ls”?"
+   ],
+   "did": [
+    "ls"
+   ],
+   "app_after": "Calculator"
+  },
+  {
+   "name": "a message shows its text and who gets it",
+   "task": "email Sam that I'm on my way",
+   "app": "Mail",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text_field",
+     "bounds": [
+      100,
+      400,
+      600,
+      300
+     ],
+     "name": "Message",
+     "editable": true,
+     "focused": true
+    },
+    {
+     "id": 3,
+     "role": "text_field",
+     "bounds": [
+      100,
+      100,
+      600,
+      40
+     ],
+     "name": "To",
+     "editable": true,
+     "value": "sam@example.com"
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "On my way",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": true,
+   "prompts": [
+    "Send to sam@example.com: “On my way”?"
+   ],
+   "did": [
+    "On my way",
+    "[enter]"
+   ]
+  },
+  {
+   "name": "the Send button appears only after typing",
+   "task": "message Sam that I'm on my way",
+   "app": "Acme Desk",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text_field",
+     "bounds": [
+      100,
+      900,
+      600,
+      40
+     ],
+     "name": "Untitled",
+     "editable": true,
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "On my way",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": false,
+   "prompts": [
+    "Send: “On my way”?"
+   ],
+   "did": [
+    "On my way"
+   ],
+   "appears": [
+    {
+     "id": 2,
+     "role": "button",
+     "bounds": [
+      720,
+      900,
+      60,
+      40
+     ],
+     "name": "Send"
+    }
+   ]
+  },
+  {
+   "name": "a search is typed and entered without a card",
+   "task": "find the tea list",
+   "app": "Files",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text_field",
+     "bounds": [
+      100,
+      100,
+      600,
+      40
+     ],
+     "name": "Search",
+     "editable": true,
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "tea",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": false,
+   "prompts": [],
+   "did": [
+    "tea",
+    "[enter]"
+   ]
+  },
+  {
+   "name": "nobody asked to send: refused, and Enter is not pressed",
+   "task": "read my mail",
+   "app": "Mail",
+   "elements": [
+    {
+     "id": 1,
+     "role": "text_field",
+     "bounds": [
+      100,
+      400,
+      600,
+      40
+     ],
+     "name": "Message",
+     "editable": true,
+     "focused": true
+    }
+   ],
+   "field": 1,
+   "script": [
+    {
+     "action": "type",
+     "text": "On my way",
+     "reason": "Typing",
+     "submit": true
+    }
+   ],
+   "approve": true,
+   "prompts": [],
+   "did": [
+    "On my way"
+   ]
+  }
+ ]
+}

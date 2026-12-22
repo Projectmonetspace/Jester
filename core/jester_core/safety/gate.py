@@ -72,9 +72,23 @@ def _norm(text: str) -> str:
     return " ".join("".join(out).split())
 
 
+def _one_line(text: str) -> str:
+    """For a card: nothing in it can turn its text around, hide a part or look like a new line."""
+    text = "".join("" if unicodedata.bidirectional(c) in _TURNS or c in "\u200b\u200e\u200f\u2060\ufeff" else
+                   "\ufffd" if unicodedata.category(c) == "Cc" and not c.isspace() else c for c in text)
+    return " ⏎ ".join(x for x in (" ".join(line.split()) for line in _BREAKS.split(text)) if x)
+
+
+def _command(line: str) -> str:
+    return line if len(line) <= 440 else f"{line[:260]} […{len(line) - 420} characters not shown…] {line[-160:]}"
+
+
+_TURNS = {"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
+
+
 @cache
 def _phrase_re(phrase: str) -> re.Pattern[str]:
-    words = re.escape(_norm(phrase))
+    words = r"(?: \S+){1,3} ".join(re.escape(_norm(part)) for part in phrase.split("…"))
     if _NO_SPACES.search(phrase):
         return re.compile(words)
     return re.compile(rf"^{words}$" if phrase.startswith("=") else rf"(?<![^\s']){words}(?![^\s'])")
@@ -89,6 +103,15 @@ def _has_phrase(text: str, phrases: list[str]) -> str | None:
         if _phrase_re(p).search(t):
             return p
     return None
+
+
+def _words(phrases: list[str]) -> frozenset[str]:
+    return _word_set(tuple(phrases))
+
+
+@cache
+def _word_set(phrases: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(map(_norm, phrases))
 
 
 def _next_to(a: Element, b: Element, obs: Observation) -> bool:
@@ -144,7 +167,8 @@ NAMELESS = "nothing says what this button beside a message box does"
 def _known_words() -> frozenset[str]:
     """Every word of the rules' lists (and whole phrases of scripts without spaces), to tell a label it can read."""
     rules, other = spec.risk_rules(), spec.risk_rules()["other_languages"]
-    lists = [*rules["labels"].values(), *other["labels"].values(), rules["settings_any_app"], rules["overwrite"]["labels"],
+    lists = [*rules["labels"].values(), *(v for k, v in rules["labels_translated"].items() if k != "$comment"),
+             *other["labels"].values(), rules["settings_any_app"], rules["overwrite"]["labels"],
              rules["enter_only_searches"]["labels"], rules["message_fields"]["labels"], other["known_words"]]
     phrases = [p for words in lists for p in words]
     return frozenset(w for p in phrases for w in ([p] if _NO_SPACES.search(p) else _norm(p).split()))
@@ -162,11 +186,12 @@ class RiskGate:
                                              if not k.startswith("$")}
         self.out_of_scope.update(safety.get("out_of_scope") or {})
         self.scope: str | None = None  # your own words for this task; None: no scope check (unknown task)
-        self.labels: dict[str, list[str]] = {k: list(v) for k, v in self.rules["labels"].items()}
-        for cat, words in self.rules["other_languages"]["labels"].items():
-            self.labels[cat].extend(words)
+        self.english: dict[str, list[str]] = {k: list(v) for k, v in self.rules["labels"].items()}  # and your own words
         for cat, words in (extra_words or {}).items():
-            self.labels.setdefault(cat, []).extend(words)
+            self.english.setdefault(cat, []).extend(words)
+        self.translated: dict[str, list[str]] = {k: v + self.rules["other_languages"]["labels"].get(k, []) for k, v in
+                                                 self.rules["labels_translated"].items() if not k.startswith("$")}
+        self.labels = {cat: words + self.translated.get(cat, []) for cat, words in self.english.items()}
         self.known = _known_words()
         cred = self.rules["credential"]
         self.cred_words: list[str] = cred["field_words"]
@@ -203,6 +228,25 @@ class RiskGate:
                 return True
             for lead in ("please ", "can you ", "could you ", "jester ", "hey jester ", "por favor ", "bitte "):
                 if s.startswith(lead) and any(s[len(lead):].startswith(w + " ") for w in starts):
+                    return True
+            if s and self._asked_in_another_language(s, category):
+                return True
+        return False
+
+    def _asked_in_another_language(self, sentence: str, category: str) -> bool:
+        """?word: also an English word or a name, so it counts only when the rest of the sentence is in its language."""
+        rule = self.rules["task_words_by_language"]
+        for language, words in rule.items():
+            for w in words[category] if isinstance(words, dict) else ():
+                hit = _phrase_re(w.lstrip("?^")).search(sentence)
+                if hit is None or ("^" in w and hit.start() > 0):
+                    continue
+                if not w.startswith("?"):
+                    return True
+                rest = (sentence[:hit.start()] + " " + sentence[hit.end():]).split()
+                english = sum(t in _words(rule["english"]) for t in rest)
+                signs = sum(t in _words(words["signs"]) for t in rest)
+                if signs > english or (" " in w and not english):
                     return True
         return False
 
@@ -277,10 +321,12 @@ class RiskGate:
             found.append(("delete", REPLACES))
         if declared not in ("none", found[0][0]):  # what the model says only ever adds a reason to ask or refuse
             found.append((declared, f"the model marked this step as {declared}"))
-        judged = [self._judge(cat, why, action, el, obs) for cat, why in found if cat != "none"]
+        shown = {"last": last or {}, "last_label": last_label, "typed_in": typed_in}
+        judged = [self._judge(cat, why, action, el, obs, shown) for cat, why in found if cat != "none"]
         return next((d for d in judged if d.decision == "block"), judged[0] if judged else GateDecision("allow", element=el))
 
-    def _judge(self, category: str, why: str, action: dict[str, Any], el: Element | None, obs: Observation) -> GateDecision:
+    def _judge(self, category: str, why: str, action: dict[str, Any], el: Element | None, obs: Observation,
+               shown: dict[str, Any]) -> GateDecision:
         verb = _VERBS.get(category, "Continue")
         if category in self.never:
             return GateDecision("block", category, f"the user has set Jester never to do this ({verb.lower()}), "
@@ -289,11 +335,12 @@ class RiskGate:
             return GateDecision("approve", category, why, "Replace all of this text?", el)
         if why == LINE_BREAKS:  # nothing asked for it to be sent, but typing isn't sending either: you decide
             extra = "" if self.in_scope(category) else "Not part of your task. "
-            return GateDecision("approve", category, why, extra + "A line break here may send the text. Type it?", el)
+            text = self._shorten(str(action.get("text", "")))
+            return GateDecision("approve", category, why, f"{extra}A line break here may send “{text}”. Type it?", el)
         prompt = "Replace the file that is already there?" if why == OVERWRITES else \
             "This button has no name. Press it?" if why == NAMELESS else \
             f"Jester can't read this button. Press “{el.label()[:30]}”?" if el is not None and why.startswith(UNREAD) else \
-            self._prompt(category, action, el, self.is_terminal(obs))
+            self._prompt(category, action, el, obs, shown)
         if not self.in_scope(category):
             policy = self.out_of_scope.get(category, self.out_of_scope.get("other", "ask"))
             if policy == "block":
@@ -371,8 +418,8 @@ class RiskGate:
                 typed_in: Element | None = None, lines: str = "") -> tuple[str, str]:
         settings_app = self.is_settings_app(obs)
         if name in _POINTER_ACTIONS and el is not None:
-            label = el.label()
-            for cat, words in self.labels.items():
+            label = self._without_names(el.label())
+            for cat, words in self._label_words(el, obs).items():
                 if cat == "settings" and not settings_app:
                     continue
                 hit = _has_phrase(label, words)
@@ -413,6 +460,9 @@ class RiskGate:
                         if focused is not None and focused.editable:
                             continue  # deleting a character while editing text
                     return cat, f"the key combination {'+'.join(action['keys'])} has side effects"
+            for rule in self.rules["hotkeys_in_apps"]:
+                if combo == frozenset(rule["keys"]) and (_has_phrase(obs.app, rule["apps"]) or self._site(obs, rule["sites"])):
+                    return rule["category"], f"the key combination {'+'.join(action['keys'])} sends in this app"
         if self.is_terminal(obs):
             keys = _combo(action)
             runs = (name == "type" and (action.get("submit") or re.search(r"[\r\n]", str(action.get("text", ""))))) or (
@@ -517,6 +567,25 @@ class RiskGate:
             return any(_has_phrase(label, [p]) for p in self.known if _NO_SPACES.search(p))
         return any(w in self.known for w in words)
 
+    def _without_names(self, label: str) -> str:
+        """The label without phrases that only sound like an action ("اتصل بنا": contact us, not a call)."""
+        for p in self.rules["labels_on_links"]["not"]:
+            if _has_phrase(label, [p]):
+                label = _phrase_re(p).sub(" ", _norm(label))
+        return label
+
+    def _label_words(self, el: Element, obs: Observation) -> dict[str, list[str]]:
+        """The words that make this element risky. On a link, a tab or a list entry, a word of another language is
+        often only a name ("Wissen", "3 Antworten") or a part of a headline."""
+        rule = self.rules["labels_on_links"]
+        if el.role not in rule["roles"] or self._by_message_box(el, obs) or self._place(el, obs) == "checkout":
+            return self.labels
+        words = _norm(el.label()).split()
+        if len(words) > rule["longest"] or (len(el.label()) > 12 and _NO_SPACES.search(el.label())):
+            return self.english
+        return {cat: own + [w for w in self.translated.get(cat, []) if w not in rule["words"]]
+                for cat, own in self.english.items()}
+
     def _by_message_box(self, el: Element, obs: Observation) -> bool:
         return any(e.editable and e is not el and _next_to(el, e, obs) and not self._only_searches(e)
                    and self._writes_to_people(e, obs) for e in obs.elements)
@@ -525,24 +594,131 @@ class RiskGate:
         """Where a button whose label says nothing to Jester could send, buy or delete."""
         if self._by_message_box(el, obs):
             return "beside a message box"
+        place = self._place(el, obs)
+        return f"on a {place} screen" if place else None
+
+    def _place(self, el: Element, obs: Observation) -> str | None:
+        """Is this a checkout, or a question about deleting something?"""
         other = self.rules["other_languages"]
         for place, words in other["signs"].items():
-            if any(e is not el and e.role not in other["not_a_sign"][place] and _has_phrase(e.label(), words)
-                   for e in obs.elements):
-                return f"on a {place} screen"
+            for e in obs.elements:
+                if e is el or e.role in other["not_a_sign"][place] or len(e.label()) > other["longest_sign"] or \
+                        (place.endswith("_question") and not re.search(r"[?？؟]", e.label())):
+                    continue
+                if _has_phrase(e.label(), words):
+                    return place.split("_")[0]
         return None
 
     def _handoff(self, why: str, el: Element | None) -> GateDecision:
         return GateDecision("handoff", "credential", why,
                             "This step needs your password, code or payment details. Please do it yourself, then press Resume.", el)
 
-    def _prompt(self, category: str, action: dict[str, Any], el: Element | None, terminal: bool = False) -> str:
+    # ---- what an approval card says
+
+    def _shorten(self, text: str) -> str:
+        """The start of a message on one line, with ⏎ for its line breaks."""
+        line, most = _one_line(text), self.rules["send_card"]["shown"]
+        return line if len(line) <= most else line[:most].rstrip() + "…"
+
+    def terminal_line(self, obs: Observation) -> tuple[str, bool] | None:
+        """(what waits at the prompt, True), or (the last lines, False) when no prompt can be told apart, or None when
+        the terminal's text can't be read."""
+        on = obs.focused()
+        texts = [on.value] if on is not None and on.value.strip() else [e.value for e in obs.elements if e.value.strip()]
+        lines = [x.rstrip() for x in _BREAKS.split(max(texts, key=len).replace("\r\n", "\n"))] if texts else []
+        while lines and not lines[-1]:
+            lines.pop()
+        if not lines:
+            return None
+        prompt = re.compile(self.rules["terminal_prompt"]["pattern"])
+        at = next((i for i in range(len(lines) - 1, -1, -1) if prompt.search(lines[i])), None)
+        if at is not None and at == len(lines) - 1:
+            return prompt.sub("", lines[at], count=1).strip(), True
+        return _one_line("\n".join(lines[-3 if at is None else max(at, len(lines) - 6):])), False
+
+    def _terminal_prompt(self, action: dict[str, Any], obs: Observation, last: dict[str, Any]) -> str:
+        """The whole command. Only what no card can hold is left out, from the middle, and the card says so: the end of
+        a command can matter most."""
+        there = self.terminal_line(obs)
+        if there is not None:
+            there = _command(there[0]), there[1]
+        if action["action"] == "type":
+            before = there[0] + " " if there is not None and there[1] and there[0] and not action.get("clear") else ""
+            unseen = ", after anything that is already on that line (Jester can't read it)" if there is None else ""
+            return f"Run in the terminal: “{_command(before + _one_line(str(action.get('text', ''))))}”{unseen}?"
+        keys = "+".join(action["keys"])
+        if _combo(action) & {"v", "insert"}:
+            return f"This pastes text that Jester can't show you. In the terminal, press {keys}?"
+        typed = _command(_one_line(str(last.get("text") or ""))) if last.get("action") == "type" else ""
+        if there is None or (typed and there == ("", True)):    # the screen may lag behind
+            return f"Jester typed “{typed}”, but can't read what else is on that line in the terminal. Press {keys}?" if typed \
+                else f"Jester can't read the command that is waiting in the terminal. Press {keys}?"
+        if not there[1]:
+            return f"The terminal shows “{there[0]}”. Press {keys}?"
+        return f"Run in the terminal: “{there[0]}”?" if there[0] else f"No command is waiting in the terminal. Press {keys}?"
+
+    def _message(self, action: dict[str, Any], el: Element | None, obs: Observation, shown: dict[str, Any]) -> tuple[str, Element | None]:
+        """The text that is about to be sent, and the box it is in."""
+        typing, box = action["action"] == "type", None
+        if typing or el is None:
+            box = (el if typing else None) or obs.focused() or shown["typed_in"]
+        rule = self.rules["send_card"]
+        if box is None or not box.editable or _has_phrase(box.name.strip(" :*"), rule["to_fields"] + rule["other_fields"]):
+            boxes = [e for e in obs.elements if e.editable and not e.password and not self._only_searches(e)
+                     and not _has_phrase(e.name.strip(" :*"), rule["to_fields"] + rule["other_fields"])]
+            people = [e for e in boxes if self._writes_to_people(e, obs)] or boxes
+            if el is not None and el.role not in _BUTTONS:
+                people = [e for e in people if _next_to(el, e, obs)]    # a link: only a box right beside it
+            near = el.center[1] if el is not None else 0
+            box = min(people, key=lambda e: (not e.focused, not e.value.strip(), abs(e.center[1] - near)), default=None)
+        if box is None or box.password:
+            return "", None
+        text = box.value.strip()
+        if typing:
+            text = (("" if action.get("clear") else text + " ") + str(action.get("text") or "")).strip()
+        last = shown["last"]
+        if not text and last.get("action") == "type" and _norm(shown["last_label"]) in ("", _norm(box.name)):
+            # the box doesn't say, but Jester has just typed it there (unless another field shows it)
+            typed = str(last.get("text") or "")
+            text = "" if any(typed in e.value for e in obs.elements if e is not box) else typed
+        return text, box
+
+    def _recipient(self, box: Element | None, obs: Observation) -> str:
+        """Who the message goes to, if the screen says so."""
+        rule = self.rules["send_card"]
+        for e in obs.elements:
+            if e is not box and e.value.strip() and not e.password and _has_phrase(e.name.strip(" :*") or e.description, rule["to_fields"]):
+                return f" to {' '.join(e.value.split())[:60]}"
+        for says in self._says(box):
+            for start in rule["box_names"]:
+                m = re.match(re.escape(start) + r"\s+(\S.*)", says, re.IGNORECASE)
+                if m and _norm(m[1]) and not any(w in rule["not_a_name"] for w in _norm(m[1]).split()[:2]) and "..." not in m[1][:3]:
+                    return f" to {m[1].rstrip('.… ')[:60]}"
+        if box is not None and (_has_phrase(obs.app, self.rules["message_fields"]["apps"]) or self._site(obs, self.rules["message_fields"]["sites"])):
+            x, _, w, _ = box.bounds     # the heading over the chat
+            over = [e for e in obs.elements if e.role in ("text", "heading") and e.label() and e.bounds[1] < 0.15 * obs.height
+                    and x - 0.1 * obs.width <= e.bounds[0] <= x + w / 2 and _norm(e.label()) != _norm(obs.app)
+                    and any(c.isalpha() for c in e.label())]
+            if over:
+                return f" in “{min(over, key=lambda e: (e.bounds[1], e.bounds[0])).label()[:60]}”"
+        return ""
+
+    def _prompt(self, category: str, action: dict[str, Any], el: Element | None, obs: Observation, shown: dict[str, Any]) -> str:
         """Approval text built from what is on screen, not from the model's words (which could be steered)."""
         verb = _VERBS.get(category, "Continue")
-        if terminal and action["action"] == "type":
-            return f"Run in the terminal: “{' '.join(str(action.get('text', '')).split())[:200]}”?"
-        if terminal and action["action"] == "hotkey":
-            return f"In the terminal, press {'+'.join(action['keys'])}?"
+        if self.is_terminal(obs) and action["action"] in ("type", "hotkey"):
+            return self._terminal_prompt(action, obs, shown["last"])
+        if category == "send" and action["action"] != "drag":
+            text, box = self._message(action, el, obs, shown)
+            label = el.label()[:30] if el is not None and action["action"] != "type" else ""
+            how = "" if not label or _norm(label) == _norm(verb) else f" (“{label}”)"
+            to = self._recipient(box, obs)
+            if text:
+                return f"{verb}{to}{how}: “{self._shorten(text)}”?"
+            if box is not None:
+                return f"Jester can't see any text in the box. {verb}{to}{how}?"
+            if to:
+                return f"{verb}{to}{how}?"
         if el is not None and el.label():
             label = el.label()[:30]
             return f"{verb}: “{label}”?" if _norm(label) != _norm(verb) else f"{verb}?"

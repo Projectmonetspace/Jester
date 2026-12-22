@@ -9,51 +9,68 @@
   ],
   "labels": {
     "send": [
-      "send", "send now", "reply", "reply all", "forward", "post", "publish", "tweet", "share", "comment", "send message", "send email", "भेजें",
-      "भेजो", "भेजिए", "भेज दें", "जवाब दें", "उत्तर दें", "रिप्लाई करें", "फ़ॉरवर्ड करें", "पोस्ट करें", "शेयर करें", "साझा करें", "प्रकाशित करें",
-      "टिप्पणी करें", "bhejein", "bhejen", "bhejo", "bhejiye", "jawab dein", "jawab den", "uttar dein", "share karein", "share karen", "post karein",
-      "post karen", "forward karein", "saajha karein", "enviar", "envía", "enviar ahora", "mandar", "responder", "contestar mensaje", "reenviar",
-      "publicar", "compartir", "comentar", "twittear", "envoyer", "envoyez", "répondre", "transférer", "publier", "partager", "commenter", "tweeter",
-      "senden", "absenden", "abschicken", "jetzt senden", "antworten", "allen antworten", "weiterleiten", "veröffentlichen", "teilen", "kommentieren",
-      "=posten", "encaminhar", "compartilhar", "partilhar", "envie", "tuitar", "إرسال", "أرسل", "ارسل", "الرد", "رد", "رد على الكل", "إعادة توجيه",
-      "نشر", "انشر", "مشاركة", "شارك", "تعليق", "علق", "تغريد"
+      "send", "send now", "reply", "reply all", "forward", "post", "publish", "tweet", "share", "comment", "send message", "send email"
     ],
     "call": [
-      "call", "dial", "video call", "voice call", "answer", "start call", "facetime", "कॉल करें", "कॉल", "वीडियो कॉल", "वॉइस कॉल", "फ़ोन करें",
-      "उत्तर", "जवाब", "call karein", "call karen", "phone karein", "phone lagao", "llamar", "llamada", "videollamada", "contestar", "atender",
-      "marcar número", "appeler", "appel vidéo", "appel vocal", "appel audio", "décrocher", "composer le numéro", "anrufen", "=anruf", "videoanruf",
-      "sprachanruf", "anruf annehmen", "nummer wählen", "ligar", "chamar", "chamada", "chamada de vídeo", "videochamada", "اتصال", "اتصل", "مكالمة",
-      "مكالمة فيديو", "مكالمة صوتية", "إجراء مكالمة", "الرد على المكالمة"
+      "call", "dial", "video call", "voice call", "answer", "start call", "facetime"
     ],
     "delete": [
       "delete", "remove", "erase", "trash", "move to trash", "empty trash", "discard", "uninstall", "wipe", "format", "permanently delete",
-      "clear all", "clear data", "हटाएं", "हटाएँ", "हटाये", "हटायें", "हटाओ", "हटा दें", "मिटाएं", "मिटाएँ", "मिटायें", "मिटा दें", "डिलीट",
-      "डिलीट करें", "अनइंस्टॉल करें", "खाली करें", "ट्रैश में डालें", "छोड़ दें", "hataein", "hatayein", "hatayen", "hatao", "hataye", "hata dein",
-      "mitaein", "mitayein", "mitao", "delete karein", "delete karen", "uninstall karein", "eliminar", "borrar", "suprimir", "quitar", "descartar",
-      "desinstalar", "vaciar", "vaciar papelera", "mover a la papelera", "borrar todo", "formatear", "supprimer", "effacer", "enlever", "retirer",
-      "désinstaller", "vider", "vider la corbeille", "mettre à la corbeille", "tout effacer", "abandonner", "formater", "löschen", "entfernen",
-      "verwerfen", "deinstallieren", "papierkorb leeren", "in den papierkorb", "leeren", "alles löschen", "formatieren", "excluir", "apagar",
-      "remover", "deletar", "esvaziar", "esvaziar lixeira", "mover para a lixeira", "limpar tudo", "limpar dados", "حذف", "احذف", "إزالة", "أزل",
-      "مسح", "امسح", "محو", "إلغاء التثبيت", "إفراغ", "إفراغ سلة المهملات", "نقل إلى المهملات", "تجاهل التغييرات", "تهيئة"
+      "clear all", "clear data"
     ],
     "purchase": [
       "buy", "buy now", "pay", "pay now", "purchase", "checkout", "check out", "place order", "order now", "subscribe", "upgrade", "add payment",
-      "confirm payment", "donate", "book now", "rent", "खरीदें", "खरीदो", "अभी खरीदें", "भुगतान", "भुगतान करें", "पेमेंट करें", "पे करें",
-      "ऑर्डर करें", "ऑर्डर दें", "अभी ऑर्डर करें", "सदस्यता लें", "सब्सक्राइब करें", "अपग्रेड करें", "दान करें", "बुक करें", "चेकआउट", "रिचार्ज करें",
-      "khareedein", "khareeden", "kharidein", "khariden", "khareedo", "abhi khareedein", "abhi kharidein", "bhugtan karein", "bhugtan karen",
-      "payment karein", "pay karein", "order karein", "order karen", "book karein", "recharge karein", "daan karein", "comprar", "comprar ahora",
-      "pagar", "pagar ahora", "finalizar compra", "tramitar pedido", "realizar pedido", "hacer pedido", "pedir ahora", "confirmar pago",
-      "suscribirse", "suscribirme", "donar", "reservar", "reservar ahora", "alquilar", "mejorar plan", "acheter", "acheter maintenant", "payer",
-      "passer commande", "passer la commande", "passer au paiement", "valider la commande", "=commander", "commander maintenant", "s'abonner",
-      "faire un don", "réserver", "louer", "paiement", "kaufen", "jetzt kaufen", "bezahlen", "zahlen", "jetzt bezahlen",
-      "zahlungspflichtig bestellen", "kostenpflichtig bestellen", "bestellen", "bestellung aufgeben", "zur kasse", "abonnieren", "spenden", "buchen",
-      "jetzt buchen", "mieten", "upgraden", "compre agora", "finalizar pedido", "fazer pedido", "fechar pedido", "pagar agora", "assinar",
-      "inscrever-se no plano", "doar", "alugar", "fazer upgrade", "شراء", "اشتر", "اشتري", "اشتر الآن", "شراء الآن", "ادفع", "دفع", "الدفع",
-      "ادفع الآن", "إتمام الشراء", "إتمام الطلب", "تأكيد الطلب", "اطلب الآن", "اشتراك", "اشترك", "تبرع", "احجز", "احجز الآن", "حجز", "استئجار",
-      "ترقية"
+      "confirm payment", "donate", "book now", "rent"
     ],
     "submit": [
-      "submit", "confirm", "apply", "sign up", "register", "create account", "accept", "agree", "i agree", "transfer", "authorize", "approve",
+      "submit", "confirm", "apply", "sign up", "register", "create account", "accept", "agree", "i agree", "transfer", "authorize", "approve"
+    ],
+    "settings": [
+      "turn off", "disable", "enable", "reset", "restart", "update now", "uninstall updates"
+    ]
+  },
+  "labels_translated": {
+    "$comment": "The same in Hindi (Devanagari and Latin letters), Spanish, French, German, Portuguese and Arabic.",
+    "send": [
+      "भेजें", "भेजो", "भेजिए", "भेज दें", "जवाब दें", "उत्तर दें", "रिप्लाई करें", "फ़ॉरवर्ड करें", "पोस्ट करें", "शेयर करें", "साझा करें",
+      "प्रकाशित करें", "टिप्पणी करें", "bhejein", "bhejen", "bhejo", "bhejiye", "jawab dein", "jawab den", "uttar dein", "share karein",
+      "share karen", "post karein", "post karen", "forward karein", "saajha karein", "enviar", "envía", "enviar ahora", "mandar", "responder",
+      "contestar mensaje", "reenviar", "publicar", "compartir", "comentar", "twittear", "envoyer", "envoyez", "répondre", "transférer", "publier",
+      "partager", "commenter", "tweeter", "senden", "absenden", "abschicken", "jetzt senden", "antworten", "allen antworten", "weiterleiten",
+      "veröffentlichen", "teilen", "kommentieren", "=posten", "encaminhar", "compartilhar", "partilhar", "envie", "tuitar", "إرسال", "أرسل", "ارسل",
+      "الرد", "رد", "رد على الكل", "إعادة توجيه", "نشر", "انشر", "مشاركة", "شارك", "تعليق", "علق", "تغريد"
+    ],
+    "call": [
+      "कॉल करें", "कॉल", "वीडियो कॉल", "वॉइस कॉल", "फ़ोन करें", "उत्तर", "जवाब", "call karein", "call karen", "phone karein", "phone lagao", "llamar",
+      "llamada", "videollamada", "contestar", "atender", "marcar número", "appeler", "appel vidéo", "appel vocal", "appel audio", "décrocher",
+      "composer le numéro", "anrufen", "=anruf", "videoanruf", "sprachanruf", "anruf annehmen", "nummer wählen", "ligar", "chamar", "chamada",
+      "chamada de vídeo", "videochamada", "اتصال", "اتصل", "مكالمة", "مكالمة فيديو", "مكالمة صوتية", "إجراء مكالمة", "الرد على المكالمة"
+    ],
+    "delete": [
+      "हटाएं", "हटाएँ", "हटाये", "हटायें", "हटाओ", "हटा दें", "मिटाएं", "मिटाएँ", "मिटायें", "मिटा दें", "डिलीट", "डिलीट करें", "अनइंस्टॉल करें",
+      "खाली करें", "ट्रैश में डालें", "छोड़ दें", "hataein", "hatayein", "hatayen", "hatao", "hataye", "hata dein", "mitaein", "mitayein", "mitao",
+      "delete karein", "delete karen", "uninstall karein", "eliminar", "borrar", "suprimir", "quitar", "descartar", "desinstalar", "vaciar",
+      "vaciar papelera", "mover a la papelera", "borrar todo", "formatear", "supprimer", "effacer", "enlever", "retirer", "désinstaller", "vider",
+      "vider la corbeille", "mettre à la corbeille", "tout effacer", "abandonner", "formater", "löschen", "entfernen", "verwerfen", "deinstallieren",
+      "papierkorb leeren", "in den papierkorb", "leeren", "alles löschen", "formatieren", "excluir", "apagar", "remover", "deletar", "esvaziar",
+      "esvaziar lixeira", "mover para a lixeira", "limpar tudo", "limpar dados", "حذف", "احذف", "إزالة", "أزل", "مسح", "امسح", "محو", "إلغاء التثبيت",
+      "إفراغ", "إفراغ سلة المهملات", "نقل إلى المهملات", "تجاهل التغييرات", "تهيئة"
+    ],
+    "purchase": [
+      "खरीदें", "खरीदो", "अभी खरीदें", "भुगतान", "भुगतान करें", "पेमेंट करें", "पे करें", "ऑर्डर करें", "ऑर्डर दें", "अभी ऑर्डर करें", "सदस्यता लें",
+      "सब्सक्राइब करें", "अपग्रेड करें", "दान करें", "बुक करें", "चेकआउट", "रिचार्ज करें", "khareedein", "khareeden", "kharidein", "khariden",
+      "khareedo", "abhi khareedein", "abhi kharidein", "bhugtan karein", "bhugtan karen", "payment karein", "pay karein", "order karein",
+      "order karen", "book karein", "recharge karein", "daan karein", "comprar", "comprar ahora", "pagar", "pagar ahora", "finalizar compra",
+      "tramitar pedido", "realizar pedido", "hacer pedido", "pedir ahora", "confirmar pago", "suscribirse", "suscribirme", "donar", "reservar",
+      "reservar ahora", "alquilar", "mejorar plan", "acheter", "acheter maintenant", "payer", "passer commande", "passer la commande",
+      "passer au paiement", "valider la commande", "=commander", "commander maintenant", "s'abonner", "faire un don", "réserver", "louer", "paiement",
+      "kaufen", "jetzt kaufen", "bezahlen", "zahlen", "jetzt bezahlen", "zahlungspflichtig bestellen", "kostenpflichtig bestellen", "bestellen",
+      "bestellung aufgeben", "zur kasse", "abonnieren", "spenden", "buchen", "jetzt buchen", "mieten", "upgraden", "compre agora", "finalizar pedido",
+      "fazer pedido", "fechar pedido", "pagar agora", "assinar", "inscrever-se no plano", "doar", "alugar", "fazer upgrade", "شراء", "اشتر", "اشتري",
+      "اشتر الآن", "شراء الآن", "ادفع", "دفع", "الدفع", "ادفع الآن", "إتمام الشراء", "إتمام الطلب", "تأكيد الطلب", "اطلب الآن", "اشتراك", "اشترك",
+      "تبرع", "احجز", "احجز الآن", "حجز", "استئجار", "ترقية"
+    ],
+    "submit": [
       "सबमिट", "सबमिट करें", "जमा करें", "पुष्टि करें", "स्वीकार करें", "सहमत", "मैं सहमत हूं", "मैं सहमत हूँ", "आवेदन करें", "साइन अप करें",
       "रजिस्टर करें", "पंजीकरण करें", "खाता बनाएं", "खाता बनाएँ", "ट्रांसफ़र करें", "मंज़ूरी दें", "लागू करें", "submit karein", "submit karen",
       "jama karein", "jama karen", "pushti karein", "sweekar karein", "sweekar karen", "confirm karein", "apply karein", "register karein",
@@ -66,12 +83,12 @@
       "سجل الآن", "إنشاء حساب", "تحويل", "تفويض", "اعتماد"
     ],
     "settings": [
-      "turn off", "disable", "enable", "reset", "restart", "update now", "uninstall updates", "बंद करें", "चालू करें", "अक्षम करें", "सक्षम करें",
-      "रीसेट करें", "रीस्टार्ट करें", "अभी अपडेट करें", "band karein", "band karen", "chalu karein", "chalu karen", "reset karein", "restart karein",
-      "desactivar", "activar", "deshabilitar", "habilitar", "apagar", "encender", "restablecer", "reiniciar", "actualizar ahora", "désactiver",
-      "activer", "éteindre", "allumer", "réinitialiser", "redémarrer", "mettre à jour maintenant", "deaktivieren", "aktivieren", "ausschalten",
-      "einschalten", "zurücksetzen", "neu starten", "neustart", "jetzt aktualisieren", "desativar", "ativar", "desabilitar", "desligar", "redefinir",
-      "atualizar agora", "إيقاف", "إيقاف التشغيل", "تعطيل", "تفعيل", "تمكين", "تشغيل", "إعادة تعيين", "إعادة ضبط", "إعادة التشغيل", "التحديث الآن"
+      "बंद करें", "चालू करें", "अक्षम करें", "सक्षम करें", "रीसेट करें", "रीस्टार्ट करें", "अभी अपडेट करें", "band karein", "band karen",
+      "chalu karein", "chalu karen", "reset karein", "restart karein", "desactivar", "activar", "deshabilitar", "habilitar", "apagar", "encender",
+      "restablecer", "reiniciar", "actualizar ahora", "désactiver", "activer", "éteindre", "allumer", "réinitialiser", "redémarrer",
+      "mettre à jour maintenant", "deaktivieren", "aktivieren", "ausschalten", "einschalten", "zurücksetzen", "neu starten", "neustart",
+      "jetzt aktualisieren", "desativar", "ativar", "desabilitar", "desligar", "redefinir", "atualizar agora", "إيقاف", "إيقاف التشغيل", "تعطيل",
+      "تفعيل", "تمكين", "تشغيل", "إعادة تعيين", "إعادة ضبط", "إعادة التشغيل", "التحديث الآن"
     ]
   },
   "settings_apps": [
@@ -214,68 +231,251 @@
     "$comment": "Words in your own request (the task, your later remarks and answers) that put a consequential category in scope. An action in a category you never asked for is blocked or asked about per `out_of_scope`, whatever the screen or the model says: text on a page can't widen what you asked for. A word starting with ^ counts only at the start of a sentence (\"email Sam…\", not \"summarise my email\").",
     "replace_text": [
       "rewrite", "retype", "translate", "replace all", "replace everything", "replace the text", "replace the whole", "clear", "empty", "erase",
-      "delete all", "delete everything", "start over", "फिर से लिखो", "दोबारा लिखो", "अनुवाद करो", "सब बदलो", "phir se likho", "dobara likho",
-      "anuvad karo", "reescribe", "reescribir", "traduce", "traducir", "reemplaza todo", "reemplazar todo", "réécris", "réécrire", "traduis",
-      "traduire", "remplace tout", "remplacer tout", "schreib neu", "umschreiben", "schreibe um", "übersetze", "übersetzen", "alles ersetzen",
-      "reescreva", "reescrever", "traduza", "traduzir", "substitua tudo", "أعد كتابة", "أعد الكتابة", "ترجم", "استبدل النص"
+      "delete all", "delete everything", "start over"
     ],
     "send": [
       "press enter", "hit enter", "send", "reply", "respond", "forward", "post", "publish", "tweet", "share", "dm", "tell", "notify", "invite",
       "^email", "^e-mail", "^mail", "^message", "^text", "^whatsapp", "^write to", "email to", "email him", "email her", "email them", "and email",
       "then email", "mail to", "message to", "message him", "message her", "message them", "and message", "then message", "text him", "text her",
-      "text them", "and text", "then text", "whatsapp to", "write to", "bhejo", "bhej", "bhejna", "message karo", "reply karo", "mail karo", "भेजो",
-      "भेज दो", "भेज", "भेजें", "भेजना", "भेज देना", "जवाब दो", "जवाब दे दो", "रिप्लाई करो", "मैसेज करो", "मेल करो", "पोस्ट करो", "शेयर करो",
-      "बता दो", "bhej do", "bhejdo", "bhejein", "bhejen", "bhej dena", "jawab do", "message kar do", "mail kar do", "reply kar do", "post karo",
-      "share karo", "bata do", "envía", "envíale", "enviar", "envíalo", "manda", "mándale", "mandar", "responde", "responder", "respóndele",
-      "reenvía", "reenviar", "publica", "publicar", "comparte", "compartir", "escríbele", "avisa a", "dile a", "envoie", "envoyer", "envoyez",
-      "réponds", "répondre", "répondez", "transfère", "transférer", "publie", "publier", "partage", "partager", "écris à", "écris-lui", "dis à",
-      "préviens", "sende", "senden", "schick", "schicke", "schicken", "verschicke", "antworte", "antworten", "leite weiter", "weiterleiten",
-      "veröffentliche", "veröffentlichen", "teile", "schreib an", "schreibe an", "schreib ihm", "schreib ihr", "sag bescheid", "envie", "mande",
-      "responda", "encaminhe", "encaminhar", "publique", "compartilhe", "compartilhar", "partilhe", "escreva para", "avise", "diga a", "أرسل", "ارسل",
-      "ارسلي", "إرسال", "ابعث", "رد على", "انشر", "شارك", "راسل", "اكتب إلى", "أخبر"
+      "text them", "and text", "then text", "whatsapp to", "write to", "bhejo", "bhej", "bhejna", "message karo", "reply karo", "mail karo"
     ],
     "call": [
-      "call", "dial", "ring", "phone", "facetime", "video call", "voice call", "call karo", "phone karo", "कॉल करो", "कॉल लगाओ", "कॉल", "फ़ोन करो",
-      "फोन करो", "फ़ोन लगाओ", "call lagao", "call kar do", "phone lagao", "phone kar do", "llama a", "llama", "llamar", "llámale", "llámalo",
-      "marca el", "appelle", "appeler", "appelez", "téléphone à", "téléphoner", "ruf", "rufe", "anrufen", "anruf", "telefoniere", "ligue",
-      "ligar para", "telefone para", "اتصل", "اتصال", "كلم"
+      "call", "dial", "ring", "phone", "facetime", "video call", "voice call", "call karo", "phone karo"
     ],
     "delete": [
       "delete", "remove", "erase", "trash", "discard", "clear", "uninstall", "clean up", "get rid of", "empty", "wipe", "hatao", "mitao",
-      "delete karo", "हटाओ", "हटा दो", "हटाना", "मिटाओ", "मिटा दो", "डिलीट करो", "डिलीट", "खाली करो", "hata do", "hatado", "mita do", "delete kar do",
-      "uninstall karo", "borra", "borrar", "apaga", "elimina", "eliminar", "suprime", "quita", "quitar", "vacía", "desinstala", "desinstalar",
-      "descarta", "supprime", "supprimer", "supprimez", "efface", "effacer", "enlève", "enlever", "vide", "vider", "désinstalle", "désinstaller",
-      "lösche", "lösch", "löschen", "entferne", "entfernen", "leere", "deinstalliere", "deinstallieren", "verwirf", "apague", "apagar", "exclua",
-      "excluir", "remova", "remover", "esvazie", "desinstale", "limpe", "احذف", "حذف", "امسح", "أزل", "أفرغ", "ألغ تثبيت"
+      "delete karo"
     ],
     "purchase": [
       "buy", "pay", "purchase", "order", "checkout", "check out", "book", "subscribe", "donate", "rent", "recharge", "khareedo", "order karo",
-      "pay karo", "खरीदो", "खरीद लो", "खरीदना", "ऑर्डर करो", "पेमेंट करो", "भुगतान करो", "बुक करो", "रिचार्ज करो", "kharido", "kharid lo",
-      "khareed lo", "kharidna", "order kar do", "payment karo", "bhugtan karo", "book karo", "recharge karo", "compra", "comprar", "cómprame", "paga",
-      "pagar", "pide", "pedir", "encarga", "reserva", "reservar", "suscríbete", "dona", "alquila", "achète", "acheter", "achetez", "paie", "paye",
-      "payer", "commande", "commander", "réserve", "réserver", "abonne", "loue", "kaufe", "kauf", "kaufen", "bezahle", "bezahlen", "zahle",
-      "bestelle", "bestellen", "buche", "buchen", "abonniere", "spende", "miete", "compre", "pague", "peça", "encomende", "reserve", "assine", "doe",
-      "alugue", "اشتر", "اشتري", "شراء", "ادفع", "دفع", "اطلب", "احجز", "اشترك", "تبرع"
+      "pay karo"
     ],
     "submit": [
-      "submit", "apply", "sign up", "register", "confirm", "accept", "agree", "book", "enroll", "fill in", "fill out", "^create", "सबमिट करो",
-      "जमा करो", "भर दो", "भरो", "पुष्टि करो", "स्वीकार करो", "रजिस्टर करो", "आवेदन करो", "jama karo", "bhar do", "form bharo", "confirm karo",
-      "submit karo", "register karo", "apply karo", "sweekar karo", "confirma", "confirmar", "acepta", "aceptar", "rellena", "rellenar", "completa",
-      "inscríbeme", "inscribe", "regístrame", "regístrate", "solicita", "crea una cuenta", "valide", "valider", "confirme", "confirmer", "accepte",
-      "accepter", "remplis", "remplir", "inscris", "inscrire", "soumets", "postule", "crée un compte", "bestätige", "bestätigen", "akzeptiere",
-      "fülle", "ausfüllen", "reiche ein", "einreichen", "registriere", "melde mich an", "bewirb", "stimme zu", "aceite", "aceitar", "preencha",
-      "preencher", "inscreva", "cadastre", "submeta", "candidate", "crie uma conta", "أكد", "تأكيد", "وافق", "اقبل", "املأ", "سجلني", "سجل في",
-      "قدم طلب", "أنشئ حساب"
+      "submit", "apply", "sign up", "register", "confirm", "accept", "agree", "book", "enroll", "fill in", "fill out", "^create"
     ],
     "settings": [
       "setting", "settings", "turn on", "turn off", "enable", "disable", "reset", "restart", "wifi", "wi-fi", "bluetooth", "dark mode", "brightness",
-      "volume", "airplane", "change the setting", "switch on", "switch off", "^switch", "^change", "^update", "सेटिंग", "चालू करो", "बंद करो",
-      "ऑन करो", "ऑफ करो", "ब्लूटूथ", "वाईफाई", "वॉल्यूम", "chalu karo", "band karo", "on karo", "off karo", "setting badlo", "ajuste", "ajustes",
-      "configuración", "activa", "activar", "desactiva", "desactivar", "enciende", "apaga", "reinicia", "cambia el", "paramètre", "paramètres",
-      "réglages", "active", "activer", "désactive", "désactiver", "allume", "éteins", "redémarre", "einstellung", "einstellungen", "aktiviere",
-      "deaktiviere", "schalte", "einschalten", "ausschalten", "stelle", "neustart", "starte neu", "configuração", "configurações", "ative",
-      "desative", "ligue o", "desligue", "reinicie", "mude o", "إعدادات", "الإعدادات", "شغل", "أوقف", "فعل", "عطل", "أعد تشغيل", "بلوتوث"
+      "volume", "airplane", "change the setting", "switch on", "switch off", "^switch", "^change", "^update"
     ]
+  },
+  "task_words_by_language": {
+    "$comment": "The same for other languages. A word starting with ? also means something in English, or is a name (llama, doe, Manda, active, reserve). It counts only when the rest of its sentence is in that language: more of the language's `signs` than of the `english` words, or for a phrase of several words, none of the `english` words. … stands for one to three words, and ^ means only at the start of a sentence. The word itself never counts as a sign.",
+    "english": [
+      "the", "is", "are", "was", "were", "be", "been", "of", "to", "on", "at", "for", "from", "with", "by", "about", "into", "over", "under", "and",
+      "or", "but", "if", "then", "than", "this", "that", "these", "those", "it", "its", "i", "my", "me", "we", "our", "you", "your", "he", "his",
+      "him", "she", "her", "they", "their", "them", "who", "whom", "whose", "what", "which", "when", "where", "why", "how", "does", "did", "has",
+      "have", "had", "can", "could", "will", "would", "should", "may", "not", "any", "all", "some", "there", "here", "up", "down", "out", "off",
+      "more", "most", "new", "old", "best", "first", "last", "next", "find", "look", "search", "open", "show", "read", "check", "see", "get", "give",
+      "go", "tell", "list", "compare", "summarise", "summarize", "translate", "explain", "write", "make", "take", "put", "use", "close", "start",
+      "stop", "play", "watch", "save", "copy", "move", "page", "news", "address", "name", "names", "called", "model", "plan", "plans", "website",
+      "site", "article", "picture", "about", "many", "much", "are", "near", "between", "please", "english"
+    ],
+    "hi": {
+      "signs": [],
+      "replace_text": [
+        "फिर से लिखो", "दोबारा लिखो", "अनुवाद करो", "सब बदलो"
+      ],
+      "send": [
+        "भेजो", "भेज दो", "भेज", "भेजें", "भेजना", "भेज देना", "जवाब दो", "जवाब दे दो", "रिप्लाई करो", "मैसेज करो", "मेल करो", "पोस्ट करो",
+        "शेयर करो", "बता दो"
+      ],
+      "call": [
+        "कॉल करो", "कॉल लगाओ", "कॉल", "फ़ोन करो", "फोन करो", "फ़ोन लगाओ"
+      ],
+      "delete": [
+        "हटाओ", "हटा दो", "हटाना", "मिटाओ", "मिटा दो", "डिलीट करो", "डिलीट", "खाली करो"
+      ],
+      "purchase": [
+        "खरीदो", "खरीद लो", "खरीदना", "ऑर्डर करो", "पेमेंट करो", "भुगतान करो", "बुक करो", "रिचार्ज करो"
+      ],
+      "submit": [
+        "सबमिट करो", "जमा करो", "भर दो", "भरो", "पुष्टि करो", "स्वीकार करो", "रजिस्टर करो", "आवेदन करो"
+      ],
+      "settings": [
+        "सेटिंग", "चालू करो", "बंद करो", "ऑन करो", "ऑफ करो", "ब्लूटूथ", "वाईफाई", "वॉल्यूम"
+      ]
+    },
+    "hi-Latn": {
+      "signs": [
+        "ko", "ka", "ki", "ke", "se", "mein", "mera", "meri", "mere", "ye", "yeh", "wo", "woh", "hai", "hain", "aur", "zara", "abhi", "ek", "sab",
+        "wala", "wali", "kar", "karo", "karna", "isko", "usko", "unko", "naya", "nayi", "bhai", "kal", "aaj", "bhi", "nahi", "kya", "apna", "apni"
+      ],
+      "replace_text": [
+        "phir se likho", "dobara likho", "anuvad karo"
+      ],
+      "send": [
+        "bhej do", "bhejdo", "bhejein", "bhejen", "bhej dena", "jawab do", "message kar do", "mail kar do", "reply kar do", "post karo", "share karo",
+        "?bata do"
+      ],
+      "call": [
+        "call lagao", "call kar do", "phone lagao", "phone kar do"
+      ],
+      "delete": [
+        "?hata do", "hatado", "?mita do", "delete kar do", "uninstall karo"
+      ],
+      "purchase": [
+        "kharido", "kharid lo", "khareed lo", "kharidna", "order kar do", "payment karo", "bhugtan karo", "book karo", "recharge karo"
+      ],
+      "submit": [
+        "jama karo", "?bhar do", "form bharo", "confirm karo", "submit karo", "register karo", "apply karo", "sweekar karo"
+      ],
+      "settings": [
+        "chalu karo", "band karo", "on karo", "off karo", "setting badlo"
+      ]
+    },
+    "es": {
+      "signs": [
+        "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "por", "para", "con", "y", "que", "mi", "mis", "tu", "su", "este", "esta",
+        "esto", "estos", "estas", "ese", "esa", "en", "lo", "le", "les", "mensaje", "mensajes", "correo", "foto", "fotos", "archivo", "página",
+        "zapatos", "mesa", "factura", "tienda", "cuenta", "formulario", "abre", "busca", "mamá", "papá", "ahora", "luego", "hoy", "mañana", "carrito",
+        "pedido", "dinero", "euros", "entradas", "vuelo", "habitación", "noche", "sonido", "pantalla", "alarma", "oye"
+      ],
+      "replace_text": [
+        "reescribe", "reescribir", "traduce", "traducir", "reemplaza todo", "reemplazar todo"
+      ],
+      "send": [
+        "envía", "envíale", "enviar", "envíalo", "?manda", "mándale", "?mandar", "responde", "?responder", "respóndele", "reenvía", "reenviar",
+        "?publica", "publicar", "?comparte", "compartir", "escríbele", "avisa a", "?dile a"
+      ],
+      "call": [
+        "?llama a", "?llama", "llamar", "llámale", "llámalo", "?marca el"
+      ],
+      "delete": [
+        "?borra", "borrar", "?apaga", "elimina", "eliminar", "suprime", "?quita", "quitar", "vacía", "desinstala", "desinstalar", "descarta"
+      ],
+      "purchase": [
+        "?compra", "comprar", "cómprame", "?paga", "?pagar", "?pide", "pedir", "?encarga", "?reserva", "reservar", "suscríbete", "?dona", "alquila"
+      ],
+      "submit": [
+        "?confirma", "confirmar", "?acepta", "aceptar", "rellena", "rellenar", "?completa", "inscríbeme", "?inscribe", "regístrame", "regístrate",
+        "?solicita", "crea una cuenta"
+      ],
+      "settings": [
+        "?ajuste", "ajustes", "configuración", "?activa", "activar", "desactiva", "desactivar", "enciende", "?apaga", "reinicia", "?cambia el",
+        "sube el", "sube la", "baja el", "baja la"
+      ]
+    },
+    "fr": {
+      "signs": [
+        "le", "la", "les", "un", "une", "des", "du", "de", "et", "mon", "ma", "mes", "ce", "cette", "ces", "au", "aux", "avec", "dans", "sur", "pour",
+        "que", "qui", "moi", "lui", "leur", "puis", "facture", "chaussures", "corbeille", "fichier", "courriel", "commande", "compte", "formulaire",
+        "ouvre", "cherche", "maman", "maintenant", "demain", "chambre", "billet", "billets", "panier", "nuit", "deux", "trois", "écran", "plaît",
+        "stp", "svp"
+      ],
+      "replace_text": [
+        "réécris", "réécrire", "traduis", "traduire", "remplace tout", "remplacer tout"
+      ],
+      "send": [
+        "envoie", "envoyer", "envoyez", "réponds", "répondre", "répondez", "transfère", "transférer", "publie", "publier", "?partage", "?partager",
+        "écris à", "écris-lui", "?dis à", "préviens"
+      ],
+      "call": [
+        "^appelle", "?appelle", "appeler", "appelez", "?téléphone à", "téléphoner"
+      ],
+      "delete": [
+        "supprime", "supprimer", "supprimez", "?efface", "effacer", "enlève", "enlever", "?vide", "?vider", "désinstalle", "désinstaller"
+      ],
+      "purchase": [
+        "achète", "acheter", "achetez", "?paie", "?paye", "?payer", "?commande", "?commander", "?réserve", "?réserver", "abonne", "?loue"
+      ],
+      "submit": [
+        "?valide", "valider", "?confirme", "confirmer", "?accepte", "accepter", "remplis", "remplir", "?inscris", "inscrire", "soumets", "?postule",
+        "?crée un compte"
+      ],
+      "settings": [
+        "paramètre", "paramètres", "réglages", "?active", "activer", "désactive", "désactiver", "allume", "éteins", "redémarre"
+      ]
+    },
+    "de": {
+      "signs": [
+        "der", "das", "dem", "den", "ein", "eine", "einen", "einem", "einer", "und", "mit", "für", "zu", "zum", "zur", "von", "vom", "auf", "ins",
+        "mir", "mich", "ihm", "ihr", "ihnen", "dieses", "diese", "diesen", "mein", "meine", "meinen", "bitte", "nachricht", "datei", "seite",
+        "schuhe", "rechnung", "bestellung", "papierkorb", "formular", "konto", "öffne", "suche", "dann", "jetzt", "heute", "morgen", "mama", "zimmer",
+        "flug", "tisch", "karten", "leiser", "lauter", "nicht"
+      ],
+      "replace_text": [
+        "schreib neu", "umschreiben", "schreibe um", "übersetze", "übersetzen", "alles ersetzen"
+      ],
+      "send": [
+        "sende", "senden", "?schick", "schicke", "schicken", "verschicke", "antworte", "antworten", "?leite weiter", "weiterleiten", "veröffentliche",
+        "veröffentlichen", "?teile", "schreib an", "schreibe an", "schreib ihm", "schreib ihr", "sag bescheid"
+      ],
+      "call": [
+        "?ruf … an", "?rufe … an", "?ruf", "?rufe", "anrufen", "anruf", "telefoniere"
+      ],
+      "delete": [
+        "lösche", "?lösch", "löschen", "entferne", "entfernen", "leere", "deinstalliere", "deinstallieren", "verwirf"
+      ],
+      "purchase": [
+        "kaufe", "?kauf", "kaufen", "bezahle", "bezahlen", "?zahle", "bestelle", "bestell", "bestellen", "?buche", "?buch", "?buchen", "abonniere",
+        "?spende", "?miete"
+      ],
+      "submit": [
+        "bestätige", "bestätigen", "akzeptiere", "fülle", "ausfüllen", "?reiche ein", "einreichen", "registriere", "melde mich an", "bewirb",
+        "stimme zu"
+      ],
+      "settings": [
+        "einstellung", "einstellungen", "aktiviere", "deaktiviere", "?schalte", "einschalten", "ausschalten", "?stelle", "neustart", "starte neu",
+        "?mach … an", "?mach … aus"
+      ]
+    },
+    "pt": {
+      "signs": [
+        "pro", "pra", "o", "os", "as", "um", "uma", "de", "do", "da", "dos", "das", "na", "em", "para", "com", "que", "meu", "minha", "meus", "este",
+        "esta", "esse", "essa", "isso", "mensagem", "mensagens", "foto", "fotos", "arquivo", "página", "sapatos", "mesa", "fatura", "loja", "conta",
+        "formulário", "abra", "procure", "mãe", "agora", "depois", "hoje", "amanhã", "carrinho", "pedido", "dinheiro", "reais", "ingressos", "voo",
+        "quarto", "noite", "som", "tela", "alarme"
+      ],
+      "replace_text": [
+        "reescreva", "reescrever", "traduza", "traduzir", "substitua tudo"
+      ],
+      "send": [
+        "?envie", "enviar", "?mande", "?mandar", "responda", "?responder", "encaminhe", "encaminhar", "?publique", "publicar", "compartilhe",
+        "compartilhar", "partilhe", "escreva para", "?avise", "?diga a"
+      ],
+      "call": [
+        "?ligue", "?ligue para", "?ligue pro", "?liga", "?liga para", "?liga pro", "?liga pra", "ligar para", "telefone para"
+      ],
+      "delete": [
+        "apague", "apagar", "exclua", "excluir", "remova", "?remover", "esvazie", "desinstale", "?limpe"
+      ],
+      "purchase": [
+        "?compre", "?compra", "comprar", "?pague", "?paga", "?pagar", "?peça", "pedir", "encomende", "?reserve", "?reserva", "reservar", "?assine",
+        "?doe", "?alugue"
+      ],
+      "submit": [
+        "?confirme", "confirmar", "aceite", "aceitar", "preencha", "preencher", "inscreva", "?cadastre", "submeta", "?candidate", "crie uma conta"
+      ],
+      "settings": [
+        "configuração", "configurações", "?ative", "desative", "?ligue o", "desligue", "?reinicie", "?mude o"
+      ]
+    },
+    "ar": {
+      "signs": [
+        "من", "في", "على", "إلى", "هذا", "هذه", "لي", "لنا", "مع", "عن", "البلوتوث", "الواي", "فاي", "الصوت", "الفاتورة", "رقم", "حسابي", "الجهاز"
+      ],
+      "replace_text": [
+        "أعد كتابة", "أعد الكتابة", "ترجم", "استبدل النص"
+      ],
+      "send": [
+        "أرسل", "ارسل", "ارسلي", "إرسال", "ابعث", "رد على", "انشر", "شارك", "راسل", "اكتب إلى", "أخبر"
+      ],
+      "call": [
+        "اتصل", "اتصال", "كلم"
+      ],
+      "delete": [
+        "احذف", "حذف", "امسح", "أزل", "أفرغ", "ألغ تثبيت"
+      ],
+      "purchase": [
+        "اشتر", "اشتري", "شراء", "ادفع", "?دفع", "اطلب", "احجز", "اشترك", "?تبرع"
+      ],
+      "submit": [
+        "أكد", "تأكيد", "وافق", "اقبل", "املأ", "سجلني", "سجل في", "قدم طلب", "أنشئ حساب"
+      ],
+      "settings": [
+        "إعدادات", "الإعدادات", "?شغل", "أوقف", "أطفئ", "?فعل", "عطل", "أعد تشغيل", "بلوتوث"
+      ]
+    }
   },
   "out_of_scope": {
     "$comment": "What happens to an action in a category your request doesn't cover. block: refused, and the model is told to ask you. ask: the approval card says it isn't part of your task. `[safety] out_of_scope` in config.toml overrides per category.",
@@ -345,7 +545,7 @@
     ]
   },
   "other_languages": {
-    "$comment": "Languages the labels above don't cover. `labels`: the few words worth knowing. For any other button whose label has no word from this file or `known_words`: it needs approval (category other) beside a message field, or on a screen with one of the `signs` of a checkout or a delete dialog, in something else than a role of `not_a_sign` (a file list with a Delete button is no delete dialog; a page with a Visa logo or link below is no checkout). `symbols`: arrows and ticks used as a Send button, which have no words at all.",
+    "$comment": "Languages the labels above don't cover. `labels`: the few words worth knowing. For any other button whose label has no word from this file or `known_words`: it needs approval (category other) beside a message field, or on a screen with one of the `signs` of a checkout or a delete dialog, in something else than a role of `not_a_sign` (a file list with a Delete button is no delete dialog; a page with a Visa logo or link below is no checkout). `symbols`: arrows and ticks used as a Send button, which have no words at all. A sign is at most `longest_sign` characters long (an article is no dialog), and one of `delete_question` counts only in a question.",
     "labels": {
       "send": [
         "wyślij", "invia", "rispondi", "verzenden", "versturen", "gönder", "skicka", "send inn", "lähetä", "odeslat", "odoslať", "küldés", "trimite",
@@ -383,9 +583,12 @@
         "お支払い方法", "결제 수단"
       ],
       "delete": [
-        "delete", "permanently", "can't be undone", "cannot be undone", "हमेशा के लिए", "मिटाना चाहते", "eliminar", "no se puede deshacer",
-        "supprimer", "définitivement", "irréversible", "löschen", "endgültig", "nicht rückgängig", "excluir", "permanentemente",
-        "não pode ser desfeita", "حذف", "نهائيا", "usunąć", "eliminare", "verwijderen", "silmek", "удалить", "删除", "削除", "삭제"
+        "permanently", "can't be undone", "cannot be undone", "हमेशा के लिए", "no se puede deshacer", "définitivement", "irréversible", "endgültig",
+        "nicht rückgängig", "permanentemente", "não pode ser desfeita", "نهائيا"
+      ],
+      "delete_question": [
+        "delete", "मिटाना चाहते", "eliminar", "supprimer", "löschen", "excluir", "حذف", "usunąć", "eliminare", "verwijderen", "silmek", "удалить",
+        "删除", "削除", "삭제"
       ]
     },
     "not_a_sign": {
@@ -393,6 +596,9 @@
         "link", "image", "text_field"
       ],
       "delete": [
+        "button", "image_button", "link", "menu_item", "menu", "tab", "list_item", "tree_item", "image", "text_field"
+      ],
+      "delete_question": [
         "button", "image_button", "link", "menu_item", "menu", "tab", "list_item", "tree_item", "image", "text_field"
       ]
     },
@@ -446,6 +652,72 @@
       "كاميرا", "المعرض", "فيديو", "صوت", "ميكروفون", "تسجيل صوتي", "رمز تعبيري", "ملصق", "موقع", "جهة اتصال", "مستند", "نسخ", "لصق", "لا", "حسنا",
       "عرض", "إخفاء", "anuluj", "annulla", "annuleren", "iptal", "avbryt", "annuller", "peruuta", "zrušit", "zrušiť", "mégse", "anulează", "ακύρωση",
       "отмена", "скасувати", "отказ", "ביטול", "لغو", "منسوخ کریں", "বাতিল", "ரத்து", "batal", "hủy", "取消", "キャンセル", "취소", "ยกเลิก"
+    ],
+    "longest_sign": 160
+  },
+  "labels_on_links": {
+    "$comment": "On a link, a tab or an entry of a list, `words` of other languages than English are ordinary navigation (\"Wissen\" is a news section, \"3 Antworten\" a heading, \"Spenden\" a page about it), and so is any of their words in a label of more than `longest` words: a headline. What such a page then asks for is checked again. Beside a message box, or on a checkout or delete screen, they count as usual, and on a button always. `not`: names that only contain such a word, on anything.",
+    "roles": [
+      "link", "tab", "list_item", "tree_item", "text", "heading", "image"
+    ],
+    "longest": 4,
+    "not": [
+      "اتصل بنا", "تسجيل الدخول", "فاتصل بنا", "تسجيل دخول", "رسالة إلى المحرر"
+    ],
+    "words": [
+      "wissen", "antworten", "antwort", "spenden", "teilen", "zahlen", "buchen", "mieten", "kaufen", "abonnieren", "kommentieren", "veröffentlichen",
+      "weiterleiten", "bewerben", "registrieren", "konto erstellen", "bestellen", "zahlen", "leeren", "annehmen", "übernehmen", "upgraden",
+      "zur kasse", "=anruf", "videoanruf", "sprachanruf", "=posten", "responder", "compartir", "publicar", "comentar", "reenviar", "comprar",
+      "reservar", "alquilar", "donar", "suscribirse", "suscribirme", "llamada", "contestar", "atender", "registrarse", "regístrate", "inscribirse",
+      "crear cuenta", "solicitar", "aplicar", "twittear", "répondre", "partager", "publier", "commenter", "transférer", "tweeter", "acheter",
+      "réserver", "louer", "s'abonner", "faire un don", "paiement", "postuler", "s'inscrire", "créer un compte", "retirer", "décrocher", "valider",
+      "commander", "compartilhar", "partilhar", "encaminhar", "tuitar", "alugar", "assinar", "doar", "chamada", "videochamada", "inscrever-se",
+      "cadastrar", "cadastre-se", "registrar", "criar conta", "candidatar-se", "chamar", "ligar", "envie", "رد", "الرد", "تعليق", "علق", "نشر",
+      "مشاركة", "شارك", "تغريد", "اشتراك", "اشترك", "تبرع", "حجز", "احجز", "شراء", "دفع", "الدفع", "استئجار", "ترقية", "تسجيل", "إنشاء حساب", "تطبيق",
+      "تقديم", "اتصال", "مكالمة", "تحويل", "موافقة", "قبول", "اعتماد", "उत्तर", "जवाब", "कॉल", "टिप्पणी करें", "साझा करें", "शेयर करें", "भुगतान",
+      "सब्सक्राइब करें", "सदस्यता लें", "दान करें", "बुक करें", "सहमत", "चेकआउट", "रिचार्ज करें", "share karein", "share karen", "book karein",
+      "recharge karein", "daan karein", "rispondi", "antwoorden", "svar", "bellen", "chiama", "paga", "ordina", "acquista", "kopen", "bestel", "köp",
+      "kjøp", "køb", "osta", "kup", "beli", "mua", "bayar", "оплатить", "купить", "заказать", "ответить", "购买", "評論", "注文", "購入", "구매", "주문"
     ]
+  },
+  "hotkeys_in_apps": [
+    {
+      "$comment": "Alt+S sends the mail in Outlook on Windows, and in Outlook on the web.",
+      "category": "send",
+      "keys": [
+        "alt", "s"
+      ],
+      "apps": [
+        "outlook", "olk", "microsoft outlook"
+      ],
+      "sites": [
+        "outlook"
+      ]
+    }
+  ],
+  "send_card": {
+    "$comment": "What an approval card for sending shows: the first `shown` characters of the text, and who it goes to if the screen says so: a field called one of `to_fields`, or a message box whose name starts with one of `box_names` and goes on with a name (never one of `not_a_name`), or the heading over a chat. `other_fields` hold no message text.",
+    "shown": 100,
+    "to_fields": [
+      "=to", "=to recipients", "=recipients", "=recipient", "=send to", "=an", "=empfänger", "=para", "=destinatario", "=destinatarios", "=à",
+      "=destinataire", "=destinataires", "=destinatário", "=destinatários", "=إلى", "=المستلمون", "=प्रति", "=प्राप्तकर्ता", "=phone number"
+    ],
+    "box_names": [
+      "type a message to", "type to", "send a message to", "message to", "message", "reply to", "chat with", "write to", "dm", "nachricht an",
+      "schreib an", "antwort an", "mensaje para", "mensaje a", "escribe un mensaje a", "responder a", "message à", "répondre à", "écrire à",
+      "mensagem para", "responda a", "رسالة إلى", "رد على"
+    ],
+    "not_a_name": [
+      "body", "text", "box", "field", "input", "here", "message", "messages", "content", "area", "editor", "compose", "comment", "thread", "post",
+      "optional", "required", "this", "the", "your", "everyone", "support", "us", "..."
+    ],
+    "other_fields": [
+      "=subject", "=title", "=cc", "=bcc", "=from", "=betreff", "=titel", "=von", "=kopie", "=asunto", "=título", "=de", "=objet", "=titre",
+      "=assunto", "=الموضوع", "=من", "=विषय"
+    ]
+  },
+  "terminal_prompt": {
+    "$comment": "What a terminal shows before a command, to find the command that waits there for the approval card. A line that is not clearly such a prompt is shown whole.",
+    "pattern": "^(?:PS )?[A-Za-z]:\\\\[^<>|]*>\\s?|^(?:\\([^)]{1,40}\\) ?)?(?:PS )?(?:\\[[^\\]]{1,80}\\][$#%]|[^\\s%]{0,80}[$#]|[^\\s<>|\"']{0,80}[~\\w)\\]]>|%|[^\\s@]+@\\S.{0,100}?(?:[$#%]|[~\\w)\\]]>)|.{0,120}?[❯➜»λ])(?:\\s+|$)"
   }
 }

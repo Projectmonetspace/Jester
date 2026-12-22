@@ -287,7 +287,8 @@ class BackgroundInteraction:
         limit = float(self.bg.session.cfg.safety.get("background_approval_timeout_s", APPROVAL_S))
         card = {"state": "approval", "text": prompt[:200], "buttons": ["approve", "cancel"],
                 "approval": {"prompt": prompt, "category": category},
-                "reply": (self.details or f"{self.place}: {self.bg.current_text}\n{prompt}")[:600]}
+                "reply": (self.details if self.details not in ("", prompt)
+                          else f"{self.place}: {self.bg.current_text[:200]}\n{prompt}")[:900]}
         kind, _ = self._wait(card, {"approve"}, max(limit, timeout_s),
                              f"{self.who} asks: {prompt} Click Approve if that's right.")
         return kind == "approve"

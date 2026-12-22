@@ -105,7 +105,8 @@ class QtInteraction:
     def approve(self, prompt: str, category: str, timeout_s: float, control: AgentControl) -> bool:
         self._drain()
         self._call(prompt)
-        self.say(f"{prompt} Click Approve if that's right.")  # only a click approves, never a voice
+        said = prompt if len(prompt) <= 160 else prompt[:140] + "… The rest is on the card."
+        self.say(f"{said} Click Approve if that's right.")  # only a click approves, never a voice
         with self._also("approve", prompt, category, timeout_s):
             kind, _ = self._wait(control, {"approve", "cancel"}, timeout_s + 0.5)  # the HUD ring cancels at timeout_s
         return kind == "approve"

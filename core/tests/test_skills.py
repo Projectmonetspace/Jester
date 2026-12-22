@@ -56,7 +56,7 @@ def test_a_skill_from_a_real_task():
     res = a.run("weekly mail")
     assert "Task: email Sam the numbers" in fake.requests[0].messages[1].text
     assert "2. click “Compose”" in fake.requests[0].messages[1].text
-    assert ui.approvals == [("Send?", "send")] and res.status == "cancelled"  # it still asks
+    assert ui.approvals == [("Jester can't see any text in the box. Send to sam@example.com?", "send")] and res.status == "cancelled"  # it still asks
 
 
 def test_an_imported_skill_cannot_ask_for_sending():

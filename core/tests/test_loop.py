@@ -6,7 +6,7 @@ import threading
 import pytest
 
 from jester_core import config, spec
-from jester_core.datatypes import Element
+from jester_core.datatypes import ActionResult, Element
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.providers.fake import FakeProvider
 from jester_core.providers.router import Router
@@ -61,7 +61,7 @@ def test_send_needs_approval_and_runs_when_approved():
     a, fake, dev = agent(EMAIL, ui)
     res = a.run("email Sam")
     assert res.status == "done" and res.success
-    assert ui.approvals == [("Send?", "send")]
+    assert ui.approvals == [("Jester can't see any text in the box. Send to sam@example.com?", "send")]
     assert dev.current == "sent"
     assert dev.screens["compose"].elements[0].value == "sam@example.com"
 
@@ -521,3 +521,35 @@ def test_line_breaks_in_a_message_do_not_send_it(app, ways, asked, breaks):
     a.run("write a message to Sam")
     assert bool(ui.approvals) is asked
     assert done == ([] if asked else [{"text": "one\ntwo", "breaks": breaks}])
+
+
+# --------------------------------------------------------------------------- whole turns, shared with Kotlin
+
+@pytest.mark.parametrize("case", spec.load_json("fixtures/gate_loop.json")["cases"], ids=lambda c: c["name"])
+def test_gate_through_the_loop(case):
+    dev = SimDevice(screens={"s": SimScreen("s", case["app"], [Element.from_dict(e) for e in case["elements"]])}, start="s")
+    screen = dev.screens["s"]
+    did, prompts = [], []
+
+    def perform(action, points):
+        if action.get("text"):
+            did.append(action["text"])
+            for e in screen.elements:
+                if e.id == case["field"]:
+                    e.value = case.get("value_after", e.value + action["text"])
+            screen.elements += [Element.from_dict(e) for e in case.get("appears", ())]
+            screen.app = case.get("app_after", screen.app)
+        if action.get("submit") or action["action"] == "hotkey":
+            did.append("[enter]")
+        return ActionResult(True)
+
+    class Cards(UI):
+        def approve(self, prompt, *a, **k):
+            prompts.append(prompt)
+            return super().approve(prompt, *a, **k)
+
+    dev.perform, dev.line_breaks = perform, lambda action: "shift"
+    a, _, _ = agent([*case["script"], {"action": "done", "summary": "ok", "success": True}], Cards(approve=case["approve"]), dev)
+    a.run(case["task"])
+    assert prompts == case["prompts"]
+    assert did == case["did"]

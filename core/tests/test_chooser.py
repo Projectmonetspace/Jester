@@ -186,7 +186,7 @@ def test_a_risky_pick_goes_to_the_planner_and_the_gate_asks_the_user():
     res = a.run("send the draft")
     assert res.success and dev.current == "sent"
     assert len(fake.requests) == 3               # the chooser's Send pick was not acted on
-    assert ui.approvals == [("Send?", "send")]   # the approval came from the planner's step, via the gate
+    assert ui.approvals == [("Jester can't see any text in the box. Send?", "send")]   # the approval came from the planner's step, via the gate
 
 
 def test_last_action_failed_or_task_done_hands_over():
