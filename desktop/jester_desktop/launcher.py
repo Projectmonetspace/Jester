@@ -1,23 +1,136 @@
-"""open_app: switch to a running app or start it, by name. Never goes through a shell."""
+"""open_app: switch to a running app or start it, by name. Never goes through a shell.
+
+The list of installed apps is read once at the start (warm()), so an app starts at once instead of being typed into the Start
+menu or Spotlight; those stay as a last resort. Which one is meant: jester_core.apps. An app comes before a window that
+merely has the word in its title ("How to use Chrome - Firefox"). It returns when the app's window is there, or after WINDOW_S."""
 from __future__ import annotations
 
 import configparser
 import ctypes
 import logging
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, NamedTuple
+
+from jester_core import apps
 
 log = logging.getLogger(__name__)
+
+WINDOW_S = 4.0       # so long an app may take to show its window; then the next look finds out
+BLIND_S = 0.8        # where the windows can't be listed
+STRANGER_S = 0.3     # a new window that doesn't say it is this app's counts after this long
+STALE_S = 30.0       # an app that isn't on a list older than this: it may be new
 
 
 def _norm(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum())
+
+
+class Window(NamedTuple):
+    id: int
+    title: str
+    app: str       # what the system calls the program: "chrome", "google-chrome Google-chrome"
+
+
+@dataclass(frozen=True)
+class App:
+    name: str
+    start: Callable[[], None]
+    id: str = ""   # the name it has for the system
+
+
+def _tail(title: str) -> str:
+    """The app's name at the end of a title: "Untitled - Notepad"."""
+    return re.split(r"\s[-–—|]\s", title)[-1]
+
+
+def _belongs(w: Window, name: str, app: App | None) -> bool:
+    """Is this a window of the app itself, not one that only talks about it?"""
+    want = _norm(name)
+    names = {want, *((_norm(app.name), _norm(app.id)) if app is not None else ())} - {""}
+    programs = {_norm(p) for p in w.app.split()} | {_norm(p) for p in re.split(r"[\s.\-_]+", w.app)}
+    if want in ("browser", "webbrowser", "internetbrowser"):
+        return any(b in _norm(w.app) for b in _BROWSERS)
+    return bool(names & programs) or _norm(_tail(w.title)) in names or _norm(w.title) == want
+
+
+def _titled(name: str, open_now: list[Window], part: bool) -> Window | None:
+    """A window that is called that: "Budget" in "Budget - Excel". part: the word is somewhere in its title or program."""
+    want = _norm(name)
+    for w in open_now:
+        if want and any(want == _norm(p) for p in re.split(r"\s[-–—|]\s", w.title)):
+            return w
+    return next((w for w in open_now if want and (want in _norm(w.title) or want in _norm(w.app))), None) if part else None
+
+
+class _Installed:
+    """The installed apps. Reading them takes a moment (the Start menu has a few hundred), so it is done ahead."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._apps: list[App] = []
+        self._at = -1e9
+        self._from: Any = None
+
+    def get(self, fresh: bool = False) -> list[App]:
+        with self._lock:
+            now, source = time.monotonic(), _source()
+            if source != self._from or self._at < 0 or (fresh and now - self._at > STALE_S):
+                try:
+                    self._apps = _read_apps()
+                except Exception:  # noqa: BLE001 - the Start menu's own search is still there
+                    log.warning("couldn't list the installed apps", exc_info=True)
+                self._at, self._from = time.monotonic(), source
+            return self._apps
+
+    def find(self, name: str) -> tuple[App, bool] | None:
+        """(the app, is that its whole name?), if exactly one fits."""
+        for fresh in (False, True):
+            have = self.get(fresh)
+            if (got := apps.choose(name, [a.name for a in have])) is not None:
+                return have[got[0]], got[1]
+        return None
+
+
+_installed = _Installed()
+
+
+def warm() -> None:
+    """Read the installed apps now, in the background."""
+    threading.Thread(target=_installed.get, name="jester-apps", daemon=True).start()
+
+
+def installed_apps() -> list[App]:
+    return _installed.get()
+
+
+def find_app(name: str) -> tuple[App, bool] | None:
+    return _installed.find(name)
+
+
+def _source() -> Any:
+    """Changes when apps come or go, where that is cheap to tell."""
+    if sys.platform == "win32":
+        return None
+    dirs = _mac_dirs() if sys.platform == "darwin" else _desktop_dirs()
+    return tuple((str(d), d.stat().st_mtime) for d in dirs)
+
+
+def _read_apps() -> list[App]:
+    if sys.platform == "win32":
+        return _apps_windows()
+    if sys.platform == "darwin":
+        return [App(p.stem, lambda p=p: _open_path_mac(p), p.stem) for d in _mac_dirs() for p in sorted(d.glob("*.app"))]
+    return _apps_linux()
 
 
 def _popen(argv: list[str]) -> None:
@@ -51,6 +164,13 @@ def _entries() -> Iterator[tuple[Path, configparser.SectionProxy]]:
             yield f, e
 
 
+def _argv(e: configparser.SectionProxy) -> list[str]:
+    try:
+        return [a for a in shlex.split(e.get("Exec", "")) if not (a.startswith("%") and len(a) == 2)]
+    except ValueError:
+        return []       # a quote without its end
+
+
 def find_desktop_entry(name: str) -> tuple[str, list[str]] | None:
     """Best .desktop match for ``name``: (desktop id, Exec argv)."""
     want = _norm(name)
@@ -66,7 +186,7 @@ def find_desktop_entry(name: str) -> tuple[str, list[str]] | None:
             elif nn.startswith(want) or want in nn:
                 score = max(score, 2)
         if score and (best is None or score > best[0]):
-            argv = [a for a in shlex.split(e.get("Exec", "")) if not (a.startswith("%") and len(a) == 2)]
+            argv = _argv(e)
             if argv:
                 best = (score, f.stem, argv)
     return (best[1], best[2]) if best else None
@@ -83,21 +203,30 @@ def installed(limit: int = 40) -> list[str]:
 _BROWSERS = ("chrom", "firefox", "brave", "edge", "vivaldi", "opera", "librewolf", "epiphany", "falkon")
 
 
-def windows(go_to: str | None = None) -> list[str]:
-    """Titles of the open windows (X11), front first, minimised ones too. With `go_to` (a title or an app, or part of
-    one) the first that fits comes to the front, and only its title is returned."""
+def _x_windows(front: int | None = None) -> list[Window] | None:
+    """The open windows (X11), front first, minimised ones too, without Jester's own. front: bring this one to the front.
+    None where they can't be listed (Wayland keeps them to itself; no window manager)."""
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" and not os.environ.get("JESTER_VIRTUAL"):
+        return None
     try:
         from Xlib import X
         from Xlib.display import Display
         from Xlib.protocol.event import ClientMessage
         d = Display()
     except Exception:
-        return []
+        return None
     try:
         root, any_type = d.screen().root, X.AnyPropertyType
+        if front is not None:
+            msg = ClientMessage(window=d.create_resource_object("window", front), client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
+                                data=(32, [2, X.CurrentTime, 0, 0, 0]))  # 2: as a taskbar would ask
+            root.send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            d.sync()
         ids = root.get_full_property(d.intern_atom("_NET_CLIENT_LIST_STACKING"), any_type)
-        found: list[tuple[int, str, str]] = []
-        for wid in reversed(ids.value if ids is not None else []):
+        if ids is None:
+            return None
+        found: list[Window] = []
+        for wid in reversed(ids.value):
             w = d.create_resource_object("window", int(wid))
             try:
                 pid = w.get_full_property(d.intern_atom("_NET_WM_PID"), any_type)
@@ -107,24 +236,11 @@ def windows(go_to: str | None = None) -> list[str]:
             except Exception:
                 continue  # it just closed
             if title and not (pid is not None and pid.value[0] == os.getpid()):  # not Jester's own
-                found.append((int(wid), title, app))
-        if go_to is None:
-            return [t for _, t, _ in found]
-        want = _norm(go_to)
-        apps = _BROWSERS if want in ("browser", "webbrowser", "internetbrowser") else (want,)
-        for fits in (lambda t, a: want in _norm(t), lambda t, a: any(x in _norm(a) for x in apps)):
-            for wid, title, app in found:
-                if want and fits(title, app):
-                    w = d.create_resource_object("window", wid)
-                    msg = ClientMessage(window=w, client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
-                                        data=(32, [2, X.CurrentTime, 0, 0, 0]))  # 2: as a taskbar would ask
-                    root.send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
-                    d.sync()
-                    return [title]
-        return []
+                found.append(Window(int(wid), title, app))
+        return found
     except Exception:
         log.debug("couldn't list the windows", exc_info=True)
-        return []
+        return None
     finally:
         d.close()
 
@@ -145,17 +261,27 @@ def _own_profile(argv: list[str]) -> list[str]:
     return argv
 
 
-def _open_linux(name: str) -> tuple[bool, str]:
-    if windows(go_to=name):
-        return True, "switched"
+def _apps_linux() -> list[App]:
+    out = []
+    for f, e in _entries():
+        argv = _argv(e)
+        if argv and e.get("Name", "").strip():
+            out.append(App(e["Name"].strip(), lambda did=f.stem, argv=argv: _start_linux(did, argv), e.get("StartupWMClass") or f.stem))
+    return out
+
+
+def _start_linux(did: str, argv: list[str]) -> None:
+    if shutil.which("gtk-launch") and not os.environ.get("JESTER_VIRTUAL"):
+        _popen(["gtk-launch", did])
+    else:
+        _popen(_own_profile(argv))
+
+
+def _otherwise_linux(name: str, driver: Any) -> tuple[bool, str]:
     entry = find_desktop_entry(name)
     if entry:
-        did, argv = entry
-        if shutil.which("gtk-launch") and not os.environ.get("JESTER_VIRTUAL"):
-            _popen(["gtk-launch", did])
-        else:
-            _popen(_own_profile(argv))
-        return True, f"started {did}"
+        _start_linux(*entry)
+        return True, f"started {entry[0]}"
     exe = shutil.which(name.lower()) or shutil.which(name)
     if exe:
         _popen(_own_profile([exe]))
@@ -167,72 +293,245 @@ def _open_linux(name: str) -> tuple[bool, str]:
 
 # ------------------------------------------------------------------ macOS
 
-def _open_mac(name: str, driver: object | None) -> tuple[bool, str]:
+def _mac_dirs() -> list[Path]:
+    dirs = [Path("/Applications"), Path("/System/Applications"), Path("/System/Applications/Utilities"), Path("/Applications/Utilities"),
+            Path.home() / "Applications"]
+    return [d for d in dirs if d.is_dir()]
+
+
+def _open_path_mac(path: Path) -> None:
+    subprocess.run(["open", str(path)], capture_output=True, timeout=5, check=True)
+
+
+def _mac_windows() -> list[Window] | None:
+    """Titles need a permission; the program and that there is a window do not."""
+    try:
+        import Quartz
+        got = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, 0)
+    except Exception:
+        return None
+    if got is None:
+        return None
+    return [Window(int(w["kCGWindowNumber"]), str(w.get("kCGWindowName") or w.get("kCGWindowOwnerName") or ""), str(w.get("kCGWindowOwnerName") or ""))
+            for w in got if w.get("kCGWindowLayer") == 0 and w.get("kCGWindowOwnerPID") != os.getpid()]
+
+
+def _otherwise_mac(name: str, driver: Any) -> tuple[bool, str]:
     r = subprocess.run(["open", "-a", name], capture_output=True, timeout=5)
     if r.returncode == 0:
         return True, "opened"
     if driver is not None:  # Spotlight
-        driver.hotkey(["cmd", "space"])  # type: ignore[attr-defined]
+        driver.hotkey(["cmd", "space"])
         time.sleep(0.4)
-        driver.type_text(name, submit=True)  # type: ignore[attr-defined]
+        driver.type_text(name, submit=True)
         return True, "opened via Spotlight"
     return False, f"no app called “{name}” found"
 
 
 # ------------------------------------------------------------------ Windows
 
-def _switch_windows(name: str) -> bool:
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
-    want = name.lower()
-    found: list[int] = []
-    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-
-    def cb(hwnd: int, _l: int) -> bool:
-        if not user32.IsWindowVisible(hwnd):
-            return True
-        n = user32.GetWindowTextLengthW(hwnd)
-        if n:
-            buf = ctypes.create_unicode_buffer(n + 1)
-            user32.GetWindowTextW(hwnd, buf, n + 1)
-            if want in buf.value.lower():
-                found.append(hwnd)
-                return False
-        return True
-
-    user32.EnumWindows(proto(cb), 0)
-    if not found:
-        return False
-    hwnd = found[0]
-    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    return bool(user32.SetForegroundWindow(hwnd))
+_APPS_FOLDER = "shell:::{4234d49b-0245-4df3-b780-3893943456e1}"      # every app of the Start menu, Store apps too
 
 
-def _open_windows(name: str, driver: object | None) -> tuple[bool, str]:
+def _apps_windows() -> list[App]:
     try:
-        if _switch_windows(name):
-            return True, "switched"
+        found = [App(n, lambda i=i: os.startfile("shell:AppsFolder\\" + i), Path(i).stem if i.lower().endswith(".exe") else "")  # type: ignore[attr-defined]
+                 for n, i in _start_menu() if not re.match(r"(?i)https?:", i)]
+        if found:
+            return found
+    except Exception:  # noqa: BLE001 - the shortcuts are most of it
+        log.warning("couldn't read the list of apps, using the shortcuts", exc_info=True)
+    roots = [Path(os.environ[v]) / r"Microsoft\Windows\Start Menu\Programs" for v in ("ProgramData", "APPDATA") if os.environ.get(v)]
+    return [App(p.stem, lambda p=p: os.startfile(str(p))) for r in roots for p in sorted(r.rglob("*.lnk"))]  # type: ignore[attr-defined]
+
+
+def _start_menu() -> list[tuple[str, str]]:
+    """(name, id) of every app, through the shell's own list."""
+    from ctypes import POINTER, byref, c_ulong, c_void_p, c_wchar_p
+
+    import comtypes
+    from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
+
+    comtypes.CoInitialize()
+
+    class IShellItem(IUnknown):
+        _iid_ = GUID("{43826D1E-E718-42EE-BC55-A1E261C37BFE}")
+
+    IShellItem._methods_ = [
+        COMMETHOD([], HRESULT, "BindToHandler", (["in"], c_void_p, "ctx"), (["in"], POINTER(GUID), "handler"),
+                  (["in"], POINTER(GUID), "iid"), (["in"], POINTER(c_void_p), "out")),
+        COMMETHOD([], HRESULT, "GetParent", (["in"], POINTER(c_void_p), "out")),
+        COMMETHOD([], HRESULT, "GetDisplayName", (["in"], c_ulong, "kind"), (["in"], POINTER(c_void_p), "out")),
+        COMMETHOD([], HRESULT, "GetAttributes", (["in"], c_ulong, "mask"), (["in"], POINTER(c_ulong), "out")),
+        COMMETHOD([], HRESULT, "Compare", (["in"], c_void_p, "other"), (["in"], c_ulong, "hint"), (["in"], c_void_p, "out"))]
+
+    class IEnumShellItems(IUnknown):
+        _iid_ = GUID("{70629033-E363-4A28-A567-0DB78006E6D7}")
+        _methods_ = [COMMETHOD([], HRESULT, "Next", (["in"], c_ulong, "count"), (["in"], POINTER(POINTER(IShellItem)), "out"),
+                               (["in"], POINTER(c_ulong), "fetched"))]
+
+    ole = ctypes.WinDLL("ole32")  # type: ignore[attr-defined]
+    ole.CoTaskMemFree.argtypes, ole.CoTaskMemFree.restype = [c_void_p], None
+
+    def called(item: Any, kind: int) -> str:
+        p = c_void_p()
+        item.GetDisplayName(kind, byref(p))
+        try:
+            return ctypes.cast(p, c_wchar_p).value or ""
+        finally:
+            ole.CoTaskMemFree(p)
+
+    folder = POINTER(IShellItem)()
+    create = ctypes.WinDLL("shell32").SHCreateItemFromParsingName  # type: ignore[attr-defined]
+    create.argtypes, create.restype = [c_wchar_p, c_void_p, POINTER(GUID), c_void_p], HRESULT
+    create(_APPS_FOLDER, None, byref(IShellItem._iid_), byref(folder))
+    items = POINTER(IEnumShellItems)()
+    folder.BindToHandler(None, byref(GUID("{94F60519-2850-4924-AA5A-D15E84868039}")), byref(IEnumShellItems._iid_),
+                         ctypes.cast(byref(items), POINTER(c_void_p)))
+    out = []
+    while True:
+        item, n = POINTER(IShellItem)(), c_ulong()
+        items.Next(1, byref(item), byref(n))
+        if not n.value:
+            return out
+        try:
+            out.append((called(item, 0), called(item, 0x80018001)))       # as shown, and as the folder knows it
+        except OSError:
+            continue
+
+
+def _asleep(hwnd: int) -> bool:
+    """Store apps keep a window that nobody can see after they are closed."""
+    hidden = ctypes.c_int(0)
+    ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(ctypes.c_void_p(hwnd), 14, ctypes.byref(hidden), 4)  # type: ignore[attr-defined]
+    return bool(hidden.value)
+
+
+def _win_windows() -> list[Window] | None:
+    from . import native
+    try:
+        return [Window(h, title, app) for h, app, title in native.windows() if not _asleep(h)]
     except Exception:
-        log.debug("window switch failed", exc_info=True)
+        log.debug("couldn't list the windows", exc_info=True)
+        return None
+
+
+def _front_windows(hwnd: int) -> None:
+    """Bring it to the front. Windows lets only the program in front do that, so this asks on its behalf."""
+    from . import native
+    u, _ = native._win()
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)        # SW_RESTORE; a window that fills the screen stays that way
+    if u.GetForegroundWindow() == hwnd or u.SetForegroundWindow(hwnd):
+        return
+    k = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
+    me, other = k.GetCurrentThreadId(), u.GetWindowThreadProcessId(u.GetForegroundWindow(), None)
+    if other and other != me and u.AttachThreadInput(me, other, True):
+        try:
+            u.SetForegroundWindow(hwnd)
+        finally:
+            u.AttachThreadInput(me, other, False)
+
+
+def _otherwise_windows(name: str, driver: Any) -> tuple[bool, str]:
     if driver is not None:  # Start menu search
-        driver.hotkey(["cmd"])  # type: ignore[attr-defined]
+        driver.hotkey(["cmd"])
         time.sleep(0.5)
-        driver.type_text(name)  # type: ignore[attr-defined]
+        driver.type_text(name)
         time.sleep(0.7)
-        driver.hotkey(["enter"])  # type: ignore[attr-defined]
+        driver.hotkey(["enter"])
         return True, "opened via Start"
     return False, f"no app called “{name}” found"
 
 
-def open_app(name: str, driver: object | None = None) -> tuple[bool, str]:
+# ------------------------------------------------------------------ all of them
+
+def _list() -> list[Window] | None:
+    """The open windows, front first; None where they can't be listed."""
+    return _win_windows() if sys.platform == "win32" else _mac_windows() if sys.platform == "darwin" else _x_windows()
+
+
+def _to_front(w: Window) -> None:
+    if sys.platform == "win32":
+        _front_windows(w.id)
+    elif sys.platform != "darwin":
+        _x_windows(front=w.id)
+
+
+def windows(go_to: str | None = None) -> list[str]:
+    """Titles of the open windows, front first, minimised ones too. With `go_to` (a title or an app, or part of one) the
+    first that fits comes to the front, and only its title is returned."""
+    now = _list() or []
+    if go_to is None:
+        return [w.title for w in now]
+    w = next((w for w in now if _belongs(w, go_to, None)), None) or _titled(go_to, now, part=True)
+    if w is None:
+        return []
+    _to_front(w)
+    return [w.title]
+
+
+def _choose(name: str, open_now: list[Window]) -> Window | App | None:
+    """The app's own window, the app by its whole name, a window that is called that, an app by part of its name, and last
+    a window with the word somewhere in its title."""
+    found = find_app(name)
+    app = found[0] if found else None
+    if sys.platform != "darwin" and (w := next((w for w in open_now if _belongs(w, name, app)), None)):
+        return w
+    if found and found[1]:
+        return app
+    return _titled(name, open_now, part=False) or app or _titled(name, open_now, part=True)
+
+
+def _wait(name: str, app: App | None, before: list[Window] | None, cancelled: Callable[[], bool], limit: float) -> bool:
+    """Until its window is there: a new one, or one it already had that came to the front."""
+    if before is None:
+        time.sleep(min(BLIND_S, limit))
+        return False
+    had, first, end = {w.id for w in before}, before[0].id if before else 0, time.monotonic() + limit
+    strange: dict[int, float] = {}
+    while time.monotonic() < end and not cancelled():
+        now = _list() or []
+        new = [w for w in now if w.id not in had]
+        came = now[:1] if now and now[0].id != first else []
+        at = time.monotonic()
+        w = next((w for w in (*new, *came) if _belongs(w, name, app)), None) or \
+            next((w for w in new if at - strange.setdefault(w.id, at) >= STRANGER_S), None)
+        if w is not None:
+            if sys.platform == "win32":
+                _front_windows(w.id)       # it was started from behind the window you were in
+            return True
+        time.sleep(0.03)
+    return False
+
+
+def open_app(name: str, driver: Any = None, limit: float = WINDOW_S) -> tuple[bool, str]:
+    """Open it, and return when its window is there. driver: the keyboard, for the Start menu or Spotlight as a last resort."""
     name = " ".join((name or "").split())  # it may be typed in the Start menu: a line break would press Enter there
     if not name:
         return False, "no app name"
+    cancelled = getattr(driver, "cancelled", None) or (lambda: False)
     try:
-        if sys.platform == "darwin":
-            return _open_mac(name, driver)
-        if sys.platform == "win32":
-            return _open_windows(name, driver)
-        return _open_linux(name)
+        before = _list()
+        got = _choose(name, before or [])
+        if isinstance(got, Window):
+            _to_front(got)
+            end = time.monotonic() + 0.4
+            while time.monotonic() < end and (now := _list()) and now[0].id != got.id:
+                time.sleep(0.03)
+            return True, "switched"
+        if got is not None:
+            try:
+                got.start()
+                there = _wait(name, got, before, cancelled, limit)
+                return True, f"started {got.name}" + ("" if there or before is None else ", but its window isn't there yet")
+            except (OSError, subprocess.SubprocessError):
+                log.warning("couldn't start %s directly", got.name, exc_info=True)
+        otherwise = {"win32": _otherwise_windows, "darwin": _otherwise_mac}.get(sys.platform, _otherwise_linux)
+        ok, msg = otherwise(name, driver)
+        if ok:
+            _wait(name, None, before, cancelled, limit)
+        return ok, msg
     except Exception as e:
         log.debug("open_app failed", exc_info=True)
         return False, str(e)[:200]

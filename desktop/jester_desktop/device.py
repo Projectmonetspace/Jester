@@ -324,7 +324,7 @@ class DesktopDevice:
                 ok, msg = launcher.open_app(str(action.get("name", "")), self.input)
                 if not ok:
                     return ActionResult(False, msg)
-                time.sleep(0.8)  # let the window appear before the next look
+                return ActionResult(True, data={"window": "isn't there yet" not in msg})
             elif name == "wait":
                 time.sleep(min(10.0, max(0.1, int(action.get("ms", 1000) or 1000) / 1000)))
             else:

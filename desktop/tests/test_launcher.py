@@ -1,0 +1,156 @@
+"""Opening an app: which one is meant, and when it is there. The real part runs on an X11 screen with openbox and xterm."""
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+import pytest
+
+from jester_desktop import launcher
+from jester_desktop.launcher import App, Window
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    """A pretend desktop: .apps are installed, .open are the windows, .did is what happened."""
+    class Desk:
+        apps, open, did = [], [], []
+
+        def app(self, name, id="", shows=()):
+            self.apps.append(App(name, lambda: (self.did.append(("start", name)), self.open[:0] or self.open.__setitem__(slice(0, 0), shows)), id))
+    d = Desk()
+    d.apps, d.open, d.did = [], [], []
+    monkeypatch.setattr(launcher, "_list", lambda: list(d.open))
+    monkeypatch.setattr(launcher._installed, "get", lambda fresh=False: d.apps)
+    monkeypatch.setattr(launcher, "_to_front", lambda w: (d.did.append(("switch", w.title)), d.open.remove(w), d.open.insert(0, w)))
+    for f in ("_otherwise_linux", "_otherwise_mac", "_otherwise_windows"):
+        monkeypatch.setattr(launcher, f, lambda name, driver: (d.did.append(("search", name)), (True, "opened via Start"))[1])
+    monkeypatch.setattr(launcher.sys, "platform", "linux")
+    return d
+
+
+def test_an_app_comes_before_a_window_that_only_talks_about_it(desk):
+    desk.open.append(Window(1, "How to use Chrome - Mozilla Firefox", "firefox"))
+    desk.app("Google Chrome", shows=[Window(2, "New Tab - Google Chrome", "chrome")])
+    assert launcher.open_app("Chrome") == (True, "started Google Chrome")
+    assert desk.did == [("start", "Google Chrome")]
+
+
+def test_the_app_that_is_open_already_comes_to_the_front(desk):
+    desk.open += [Window(1, "How to use Chrome - Mozilla Firefox", "firefox"), Window(2, "News - Google Chrome", "chrome")]
+    desk.app("Google Chrome")
+    assert launcher.open_app("chrome") == (True, "switched")
+    assert desk.did == [("switch", "News - Google Chrome")]
+
+
+def test_word_is_known_by_the_end_of_its_title(desk):
+    desk.open += [Window(1, "Word of the day - Mozilla Firefox", "firefox"), Window(2, "Letter.docx - Word", "WINWORD")]
+    desk.app("Word")
+    assert launcher.open_app("word") == (True, "switched")
+    assert desk.did == [("switch", "Letter.docx - Word")]
+
+
+def test_a_window_that_is_called_that_comes_before_an_app_with_the_word_in_its_name(desk):
+    desk.open.append(Window(1, "Notes - Obsidian", "Obsidian"))
+    desk.app("Sticky Notes")
+    assert launcher.open_app("notes") == (True, "switched")
+    desk.did.clear()
+    desk.open[:] = [Window(1, "Meeting notes.txt - Mousepad", "mousepad")]
+    assert launcher.open_app("notes")[1].startswith("started Sticky Notes")
+
+
+def test_a_word_in_a_title_still_finds_a_window(desk):
+    desk.open.append(Window(1, "Corner Shop: basket - Mozilla Firefox", "firefox"))
+    desk.app("Files")
+    assert launcher.open_app("corner shop") == (True, "switched")
+
+
+def test_two_apps_that_fit_are_left_to_the_search(desk):
+    desk.app("Android Studio")
+    desk.app("OBS Studio")
+    assert launcher.open_app("studio", limit=0.05) == (True, "opened via Start")
+    assert desk.did == [("search", "studio")]
+
+
+def test_an_app_that_does_not_start_is_searched_for(desk):
+    def broken():
+        raise OSError("the file is gone")
+    desk.apps.append(App("Paint", broken))
+    assert launcher.open_app("paint", limit=0.05)[1] == "opened via Start"
+
+
+def test_stop_ends_the_wait(desk):
+    desk.app("Slow")
+
+    class Keyboard:
+        cancelled = staticmethod(lambda: True)
+    t = time.monotonic()
+    ok, msg = launcher.open_app("slow", Keyboard())
+    assert ok and "isn't there yet" in msg and time.monotonic() - t < 0.5
+
+
+def test_an_app_that_was_running_without_a_window_in_front(desk):
+    """It has one window for everything: starting it again only brings that forward."""
+    desk.open += [Window(1, "Inbox", "thunderbird"), Window(2, "Song", "player")]
+    desk.apps.append(App("Musica", lambda: desk.open.reverse(), "player"))
+    assert launcher._wait("musica", desk.apps[0], [desk.open[0], desk.open[1]], lambda: False, 0.1) is False
+    desk.apps[0].start()
+    assert launcher._wait("musica", desk.apps[0], [Window(1, "Inbox", "thunderbird"), Window(2, "Song", "player")], lambda: False, 0.5)
+
+
+def test_the_list_of_apps_is_read_once_and_again_for_a_new_one(monkeypatch):
+    read = []
+    monkeypatch.setattr(launcher, "_read_apps", lambda: (read.append(1), [App("Files", lambda: None)] + ([App("Newly", lambda: None)] if len(read) > 1 else []))[1])
+    monkeypatch.setattr(launcher, "_source", lambda: None)
+    it = launcher._Installed()
+    assert it.find("files") and it.find("files") and len(read) == 1
+    assert it.find("newly") is None and len(read) == 1          # the list is fresh
+    it._at -= launcher.STALE_S + 1
+    assert it.find("newly") and len(read) == 2
+
+
+real = pytest.mark.skipif(not (sys.platform.startswith("linux") and os.environ.get("DISPLAY") and shutil.which("openbox") and shutil.which("xterm")),
+                          reason="needs an X11 screen, openbox and xterm")
+
+
+@real
+def test_it_returns_when_the_window_is_there(tmp_path, monkeypatch):
+    """A quick app is not waited for longer than it takes, a slow one is not given up on after 0.8 s."""
+    from Xlib import X
+    from Xlib.display import Display
+    apps = tmp_path / "applications"
+    apps.mkdir()
+    slow = tmp_path / "slow.sh"
+    slow.write_text("#!/bin/sh\nsleep 1.6\nexec xterm -T 'Slow Program' -class Slowly -e sleep 60\n", encoding="utf-8")
+    slow.chmod(0o755)
+    (apps / "quick.desktop").write_text("[Desktop Entry]\nType=Application\nName=Quick\nExec=xterm -T Quick -class Quick -e 'sleep 60'\n", encoding="utf-8")
+    (apps / "slowly.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Slowly\nExec={slow}\n", encoding="utf-8")
+    monkeypatch.setattr(launcher, "_desktop_dirs", lambda: [apps])
+    monkeypatch.setattr(launcher, "_installed", launcher._Installed())
+    monkeypatch.setattr(launcher.shutil, "which", lambda name: None)            # not through the menu of this desktop
+    started = []
+    monkeypatch.setattr(launcher, "_popen", lambda argv: started.append(subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
+    d = Display()
+    d.screen().root.delete_property(d.intern_atom("_NET_CLIENT_LIST"))     # left by the window manager of an earlier test
+    d.sync()
+    wm = subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        end = time.time() + 15
+        while time.time() < end and not d.screen().root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType):
+            time.sleep(0.05)
+        d.close()
+        t = time.monotonic()
+        assert launcher.open_app("quick") == (True, "started Quick")
+        quick = time.monotonic() - t
+        assert "Quick" in launcher.windows() and quick < 0.8, quick
+        t = time.monotonic()
+        assert launcher.open_app("slowly") == (True, "started Slowly")
+        took = time.monotonic() - t
+        assert "Slow Program" in launcher.windows() and 1.5 < took < launcher.WINDOW_S, took
+        assert launcher.open_app("quick") == (True, "switched") and launcher.windows()[0] == "Quick"
+        print(f"\nquick {quick * 1000:.0f} ms, slow {took * 1000:.0f} ms")
+    finally:
+        for p in (*started, wm):
+            p.terminate()

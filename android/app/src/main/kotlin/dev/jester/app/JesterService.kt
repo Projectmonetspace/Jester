@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import dev.jester.agent.ActionResult
+import dev.jester.agent.Apps
 import dev.jester.agent.Device
 import dev.jester.agent.Observation
 import dev.jester.agent.Point
@@ -240,7 +241,7 @@ class JesterService : AccessibilityService(), Device {
                 val q = name.trim().lowercase()
                 val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
                     .map { it to it.loadLabel(pm).toString().lowercase() }
-                val hit = apps.firstOrNull { it.second == q } ?: apps.firstOrNull { it.second.startsWith(q) }
+                val hit = Apps.choose(name, apps.map { it.second })?.let { apps[it.index] } ?: apps.firstOrNull { it.second.startsWith(q) }
                     ?: apps.firstOrNull { q in it.second } ?: apps.firstOrNull { it.first.activityInfo.packageName.lowercase().endsWith(".$q") }
                 hit?.first?.activityInfo?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(it.packageName, it.name) }
             }

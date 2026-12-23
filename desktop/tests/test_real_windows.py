@@ -161,3 +161,37 @@ def test_killed_in_the_middle_of_a_send(book, tmp_path):
     res, a, dev = run(resume_text(rec), [[{"action": "click", "target": "@Send", "reason": "Sending it"}]], no, earlier=done_steps(rec["task"]))
     assert res.status == "cancelled" and shown(dev, "Sent 1")                              # once, not twice
     assert any("may have happened" in str(s.get("reply")) for s in no.states)
+
+
+def test_apps_open_at_once_and_the_right_one_comes_forward(book):
+    """No typing in the Start menu: the app starts directly, and Jester goes on when its window is there."""
+    from jester_desktop import launcher
+    t = time.monotonic()
+    names = [a.name for a in launcher.installed_apps()]
+    print(f"\n{len(names)} apps listed in {(time.monotonic() - t) * 1000:.0f} ms")
+    assert len(names) > 10 and not launcher._installed.find("no such app at all")
+    name = next(n for n in ("Notepad", "Paint", "Character Map", "WordPad") if n in names)
+
+    class NoKeys:                       # the Start menu would need the keyboard
+        cancelled = staticmethod(lambda: False)
+
+        def hotkey(self, keys):
+            raise AssertionError(f"typed {keys}")
+    before = {w.id for w in launcher._list()}
+    t = time.monotonic()
+    ok, msg = launcher.open_app(name, NoKeys())
+    took = time.monotonic() - t
+    print(f"{name}: {msg}, {took * 1000:.0f} ms")
+    new = [w for w in launcher._list() if w.id not in before]
+    try:
+        assert ok and new and msg == f"started {name}", (msg, launcher._list())
+        u, _ = native._win()
+        assert u.GetForegroundWindow() == new[0].id
+        assert launcher.open_app("TestBook", NoKeys()) == (True, "switched")
+        time.sleep(0.3)
+        assert launcher.open_app(name, NoKeys()) == (True, "switched")
+        time.sleep(0.3)
+        assert u.GetForegroundWindow() == new[0].id
+    finally:
+        for w in new:
+            native._win()[0].PostMessageW(w.id, 0x0010, 0, 0)       # WM_CLOSE

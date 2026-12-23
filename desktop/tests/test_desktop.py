@@ -343,7 +343,7 @@ def test_an_app_that_is_not_there_names_those_that_are(tmp_path, monkeypatch):
         (apps / f"{stem}.desktop").write_text(f"[Desktop Entry]\nType=Application\nExec={stem}\n{extra}\n", encoding="utf-8")
     monkeypatch.setattr(launcher, "_desktop_dirs", lambda: [apps])
     monkeypatch.setattr(launcher.shutil, "which", lambda name: None)
-    assert launcher._open_linux("calculator") == (False, "no app called “calculator” found. Installed: Galculator")
+    assert launcher.open_app("calculator") == (False, "no app called “calculator” found. Installed: Galculator")
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="X11")
