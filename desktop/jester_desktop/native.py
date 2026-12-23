@@ -71,7 +71,7 @@ def _win() -> Any:
             (u.GetWindowDC, H, [H]), (u.ReleaseDC, ctypes.c_int, [H, H]), (u.PrintWindow, w.BOOL, [H, H, w.UINT]),
             (u.GetWindowRect, w.BOOL, [H, ctypes.POINTER(w.RECT)]), (u.IsWindow, w.BOOL, [H]), (u.IsWindowEnabled, w.BOOL, [H]), (u.IsIconic, w.BOOL, [H]),
             (u.IsWindowVisible, w.BOOL, [H]), (u.ShowWindow, w.BOOL, [H, ctypes.c_int]), (u.GetForegroundWindow, H, []),
-            (u.SetForegroundWindow, w.BOOL, [H]), (u.GetWindow, H, [H, w.UINT]), (u.GetClassNameW, ctypes.c_int, [H, w.LPWSTR, ctypes.c_int]),
+            (u.SetForegroundWindow, w.BOOL, [H]), (u.GetWindow, H, [H, w.UINT]), (u.GetParent, H, [H]), (u.GetDlgCtrlID, ctypes.c_int, [H]), (u.GetWindowLongW, ctypes.c_long, [H, ctypes.c_int]), (u.GetClassNameW, ctypes.c_int, [H, w.LPWSTR, ctypes.c_int]),
             (u.SetWindowPos, w.BOOL, [H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]),
             (u.GetWindowThreadProcessId, w.DWORD, [H, ctypes.POINTER(w.DWORD)]), (u.PostMessageW, w.BOOL, [H, w.UINT, ctypes.c_size_t, ctypes.c_ssize_t]),
             (u.SendMessageTimeoutW, ctypes.c_ssize_t, [H, w.UINT, ctypes.c_size_t, ctypes.c_void_p, w.UINT, w.UINT, ctypes.POINTER(ctypes.c_size_t)]),
@@ -303,6 +303,8 @@ class WindowDevice:
     def _click(self, el: Any, action: dict[str, Any]) -> ActionResult:
         if action.get("button", "left") != "left" or int(action.get("count", 1) or 1) > 1:
             return ActionResult(False, "only plain clicks work in the background")
+        if self._post_click(int(el.CurrentNativeWindowHandle or 0)):
+            return ActionResult(True)
         if (p := self._pattern(el, INVOKE, "IUIAutomationInvokePattern")) is not None:
             p.Invoke()
         elif (p := self._pattern(el, TOGGLE, "IUIAutomationTogglePattern")) is not None:
@@ -316,6 +318,19 @@ class WindowDevice:
         else:
             return ActionResult(False, "this can only be pressed with the mouse, not in the background")
         return ActionResult(True)
+
+    @staticmethod
+    def _post_click(hwnd: int) -> bool:
+        """A classic push button is told "you were pressed" by message, which returns at once. Through UI Automation a button that
+        opens a question answers only when the question is closed, and until then the program can't be read either."""
+        u, _ = _win()
+        name = _class(hwnd).lower() if hwnd else ""
+        if "button" not in name or u.GetWindowLongW(hwnd, -16) & 0x0F not in (0, 1, 0x0B):      # push, default, drawn by the program
+            return False
+        if name.startswith("windowsforms"):
+            return bool(u.PostMessageW(hwnd, 0xF5, 0, 0))                                        # BM_CLICK: its own "click"
+        parent = u.GetParent(hwnd)
+        return bool(parent and u.PostMessageW(parent, 0x111, u.GetDlgCtrlID(hwnd) & 0xFFFF, hwnd))   # WM_COMMAND, BN_CLICKED
 
     def _type(self, el: Any, action: dict[str, Any]) -> ActionResult:
         text, clear = str(action.get("text") or ""), bool(action.get("clear"))

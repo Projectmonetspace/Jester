@@ -10,6 +10,10 @@ $list = New-Object Windows.Forms.ListBox -Property @{ Left = 20; Top = 160; Widt
 1..40 | ForEach-Object { [void]$list.Items.Add("Person $_") }
 $add.Add_Click({ [void]$list.Items.Insert(0, $name.Text); $name.Text = ''; $list.TopIndex = 0 })
 $ask.Add_Click({ [void][Windows.Forms.MessageBox]::Show($f, 'TestBook 1.0', 'About TestBook') })
+$send = New-Object Windows.Forms.Button -Property @{ Left = 20; Top = 270; Text = 'Send' }
+$sent = New-Object Windows.Forms.Label -Property @{ Left = 120; Top = 275; Width = 200; Text = 'Nothing sent' }
+$script:n = 0
+$send.Add_Click({ $script:n++; $sent.Text = "Sent $($script:n) to $($name.Text)" })
 $f.AcceptButton = $add
-$f.Controls.AddRange(@($name, $add, $note, $vip, $ask, $list))
+$f.Controls.AddRange(@($name, $add, $note, $vip, $ask, $list, $send, $sent))
 [Windows.Forms.Application]::Run($f)

@@ -110,7 +110,7 @@ def test_scrolling_dialogs_and_what_does_not_work(book):
     assert find(dev, "TestBook 1.0")
     looked = time.monotonic() - t
     print(f"click {clicked:.1f} s, look {looked:.1f} s")
-    assert clicked < 9 and looked < 3, (clicked, looked)                            # the window behind it doesn't answer now
+    assert clicked < 2 and looked < 3, (clicked, looked)                            # the window behind it doesn't answer now
     assert do(dev, "click", "OK", "button").ok
     time.sleep(0.4)
     assert not any(e.name == "TestBook 1.0" for e in dev.observe().elements)
