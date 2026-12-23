@@ -238,3 +238,69 @@ def test_the_whole_way_with_the_real_engine(run, monkeypatch):
     assert hf.events.get(timeout=10)[0] == "sending"
     assert hf.events.get(timeout=10) == ("command", "turn on dark mode.")
     assert len(cloud.sent) == 1
+
+
+class Early(Ears):
+    """Also asked while you are still speaking: `named` says what it answers, look by look."""
+
+    def __init__(self, *named: bool, heard: Heard) -> None:
+        super().__init__(heard)
+        self.named, self.looks = list(named), []
+
+    def spot(self, pcm: bytes) -> bool:
+        self.looks.append(len(pcm))
+        return self.named.pop(0)
+
+
+def _long_blocks(seconds: float):
+    return _blocks(0.3, 0) + _sentence_blocks(seconds)
+
+
+def test_it_shows_that_it_heard_you_while_you_still_speak(run):
+    cloud, ears = Cloud("Jester, open the calculator"), Early(False, True, heard=Heard("wake", 0.0, True))
+    order = []
+    mic = _FakeMic([])
+    hf = run(ears, cloud, mic=mic)
+    hf.on_called = lambda: order.append(("called", hf.segmenter.speaking, len(cloud.sent), hf.sending_to()))
+    for b in _long_blocks(3.0):
+        mic.q.put(b)
+    seen = [hf.events.get(timeout=5) for _ in range(2)]
+    assert seen == [("sending", ""), ("command", "open the calculator")]
+    assert order == [("called", True, 0, [])]              # you are still speaking, and nothing has been sent
+    assert len(ears.looks) == 2 and ears.looks[1] > ears.looks[0]
+    assert cloud.warmed == 1                               # the connection is made then, not after the sentence
+
+
+def test_an_early_look_never_sends_anything(run):
+    """It thought it heard "Jester", the whole sentence says no: that sentence stays here."""
+    cloud, ears = Cloud("we are having pasta"), Early(True, heard=Heard(""))
+    mic = _FakeMic([])
+    hf = run(ears, cloud, mic=mic)
+    for b in _long_blocks(3.0):
+        mic.q.put(b)
+    assert hf.events.get(timeout=5) == ("ignored", "")
+    time.sleep(0.05)
+    assert cloud.sent == [] and hf.sending_to() == [] and len(ears.looks) == 1
+
+
+def test_it_looks_three_times_at_most_and_a_broken_look_does_no_harm(run):
+    for named, looks in (((False, False, False, False), 3), ((), 1)):      # (): spot raises IndexError
+        cloud, ears = Cloud("Jester, open it"), Early(*named, heard=Heard("wake", 0.0, True))
+        mic = _FakeMic([])
+        hf = run(ears, cloud, mic=mic)
+        for b in _long_blocks(2.6):
+            mic.q.put(b)
+        assert hf.events.get(timeout=5)[0] == "sending" and hf.events.get(timeout=5) == ("command", "open it")
+        assert len(ears.looks) == looks
+
+
+def test_the_app_shows_listening_when_it_hears_its_name():
+    from jester_desktop.app import DesktopApp, ensure_qapp
+    qapp = ensure_qapp()
+    app = DesktopApp(load(None))
+    app.bridge.hfCalled.emit()
+    qapp.processEvents()
+    assert app.hud.view.model.state == "listening" and app._hf_shown
+    app.bridge.hfIgnored.emit("")                         # it wasn't you after all: as before
+    qapp.processEvents()
+    assert app.hud.view.model.state != "listening" and not app._hf_shown

@@ -203,6 +203,10 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
         return null
     }
 
+    /** Bytes of the sentence that is going on, and its sound so far. */
+    val size: Int get() = if (speaking) (dur * rate).toInt() * 2 else 0
+    fun soFar(): ByteArray = concat(buf)
+
     fun reset() { speaking = false; buf.clear(); levels.clear(); run = 0.0; dur = 0.0; loud = 0.0; quiet = 0.0 }
 
     companion object {

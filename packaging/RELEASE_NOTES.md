@@ -8,6 +8,8 @@ Hands-free that keeps your voice to yourself.
   name. Now a small detector on your computer does that, and no sound leaves it before "Jester". The pill, the tray and the
   notification say when sound can go out and to whom. On Android the same detector is a download you can choose (55 MB).
 - **Hands-free is your choice.** A new install starts with a key to hold, and setup asks. If you used Jester before, it stays on.
+- **It shows "Listening…" while you still speak**, as soon as it hears its name, and gets the connection ready meanwhile.
+- **Preset "Jester 0.5.0 (fast)"** on the Models page and in the phone's settings: exactly the models that version used, voice included.
 - **Setup asks whether you also speak Hindi.** With *Yes* (44 MB, once), "ruko" and "ruk jao" are heard better.
 - **To stop, say "ruko" or "stop", or press Esc twice.** "bas" works too, but about one in five is missed.
 - **Test my voice** (setup → *Voice*) counts how many of your own "Jester" and stop words are heard. Nothing is sent or saved.

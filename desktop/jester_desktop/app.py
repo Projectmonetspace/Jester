@@ -64,6 +64,7 @@ class Bridge(QObject):
     hfDismiss = Signal()
     hfError = Signal(str)
     hfSending = Signal()
+    hfCalled = Signal()
     notice = Signal(str, str)
     update = Signal(str, str)
 
@@ -151,6 +152,7 @@ class DesktopApp:
         b.hfDismiss.connect(self._hf_dismiss)
         b.hfError.connect(self._hf_error)
         b.hfSending.connect(self._hf_sending)
+        b.hfCalled.connect(self._hf_called)
         self._spoken_to = False     # you spoke to Jester, and that conversation is still going
         self._dictated = False      # the command bar is sending words you said, not typed
         self._mic_to = ""           # who gets what you say, as the pill and the tray show it
@@ -325,7 +327,7 @@ class DesktopApp:
         return HandsFree(cfg, on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
                          on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
-                         on_sending=b.hfSending.emit,
+                         on_sending=b.hfSending.emit, on_called=b.hfCalled.emit,
                          on_barge=self.speaker.stop, echo=self.speaker.is_echo,
                          engaged=self._hf_engaged, busy=lambda: self.session.running)
 
@@ -420,9 +422,9 @@ class DesktopApp:
     def _keep_hands_free(self, on: bool) -> None:
         from jester_core import onboard
 
-        self.cfg.voice = {**(self.cfg.voice or {}), "hands_free": on}
+        self.cfg.voice = {**(self.cfg.voice or {}), "hands_free": on, "asked": True}
         try:
-            onboard.save_values("voice", {"hands_free": on}, self.cfg.source or None)
+            onboard.save_values("voice", {"hands_free": on, "asked": True}, self.cfg.source or None)
         except Exception:  # a read-only or broken config.toml: it still holds until Jester closes
             log.exception("couldn't save the hands-free choice")
 
@@ -462,14 +464,22 @@ class DesktopApp:
         if on:
             if self.ptt.active or self.session.running or not self.handsfree.listening_freely():
                 return  # during a task, or before the wake word: listen quietly
-            if not self._hf_shown:
-                self._hf_prev = self.hud.view.model.state
-                self._hf_reminder = self.hud.view.model.text.startswith("Reminder")
-            self._hf_shown = True
-            self._level = 0.0
-            self.hud.post({"state": "listening", "text": "Listening…", "level": 0.0, "buttons": ["stop"]})
+            self._hf_listening()
         elif self._hf_shown and not self.session.running:
             self.hud.post({"state": "thinking", "text": "Got it…"})
+
+    def _hf_called(self) -> None:
+        """You are still speaking, and it began with "Jester": show at once that you are heard."""
+        if not (self.ptt.active or self.session.running or self.speaker.speaking):
+            self._hf_listening()
+
+    def _hf_listening(self) -> None:
+        if not self._hf_shown:
+            self._hf_prev = self.hud.view.model.state
+            self._hf_reminder = self.hud.view.model.text.startswith("Reminder")
+        self._hf_shown = True
+        self._level = 0.0
+        self.hud.post({"state": "listening", "text": "Listening…", "level": 0.0, "buttons": ["stop"]})
 
     def _hf_level(self, level: float) -> None:
         now = time.monotonic()
@@ -767,6 +777,9 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     if onboard.needs_setup(cfg):
         say("No model is set up yet: the setup window is open. Paste an OpenRouter or Gemini key there.")
         QTimer.singleShot(100, app.open_setup)
+    elif onboard.ask_voice(cfg):      # the key was there already, so Setup never opened: ask here, or "Jester" gets no answer
+        say("How do you want to talk to Jester? The setup window is open.")
+        QTimer.singleShot(100, lambda: app.open_setup("voice"))
     hk = app.hotkeys
     note = app.session.recovery_note()
     if note:  # a crash cut a task off last time: offer it back, never re-run it on its own

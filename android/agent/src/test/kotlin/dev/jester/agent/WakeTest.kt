@@ -51,6 +51,16 @@ class WakeTest {
         }
     }
 
+    @TestFactory fun aSentenceThatIsStillGoingOn() = cases.list("begins").map { it.asMap()!! }.map { c ->
+        DynamicTest.dynamicTest(c.str("said").ifEmpty { "nothing" }) {
+            val said = c.str("said").split(" ").filter { it.isNotEmpty() }.mapIndexed { i, w -> w to i * 0.5 }
+            val ears = LocalEars(engine = Guesses(heard = said))
+            assertEquals(c["called"] == true, ears.spot(ByteArray(2)))
+            ears.close()
+            assertFalse(ears.spot(ByteArray(2)))
+        }
+    }
+
     @TestFactory fun aShortStop() = cases.list("short_stop").map { it.asMap()!! }.map { c ->
         DynamicTest.dynamicTest(c.str("name")) {
             val ears = LocalEars(engine = Guesses(c.list("en")), hindi = if (c["hindi"] == true) Guesses(c.list("hi"), c.list("twice")) else null)
@@ -134,6 +144,35 @@ class WakeTest {
         val r = Room()
         repeat(4) { assertEquals("private", r.say("we are having pasta").kind) }
         assertEquals("private", r.quick().kind)
+        assertEquals(0, sent)
+    }
+
+    @Test fun whileYouStillSpeakItOnlyLooksAndNeverSends() {
+        var looks = mutableListOf<Int>()
+        class Early(val named: List<Boolean>) : Ears {
+            override fun hear(pcm: ByteArray) = Heard("")
+            override fun spot(pcm: ByteArray): Boolean { looks.add(pcm.size); return named.getOrNull(looks.size - 1) ?: throw RuntimeException("boom") }
+            override fun close() {}
+        }
+        fun speak(named: List<Boolean>, free: Boolean = false): Int {
+            looks = mutableListOf()
+            val r = Room()
+            r.waiting = free
+            val ears = PrivateListener(PrivateGate(Early(named), r.rules, { false }) { error("no") }, r.rules, CloudSpeech(AgentConfig.load(emptyMap())))
+            val seg = Segmenter()
+            var called = 0
+            for (b in (Segmenter.tone(0.6, 40) + Segmenter.tone(2.6, 4000)).toList().chunked(960)) {
+                val was = seg.speaking
+                seg.feed(b.toByteArray())
+                if (!was && seg.speaking) ears.begin()
+                if (seg.speaking && ears.called(seg)) called++
+            }
+            return called
+        }
+        assertEquals(1 to 2, speak(listOf(false, true)) to looks.size)
+        assertEquals(0 to 3, speak(listOf(false, false, false, true)) to looks.size)
+        assertEquals(0 to 1, speak(emptyList()) to looks.size)                  // it broke: the end of the sentence decides
+        assertEquals(0 to 0, speak(listOf(true), free = true) to looks.size)    // no wake word needed: you already see "Listening…"
         assertEquals(0, sent)
     }
 
@@ -331,6 +370,13 @@ class WakeTest {
         LocalEars("jester", Vosk(File(lib!!), File(model!!)), hindi).use { ears ->
             assertEquals(listOf("wake", "stop", ""), listOf("wake", "stop", "talk").map {
                 ears.hear(File(data!!, "$it.wav").readBytes().drop(44).toByteArray()).kind })
+            assertTrue(ears.spot(File(data!!, "wake.wav").readBytes().copyOfRange(44, 44 + 44_800)))      // while you still speak
         }
+        val engine = Vosk(File(lib), File(model))
+        val rec = engine.recognizer(listOf("jester", "hey jester"))
+        val pcm = File(data!!, "wake.wav").readBytes().drop(44).toByteArray()
+        val times = List(3) { engine.words(rec, pcm).first().second }
+        assertTrue(times.max() < 1.5 && times.max() - times.min() < 0.3, "$times")     // counted from this sentence, not from the first one ever
+        engine.free(rec); engine.close()
     }
 }

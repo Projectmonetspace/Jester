@@ -233,6 +233,13 @@ def used_before() -> bool:
     return any((config_dir() / f).exists() or (data_dir() / f).exists() for f in _USED)
 
 
+def ask_voice(cfg: jconfig.Config) -> bool:
+    """Hands-free is off, and nobody was ever asked: a new install that found a key on this computer. Without the
+    question Jester would sit there and not say why it doesn't answer to its name."""
+    v = cfg.voice or {}
+    return not needs_setup(cfg) and not v.get("hands_free") and not v.get("asked")
+
+
 def settle_hands_free(path: str | Path | None = None) -> bool | None:
     """Write down whether hands-free is on, once. It was on by default up to 0.6.2 and is off for new installs, so an
     install from before keeps it on and a fresh one gets "off". Returns what was written, None when it was there."""

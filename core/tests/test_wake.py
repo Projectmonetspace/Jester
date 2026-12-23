@@ -57,6 +57,15 @@ class Guesses:
         pass
 
 
+@pytest.mark.parametrize("c", CASES["begins"], ids=lambda c: c["said"] or "nothing")
+def test_a_sentence_that_is_still_going_on(c):
+    ears = wake.LocalEars(engine=Guesses())
+    ears.engine.heard = [(w, i * 0.5) for i, w in enumerate(c["said"].split())]
+    assert ears.spot(b"") is c["called"]
+    ears.close()
+    assert ears.spot(b"") is False
+
+
 @pytest.mark.parametrize("c", CASES["short_stop"], ids=lambda c: c["name"])
 def test_a_short_stop(c):
     ears = wake.LocalEars(engine=Guesses(c["en"]), hindi_engine=Guesses(c["hi"], c["twice"]) if c["hindi"] else None)
@@ -213,6 +222,11 @@ def test_the_real_engine_on_recordings(monkeypatch):
         with wave.open(str(DATA / f"{name}.wav")) as w:
             return ears.hear(w.readframes(w.getnframes())).kind
     assert [hear("wake"), hear("stop"), hear("talk")] == ["wake", "stop", ""]
+    with wave.open(str(DATA / "wake.wav")) as w:
+        pcm = w.readframes(w.getnframes())
+    assert ears.spot(pcm[:int(1.4 * 32000)])                       # while you still speak
+    times = [ears.engine.words(ears._rec, pcm)[0][1] for _ in range(3)]
+    assert max(times) < 1.5 and max(times) - min(times) < 0.3      # counted from this sentence, not from the first one ever
     with pytest.raises(wake.WakeUnavailable, match="word list"):
         wake.LocalEars("Sahayak")
     ears.close()

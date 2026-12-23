@@ -1,6 +1,7 @@
 """Setup → Voice: how you talk to Jester. Hold to talk (new installs), or hands-free if you choose it."""
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -28,6 +29,8 @@ QCheckBox:disabled { color: #A3A3B2; }
 QProgressBar { background: rgba(255,255,255,0.10); border: 0; border-radius: 4px; max-height: 8px; }
 QProgressBar::chunk { background: #C4B5FD; border-radius: 4px; }
 """
+log = logging.getLogger(__name__)
+
 HINDI_WHY = ("Jester then hears “ruko”, “ruk jao” and “band karo” better when you stop it by voice. In our test with real "
              "voices, “ruko” inside a sentence was heard 9 times in 10 instead of 3 in 4. It runs on this computer: no extra sound "
              "is sent. It takes about 100 MB more memory while Jester listens.")
@@ -204,6 +207,17 @@ class VoicePage(QWidget):
             t.exec()
         finally:
             self.on_mic(False)
+
+    def asked(self) -> None:
+        """You have seen the question, so a start with hands-free off doesn't ask it again."""
+        cfg = self.get_cfg()
+        if (cfg.voice or {}).get("asked"):
+            return
+        cfg.voice = {**(cfg.voice or {}), "asked": True}
+        try:
+            onboard.save_values("voice", {"asked": True}, cfg.source or None)
+        except (OSError, ValueError):
+            log.debug("couldn't write down that the question was asked", exc_info=True)
 
     def _save(self, on: bool) -> None:
         self.saved(onboard.save_values("voice", {"hands_free": on}, self.get_cfg().source or None))

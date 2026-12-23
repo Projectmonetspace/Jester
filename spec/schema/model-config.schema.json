@@ -330,7 +330,7 @@
     },
     "profile": {
       "type": "string",
-      "description": "Model profile from the catalogue: instant (default), fast-cheap, instant-free, local-free, max-quality. roles.* override it."
+      "description": "Model profile from the catalogue: instant (default), jester-0.5, fast-cheap, instant-free, local-free, max-quality. roles.* override it."
     },
     "planner": {
       "type": "object",
@@ -428,6 +428,10 @@
           "type": "boolean",
           "default": false,
           "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. The wake word is heard on this computer; until then no audio is sent to an online speech model."
+        },
+        "asked": {
+          "type": "boolean",
+          "description": "Jester writes this once it has asked how you want to talk to it, so a new install with a key already saved is asked too."
         },
         "hindi": {
           "type": "boolean",

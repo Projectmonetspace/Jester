@@ -129,6 +129,15 @@ class Segmenter:
             return self._end()
         return None
 
+    @property
+    def size(self) -> int:
+        """Bytes of the sentence that is going on."""
+        return int(self._dur * self.rate) * 2 if self.speaking else 0
+
+    def so_far(self) -> bytes:
+        """The sound of the sentence that is going on."""
+        return b"".join(self._buf)
+
     def _end(self) -> bytes | None:
         pcm, loud, levels = b"".join(self._buf), self._loud, sorted(self._levels)
         self.reset()
@@ -206,11 +215,41 @@ def _cfg_float(v: dict[str, Any], key: str, default: float) -> float:
         return default
 
 
+class _Spotter:
+    """The wake word at the start of a sentence, heard while you are still speaking. It decides nothing (see
+    LocalEars.spot) and looks only a few times, at the first seconds: a TV in the room costs next to nothing."""
+
+    LOOKS = tuple(int(s * SAMPLE_RATE) * 2 for s in (0.9, 1.4, 2.0))
+
+    def __init__(self) -> None:
+        self._ears: Any = None
+        self._next = 0
+
+    def begin(self, ears: Any) -> None:
+        """A sentence begins (or, with None, it ends or needs no wake word)."""
+        self._ears, self._next = ears if hasattr(ears, "spot") else None, 0
+
+    def heard(self, seg: Segmenter) -> bool:
+        """One more block of the sentence. True once, when it began with the wake word."""
+        if self._ears is None or seg.size < self.LOOKS[self._next]:
+            return False
+        try:
+            named = bool(self._ears.spot(seg.so_far()))
+        except Exception:  # noqa: BLE001 - the whole sentence is still checked at its end
+            log.debug("the early look for the wake word failed", exc_info=True)
+            named, self._next = False, len(self.LOOKS)
+        self._next += 1
+        if named or self._next >= len(self.LOOKS):
+            self._ears = None
+        return named
+
+
 class HandsFree:
     """The always-open microphone. Callbacks run on worker threads: post to the GUI, don't touch it.
 
     engaged() says whether Jester is waiting on you right now (pill ready, or a question asked):
     then no wake word is needed. busy() says whether a task is running (a bare "stop" stops it).
+    on_called() is called while you are still speaking, when your sentence seems to begin with the wake word: show it, no more.
     on_sending() is called when a sentence with the wake word is about to go to the speech model.
     """
 
@@ -224,7 +263,7 @@ class HandsFree:
                  on_error: Callable[[str], None] = lambda m: None,
                  on_hold: Callable[[bool], None] = lambda on: None,
                  on_barge: Callable[[], None] = lambda: None,
-                 on_sending: Callable[[], None] = lambda: None,
+                 on_sending: Callable[[], None] = lambda: None, on_called: Callable[[], None] = lambda: None,
                  echo: Callable[[str], bool] = lambda text: False,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
                  mic: Any = None, transcriber: Transcriber | None = None, ears: Any = None,
@@ -243,7 +282,7 @@ class HandsFree:
         self.on_command, self.on_speech, self.on_level = on_command, on_speech, on_level
         self.on_wake, self.on_ignored, self.on_sleep, self.on_error = on_wake, on_ignored, on_sleep, on_error
         self.on_dismiss, self.on_hold = on_dismiss, on_hold
-        self.on_sending = on_sending
+        self.on_sending, self.on_called = on_sending, on_called
         self.on_barge, self.echo = on_barge, echo   # you talked over Jester's voice / is this its own voice?
         self.engaged, self.busy = engaged, busy
         self._holding = False         # a task is waiting for you to finish speaking
@@ -289,8 +328,8 @@ class HandsFree:
         self.segmenter.reset()
         threading.Thread(target=self._listen, args=(gen,), name="jester-handsfree", daemon=True).start()
         threading.Thread(target=self._transcribe_loop, args=(gen,), name="jester-handsfree-stt", daemon=True).start()
-        if not self.clouds:
-            threading.Thread(target=self._warm, name="jester-handsfree-warm", daemon=True).start()
+        # With an online speech model this only gets things ready here: it isn't contacted before you call.
+        threading.Thread(target=self._prepare if self.clouds else self._warm, name="jester-handsfree-warm", daemon=True).start()
         return True
 
     def _open_ears(self) -> LocalEars:
@@ -360,6 +399,18 @@ class HandsFree:
                     raise VoiceUnavailable(str(e)) from e
             return self._transcriber
 
+    def _prepare(self) -> None:
+        try:
+            self.transcriber()
+        except Exception as e:  # noqa: BLE001 - said when you speak
+            log.debug("no speech model yet: %s", e)
+
+    def _warm_soon(self) -> None:
+        """The connection is ready by the time you stop talking. No sound is sent."""
+        if self.clock() - self._warmed_at > 20:
+            self._warmed_at = self.clock()
+            threading.Thread(target=self._warm, daemon=True).start()
+
     def _warm(self) -> None:
         try:
             warm = getattr(self.transcriber(), "warm", None)
@@ -371,6 +422,7 @@ class HandsFree:
     def _listen(self, gen: int) -> None:
         was = free = False
         call, began = 0, 0.0          # the call that let this sentence go without the wake word, if one did
+        spot = _Spotter()             # listens for the wake word while you are still speaking
         while self.active and gen == self._gen:
             block = self.mic.read(0.2)
             if block is None:
@@ -390,14 +442,17 @@ class HandsFree:
                     free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
                     began = self.clock()
                     call = self._calls if self._called and not self.engaged() else 0
-                if speaking and free and self.clock() - self._warmed_at > 20:
-                    self._warmed_at = self.clock()  # the connection is ready by the time you stop talking
-                    threading.Thread(target=self._warm, daemon=True).start()
+                if speaking and free:
+                    self._warm_soon()
+                spot.begin(self.ears if speaking and not free else None)
                 if speaking and self.busy() and not self._holding and self.clock() >= self._no_hold_until:
                     self._holding = True   # you may be saying "stop": no clicks until we know
                     self.on_hold(True)
                 self.on_speech(speaking)
             if speaking:
+                if spot.heard(self.segmenter):
+                    self._warm_soon()
+                    self.on_called()
                 self.on_level(self.segmenter.level)
             if sentence:
                 self._sentences.put((gen, sentence, free, call, began))

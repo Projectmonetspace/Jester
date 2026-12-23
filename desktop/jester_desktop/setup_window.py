@@ -187,6 +187,7 @@ class SetupWindow(QDialog):
         if i == 2:
             self._ask_voice = False
             self.status.hide()
+            self.voice.asked()
         self.line.setVisible(i == 1)              # the Models page shows the same with a Change button each
 
     def say(self, text: str, tone: str = "info") -> None:

@@ -29,7 +29,9 @@ def cloud(monkeypatch):
 
 def saved() -> dict:
     p = paths.config_dir() / "config.toml"
-    return tomllib.loads(p.read_text(encoding="utf-8")).get("voice", {}) if p.exists() else {}
+    v = tomllib.loads(p.read_text(encoding="utf-8")).get("voice", {}) if p.exists() else {}
+    v.pop("asked", None)           # that you have seen the page: its own test below
+    return v
 
 
 def wait(app, done) -> None:
@@ -285,3 +287,38 @@ def test_the_tray_switch_is_kept_and_stop_listening_is_for_now(app):
     app.handsfree.active = True
     app.toggle_hands_free()
     assert saved()["hands_free"] is False
+
+
+def test_a_new_install_that_finds_a_key_still_asks_how_you_want_to_talk(cloud, monkeypatch):
+    """Setup used to open only without a key. With one saved by another version, hands-free was off and nothing said so:
+    "Jester" got no answer."""
+    from jester_core import config as jconfig
+    from jester_core import onboard
+    opened = []
+    monkeypatch.setattr(appmod.DesktopApp, "open_setup", lambda self, page="": opened.append(page))
+    monkeypatch.setattr(appmod.DesktopApp, "exec", lambda self: 0, raising=False)
+
+    def start():
+        opened.clear()
+        qapp = appmod.ensure_qapp()
+        monkeypatch.setattr(appmod.DesktopApp, "add_tray", lambda self: True)
+        appmod.run_resident(jconfig.load(), say=lambda t: None)
+        end = time.monotonic() + 0.3
+        while time.monotonic() < end:
+            qapp.processEvents()
+        return list(opened)
+
+    assert onboard.settle_hands_free() is False
+    assert not onboard.needs_setup(jconfig.load()) and start() == ["voice"]
+    from jester_desktop.setup_window import SetupWindow
+    w = SetupWindow()
+    w.show_page(2)                                        # you have seen it; whatever you chose, that was an answer
+    w.close()
+    assert jconfig.load().voice["asked"] is True and start() == []
+
+
+def test_an_install_with_hands_free_on_is_not_asked(cloud):
+    from jester_core import config as jconfig
+    from jester_core import onboard
+    onboard.save_values("voice", {"hands_free": True})
+    assert not onboard.ask_voice(jconfig.load())

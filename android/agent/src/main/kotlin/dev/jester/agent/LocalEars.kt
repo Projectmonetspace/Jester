@@ -21,7 +21,11 @@ interface WakeEngine : Closeable {
 }
 
 /** Something that hears the wake word and stop words in one sentence. A fake one in tests. */
-interface Ears : Closeable { fun hear(pcm: ByteArray): LocalEars.Heard }
+interface Ears : Closeable {
+    fun hear(pcm: ByteArray): LocalEars.Heard
+    /** Does a sentence that is still going on begin with the wake word? Only for showing at once that Jester heard you. */
+    fun spot(pcm: ByteArray): Boolean = false
+}
 
 class WakeUnavailable(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -33,6 +37,8 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
     private val near = (NEAR[this.word] ?: emptyList()).filter { engine.knows(it) }
     private val rec: Any
     private val stopRec: Any
+    private val spotRec: Any
+    private val spotLock = Any()             // it runs while an earlier sentence may still be in hear()
     private val hindiRec: Any?
     private var open = true
 
@@ -47,6 +53,7 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
             EVERYDAY.filter { it !in used } + PHRASES
         rec = engine.recognizer(phrases.distinct())
         stopRec = engine.recognizer((phrases + SOUNDS).distinct(), GUESSES)
+        spotRec = engine.recognizer(phrases.distinct())
         hindiRec = hindi?.recognizer((HINDI_STOP + HINDI_EVERYDAY).distinct(), GUESSES)
     }
 
@@ -56,6 +63,10 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
         val heard = decide(words, word, near)
         if (heard.kind.isEmpty()) return if (shortStop(pcm)) Heard("stop") else heard
         return if (heard.kind == "wake" && words.size <= NAMED_WORDS && namedStop(pcm)) Heard("stop", 0.0, true) else heard
+    }
+
+    override fun spot(pcm: ByteArray): Boolean = synchronized(spotLock) {
+        open && begins(engine.words(spotRec, pcm).map { it.first }, word, near)
     }
 
     /** "Jester, stop", heard as "Jester, talk": is a stop word right behind the first guess? */
@@ -78,10 +89,10 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
         return short && guessed(hindi.guesses(hindiRec, loud + loud), { hindiStop(it, 12) && "नहीं" !in it }, SURE, HI_LEAD)
     }
 
-    @Synchronized override fun close() {
+    @Synchronized override fun close(): Unit = synchronized(spotLock) {
         if (!open) return
         open = false
-        engine.free(rec); engine.free(stopRec)
+        engine.free(rec); engine.free(stopRec); engine.free(spotRec)
         if (hindi != null && hindiRec != null) hindi.free(hindiRec)
         close(engine, hindi)
     }
@@ -154,7 +165,7 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
                 val whole = texts.drop(i).take(first.size) == first
                 if (!whole && texts[i] !in names) continue
                 val greeted = i > 0 && texts[i - 1] in GREET
-                val lead = i == 0 || (i == 1 && (texts[0] in GREET || (whole && texts[0] in FILL && texts[0] !in MENTIONS)))
+                val lead = leads(texts, i, whole)
                 val ends = whole && i > 0 && i + first.size == texts.size
                 if (lead || greeted || ends) { at = i; break }
             }
@@ -165,6 +176,19 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
                 return Heard("wake", 0.0, true)                       // "open the settings, Jester": what came before is the task
             val begin = if (at > 0 && texts[at - 1] in GREET) at - 1 else at
             return Heard("wake", if (begin <= 1) 0.0 else maxOf(0.0, words[begin].second - 0.25), true)   // leave the talk before it out
+        }
+
+        /** Is a name at place i at the start of the sentence? "Hey Jester" and "um, Jester" are too. */
+        private fun leads(texts: List<String>, i: Int, whole: Boolean) =
+            i == 0 || (i == 1 && (texts[0] in GREET || (whole && texts[0] in FILL && texts[0] !in MENTIONS)))
+
+        /** The wake word is at the start of these words. */
+        fun begins(texts: List<String>, word: String = "jester", near: Collection<String> = NEAR[word] ?: emptyList()): Boolean {
+            val first = word.split(" ")
+            return (0 until minOf(2, texts.size)).any { i ->
+                val whole = texts.drop(i).take(first.size) == first
+                (whole || texts[i] in near) && leads(texts, i, whole)
+            }
         }
 
         /** The sentence without the wake word, also where that was heard as something else ("yes to stop"). */
@@ -213,7 +237,7 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
  * nothing before the wake word; the sentence with it; then follow-ups, for as long as [HandsFreeRules.listeningFreely].
  * A "stop" is heard here and never sent. If the detector breaks, that sentence isn't sent either.
  */
-class PrivateGate(private var ears: Ears, private val rules: HandsFreeRules, private val busy: () -> Boolean,
+class PrivateGate(@Volatile private var ears: Ears, private val rules: HandsFreeRules, private val busy: () -> Boolean,
                   private val again: () -> Ears) : Closeable {
     sealed interface Answer {
         /** A stop word, heard on the phone. */
@@ -237,6 +261,9 @@ class PrivateGate(private var ears: Ears, private val rules: HandsFreeRules, pri
     private var crashes = 0
 
     @Synchronized fun begin(): Began = Began(rules.listeningFreely(), if (called && !rules.waiting()) calls else 0, rules.now())
+
+    /** While you are still speaking (not locked: an earlier sentence may still be checked). It decides nothing. */
+    fun spot(pcm: ByteArray): Boolean = ears.spot(pcm)
 
     /** One finished sentence. [began] null: a sound too short for a sentence, which can only be a quick "stop". */
     @Synchronized fun check(pcm: ByteArray, began: Began?): Answer {
@@ -273,7 +300,18 @@ class PrivateGate(private var ears: Ears, private val rules: HandsFreeRules, pri
 class PrivateListener(private val gate: PrivateGate, private val rules: HandsFreeRules, private val speech: CloudSpeech,
                       private val onSending: (ByteArray) -> Unit = {}) : Closeable {
     /** You begin to speak. The connection is only made ready when what you say was going to be sent anyway. */
-    fun begin(): PrivateGate.Began = gate.begin()
+    fun begin(): PrivateGate.Began = gate.begin().also { looks = if (it.free) LOOKS.size else 0 }
+
+    private var looks = 0
+
+    /** One more block of the sentence. True once, when it began with the wake word: show it, and get the connection ready. */
+    fun called(seg: Segmenter): Boolean {
+        if (looks >= LOOKS.size || seg.size < LOOKS[looks]) return false
+        looks++
+        val named = try { gate.spot(seg.soFar()) } catch (e: Throwable) { looks = LOOKS.size; false }   // it is checked at its end anyway
+        if (named) looks = LOOKS.size
+        return named
+    }
 
     /** kind: as in [HandsFreeRules.hear], or "private" (it stayed on the phone) or "broken" (stop listening). */
     fun hear(pcm: ByteArray, began: PrivateGate.Began?, echo: (String) -> Boolean = { false }): HandsFreeRules.Heard {
@@ -292,6 +330,11 @@ class PrivateListener(private val gate: PrivateGate, private val rules: HandsFre
     }
 
     override fun close() = gate.close()
+
+    private companion object {
+        /** When to look, in bytes from the start of the sentence: a few times, at the first seconds. */
+        val LOOKS = listOf(0.9, 1.4, 2.0).map { (it * LocalEars.RATE).toInt() * 2 }
+    }
 }
 
 /** "Test my voice": which word is next, and how many of each were heard. No sound and no screen. */

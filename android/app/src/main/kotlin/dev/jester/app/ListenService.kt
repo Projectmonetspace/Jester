@@ -239,6 +239,10 @@ class ListenService : Service() {
                         main.post { TaskRunner.onHeard("ignored", "") }
                     }
                 }
+                if (speaking && own?.called(seg) == true) {
+                    warm()
+                    main.post { if (!Talker.speaking) TaskRunner.onSpeech(true) }   // "Listening…" at once, not only when you have finished
+                }
                 if (sentence != null && own != null) {
                     val b = began ?: own.begin()
                     stt.execute { hearPrivately(own, sentence, b) }

@@ -23,6 +23,7 @@ For the computer and for the phone with Jester's own detector. A test counts the
 | When | What happens to the sound | Requests |
 |---|---|---|
 | **Before the wake word** | It stays in memory on your device while the detector listens, and is then dropped. | 0 |
+| **While you say "Jester, …"** | The detector also looks at the first one or two seconds. If it hears the name, "Listening…" shows and the connection to your speech model is made ready, so it answers sooner. No sound goes with that: the detector's answer about the whole sentence decides. | 0 with sound |
 | **After a false wake** (something sounded like "Jester") | That one sentence is sent, from the name on. The text shows it wasn't for Jester: it is ignored, and what follows stays on your device again. | 1 for that sentence, 0 after it |
 | **During the follow-up time** (20 s after you speak to Jester, 30 s after a task, or while it asks you something) | Each sentence is sent without the wake word. The pill, the tray and the notification say who gets it. A "stop" is heard on the device and not sent. | 1 for each sentence; 0 once the time is over |
 | **While a task runs** | "Stop" is heard on the device. Other talk stays there too, unless you say "Jester, …" or the follow-up time is still open. | 0, or 1 for each "Jester, …" |

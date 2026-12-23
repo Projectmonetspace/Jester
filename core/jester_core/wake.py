@@ -219,6 +219,8 @@ class _Vosk:
             f.restype, f.argtypes = res, args
         c.vosk_set_log_level(-1)
         self.c = c
+        self.before: dict[Any, float] = {}     # for each recogniser: seconds of sound it had before this one, and this one's
+        self.last: dict[Any, float] = {}
         self.model = c.vosk_model_new(_native_path(model))
         if not self.model:
             raise WakeUnavailable("The on-device wake word files can't be read. Turn hands-free on again to fetch them.")
@@ -236,11 +238,16 @@ class _Vosk:
 
     def _final(self, rec: Any, pcm16: bytes) -> dict[str, Any]:
         self.c.vosk_recognizer_reset(rec)
+        self.before[rec] = self.before.get(rec, 0.0) + self.last.get(rec, 0.0)
+        self.last[rec] = len(pcm16) / 2 / SAMPLE_RATE
         self.c.vosk_recognizer_accept_waveform(rec, pcm16, len(pcm16))
         return dict(json.loads(self.c.vosk_recognizer_final_result(rec)))
 
     def words(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
-        return [(w["word"], float(w["start"])) for w in self._final(rec, pcm16).get("result", [])]
+        """The words and when each began, in seconds from the start of this sound. (The library's own clock runs on over
+        a reset: from the second sentence on, its times count from the first.)"""
+        got = self._final(rec, pcm16).get("result", [])
+        return [(w["word"], max(0.0, float(w["start"]) - self.before[rec])) for w in got]
 
     def guesses(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
         """What it may have been, best first, with a score each."""
@@ -248,6 +255,8 @@ class _Vosk:
 
     def free(self, rec: Any) -> None:
         if rec:
+            self.before.pop(rec, None)
+            self.last.pop(rec, None)
             self.c.vosk_recognizer_free(rec)
 
     def close(self, rec: Any) -> None:
@@ -299,6 +308,8 @@ class LocalEars:
                    *(w for w in _EVERYDAY if w not in used), *_PHRASES]
         self._rec = self._open(engine, phrases)
         self._stop_rec = self._open(engine, [*phrases, *_SOUNDS], guesses=10)
+        self._spot_rec = self._open(engine, phrases)
+        self._spot_lock = threading.Lock()             # it runs while an earlier sentence may still be in hear()
         self.hindi = self._hindi_rec = None
         if hindi or hindi_engine is not None:
             try:
@@ -325,6 +336,13 @@ class LocalEars:
                 return Heard("stop", 0.0, True)
             return heard
 
+    def spot(self, pcm16: bytes) -> bool:
+        """Does the sentence you are still saying, as far as it goes, begin with the wake word?
+
+        Only for showing at once that Jester heard you: what may be sent is decided by hear(), on the whole sentence."""
+        with self._spot_lock:
+            return bool(self._recs) and begins([w for w, _ in self.engine.words(self._spot_rec, pcm16)], self.word, self.near)
+
     def _named_stop(self, pcm16: bytes) -> bool:
         """"Jester, stop", heard as "Jester, talk": is a stop word right behind the first guess?"""
         if len(pcm16) / 2 / SAMPLE_RATE > GUESS_S:
@@ -349,7 +367,7 @@ class LocalEars:
                                  lambda t: hindi_stop(t, 12) and "नहीं" not in t, _SURE, HI_LEAD)
 
     def close(self) -> None:
-        with self._lock:
+        with self._lock, self._spot_lock:
             recs, self._recs = self._recs, []
             for engine, rec in recs:
                 engine.free(rec)
@@ -391,7 +409,7 @@ def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[
         if not whole and texts[i] not in names:
             continue
         greeted = i > 0 and texts[i - 1] in _GREET
-        lead = i == 0 or (i == 1 and (texts[0] in _GREET or (whole and texts[0] in _FILL - _MENTIONS)))
+        lead = _leads(texts, i, whole)
         ends = whole and i > 0 and i + len(first) == len(texts)
         if lead or greeted or ends:
             at = i
@@ -405,6 +423,18 @@ def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[
         return Heard("wake", 0.0, True)                   # "open the settings, Jester": what came before is the task
     begin = at - 1 if at > 0 and texts[at - 1] in _GREET else at
     return Heard("wake", 0.0 if begin <= 1 else max(0.0, words[begin][1] - 0.25), True)   # leave the talk before it out
+
+
+def _leads(texts: list[str], i: int, whole: bool) -> bool:
+    """Is a name at place i at the start of the sentence? "Hey Jester" and "um, Jester" are too."""
+    return i == 0 or (i == 1 and (texts[0] in _GREET or (whole and texts[0] in _FILL - _MENTIONS)))
+
+
+def begins(texts: list[str], word: str = "jester", near: Iterable[str] = ()) -> bool:
+    """The wake word is at the start of these words."""
+    first, names = word.split(), set(near)
+    return any((whole := texts[i:i + len(first)] == first) and _leads(texts, i, whole) or
+               (texts[i] in names and _leads(texts, i, False)) for i in range(min(2, len(texts))))
 
 
 def _unnamed(texts: list[str], word: str, names: Iterable[str]) -> list[str]:

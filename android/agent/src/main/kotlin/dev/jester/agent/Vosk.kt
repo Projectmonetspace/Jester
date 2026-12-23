@@ -42,20 +42,27 @@ class Vosk(library: File, model: File) : WakeEngine {
         return rec
     }
 
+    /** For each recogniser: seconds of sound it had before this one, and this one's. */
+    private val before = java.util.concurrent.ConcurrentHashMap<Any, Double>()
+    private val last = java.util.concurrent.ConcurrentHashMap<Any, Double>()
+
     private fun final(rec: Any, pcm: ByteArray): Map<String, Any?> {
         rec as Pointer
         c.vosk_recognizer_reset(rec)
+        before[rec] = (before[rec] ?: 0.0) + (last[rec] ?: 0.0)
+        last[rec] = pcm.size / 2 / LocalEars.RATE
         c.vosk_recognizer_accept_waveform(rec, pcm, pcm.size)
         return Json.parse(c.vosk_recognizer_final_result(rec).getString(0, "UTF-8")).asMap() ?: emptyMap()
     }
 
+    /** The words and when each began, from the start of this sound. (The library's own clock runs on over a reset: from the second sentence on, its times count from the first.) */
     override fun words(rec: Any, pcm: ByteArray) = (final(rec, pcm).list("result")).mapNotNull { it.asMap() }
-        .map { it.str("word") to (it.num("start") ?: 0.0) }
+        .map { it.str("word") to maxOf(0.0, (it.num("start") ?: 0.0) - (before[rec] ?: 0.0)) }
 
     override fun guesses(rec: Any, pcm: ByteArray) = (final(rec, pcm).list("alternatives")).mapNotNull { it.asMap() }
         .map { it.str("text") to (it.num("confidence") ?: 0.0) }
 
-    override fun free(rec: Any) = c.vosk_recognizer_free(rec as Pointer)
+    override fun free(rec: Any) { before.remove(rec); last.remove(rec); c.vosk_recognizer_free(rec as Pointer) }
 
     override fun close() { model?.let { c.vosk_model_free(it) }; model = null }
 }
