@@ -300,7 +300,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
-        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+        _times(res)
     return 0 if res.success else 1
 
 
@@ -358,7 +358,7 @@ def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
-        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+        _times(res)
     return 0 if res.success else 1
 
 
@@ -412,7 +412,7 @@ def _run_android(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
-        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+        _times(res)
     return 0 if res.success else 1
 
 
@@ -627,6 +627,12 @@ def _setup_text(cfg: jconfig.Config, measure: bool = False) -> int:
     return 0
 
 
+def _times(res: Any) -> None:
+    print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+    if line := res.moments.line():
+        print(f"From the task to the screen: {line}")
+
+
 def cmd_measure(args: argparse.Namespace) -> int:
     """How fast Jester starts here and what it uses while it waits. No model is called."""
     import tempfile
@@ -654,6 +660,8 @@ def cmd_measure(args: argparse.Namespace) -> int:
     if args.hear and (ears := measure.hear(args.hear)) is not None:
         got["hear_cpu"] = round(ears, 2)
         say(f"listening    {ears:.1f}% of one core while somebody speaks")
+    if args.open:
+        got.update(measure.opening(args.open, say))
     say(json.dumps(got))
     if args.out:
         Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1423,6 +1431,7 @@ def build_parser() -> argparse.ArgumentParser:
     mea = sub.add_parser("measure", help="how fast Jester starts on this computer and what it uses while it waits", parents=[common])
     mea.add_argument("--idle", type=float, default=15.0, metavar="SECONDS", help="how long to watch it doing nothing (default 15)")
     mea.add_argument("--hear", nargs="*", default=[], metavar="WAV", help="recordings to measure the wake word with")
+    mea.add_argument("--open", metavar="APP", help="also open this app, and measure how long that takes")
     mea.add_argument("--out", help="also write the result to this file")
     mea.set_defaults(func=cmd_measure)
 

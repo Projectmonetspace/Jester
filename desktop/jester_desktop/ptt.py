@@ -18,6 +18,7 @@ from typing import Any
 
 from jester_core.config import Config
 from jester_core.providers.base import ProviderError
+from jester_core.stats import Moments, Said
 from jester_core.voice import SAMPLE_RATE, Transcriber, engine_for, make_transcriber, trim_silence
 
 log = logging.getLogger(__name__)
@@ -143,6 +144,7 @@ class PushToTalk:
         self.partial_every_s = partial_every_s
         self.local = engine_for(cfg) == "local"
         self.active = False
+        self._released = 0.0
         self._gen = 0
         self._tx_lock = threading.Lock()
 
@@ -227,6 +229,7 @@ class PushToTalk:
         if not self.active:
             return
         self.active = False
+        self._released = time.monotonic()
         gen = self._gen
         pcm = self.recorder.stop()
         self.on_level(0.0)
@@ -259,6 +262,6 @@ class PushToTalk:
         if gen != self._gen:
             return
         if text:
-            self.on_final(text)
+            self.on_final(Said(text, moments=Moments(spoken=self._released, text=time.monotonic())))
         else:
             self.on_error("I didn't catch that")

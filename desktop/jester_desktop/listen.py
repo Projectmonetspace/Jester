@@ -26,12 +26,14 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from jester_core import conductor
 from jester_core.config import Config
 from jester_core.providers.base import ProviderError
 from jester_core.providers.router import warm_models
+from jester_core.stats import Moments, Said
 from jester_core.voice import (
     SAMPLE_RATE,
     Transcriber,
@@ -88,6 +90,7 @@ class Segmenter:
         self._dur = self._loud = self._quiet = self._run = 0.0
         self.level = 0.0
         self.short = b""   # the sound just thrown away as too short for a sentence: a click, a cough, or a quick "stop"
+        self.tail = 0.0    # how long it had been quiet when the last sentence was cut
         self.dropped = 0   # sentences thrown away as steady noise (a fan, a hum)
 
     def _secs(self, block: bytes) -> float:
@@ -144,7 +147,7 @@ class Segmenter:
         return b"".join(self._buf)
 
     def _end(self) -> bytes | None:
-        pcm, loud, levels = b"".join(self._buf), self._loud, sorted(self._levels)
+        pcm, loud, levels, self.tail = b"".join(self._buf), self._loud, sorted(self._levels), self._quiet
         self.reset()
         self.short = pcm if self.start_s < loud < self.min_speech_s else b""
         if loud < self.min_speech_s:
@@ -220,6 +223,19 @@ def _cfg_float(v: dict[str, Any], key: str, default: float) -> float:
         return float(v.get(key, default))
     except (TypeError, ValueError):
         return default
+
+
+@dataclass
+class _Sentence:
+    """One thing you said, on its way from the microphone to a task."""
+
+    gen: int = -1
+    pcm: bytes = b""
+    free: bool | None = False      # it began when no wake word was needed; None: only this computer listens to it
+    call: int = 0                  # the call that let it go without the wake word, if one did
+    began: float = 0.0
+    id: int = 0
+    moments: Moments = field(default_factory=Moments)
 
 
 class _Spotter:
@@ -311,7 +327,9 @@ class HandsFree:
         self.active = False
         self.muted = False   # push-to-talk has the mic, or Jester is typing your words
         self._gen = 0
-        self._sentences: queue.Queue[tuple[int, bytes, bool | None, int, float]] = queue.Queue()
+        self._sentences: queue.Queue[_Sentence] = queue.Queue()
+        self._id = 0                  # of the sentence you are saying, or said last
+        self._now: _Sentence | None = None     # the one being turned into text
         self._tx_lock = threading.Lock()
 
     # ---------------------------------------------------------------- lifecycle
@@ -377,7 +395,7 @@ class HandsFree:
             return
         self.active = False
         self._gen += 1
-        self._sentences.put((-1, b"", False, 0, 0.0))
+        self._sentences.put(_Sentence())
         if self.mic is not None:
             self.mic.stop()
         self.segmenter.reset()
@@ -450,6 +468,7 @@ class HandsFree:
             if speaking != was:
                 was = speaking
                 if speaking:
+                    self._id += 1
                     free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
                     began = self.clock()
                     call = self._calls if self._called and not self.engaged() else 0
@@ -466,16 +485,19 @@ class HandsFree:
                     self.on_called()
                 self.on_level(self.segmenter.level)
             if sentence:
-                self._sentences.put((gen, sentence, free, call, began))
+                now = self.clock()
+                self._sentences.put(_Sentence(gen, sentence, free, call, began, self._id,
+                                              Moments(spoken=now - self.segmenter.tail, heard=now)))
             elif speaking != was_before and not speaking and self.clouds and self.segmenter.short and self.busy():
-                self._sentences.put((gen, self.segmenter.short, None, 0, 0.0))    # a quick "Stop!"? Only this computer listens to it
+                self._sentences.put(_Sentence(gen, self.segmenter.short, None, id=self._id))    # a quick "Stop!"? Only this computer listens to it
             elif speaking != was_before and not speaking:
                 self._release(False)
                 self.on_ignored("")  # a cough, a click or a hum: not a sentence
 
     def _transcribe_loop(self, gen: int) -> None:
         while self.active and gen == self._gen:
-            g, pcm, free, call, began = self._sentences.get()
+            this = self._now = self._sentences.get()
+            g, pcm, free, call, began = this.gen, this.pcm, this.free, this.call, this.began
             if g != self._gen or not self.active:
                 return
             local, before = Heard(""), self.open_until
@@ -526,6 +548,7 @@ class HandsFree:
                 self.on_error(f"Couldn't transcribe: {e}"[:120])
                 continue
             if g == self._gen and self.active:
+                this.moments.mark("text", self.clock())
                 what = self.hear(text, seconds, called=local.named, free=free if self.clouds else None)
                 if not free and self.clouds and what not in ("command", "wake", "stop", "sleep", "dismiss"):
                     self._false_call = self._calls
@@ -605,5 +628,5 @@ class HandsFree:
             self.on_dismiss()
             return "dismiss"
         self.open_window()
-        self.on_command(said)
+        self.on_command(Said(said, self._now.id, self._now.moments) if self._now is not None else said)
         return "command"

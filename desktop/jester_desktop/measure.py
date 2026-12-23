@@ -110,6 +110,21 @@ def run(cfg: Any, idle_s: float = 15.0, say: Any = print) -> dict[str, float]:
     return out
 
 
+def opening(name: str, say: Any = print) -> dict[str, float]:
+    """How long the list of apps takes to read, and an app to open. It really opens it."""
+    from . import launcher
+
+    t = time.perf_counter()
+    n = len(launcher.installed_apps())
+    read = (time.perf_counter() - t) * 1000
+    say(f"apps         {read:.0f} ms to list {n} (once, in the background)")
+    t = time.perf_counter()
+    ok, msg = launcher.open_app(name)
+    took = (time.perf_counter() - t) * 1000
+    say(f"opening      {name}: {msg}, {took:.0f} ms")
+    return {"apps_ms": round(read, 1), **({"open_ms": round(took, 1)} if ok else {})}
+
+
 def hear(paths: list[str]) -> float | None:
     """How much of one core the listening for "Jester" takes, from recordings. None without the detector's files."""
     import wave

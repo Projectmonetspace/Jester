@@ -1,7 +1,8 @@
-"""Per-step timing: where a task's time went (`jester run --stats`)."""
+"""Per-step timing: where a task's time went (`jester run --stats`), and how long you waited after you spoke (Moments)."""
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,47 @@ LABELS = {"capture_ms": "capture", "model_ms": "model wait", "ttft_ms": "first t
           "action_ms": "action", "verify_ms": "verify"}
 # ttft is part of the model wait, so it is shown but not added into the totals.
 _ADDITIVE = ("capture_ms", "model_ms", "ground_ms", "action_ms", "verify_ms")
+
+
+# What happens between your last word and the app on the screen. An app that opened while you still spoke is before zero.
+MOMENTS = {"spoken": "you stopped speaking", "heard": "the pause was long enough", "text": "your words were text",
+           "act": "the first action began", "window": "the app's window was there"}
+
+
+class Moments:
+    """When each of MOMENTS was first reached. One goes with every sentence, from the microphone to the end of its task."""
+
+    def __init__(self, **at: float) -> None:
+        self.at: dict[str, float] = dict(at)
+
+    def mark(self, name: str, at: float | None = None) -> None:
+        self.at.setdefault(name, time.monotonic() if at is None else at)
+
+    def ms(self) -> dict[str, float]:
+        """Milliseconds since you stopped speaking, or since the task was there when you typed it."""
+        zero = next((self.at[k] for k in MOMENTS if k in self.at), 0.0)
+        return {k: round((self.at[k] - zero) * 1000, 1) for k in MOMENTS if k in self.at}
+
+    def line(self) -> str:
+        got = list(self.ms().items())
+        return "; ".join(f"{MOMENTS[k]}: {'+' if v >= 0 else '-'}{abs(v) / 1000:.2f} s" for k, v in got[1:])
+
+
+class Said(str):
+    """What you said, as text, with the sentence's number and its Moments. Everything that takes a str takes it."""
+
+    id: int
+    moments: Moments
+
+    def __new__(cls, text: str, id: int = 0, moments: Moments | None = None) -> Said:
+        s = super().__new__(cls, text)
+        s.id, s.moments = id, moments or Moments()
+        return s
+
+
+def same(old: str, new: str) -> str:
+    """`new`, still known as the sentence that `old` was."""
+    return Said(new, old.id, old.moments) if isinstance(old, Said) else new
 
 
 def summarise(timings: list[dict[str, float]]) -> dict[str, Any]:

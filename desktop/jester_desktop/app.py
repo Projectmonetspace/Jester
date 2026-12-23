@@ -29,7 +29,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import look
+from . import launcher, look
 from .commandbar import CommandBar, hotkey_label
 from .guard import DEFAULT_HOTKEYS
 from .hud import platform as plat
@@ -56,10 +56,10 @@ class Bridge(QObject):
     finished = Signal(object)
     voiceLevel = Signal(float)
     voicePartial = Signal(str)
-    voiceFinal = Signal(str)
+    voiceFinal = Signal(object)
     voiceError = Signal(str)
     voiceStatus = Signal(str)
-    hfCommand = Signal(str)
+    hfCommand = Signal(object)    # a str that knows which sentence it was (stats.Said)
     hfSpeech = Signal(bool)
     hfLevel = Signal(float)
     hfWake = Signal()
@@ -883,6 +883,7 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     app.timer(3_600_000, lambda: app.look_for_updates()).start()
     app.later(20_000, lambda: app.look_for_updates())
     app.later(12_000 if note else 4000, lambda: app.start_schedules())    # let what is said at the start be read first
+    app.later(1200, launcher.warm)       # so that "open Chrome" starts it at once
     hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
     if hands_free:
         word, to = app.handsfree.wake_word.capitalize(), app.handsfree.clouds

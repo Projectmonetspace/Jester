@@ -22,6 +22,7 @@ from jester_core.memory import Memory
 from jester_core.schedule import Schedules, parse
 from jester_core.secrets import hide_secrets
 from jester_core.skills import Skills
+from jester_core.stats import Said, same
 from jester_core.tools import documents
 from jester_core.taskstore import MARK, TaskStore, done_steps, handover_text, resume_text
 from jester_core.tools.kit import Kit
@@ -241,7 +242,7 @@ class Session:
 
         Returns what happened: "start", "answer", or "routing" (the conductor is deciding).
         """
-        text = " ".join(text.split())
+        text = same(text, " ".join(text.split()))
         if not text:
             return ""
         if self.running and self.ui.last_state == "paused" and self._asking:
@@ -513,7 +514,7 @@ class Session:
         self.hud.post({"_keep": True, "queue": self.queued_texts()})
 
     def start(self, task: str, mode: str | None = None) -> bool:
-        task = task.strip()
+        task = same(task, task.strip())
         if not task:
             return False
         if self.running and threading.current_thread() is not self.thread:
@@ -563,6 +564,7 @@ class Session:
             self._use_browser(self.kit.browser)
         if self.resident:
             agent.done_hide_ms = 0
+        agent.moments = task.moments if isinstance(task, Said) else None
         agent.given = list(given or [])
         agent.earlier = [d for d in done or [] if isinstance(d, dict)]
         driver = getattr(self.device, "input", None)

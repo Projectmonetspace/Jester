@@ -45,7 +45,7 @@ from .safety import injection
 from .safety.gate import GateDecision, RiskGate, says_nothing, target_element
 from .safety.limits import Limits
 from .skills import Skills
-from .stats import TIMING_KEYS
+from .stats import TIMING_KEYS, Moments
 from .usage import UsageTracker
 
 log = logging.getLogger("jester.loop")
@@ -202,6 +202,7 @@ class TaskResult:
     chooser_steps: int = 0   # steps whose click a decision model picked (the rest were the planner's)
     verified: bool | None = None  # see _Finish.verified: Jester's own check of "done", not the model's word
     models: list[str] = field(default_factory=list)   # what really ran: a line per model, from the replies
+    moments: Moments = field(default_factory=Moments)  # from your last word to the first action
 
 
 # --------------------------------------------------------------------------- helpers
@@ -390,6 +391,7 @@ class Agent:
         self._model = ""
         self._warning = ""
         self._timing: dict[int, dict[str, float]] = {}
+        self.moments: Moments | None = None   # set by the runner for what you said; begins here for what you typed
         self.wishes = str(cfg.instructions.get("text") or "").strip()     # yours, for every task; the gate never reads them
         self.app_rules = [str(r) for r in cfg.instructions.get("apps") or []]
         self.own_prompts = cfg.prompts
@@ -464,6 +466,9 @@ class Agent:
         if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
             self._tools = self.tools.pick(said)
         self._timing = {}
+        moments, self.moments = self.moments or Moments(), None
+        moments.mark("text")
+        self._moments = moments
         lcfg = self.cfg.log
         logger = StepLogger(task_id, lcfg.get("dir") or None, bool(lcfg.get("screenshots", False)),
                             bool(lcfg.get("enabled", True)), float(lcfg.get("keep_days", 7) or 0))
@@ -488,7 +493,7 @@ class Agent:
             models = slots.ran_lines(rows) or ["No model was needed for this one."]
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
-                         action={"status": f.status, "usage": self.usage.summary(), "models": models})
+                         action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms()})
             logger.close()
             if f.status == "done" and f.success and f.verified is False:
                 f.summary = (f.summary + " " if f.summary else "") + "(Jester couldn't confirm this on the screen.)"
@@ -503,7 +508,7 @@ class Agent:
             timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
             return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
                               str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps,
-                              f.verified, models)
+                              f.verified, models, moments)
 
         queued = fastpath.match(task, self.platform) if mode == "act" else None
 
@@ -1316,12 +1321,16 @@ class Agent:
         st.moved = 0
         self._about_to(step, text, approved_as)
         t0 = time.monotonic()
+        if name != "wait":
+            self._moments.mark("act", t0)
         try:
             result = self.device.perform({**action, "breaks": decision.breaks} if decision.breaks else action, points)
         except Exception as e:  # device errors become failed steps, not crashes
             log.exception("perform failed")
             result = ActionResult(False, str(e)[:200])
         action_ms = (time.monotonic() - t0) * 1000
+        if result.ok and result.data.get("window"):
+            self._moments.mark("window")
         self._time(step, "action_ms", action_ms)
         logger.write(step, "action", action=action, result={"ok": result.ok, "error": result.error},
                      duration_ms=round(action_ms, 1))
