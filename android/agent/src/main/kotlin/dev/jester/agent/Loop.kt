@@ -142,6 +142,8 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     val doneOk = mutableListOf<Triple<String, String, Boolean>>()
     /** The words that were on the screen before anything was done. */
     var startText: String? = null
+    var low = ""                                       // what is almost used up: steps, money or time (Limits.nearly)
+    var lowTold = false                                // the planner has been told
     var before: Pair<String, String>? = null           // what the screen said before the last step that does something
     var beforeWeighty: Pair<String, String>? = null    // the same, before the last one you approved
     /** What was typed isn't what the box shows. */
@@ -406,6 +408,7 @@ class Agent(
             st.history += Step(mapOf("action" to "wait", "reason" to "user took over"), "the user used the device; re-check the screen")
         }
         st.limits.exceeded(st.step, usage, st.failures)?.let { return Finish("limit", "Stopped: $it", false) }
+        st.low = st.limits.nearly(st.step, usage, st.turn)
         return null
     }
 
@@ -481,7 +484,7 @@ class Agent(
     private fun chooserReady(st: LoopState, obs: Observation): Boolean =
         st.mode == "act" && router.firstAvailable("chooser") != null &&
             st.history.isNotEmpty() &&                 // the planner reads the task and makes the plan first
-            st.failures == 0 && !st.look && st.steering.isEmpty() &&
+            st.failures == 0 && !st.look && st.steering.isEmpty() && (st.lowTold || st.low.isEmpty()) &&
             st.chooserStreak < chooserMaxStreak &&
             obs.a11yAvailable && actionable(obs) >= 2
 
@@ -561,7 +564,7 @@ class Agent(
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
             (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill,
-            thoughts = st.thoughts, wishes = wishes, appRules = appRules, ownPrompts = cfg.prompts)
+            thoughts = st.thoughts, wishes = wishes, appRules = appRules, ownPrompts = cfg.prompts, low = st.low)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)
@@ -606,6 +609,7 @@ class Agent(
         st.waits = 0
         model = info.ref
         val size = st.lastImageSize ?: (obs.width to obs.height)
+        st.lowTold = st.low.isNotEmpty()
         if (st.steering.isNotEmpty()) st.steering = mutableListOf()
 
         if (routed != null) {

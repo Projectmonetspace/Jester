@@ -50,6 +50,7 @@ class PromptContext(
     val wishes: String = "",                       // the user's own instructions (Settings, Behaviour)
     val appRules: List<String> = emptyList(),      // "WhatsApp: answer in Hindi"
     val ownPrompts: Map<String, Any?> = emptyMap(), // planner, show_me: the user's own text (Settings, Advanced)
+    val low: String = "",                    // what is almost used up (Limits.nearly)
 )
 
 /** Renders the shared prompt templates in spec/prompts for each prompt style. */
@@ -130,11 +131,14 @@ object Prompts {
         return "\nThe user added (these come from the user, follow them):\n" + ctx.steering.joinToString("\n") { "- $it" } + "\n"
     }
 
+    private fun low(ctx: PromptContext): String =
+        if (ctx.low.isEmpty()) "" else "\nAlmost out of ${ctx.low}. ${Spec.loadText("prompts/nearly.md").trim()}\n"
+
     private fun common(ctx: PromptContext): MutableMap<String, String> = mutableMapOf(
         "task" to ctx.task,
         "platform_name" to (PLATFORM_NAMES[ctx.platform] ?: ctx.platform),
         "history_block" to history(ctx),
-        "steering_block" to appBlock(ctx) + steering(ctx),
+        "steering_block" to appBlock(ctx) + steering(ctx) + low(ctx),
         "memory_block" to Memory.block(ctx.memory) + Skills.block(ctx.skill),
         "plan_block" to if (ctx.plan.isNotBlank()) "\nPlan:\n${ctx.plan.trim()}\n" else "",
         "app" to ctx.obs.app.ifEmpty { "unknown" },

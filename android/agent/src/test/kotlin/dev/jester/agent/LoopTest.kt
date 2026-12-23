@@ -25,6 +25,21 @@ class LoopTest {
         override fun point(point: Point, label: String, shape: String, control: AgentControl): Boolean { points += point to label; return true }
     }
 
+    @Test fun `the model hears of a limit before it is cut off`() {
+        var now = 0.0
+        val l = Limits(clock = { now })
+        val none = UsageTracker()
+        assertEquals(listOf("", "steps (6 of 40 left)", "steps (1 of 40 left)"), listOf(33, 34, 39).map { l.nearly(it, none, it) })
+        now = 12.7 * 60; assertEquals("", l.nearly(5, none, 5))
+        now = 12.8 * 60; assertEquals("time (about 2 min left)", l.nearly(5, none, 5))
+        val wait = mapOf("action" to "wait", "ms" to 1L)
+        val s = agent(List(2) { wait } + mapOf("action" to "done", "summary" to "Half", "success" to false), user = mapOf("limits" to mapOf("max_steps" to 3L)))
+        s.agent.run("tidy up the drafts one by one")
+        val asked = s.fake.requests.map { it.messages.last().text }
+        assertEquals(listOf(false, false, true), asked.map { "Almost out of" in it })
+        assertTrue("steps (1 of 3 left)" in asked[2] && "what is left" in asked[2])
+    }
+
     class Setup(val agent: Agent, val fake: FakeProvider, val dev: SimDevice, val ui: UI)
 
     private fun agent(script: List<Any>, ui: UI = UI(), device: SimDevice = SimDevice(), user: Map<String, Any?> = emptyMap(),

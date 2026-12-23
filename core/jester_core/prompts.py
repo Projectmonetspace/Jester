@@ -88,6 +88,7 @@ class PromptContext:
     wishes: str = ""                                  # the user's own instructions (Settings, Behaviour)
     app_rules: list[str] = field(default_factory=list)    # "Gmail: never archive"
     own_prompts: dict[str, str] = field(default_factory=dict)  # planner, show_me: the user's own text (Settings, Advanced)
+    low: str = ""                                     # what is almost used up (Limits.nearly)
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -136,12 +137,16 @@ def _steering(ctx: PromptContext) -> str:
     return f"\nThe user added (these come from the user, follow them):\n{notes}\n"
 
 
+def _low(ctx: PromptContext) -> str:
+    return f"\nAlmost out of {ctx.low}. {spec.load_text('prompts/nearly.md').strip()}\n" if ctx.low else ""
+
+
 def _common(ctx: PromptContext) -> dict[str, str]:
     return {
         "task": ctx.task,
         "platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
         "history_block": _history(ctx) + ctx.results.block(),
-        "steering_block": _app_block(ctx) + _steering(ctx),
+        "steering_block": _app_block(ctx) + _steering(ctx) + _low(ctx),
         "memory_block": memory.block(ctx.memory) + skills.block(ctx.skill),
         "plan_block": f"\nPlan:\n{ctx.plan.strip()}\n" if ctx.plan.strip() else "",
         "app": ctx.obs.app or "unknown",

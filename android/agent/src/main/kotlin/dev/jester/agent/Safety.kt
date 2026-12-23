@@ -817,7 +817,17 @@ class Limits(
         return null
     }
 
+    /** What is almost used up (85%, or no room for another turn after this one), so the task can end cleanly; else "". */
+    fun nearly(steps: Int, usage: UsageTracker, turns: Int): String {
+        if (steps > 0 && steps >= minOf(NEARLY * maxSteps, maxSteps - 1.0)) return "steps (${maxOf(0, maxSteps - steps)} of $maxSteps left)"
+        val cost = usage.costUsd
+        if (maxCostUsd != null && maxCostUsd > 0 && cost > 0 && (cost >= NEARLY * maxCostUsd || cost + cost / maxOf(1, turns) >= maxCostUsd)) return "money"
+        val left = maxMinutes - (clock() - started) / 60
+        return if (maxMinutes > 0 && left <= (1 - NEARLY) * maxMinutes) "time (about ${maxOf(1, Math.rint(left).toInt())} min left)" else ""
+    }
+
     companion object {
+        private const val NEARLY = 0.85
         fun from(d: Map<String, Any?>, clock: () -> Double = ::monotonicSeconds) = Limits(
             d.num("max_steps")?.toInt() ?: 40, if ("max_cost_usd" in d) JesterSettings.limit(d, "max_cost_usd") else 0.05, d.num("max_minutes") ?: 15.0,
             d.num("max_consecutive_failures")?.toInt() ?: 4, clock)

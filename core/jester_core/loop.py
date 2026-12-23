@@ -326,6 +326,8 @@ class _State:
     start_text: str | None = None            # the words that were on the screen before anything was done
     before: tuple[str, str] | None = None        # what the screen said before the last step that does something (see _said_there)
     before_weighty: tuple[str, str] | None = None  # the same, before the last one you approved
+    low: str = ""                                # what is almost used up: steps, money or time (Limits.nearly)
+    low_told: bool = False                       # the planner has been told
     misread: bool = False                    # what was typed isn't what the box shows
     waits: int = 0                           # times in a row no model answered
     moved: int = 0                           # times in a row a step wasn't done because its target had moved or gone
@@ -687,6 +689,7 @@ class Agent:
         why = st.limits.exceeded(st.step, self.usage, st.failures)
         if why:
             return _Finish("limit", f"Stopped: {why}", False)
+        st.low = st.limits.nearly(st.step, self.usage, st.turn)
         return None
 
     def _observe(self, st: _State) -> tuple[Observation, float]:
@@ -758,7 +761,7 @@ class Agent:
         return (st.mode == "act" and self.router.first_available("chooser") is not None
                 and bool(st.history)                  # the planner reads the task and makes the plan first
                 and st.history[-1].action.get("action") != "tool"  # it can't read what a tool returned
-                and st.failures == 0 and not st.look and not st.steering
+                and st.failures == 0 and not st.look and not st.steering and (st.low_told or not st.low)
                 and st.chooser_streak < self.chooser_max_streak
                 and obs.a11y_available and _actionable(obs) >= 2)
 
@@ -845,7 +848,7 @@ class Agent:
                                     int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch,
                                     memory=self._facts, skill=self._skill, tools=self._tools, results=st.results,
                                     thoughts=st.thoughts, wishes=self.wishes, app_rules=self.app_rules,
-                                    own_prompts=self.own_prompts)
+                                    own_prompts=self.own_prompts, low=st.low)
         images: list[Image] = []
         if send_image:
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
@@ -889,6 +892,7 @@ class Agent:
         st.waits = 0
         self._model = info.ref
         size = st.last_image_size or (obs.width, obs.height)
+        st.low_told = bool(st.low)
         if st.steering:
             st.steering = []  # steering notes stay in the prompt until the model has seen them once
 

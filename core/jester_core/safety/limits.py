@@ -10,6 +10,9 @@ from ..config import limit
 from ..usage import UsageTracker
 
 
+NEARLY = 0.85
+
+
 @dataclass
 class Limits:
     max_steps: int = 40
@@ -40,3 +43,15 @@ class Limits:
         if failures >= self.max_consecutive_failures:
             return f"{failures} steps in a row failed"
         return None
+
+    def nearly(self, steps: int, usage: UsageTracker, turns: int) -> str:
+        """What is almost used up (85%, or no room for another turn after this one), so the task can end cleanly; else ""."""
+        if steps and steps >= min(NEARLY * self.max_steps, self.max_steps - 1):
+            return f"steps ({max(0, self.max_steps - steps)} of {self.max_steps} left)"
+        cost = usage.cost_usd
+        if self.max_cost_usd and cost > 0 and (cost >= NEARLY * self.max_cost_usd or cost + cost / max(1, turns) >= self.max_cost_usd):
+            return "money"
+        left = self.max_minutes - (self.clock() - self.started) / 60
+        if self.max_minutes and left <= (1 - NEARLY) * self.max_minutes:
+            return f"time (about {max(1, round(left))} min left)"
+        return ""
