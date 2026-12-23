@@ -10,7 +10,7 @@ from . import tools as toolbox
 from .datatypes import Observation
 from .grounding import som
 
-PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "android": "Android phone"}
+PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "window": "computer", "android": "Android phone"}
 # A background task: its "screen" is one browser tab nobody is looking at (see desktop/background.py).
 BACKGROUND_RULES = (
     "11. You work in the background, in a browser tab of your own, while the user does something else. The screen is that "
@@ -18,6 +18,11 @@ BACKGROUND_RULES = (
     "drop-down or a date use type with the option or date you want. Ask the user only when you really can't go on. The "
     "user sees nothing but your summary, so put what you found in it.")
 
+WINDOW_RULES = (
+    "11. You work in the background, in one program's window, while the user does something else. The screen is that window. There "
+    "are no other apps, no keyboard shortcuts, no double or right clicks and no dragging: use its buttons, menus and fields. type adds "
+    "to the end of a field; with clear it replaces what is there. If a step can only be done with the mouse or keyboard, stop and say "
+    "so in the summary. Ask the user only when you really can't go on. The user sees nothing but your summary.")
 
 THOUGHTS = 5  # how many of its own last thoughts the model is shown
 DESKTOP_RULES = (
@@ -152,7 +157,7 @@ def system_prompt(ctx: PromptContext) -> str:
     own = str(ctx.own_prompts.get("planner") or "").strip()
     v = {"platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
          "mode_rules": _show_me(ctx) if ctx.mode == "point" else
-         BACKGROUND_RULES if ctx.platform == "browser" else DESKTOP_RULES if ctx.platform == "desktop" else "",
+         BACKGROUND_RULES if ctx.platform == "browser" else WINDOW_RULES if ctx.platform == "window" else DESKTOP_RULES if ctx.platform == "desktop" else "",
          "actions": actions_block(ctx.platform, ctx.mode) + toolbox.block(ctx.tools).rstrip(),
          "max_batch": str(max(1, ctx.max_batch))}
     text = _with_own(own) if own else spec.load_text("prompts/system.md")

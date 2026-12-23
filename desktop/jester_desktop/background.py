@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import queue
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -29,7 +30,7 @@ from jester_core.tools import ToolBox, ToolError
 from jester_core.tools.browser import Link
 from jester_core.usage import UsageTracker
 
-from . import workers
+from . import native, workers
 from .page import UNSURE, _parse
 from .together import RemoteAsk, also
 
@@ -296,7 +297,8 @@ class BackgroundInteraction:
     def handoff(self, prompt: str, control: AgentControl) -> bool:
         if getattr(self.device, "virtual", False):
             return False            # nobody can sit down at a virtual screen
-        show = ["show"] if isinstance(self.device, BackgroundDevice) and self.device.tab is not None else []
+        show = ["show"] if isinstance(self.device, native.WindowDevice) or (
+            isinstance(self.device, BackgroundDevice) and self.device.tab is not None) else []
         card = {"state": "paused", "text": prompt[:200], "buttons": [*show, "resume", "stop"],
                 "reply": f"{prompt}\n{self.place}: {self.bg.current_text}"[:600]}
         return self._wait(card, {"resume"}, None, prompt)[0] == "resume"
@@ -320,6 +322,7 @@ class Job:
     results: list[Any] = field(default_factory=list)                     # information that comes with it (new files)
     phone: str = ""                                                      # it runs on this paired phone (together.py)
     done: list[Any] = field(default_factory=list)                        # what was already done, if you passed it on
+    window: int = 0                                                      # it works in this open window (native.py)
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
 
 
@@ -359,7 +362,8 @@ class Background:
         if kit.background_box(lambda *a: None).all():
             return ""
         return ("Background tasks work in a browser tab of their own, so they need Jester's browser extension. "
-                "Set it up under Tools in the tray menu.")
+                "Set it up under Tools in the tray menu." + (" Or name a program that is open: “in the background, in Notepad, …”."
+                                                             if sys.platform == "win32" else ""))
 
     def handle(self, text: str) -> str | None:
         """ "In the background, …" and questions about it. The reply for you, or None if this is something else."""
@@ -381,7 +385,10 @@ class Background:
         if on is not None:
             return Job(on[1], where=on[0])
         task = wanted(text)
-        return None if task is None else Job(task)
+        if task is None:
+            return None
+        there = native.wanted(task)
+        return Job(there[2], where=there[1], window=there[0]) if there else Job(task)
 
     def refuse(self, job: Job) -> str:
         """Why this one can't be taken on now ("" = it can)."""
@@ -401,7 +408,7 @@ class Background:
                 self._thread.start()
             else:
                 self._persist()
-        where = f"on {job.where}" if job.where else "in the background"
+        where = f"in {job.where}" if job.window else f"on {job.where}" if job.where else "in the background"
         return f"Working on it {where}: {job.text}" if waiting == 1 else f"Next {where}: {job.text}"
 
     def stop(self) -> None:
@@ -495,12 +502,15 @@ class Background:
 
     def _worker(self, job: Job, control: AgentControl) -> tuple[Any, ToolBox | None]:
         """Another screen. Your files are only offered to one on this computer; no browser tab, it has its own."""
+        kit = self.session.kit
+        if job.window:
+            return native.WindowDevice(job.window, job.where, int(self.session.cfg.observation.get("max_elements", 150))), \
+                None if kit is None else kit.worker_box(files=True)
         self.doing = f"Connecting to {job.where}…"
         command = workers.available(self.session.cfg).get(job.where)
         if command is None:
             raise DeviceLost(f"there is no worker called {job.where} any more")
         dev = workers.WorkerDevice(job.where, command, control.stop)
-        kit = self.session.kit
         return dev, None if kit is None else kit.worker_box(files=job.where == workers.VIRTUAL)
 
     def _one(self, job: Job, control: AgentControl, approved: list[str]) -> TaskResult:

@@ -62,6 +62,17 @@ screen; Jester works in a browser tab of its own, with your files and connection
 - Works in schedules: "every morning at 8, in the background, check the train to Pune".
 - Browsers slow down tabs nobody looks at, so some pages (video, maps, drawing) don't work there.
 
+### In a Windows program
+
+"In the background, in Notepad, write milk and eggs." Jester works in that program's window, also when it is behind others or
+minimised, and your mouse, keyboard and the window in front stay yours. It uses the interface that screen readers use (UI
+Automation): buttons, menus, check boxes, lists and text fields. The program must be open already.
+
+What doesn't work this way, and is then said: anything only a mouse or keyboard can do (drawing, games, drag and drop, shortcuts,
+right clicks), programs that run as administrator, and text areas without a text interface, such as the page of a Word document.
+Some programs put themselves in front when a button opens something; Jester then gives the front back to your window. Approvals
+are asked as always. On macOS and Linux this isn't there yet; Linux has a hidden screen (below).
+
 ## Workers: another screen
 
 A worker is a second screen for Jester. Start the task with its name: "**on virtual**, open the text editor and …".

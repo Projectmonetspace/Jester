@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-Platform = Literal["desktop", "browser", "android"]
+Platform = Literal["desktop", "browser", "window", "android"]
 
 
 @dataclass

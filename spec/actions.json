@@ -5,7 +5,8 @@
     "click": {
       "platforms": [
         "desktop",
-        "browser"
+        "browser",
+        "window"
       ],
       "kind": "act",
       "expects_change": true,
@@ -24,7 +25,8 @@
     "scroll": {
       "platforms": [
         "desktop",
-        "browser"
+        "browser",
+        "window"
       ],
       "kind": "act",
       "expects_change": true,
@@ -35,6 +37,7 @@
       "platforms": [
         "desktop",
         "browser",
+        "window",
         "android"
       ],
       "kind": "act",
@@ -65,6 +68,7 @@
       "platforms": [
         "desktop",
         "browser",
+        "window",
         "android"
       ],
       "kind": "act",
@@ -149,7 +153,8 @@
     "tool": {
       "platforms": [
         "desktop",
-        "browser"
+        "browser",
+        "window"
       ],
       "kind": "act",
       "expects_change": false,
@@ -160,6 +165,7 @@
     "look": {
       "platforms": [
         "desktop",
+        "window",
         "android"
       ],
       "kind": "control",
@@ -171,6 +177,7 @@
       "platforms": [
         "desktop",
         "browser",
+        "window",
         "android"
       ],
       "kind": "control",
@@ -182,6 +189,7 @@
       "platforms": [
         "desktop",
         "browser",
+        "window",
         "android"
       ],
       "kind": "control",

@@ -51,8 +51,8 @@ _HI_DIR = {"neeche": "down", "niche": "down", "नीचे": "down", "upar": "u
 
 def match(command: str, platform: str) -> list[dict[str, Any]] | None:
     """Return the actions for a trivial command (ending with done), or None when the model is needed."""
-    if platform == "browser":
-        return None  # a background task has one tab: no apps to open, no keys to press
+    if platform in ("browser", "window"):
+        return None  # a background task has one tab or window: no apps to open, no keys to press
     actions = _match(command, platform)
     if actions and actions[-1]["action"] != "done":
         first, _, rest = actions[0]["reason"].partition(" ")

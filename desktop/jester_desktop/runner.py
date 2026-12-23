@@ -302,7 +302,8 @@ class Session:
             got = parse(job.text, self.schedules.now())
             if got is None or got.intent != "add":
                 return None
-            place, text = f"on {job.where}, " if job.where else "in the background, ", job.text
+            place, text = (f"in the background, in {job.where}, " if job.window else f"on {job.where}, " if job.where
+                           else "in the background, "), job.text
         reply = self.schedules.handle(text, [str(f) for f in self.cfg.files.get("folders") or []], place=place)
         if reply is not None and self.scheduler is not None:
             self.scheduler.wake()

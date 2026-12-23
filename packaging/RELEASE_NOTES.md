@@ -39,6 +39,8 @@ Hands-free that keeps your voice to yourself.
 - **Spending limits hold with several tasks at once.** The most a call could cost is set aside before it is sent, for all tasks and
   programs together, and replaced by the real cost afterwards. Calls you stopped, replies that got lost and replies without a token
   count are no longer counted as free.
+- **Background work in Windows programs:** "in the background, in Notepad, …" works in a program that is open, without your mouse,
+  keyboard or the window in front ([what it can and can't do](../docs/BACKGROUND.md#in-a-windows-program)).
 - **Faster start of each task.** Speech, the models and the next task use one connection that stays open for a minute, and it is made
   while you are still talking or typing. `jester measure` shows how fast Jester starts on your computer and what it uses while it waits.
 - **A busy model or a dropped connection** is tried again after 2, 5 and 10 seconds instead of ending the task. Stop, or your own mouse,
