@@ -5,7 +5,7 @@ reads the screen through Android's Accessibility API, then taps, types and swipe
 uses the same brain as the desktop app (the same prompts, safety rules and action schema from `/spec`), ported
 to Kotlin and checked against the same test fixtures.
 
-The APK is about **2.6 MB**. It is distributed through **GitHub Releases only**, not Google Play (see
+The APK is about **3.7 MB**. It is distributed through **GitHub Releases only**, not Google Play (see
 [why](#why-not-google-play)).
 
 To drive a phone from your computer instead, with nothing installed on it, see [ADB mode](ADB.md).
@@ -190,6 +190,11 @@ with disabilities, or for narrowly declared use cases. Every such app must pass 
 disclosure. A general-purpose agent that reads the screen and acts across all apps falls outside what Play
 permits, and declaring `isAccessibilityTool` would be untrue for Jester. Play also restricts apps that
 automate other apps' UIs or that send screen content to remote AI services without that review.
+
+There is one more reason. Jester's own wake word detector is a download of 55 MB, and part of it is a program library
+(`libvosk.so`). Google Play doesn't let an app download program code from anywhere but Play. That is allowed for the APK from
+GitHub, where it keeps the app small. **A version for Google Play would have to include the library in the app** (the speech
+model is data and may still be downloaded). There is no such version now.
 
 So Jester targets **sideloading** through GitHub Releases instead:
 - The source is public, and so is the workflow that builds each APK; each release lists SHA-256 checksums. From 0.6 on
