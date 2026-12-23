@@ -1,0 +1,15 @@
+{
+ "$comment": "The first part of a spoken command, while you are still speaking: \"open Chrome and …\". Only opening an app may begin early. Shared by the Python and Kotlin cores (fixtures/clauses.json).",
+ "open": ["open", "launch", "start", "open up", "switch to"],
+ "open_after": ["kholo", "khol do", "kholiye", "khol lo", "chalao", "chala do", "chalu karo", "open karo", "open kar do", "start karo", "खोलो", "खोल दो", "खोलिए", "चलाओ", "चला दो", "चालू करो", "ओपन करो", "ओपन कर दो", "स्टार्ट करो"],
+ "polite": ["please", "now", "ok", "okay", "zara", "ज़रा", "जरा", "प्लीज़", "प्लीज"],
+ "joins": ["and", "then", "and then", "aur", "phir", "fir", "aur phir", "और", "फिर", "और फिर"],
+ "between": ["the", "my", "app", "ko", "को", "ऐप"],
+ "articles": ["a", "an", "the", "this", "that", "my", "your", "his", "her", "our", "their"],
+ "said_as": {"whatsapp": ["what s app", "whats app", "what s up", "what app", "watch app", "watts app", "once app", "was app"]},
+ "sounds": [["ph", "f"], ["th", "t"], ["ck", "k"], ["ch", "k"], ["sh", "s"], ["wh", "w"], ["kn", "n"], ["wr", "r"], ["x", "ks"], ["q", "k"], ["c", "k"], ["g", "k"], ["d", "t"], ["b", "p"], ["v", "f"], ["z", "s"], ["j", "s"], ["m", "n"]],
+ "silent": "aeiouyh'",
+ "fewest_sounds": 3,
+ "most_words": 4,
+ "changed_mind": ["no", "no wait", "wait", "wait no", "actually", "never mind", "nevermind", "forget it", "cancel", "cancel that", "sorry", "scratch that", "stop", "don't", "do not", "not", "nahi", "nahin", "rehne do", "ruko", "नहीं", "रहने दो", "रुको"]
+}

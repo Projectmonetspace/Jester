@@ -1,0 +1,21 @@
+{
+ "$comment": "\"Open Chrome and search about X\" and \"search the web for X\" need no model: X goes into the browser's own address bar, so your own search engine answers. The patterns are matched on one line with single spaces, small and capital letters alike. Shared by the Python and Kotlin cores (fixtures/search.json).",
+ "open_and": [
+  "^(?:please )?(?:open|launch|start)(?: up)? (?:the |my )?([^,.]{1,30}?)(?: app)?(?:,? (?:and then|and|then)|[,.]) (.+)$",
+  "^(?:please |zara |ज़रा )?([^,.]{1,30}?)(?: app| ऐप)?(?: ko| को)? (?:kholo|khol do|kholiye|open karo|open kar do|start karo|खोलो|खोल दो|खोलिए|ओपन करो|ओपन कर दो) (?:aur phir|aur|phir|fir|और फिर|और|फिर) (.+)$"
+ ],
+ "web": [
+  "^(?:please )?google(?: for)? (.+)$",
+  "^(?:please )?search (?:the web|the internet|the net|online|google|on google|on the web|on the internet)(?: for| about)? (.+)$",
+  "^(.+?)(?: ke baare mein| ke bare mein| के बारे में| ko| को)? (?:google|गूगल) (?:karo|kar do|kijiye|करो|कर दो|कीजिए)$"
+ ],
+ "search": [
+  "^(?:please )?search(?: for| about| up)? (.+)$",
+  "^(?:please )?look up (.+)$",
+  "^(.+?)(?: ke baare mein| ke bare mein| के बारे में| ko| को)? (?:search|सर्च) (?:karo|kar do|kijiye|करो|कर दो|कीजिए)$"
+ ],
+ "more_than_a_search": "(?:^| )(?:and|then|aur|phir|fir|और|फिर|on|my|mera|meri|mere|मेरा|मेरी|मेरे)(?: |$)|^(?:for|about|it|this|that|these|those|them|him|her|yeh|ye|यह|ये)(?: |$)|,|://|^[^ ]+[.][^ ]+$",
+ "longest": 120,
+ "browsers": ["chrome", "chromium", "firefox", "brave", "edge", "msedge", "emmx", "safari", "opera", "vivaldi", "librewolf", "epiphany", "falkon", "browser", "sbrowser", "duckduckgo"],
+ "address_bar": "address (?:and search )?bar|enter address|location bar|search or type (?:url|web address)|type a url"
+}

@@ -99,6 +99,7 @@ class TaskResult(
     val chooserSteps: Int = 0, // steps whose tap a decision model picked (the rest were the planner's)
     val verified: Boolean? = null, // Jester's own check of "done" on the screen; null = there was nothing to check
     val models: List<String> = emptyList(), // what really ran: a line per model, from the replies
+    val moments: Map<String, Double> = emptyMap(), // milliseconds from your last word to the first action
 )
 
 private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null)
@@ -154,6 +155,9 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var verifyRetries = 0                  // times "done" was sent back because the screen didn't show it
 }
 
+/** An app that was opened while you were still speaking, and what is left of the task (Clauses.rest). */
+data class Begun(val app: String, val rest: String, val changed: Boolean = false)
+
 class Agent(
     val cfg: AgentConfig,
     val device: Device,
@@ -182,12 +186,7 @@ class Agent(
     val ui: Interaction = interaction ?: NullInteraction()
     val router: Router = router ?: Router(cfg)
     val usage: UsageTracker get() = router.usage
-    private val gate = RiskGate(
-        cfg.safety.map("extra_risk_words").mapValues { it.value.asList().orEmpty().map(Any?::toString) },
-        never = cfg.safety["never"].asList().orEmpty().map(Any?::toString).toSet(),
-        blockedApps = cfg.safety["blocked_apps"].asList().orEmpty().map(Any?::toString),
-        outOfScope = cfg.safety.map("out_of_scope").mapValues { it.value.toString() },
-    )
+    private val gate = RiskGate.of(cfg)
     private val frames = FrameGate((cfg.observation.num("change_threshold") ?: 6.0).toInt())
     val platform = device.platform
     private val maxBatch = maxOf(1, (cfg.planner.num("max_batch") ?: 5.0).toInt())
@@ -199,6 +198,11 @@ class Agent(
     private var task = ""
     private var facts: List<String> = emptyList()
     private var skill: Map<String, Any?>? = null
+    /** Set by the app: the first part of the task is done already. */
+    @Volatile var begun: Begun? = null
+    /** Set by the app for what you said; begins here for what you typed. */
+    @Volatile var moments: Moments? = null
+    private var times = Moments()
     /** Your words for this task (a skill's name is swapped for the words it was saved with). */
     var said = ""; private set
     private var model = ""
@@ -249,7 +253,10 @@ class Agent(
         val found = try { skills?.resolve(words) } catch (e: Exception) { null }
         said = found?.first ?: words
         skill = found?.second
-        val task = said + task0.substring(words.length)
+        val early = begun.also { begun = null }
+        times = (moments ?: Moments()).also { moments = null; it.mark("text") }
+        // What was done early isn't asked for again.
+        val task = (if (early == null || skill != null) said else early.rest) + task0.substring(words.length)
         val m = mode ?: cfg.mode
         val id = taskId ?: StepLog.newTaskId()
         this.task = task
@@ -271,7 +278,7 @@ class Agent(
             for ((s, t) in timing) log.write(s, "verify", "timing" to t, "message" to "timing")
             val models = Slots.ranLines(usage, CloudSpeech.takeUses()).ifEmpty { listOf("No model was needed for this one.") }
             log.write(st.step, "task_end", "message" to f.summary, "result" to mapOf("ok" to f.success, "verified" to f.verified),
-                "action" to mapOf("status" to f.status, "usage" to usage.summary(), "models" to models))
+                "action" to mapOf("status" to f.status, "usage" to usage.summary(), "models" to models, "moments" to times.ms()))
             log.close()
             val summary = if (f.success && f.verified == false) (f.summary + " " + UNCONFIRMED).trim() else f.summary
             when {
@@ -284,10 +291,24 @@ class Agent(
             }
             val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
             return TaskResult(id, f.status, summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings,
-                st.chooserSteps, f.verified, models)
+                st.chooserSteps, f.verified, models, times.ms())
+        }
+
+        if (early != null) {
+            st.step = 1
+            val did = linkedMapOf<String, Any?>("action" to "open_app", "name" to early.app)
+            st.history.add(Step(did, "ok, done while the user was still speaking"))
+            hudStep("Opening ${early.app}", "running")
+            log.write(1, "action", "action" to did, "result" to mapOf("ok" to true), "message" to "begun while you were speaking")
+            if (task.isBlank()) return finish(Finish("done", if (early.changed) "You changed your mind, so I stopped there. ${early.app} stays open"
+                else "Opened ${early.app}", true))
         }
 
         var queued = if (m == "act") Fastpath.match(task, platform) else null
+        var web = if (m == "act") Search.match(task, early?.app ?: "") else null
+        if (web != null && web.app.isNotEmpty()) {       // then it is looked at again
+            queued = listOf(linkedMapOf("action" to "open_app", "name" to web.app, "reason" to "Opening ${web.app}".take(60)))
+        }
         try {
             while (true) {
                 betweenSteps(st)?.let { return finish(it) }
@@ -296,7 +317,17 @@ class Agent(
                 notes.forEach { gate.widen(it) }  // your remarks are your words: they can ask for more
                 st.steering.addAll(notes)
                 val (obs, captureMs) = observe(st)
-                val out: Any? = if (queued != null) {
+                val wanted = web
+                var find: List<Map<String, Any?>>? = null
+                if (wanted != null && queued == null) {
+                    find = if (st.failures == 0 && notes.isEmpty()) Search.batch(wanted.query, obs) else null
+                    web = null
+                }
+                val out: Any? = if (find != null) {
+                    model = "local fast path"
+                    log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to find))
+                    runBatch(st, obs, captureMs, find.map { it to false }.iterator(), null)
+                } else if (queued != null) {
                     val batch = queued
                     queued = null
                     model = "local fast path"
@@ -1098,6 +1129,7 @@ class Agent(
         }
         if (approvedAs.isNotEmpty()) try { onIntent?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         val t0 = nowMs()
+        if (name != "wait") times.mark("act", t0)
         val result = try { device.perform(if (decision.breaks.isEmpty()) action else action + ("breaks" to decision.breaks), points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
         val actionMs = nowMs() - t0
         time(step, "action_ms", actionMs)

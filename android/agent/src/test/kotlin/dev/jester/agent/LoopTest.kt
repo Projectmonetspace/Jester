@@ -40,6 +40,51 @@ class LoopTest {
         assertTrue("steps (1 of 3 left)" in asked[2] && "what is left" in asked[2])
     }
 
+    private class Browser(private var front: String, private val bar: String = "Search or type URL") : Device {
+        override val platform = "android"
+        val did = mutableListOf<String>()
+        private var typed = ""
+        private var found: String? = null
+        override fun observe() = Observation("android", 400, 800,
+            listOfNotNull(Element(4, "text_field", listOf(0.0, 0.0, 300.0, 40.0), name = if (front == "Home") "Search apps" else bar, value = typed, editable = true),
+                found?.let { Element(5, "text", listOf(0.0, 60.0, 300.0, 90.0), name = it) }),
+            app = front, windowTitle = front)
+        override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult {
+            did += "${action["action"]} ${action["name"] ?: action["text"]}"
+            val text = action["text"]?.toString() ?: ""
+            if (action["action"] == "open_app") front = "Chrome" else if (text.isNotEmpty()) typed = text else found = "Results for $typed"
+            return ActionResult(true)
+        }
+    }
+
+    private fun browse(task: String, dev: Browser, begun: Begun? = null): Pair<TaskResult, FakeProvider> {
+        val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("fake:demo"))))
+        val fake = FakeProvider("fake", listOf(act("action" to "done", "summary" to "by the model", "success" to true)))
+        val a = Agent(cfg, dev, UI(), Router(cfg, providers = mapOf("fake" to fake)), settleS = 0.0, logDir = tmp)
+        a.begun = begun
+        return a.run(task) to fake
+    }
+
+    @Test fun `open Chrome and search takes no model`() {
+        val dev = Browser("Home")
+        val (r, fake) = browse("Open Chrome and search about cats", dev)
+        assertEquals(listOf("open_app Chrome", "type cats"), dev.did.take(2))
+        assertTrue(fake.requests.isEmpty() && r.success && r.summary == "Searched the web for “cats”", r.summary)
+        val other = Browser("Home", bar = "Search Amazon")
+        assertEquals("by the model", browse("Open Chrome and search about cats", other).first.summary)
+        assertEquals(listOf("open_app Chrome"), other.did)
+    }
+
+    @Test fun `what was done while you spoke is not done again`() {
+        val dev = Browser("Chrome")
+        val (r, fake) = browse("Open Chrome and search about cats", dev, Begun("Chrome", "search about cats"))
+        assertTrue(dev.did.first() == "type cats" && fake.requests.isEmpty() && r.success)
+        val asks = browse("Open Chrome and tidy it up", Browser("Chrome"), Begun("Chrome", "tidy it up")).second.prompt(0)
+        assertTrue("tidy it up" in asks && "Open Chrome and" !in asks && "open_app" in asks, asks)
+        val none = browse("Open Chrome and never mind", Browser("Chrome"), Begun("Chrome", "", true))
+        assertTrue("changed your mind" in none.first.summary && none.second.requests.isEmpty())
+    }
+
     class Setup(val agent: Agent, val fake: FakeProvider, val dev: SimDevice, val ui: UI)
 
     private fun agent(script: List<Any>, ui: UI = UI(), device: SimDevice = SimDevice(), user: Map<String, Any?> = emptyMap(),

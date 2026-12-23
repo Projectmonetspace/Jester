@@ -619,6 +619,14 @@ class RiskGate(
     }
 
     companion object {
+        /** With your own words, never-list and blocked apps from the settings. */
+        fun of(cfg: AgentConfig) = RiskGate(
+            cfg.safety.map("extra_risk_words").mapValues { it.value.asList().orEmpty().map(Any?::toString) },
+            never = cfg.safety["never"].asList().orEmpty().map(Any?::toString).toSet(),
+            blockedApps = cfg.safety["blocked_apps"].asList().orEmpty().map(Any?::toString),
+            outOfScope = cfg.safety.map("out_of_scope").mapValues { it.value.toString() },
+        )
+
         /** Where one thing you ask for ends and the next begins. */
         private val CLAUSE = Regex("[.!?\\n;:,।؟]+|(?i)(?<![\\p{L}\\p{M}\\p{N}_])(?:and|then|aur|phir|और|फिर)(?![\\p{L}\\p{M}\\p{N}_])")
         /** Before what you want. */

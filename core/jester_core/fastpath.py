@@ -39,7 +39,7 @@ _HI_SCROLL = re.compile(r"^" + _PRE + r"(neeche|niche|upar|oopar|नीचे|�
 _HI_JOINER = re.compile(r"(?:^|\s)(?:aur|phir|fir|ko|ka|ki|ke|mein|se|par|और|फिर|को|का|की|के|में|से|पर)(?:\s|$)", re.I)
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 # Everyday app names written in Devanagari (or Hinglish) -> the name the launcher knows.
-_HI_APPS = {unicodedata.normalize("NFC", k): v for k, v in {
+HI_APPS = {unicodedata.normalize("NFC", k): v for k, v in {
     "यूट्यूब": "YouTube", "व्हाट्सएप": "WhatsApp", "व्हाट्सऐप": "WhatsApp", "कैमरा": "Camera",
     "सेटिंग्स": "Settings", "सेटिंग": "Settings", "घड़ी": "Clock", "ghadi": "Clock", "कैलकुलेटर": "Calculator",
     "क्रोम": "Chrome", "जीमेल": "Gmail", "मैप्स": "Maps", "नक्शा": "Maps", "फ़ोन": "Phone", "फोन": "Phone",
@@ -128,7 +128,7 @@ def _match_hindi(c: str, platform: str) -> list[dict[str, Any]] | None:
         name = m.group(1).strip()
         if len(name.split()) > 3 or _HI_JOINER.search(name):
             return None  # "Mom ka message kholo" is not an app
-        known = _HI_APPS.get(name) or _HI_APPS.get(name.lower())
+        known = HI_APPS.get(name) or HI_APPS.get(name.lower())
         if known:
             return _open(known)
         if _DEVANAGARI.search(name):

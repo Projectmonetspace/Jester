@@ -1,0 +1,660 @@
+{
+ "$comment": "clauses.Early and clauses.rest(). early: what dictation (and the grammar; the same words if not given) heard at each look; opens: the app that may open early; over: after the last look nothing can come any more.",
+ "every_s": 0.3,
+ "have": [
+  "Google Chrome",
+  "Firefox Web Browser",
+  "Spotify",
+  "Microsoft Word",
+  "Excel",
+  "Notepad",
+  "Calculator",
+  "Visual Studio Code",
+  "Settings",
+  "Photos",
+  "Paint",
+  "Paint 3D",
+  "Help",
+  "WhatsApp"
+ ],
+ "early": [
+  {
+   "dictated": [
+    "open",
+    "open chrome",
+    "open chrome and"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "",
+    "open",
+    "open chrome",
+    "open chrome and"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "open chrome and search"
+   ],
+   "opens": null,
+   "over": false
+  },
+  {
+   "dictated": [
+    "open chrome and search",
+    "open chrome and search for"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "please open",
+    "please open chrome",
+    "please open chrome then"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "launch visual studio",
+    "launch visual studio code",
+    "launch visual studio code and"
+   ],
+   "opens": "Visual Studio Code"
+  },
+  {
+   "dictated": [
+    "launch visual studio code",
+    "launch visual studio code and",
+    "launch visual studio code and open"
+   ],
+   "opens": "Visual Studio Code"
+  },
+  {
+   "dictated": [
+    "switch",
+    "switch to",
+    "switch to firefox",
+    "switch to firefox and"
+   ],
+   "opens": "Firefox Web Browser"
+  },
+  {
+   "dictated": [
+    "open the calculator",
+    "open the calculator app and"
+   ],
+   "opens": "Calculator"
+  },
+  {
+   "dictated": [
+    "open word",
+    "open word and",
+    "open word and write a letter"
+   ],
+   "opens": "Microsoft Word"
+  },
+  {
+   "dictated": [
+    "open chrome",
+    "open chrome"
+   ],
+   "opens": null,
+   "over": false
+  },
+  {
+   "dictated": [
+    "open chrome",
+    "open chrome search about"
+   ],
+   "opens": null,
+   "over": false
+  },
+  {
+   "dictated": [
+    "open chrome",
+    "open chrome settings and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "don't",
+    "don't open chrome and",
+    "don't open chrome and leave"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome and",
+    "open chrome and"
+   ],
+   "opens": null
+  },
+  {
+   "dictated": [
+    "what happens if I open",
+    "what happens if I open chrome and"
+   ],
+   "suggested": [
+    "open",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "if",
+    "if i open chrome and it",
+    "if i open chrome and it crashes tell me"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome and",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "how do i open chrome and",
+    "how do i open chrome and search"
+   ],
+   "suggested": [
+    "open chrome and",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "can you open chrome and",
+    "can you open chrome and firefox at once"
+   ],
+   "suggested": [
+    "open chrome and",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "in the background",
+    "in the background open chrome and",
+    "in the background open chrome and search"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome and",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "open the page about",
+    "open the page about chrome and",
+    "open the page about chrome and print it"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome and",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "open spotify",
+    "open spotify no wait",
+    "open spotify no wait open firefox and",
+    "open spotify no wait open firefox and go"
+   ],
+   "suggested": [
+    "open spotify",
+    "open spotify",
+    "open firefox and",
+    "open firefox and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "open spotify or",
+    "open spotify or firefox and",
+    "open spotify or firefox and play"
+   ],
+   "suggested": [
+    "open spotify",
+    "open spotify and",
+    "open spotify and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "open chrome",
+    "open chrome and"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "open chrome",
+    "open chrome and"
+   ],
+   "suggested": [
+    "open firefox",
+    "open firefox and"
+   ],
+   "opens": null,
+   "over": false
+  },
+  {
+   "dictated": [
+    "open word",
+    "open ward and",
+    "open ward and read it"
+   ],
+   "suggested": [
+    "open word",
+    "open word and",
+    "open word and"
+   ],
+   "opens": "Microsoft Word"
+  },
+  {
+   "dictated": [
+    "open photos",
+    "open photos and"
+   ],
+   "suggested": [
+    "open firefox",
+    "open photos and"
+   ],
+   "opens": null,
+   "over": false
+  },
+  {
+   "dictated": [
+    "open paint",
+    "open paint and"
+   ],
+   "opens": "Paint"
+  },
+  {
+   "dictated": [
+    "open whatever",
+    "open whatever and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "open help",
+    "open help and"
+   ],
+   "opens": "Help"
+  },
+  {
+   "dictated": [
+    "send mom a message",
+    "send mom a message and open chrome and"
+   ],
+   "suggested": [
+    "",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "close chrome and",
+    "close chrome and open"
+   ],
+   "suggested": [
+    "open chrome and",
+    "open chrome and"
+   ],
+   "opens": null,
+   "over": false
+  },
+  {
+   "dictated": [
+    "chrome",
+    "chrome kholo",
+    "chrome kholo aur"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "zara whatsapp kholo",
+    "zara whatsapp kholo phir"
+   ],
+   "opens": "WhatsApp"
+  },
+  {
+   "dictated": [
+    "chrome mat kholo",
+    "chrome mat kholo aur"
+   ],
+   "opens": null
+  },
+  {
+   "dictated": [
+    "क्रोम खोलो",
+    "क्रोम खोलो और"
+   ],
+   "opens": null,
+   "over": true
+  },
+  {
+   "dictated": [
+    "start karo",
+    "start karo aur"
+   ],
+   "opens": null,
+   "over": false
+  },
+  {
+   "dictated": [
+    "opening",
+    "open chrome",
+    "open chrome and"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "opens",
+    "open excel in",
+    "open excel and make"
+   ],
+   "suggested": [
+    "open excel",
+    "open excel",
+    "open excel [unk]"
+   ],
+   "opens": "Excel"
+  },
+  {
+   "dictated": [
+    "open",
+    "open grown",
+    "open grown and search"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome",
+    "open chrome and [unk]"
+   ],
+   "opens": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "open the",
+    "open the crown",
+    "open the crown and look"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome",
+    "open chrome and"
+   ],
+   "opens": null
+  },
+  {
+   "dictated": [
+    "open",
+    "open spot if i",
+    "open spot if i and play"
+   ],
+   "suggested": [
+    "open spotify",
+    "open spotify",
+    "open spotify and"
+   ],
+   "opens": "Spotify"
+  },
+  {
+   "dictated": [
+    "open",
+    "open world",
+    "open world and write"
+   ],
+   "suggested": [
+    "open word",
+    "open word",
+    "open word and"
+   ],
+   "opens": "Microsoft Word"
+  },
+  {
+   "dictated": [
+    "open",
+    "open what's up",
+    "open what's up and message"
+   ],
+   "suggested": [
+    "open",
+    "open what's app",
+    "open what's app and"
+   ],
+   "opens": "WhatsApp"
+  },
+  {
+   "dictated": [
+    "open",
+    "open what's up",
+    "open what's up and message"
+   ],
+   "suggested": [
+    "open what's app",
+    "open what's app",
+    "open what's app and"
+   ],
+   "opens": "WhatsApp"
+  },
+  {
+   "dictated": [
+    "open",
+    "open zoo",
+    "open zoo and look"
+   ],
+   "suggested": [
+    "open photos",
+    "open photos",
+    "open photos and"
+   ],
+   "opens": null
+  },
+  {
+   "dictated": [
+    "open",
+    "open a spot of tea",
+    "open a spot of tea and drink"
+   ],
+   "suggested": [
+    "open spotify",
+    "open spotify",
+    "open spotify and"
+   ],
+   "opens": null
+  }
+ ],
+ "rest": [
+  {
+   "text": "Open Chrome and search about transformers in LLM.",
+   "opened": "Google Chrome",
+   "rest": "search about transformers in LLM."
+  },
+  {
+   "text": "Open Chrome, then go to news.example.org.",
+   "opened": "Google Chrome",
+   "rest": "go to news.example.org."
+  },
+  {
+   "text": "Please open up Google Chrome and then type Hello, World",
+   "opened": "Google Chrome",
+   "rest": "type Hello, World"
+  },
+  {
+   "text": "Open Chrome. Search for cats.",
+   "opened": "Google Chrome",
+   "rest": "Search for cats."
+  },
+  {
+   "text": "open chrome",
+   "opened": "Google Chrome",
+   "rest": ""
+  },
+  {
+   "text": "Open Chrome and",
+   "opened": "Google Chrome",
+   "rest": ""
+  },
+  {
+   "text": "Open Chrome.",
+   "opened": "Google Chrome",
+   "rest": ""
+  },
+  {
+   "text": "Open Visual Studio Code and make a new file",
+   "opened": "Visual Studio Code",
+   "rest": "make a new file"
+  },
+  {
+   "text": "Open Paint 3D and draw",
+   "opened": "Paint",
+   "rest": null
+  },
+  {
+   "text": "Open Paint 3D and draw",
+   "opened": "Paint 3D",
+   "rest": "draw"
+  },
+  {
+   "text": "Open Firefox and search for cats",
+   "opened": "Google Chrome",
+   "rest": null
+  },
+  {
+   "text": "Don't open Chrome and leave it",
+   "opened": "Google Chrome",
+   "rest": null
+  },
+  {
+   "text": "Open Chrome settings and clear the history",
+   "opened": "Google Chrome",
+   "rest": null
+  },
+  {
+   "text": "What happens if I open Chrome and search?",
+   "opened": "Google Chrome",
+   "rest": null
+  },
+  {
+   "text": "Chrome kholo aur mausam dekho",
+   "opened": "Google Chrome",
+   "rest": "mausam dekho"
+  },
+  {
+   "text": "WhatsApp ko kholo phir Mom ko message bhejo",
+   "opened": "WhatsApp",
+   "rest": "Mom ko message bhejo"
+  },
+  {
+   "text": "Open Chrome and, no wait, open Firefox and go to Gmail",
+   "opened": "Google Chrome",
+   "rest": "open Firefox and go to Gmail",
+   "changed": true
+  },
+  {
+   "text": "Open Chrome and, never mind.",
+   "opened": "Google Chrome",
+   "rest": "",
+   "changed": true
+  },
+  {
+   "text": "Open Chrome and actually forget it",
+   "opened": "Google Chrome",
+   "rest": "",
+   "changed": true
+  },
+  {
+   "text": "",
+   "opened": "Google Chrome",
+   "rest": null
+  }
+ ],
+ "alike": [
+  [
+   "discord",
+   "discard",
+   true
+  ],
+  [
+   "chrome",
+   "grown",
+   true
+  ],
+  [
+   "word",
+   "world",
+   true
+  ],
+  [
+   "word",
+   "wide",
+   true
+  ],
+  [
+   "discord",
+   "discourse",
+   false
+  ],
+  [
+   "settings",
+   "siblings",
+   false
+  ],
+  [
+   "spotify",
+   "spot if i",
+   true
+  ],
+  [
+   "zoom",
+   "to",
+   false
+  ],
+  [
+   "excel",
+   "axel",
+   true
+  ],
+  [
+   "chrome",
+   "go",
+   false
+  ]
+ ]
+}

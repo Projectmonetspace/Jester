@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, privacy, prompts, slots, spec, taskstore, tools, voice
+from . import chooser, fastpath, privacy, prompts, search, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -334,6 +334,15 @@ class _State:
     misplaced: str = ""                      # the file, where it was first saved: not in the folder of the task
 
 
+@dataclass(frozen=True)
+class Begun:
+    """An app that was opened while you were still speaking, and what is left of the task (clauses.rest)."""
+
+    app: str
+    rest: str
+    changed: bool = False     # you thought better of it: the app stays open, and that is said
+
+
 @dataclass
 class _Finish:
     status: str
@@ -417,6 +426,7 @@ class Agent:
         self._warning = ""
         self._timing: dict[int, dict[str, float]] = {}
         self.moments: Moments | None = None   # set by the runner for what you said; begins here for what you typed
+        self.begun: Begun | None = None       # set by the runner: the first part of the task is done already
         self.wishes = str(cfg.instructions.get("text") or "").strip()     # yours, for every task; the gate never reads them
         self.app_rules = [str(r) for r in cfg.instructions.get("apps") or []]
         self.own_prompts = cfg.prompts
@@ -478,7 +488,8 @@ class Agent:
                 said, self._skill = self.skills.resolve(said)  # a skill's name stands for the words you saved it with
             except Exception:
                 log.warning("couldn't read skills", exc_info=True)
-        task = said + mark + note
+        begun, self.begun = self.begun, None
+        task = (said if begun is None or self._skill else begun.rest) + mark + note   # what was done early isn't asked for again
         self.said = said
         self._task = task
         self._warning = ""
@@ -535,7 +546,19 @@ class Agent:
                               str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps,
                               f.verified, models, moments)
 
+        if begun is not None:
+            st.step = 1
+            st.history.append(prompts.Step({"action": "open_app", "name": begun.app}, "ok, done while the user was still speaking"))
+            self._hud_step(f"Opening {begun.app}", "running")
+            logger.write(1, "action", action={"action": "open_app", "name": begun.app}, result={"ok": True}, message="begun while you were speaking")
+            if not task.strip():
+                return finish(_Finish("done", f"You changed your mind, so I stopped there. {begun.app} stays open" if begun.changed
+                                      else f"Opened {begun.app}", True))
+
         queued = fastpath.match(task, self.platform) if mode == "act" else None
+        web = search.match(task, begun.app if begun is not None else "") if mode == "act" and self.platform in ("desktop", "android") else None
+        if web is not None and web.app:
+            queued = [{"action": "open_app", "name": web.app, "reason": f"Opening {web.app}"[:60]}]      # then it is looked at again
 
         try:
             while True:
@@ -548,7 +571,15 @@ class Agent:
                     self.gate.widen(n)  # your remarks are your words: they can ask for more
                 st.steering += notes
                 obs, capture_ms = self._observe(st)
-                if queued:
+                find = None
+                if web is not None and not queued:
+                    find, web = search.batch(web.query, obs) if st.failures == 0 and not notes else None, None
+                if find:
+                    self._model = "local fast path"
+                    logger.write(st.step + 1, "model", message="fast path", action={"actions": find})
+                    find[-1]["_local"] = True
+                    out = self._run_batch(st, obs, capture_ms, ((a, False) for a in find), None)
+                elif queued:
                     batch, queued = queued, None
                     self._model = "local fast path"
                     logger.write(st.step + 1, "model", message="fast path", action={"actions": batch})

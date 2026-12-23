@@ -1,0 +1,164 @@
+{
+ "$comment": "search.match(): what is searched for without a model, null means the model does it. opened: the app just opened for the first part of what you said. bars: is this field, in this app, the address bar?",
+ "cases": [
+  {
+   "command": "Open Chrome and search about transformers in LLM",
+   "app": "Chrome",
+   "query": "transformers in LLM"
+  },
+  {
+   "command": "open chrome and search about transformer in llm.",
+   "app": "chrome",
+   "query": "transformer in llm"
+  },
+  {
+   "command": "Please open Firefox, then search for cheap flights to Goa",
+   "app": "Firefox",
+   "query": "cheap flights to Goa"
+  },
+  {
+   "command": "Open the browser and google weather in Delhi",
+   "app": "browser",
+   "query": "weather in Delhi"
+  },
+  {
+   "command": "open Microsoft Edge and look up the capital of Peru",
+   "app": "Microsoft Edge",
+   "query": "the capital of Peru"
+  },
+  {
+   "command": "Launch Chrome. Search black holes",
+   "app": "Chrome",
+   "query": "black holes"
+  },
+  {
+   "command": "search the web for black holes",
+   "app": "",
+   "query": "black holes"
+  },
+  {
+   "command": "Google how tall is Mount Everest?",
+   "app": "",
+   "query": "how tall is Mount Everest"
+  },
+  {
+   "command": "Chrome kholo aur mausam search karo",
+   "app": "Chrome",
+   "query": "mausam"
+  },
+  {
+   "command": "Chrome kholo aur black hole ke baare mein search karo",
+   "app": "Chrome",
+   "query": "black hole"
+  },
+  {
+   "command": "क्रोम खोलो और ब्लैक होल के बारे में सर्च करो",
+   "app": "Chrome",
+   "query": "ब्लैक होल"
+  },
+  {
+   "command": "search for cats",
+   "query": null
+  },
+  {
+   "command": "search for my photos",
+   "query": null
+  },
+  {
+   "command": "Open Chrome and search for cats and open the first result",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for cats on YouTube",
+   "query": null
+  },
+  {
+   "command": "open Spotify and search for Arijit Singh",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for it",
+   "query": null
+  },
+  {
+   "command": "open Chrome and go to Gmail",
+   "query": null
+  },
+  {
+   "command": "open Chrome",
+   "query": null
+  },
+  {
+   "command": "google cats, then dogs",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for example.org",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for https://example.org/a b",
+   "query": null
+  },
+  {
+   "command": "google my name",
+   "query": null
+  },
+  {
+   "command": "don't open Chrome and search for cats",
+   "query": null
+  },
+  {
+   "command": "what happens if I open Chrome and search for cats",
+   "query": null
+  },
+  {
+   "command": "open the Chrome settings and search for privacy",
+   "query": null
+  },
+  {
+   "command": "search about transformers",
+   "opened": "Google Chrome",
+   "app": "",
+   "query": "transformers"
+  },
+  {
+   "command": "search about cats",
+   "opened": "com.android.chrome",
+   "app": "",
+   "query": "cats"
+  },
+  {
+   "command": "search for Arijit Singh",
+   "opened": "Spotify",
+   "query": null
+  }
+ ],
+ "bars": [
+  {
+   "app": "Google Chrome",
+   "bar": "Address and search bar",
+   "ok": true
+  },
+  {
+   "app": "com.android.chrome",
+   "bar": "Search or type URL",
+   "ok": true
+  },
+  {
+   "app": "Firefox",
+   "bar": "Search with Google or enter address",
+   "ok": true
+  },
+  {
+   "app": "Spotify",
+   "bar": "Address and search bar",
+   "ok": false
+  },
+  {
+   "app": "Google Chrome",
+   "bar": "Search Amazon",
+   "ok": false
+  }
+ ]
+}

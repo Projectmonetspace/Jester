@@ -2,6 +2,7 @@ package dev.jester.agent
 
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -105,6 +106,53 @@ class ConformanceTest {
             assertTrue(got != null)
             assertTrue(approx(got[0].filterKeys { it != "reason" }, c["first"]), "${got[0]} vs ${c["first"]}")
             assertEquals("done", got.last()["action"])
+        }
+    }
+
+    @TestFactory
+    fun webSearch(): List<DynamicTest> = cases("search").map { c ->
+        dynamicTest(c.str("command")) {
+            val got = Search.match(c.str("command"), c.str("opened"))
+            assertEquals(c["query"]?.let { Search.Wanted(c.str("app"), it as String) }, got)
+        }
+    } + Spec.loadJson("fixtures/search.json").list("bars").map { b0 ->
+        val b = b0.asMap()!!
+        dynamicTest("${b["app"]}: ${b["bar"]}") {
+            val bar = Element(4, "text_field", listOf(0.0, 0.0, 500.0, 20.0), name = b.str("bar"), editable = true)
+            assertEquals(b["ok"], Search.batch("cats", Observation("android", 800, 600, listOf(bar), app = b.str("app"))) != null)
+        }
+    }
+
+    private val clauses by lazy { Spec.loadJson("fixtures/clauses.json") }
+
+    @TestFactory
+    fun anAppMayOpenEarly(): List<DynamicTest> = clauses.list("early").map { it.asMap()!! }.map { c ->
+        val have = clauses.strings("have")
+        val dictated = c.strings("dictated")
+        val suggested = if ("suggested" in c) c.strings("suggested") else dictated
+        dynamicTest(dictated.last()) {
+            val e = Clauses.Early(have)
+            val got = dictated.indices.mapNotNull { e.feed(suggested[it], dictated[it], it * clauses.num("every_s")!!) }
+            assertEquals(listOfNotNull(c["opens"]), got.map { have[it] })
+            if (c["over"] != false && c["opens"] == null) {      // it gives the words a moment to be corrected, then stops listening
+                for (more in listOf(0.3, 0.6)) assertEquals(null, e.feed(suggested.last(), dictated.last(), dictated.size * clauses.num("every_s")!! + more))
+            }
+            assertEquals(c["over"] ?: true, e.over)
+        }
+    }
+
+    @Test
+    fun namesThatSoundAlike() {
+        for (c in clauses.list("alike")) {
+            val (a, b, same) = c as List<*>
+            assertEquals(same, Clauses.alike(a.toString().split(" "), b.toString().split(" ")), "$a $b")
+        }
+    }
+
+    @TestFactory
+    fun whatIsLeftOfTheSentence(): List<DynamicTest> = clauses.list("rest").map { it.asMap()!! }.map { c ->
+        dynamicTest("${c["opened"]}: ${c["text"]}") {
+            assertEquals(c["rest"]?.let { Clauses.Rest(it as String, c["changed"] == true) }, Clauses.rest(c.str("text"), c.str("opened"), clauses.strings("have")))
         }
     }
 }

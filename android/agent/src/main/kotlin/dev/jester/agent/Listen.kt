@@ -301,6 +301,12 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
     fun waiting() = engaged()
     fun listeningFreely() = wakeWord.isBlank() || clock() < openUntil || engaged()
 
+    /** An unfinished sentence, without the wake word, if it is a new task for Jester so far. */
+    fun ahead(raw: String): String? = when {
+        busy() || Wake.noSpeech(raw) -> null
+        else -> (if (wakeWord.isBlank()) null else Wake.strip(raw.trim(), wakeWord, spellings)) ?: raw.trim().takeIf { listeningFreely() }
+    }
+
     /**
      * kind: empty | suspicious | ignored | stop | wake | sleep | dismiss | command. [seconds]: length of the audio.
      * With Jester's own detector: [called] says the wake word was heard in it on the phone, [free] that it needed none.
