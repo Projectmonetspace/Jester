@@ -12,6 +12,9 @@ Hands-free that keeps your voice to yourself.
 - **Preset "Jester 0.5.0 (fast)"** on the Models page and in the phone's settings: exactly the models that version used, voice included.
 - **Setup asks whether you also speak Hindi.** With *Yes* (44 MB, once), "ruko" and "ruk jao" are heard better.
 - **To stop, say "ruko" or "stop", or press Esc twice.** "bas" works too, but about one in five is missed.
+- **A new look**, the same on the desktop, the phone and in the browser: near-black, white and silver, with three silver balls as the
+  icon. Each state has its own sign, motion and words; amber, green and red only mean "asks you", "done" and "error". It is always
+  dark: the old light theme is gone, and `theme` in your config file does nothing. Your keys and other settings stay.
 - **Test my voice** (setup → *Voice*) counts how many of your own "Jester" and stop words are heard. Nothing is sent or saved.
 - **Long links that delete or buy ask first**, in all seven languages.
 - **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.

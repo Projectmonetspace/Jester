@@ -220,7 +220,7 @@ def _file(name: str) -> str:
 
 
 STYLE = f"""
-* {{ font-family: "{t.FONT}", "Segoe UI", "SF Pro Text", "Noto Sans", sans-serif; }}
+* {{ font-family: "{t.FONT}", "Segoe UI", "SF Pro Text", "Noto Sans", sans-serif; outline: 0; }}
 QDialog, QWidget#shell {{ background: {t.BG}; }}
 QWidget#side {{ background: {t.BG}; border: 0; border-right: 1px solid {t.css(t.LINE)}; }}
 QWidget#topbar {{ background: {t.BG}; border: 0; border-bottom: 1px solid {t.css(t.LINE)}; }}
