@@ -661,6 +661,52 @@
       "link", "tab", "list_item", "tree_item", "text", "heading", "image"
     ],
     "longest": 4,
+    "long": {
+      "$comment": "A label of more than `longest` words is mostly a headline, but \"Eliminar mi cuenta de forma permanente ahora\" does it. It still counts when it has a word that deletes or buys, and starts the way a command does (after any of `yes`): with that word, with one of `mine` or with one of `things`, and names one of `things` or a price. `always` counts anywhere, `start` at the start. Not with one of `how`: help pages.",
+      "yes": [
+        "ja", "jetzt", "bitte", "hier", "nun", "sí", "si", "ahora", "por favor", "quiero", "deseo", "oui", "maintenant", "je veux",
+        "je souhaite", "sim", "agora", "quero", "desejo", "हाँ", "हां", "जी", "अभी", "कृपया", "haan", "abhi", "please", "yes", "نعم",
+        "الآن", "أريد", "ich möchte", "ich will"
+      ],
+      "mine": [
+        "mi", "mis", "tu", "tus", "su", "sus", "este", "esta", "estos", "estas", "todo", "todos", "todas", "el", "la", "los", "las",
+        "mein", "meine", "meinen", "dein", "deine", "deinen", "ihr", "ihre", "ihren", "diese", "diesen", "dieses", "alle", "alles",
+        "das", "die", "den", "mon", "ma", "mes", "ton", "ta", "tes", "votre", "vos", "ce", "cette", "ces", "cet", "tout", "toute",
+        "toutes", "tous", "le", "les", "l'", "meu", "minha", "meus", "minhas", "seu", "sua", "seus", "suas", "esse", "essa", "tudo", "o",
+        "a", "os", "as", "मेरा", "मेरे", "मेरी", "अपना", "अपने", "अपनी", "यह", "इस", "सभी", "सारे", "mera", "mere", "meri", "apna",
+        "apne", "apni", "yeh", "ye", "is", "sabhi", "saare", "هذا", "هذه", "كل", "جميع"
+      ],
+      "things": [
+        "cuenta", "perfil", "datos", "archivo", "archivos", "carpeta", "mensaje", "mensajes", "conversación", "chat", "historial",
+        "foto", "fotos", "pedido", "compra", "carrito", "suscripción", "repositorio", "proyecto", "dispositivo", "konto",
+        "benutzerkonto", "kundenkonto", "profil", "daten", "datei", "dateien", "ordner", "nachricht", "nachrichten", "unterhaltung",
+        "verlauf", "bestellung", "warenkorb", "einkauf", "abo", "abonnement", "projekt", "repository", "gerät", "papierkorb", "compte",
+        "données", "fichier", "fichiers", "dossier", "message", "messages", "discussion", "historique", "photos", "commande", "panier",
+        "achat", "projet", "dépôt", "appareil", "corbeille", "conta", "dados", "arquivo", "arquivos", "ficheiro", "ficheiros", "pasta",
+        "mensagem", "mensagens", "conversa", "histórico", "carrinho", "assinatura", "projeto", "repositório", "lixeira", "حساب",
+        "الحساب", "حسابي", "حسابك", "بياناتي", "البيانات", "الملف", "الملفات", "الرسالة", "الرسائل", "المحادثة", "السجل", "الصور",
+        "الطلب", "طلبي", "السلة", "الاشتراك", "اشتراكي", "المشروع", "खाता", "खाते", "अकाउंट", "प्रोफ़ाइल", "डेटा", "फ़ाइल", "फ़ाइलें",
+        "फ़ोल्डर", "संदेश", "मैसेज", "चैट", "इतिहास", "फ़ोटो", "ऑर्डर", "कार्ट", "खरीदारी", "सदस्यता", "प्रोजेक्ट", "khata", "khate",
+        "account", "profile", "data", "file", "files", "folder", "photo", "order", "cart", "subscription", "project"
+      ],
+      "start": [
+        "comprar ahora", "pagar ahora", "pedir ahora", "compra ahora", "paga ahora", "finalizar compra", "jetzt kaufen",
+        "jetzt bezahlen", "jetzt bestellen", "jetzt buchen", "jetzt verbindlich", "acheter maintenant", "payer maintenant",
+        "commander maintenant", "comprar agora", "compre agora", "pagar agora", "finalizar pedido", "finalizar a compra", "अभी खरीदें",
+        "अभी भुगतान करें", "अभी ऑर्डर करें", "abhi khareedein", "abhi kharidein", "abhi order karein", "abhi pay karein", "اشتر الآن",
+        "ادفع الآن", "اطلب الآن", "شراء الآن"
+      ],
+      "always": [
+        "zahlungspflichtig", "kostenpflichtig bestellen", "kostenpflichtig buchen", "obligation de paiement", "obligación de pago",
+        "obrigação de pagamento", "obrigação de pagar"
+      ],
+      "how": [
+        "cómo", "como", "comment", "wie", "warum", "wieso", "weshalb", "pourquoi", "por qué", "por que", "porque", "कैसे", "क्यों",
+        "kaise", "kyun", "kyon", "كيف", "كيفية", "لماذا", "paso a paso", "passo a passo", "étape par étape", "schritt für schritt",
+        "so geht's", "so geht es"
+      ],
+      "price": "[€$£₹]\\s?\\d|\\d\\s?[€$£₹]"
+    },
     "not": [
       "اتصل بنا", "تسجيل الدخول", "فاتصل بنا", "تسجيل دخول", "رسالة إلى المحرر"
     ],

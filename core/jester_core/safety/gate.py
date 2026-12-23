@@ -105,6 +105,11 @@ def _has_phrase(text: str, phrases: list[str]) -> str | None:
     return None
 
 
+def _starts(text: str, phrases: list[str]) -> str:
+    """The first of `phrases` this text (already through _norm) starts with, as _norm writes it. "" if none."""
+    return next((n for p in phrases if (n := _norm(p)) and (text + " ").startswith(n + " ")), "")
+
+
 def _words(phrases: list[str]) -> frozenset[str]:
     return _word_set(tuple(phrases))
 
@@ -582,9 +587,28 @@ class RiskGate:
             return self.labels
         words = _norm(el.label()).split()
         if len(words) > rule["longest"] or (len(el.label()) > 12 and _NO_SPACES.search(el.label())):
-            return self.english
+            does = [c for c in ("delete", "purchase") if self._long_command(el.label(), self.translated.get(c, []))]
+            return {cat: own + (self.translated[cat] + rule["long"]["always"] if cat in does else [])
+                    for cat, own in self.english.items()} if does else self.english
         return {cat: own + [w for w in self.translated.get(cat, []) if w not in rule["words"]]
                 for cat, own in self.english.items()}
+
+    def _long_command(self, label: str, deeds: list[str]) -> bool:
+        """Does this long label of another language delete or buy, or is it a headline about that?"""
+        rule = self.rules["labels_on_links"]["long"]
+        if _has_phrase(label, rule["how"]):
+            return False
+        if _has_phrase(label, rule["always"]):
+            return "zahlungspflichtig bestellen" in deeds
+        if not _has_phrase(label, deeds):
+            return False
+        text = _norm(label)
+        while not _starts(text, rule["start"]) and (yes := _starts(text, rule["yes"])):
+            text = text[len(yes):].strip()
+        if _starts(text, rule["start"]):
+            return True
+        return bool(_starts(text, deeds + rule["mine"] + rule["things"])) and (
+            _has_phrase(text, rule["things"]) is not None or re.search(rule["price"], label) is not None)
 
     def _by_message_box(self, el: Element, obs: Observation) -> bool:
         return any(e.editable and e is not el and _next_to(el, e, obs) and not self._only_searches(e)

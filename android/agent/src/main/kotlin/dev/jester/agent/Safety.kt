@@ -253,8 +253,29 @@ class RiskGate(
     private fun labelWords(el: Element, obs: Observation): Map<String, List<String>> {
         if (el.role !in onLinks.strings("roles") || byMessageBox(el, obs) || place(el, obs) == "checkout") return labels
         val words = norm(el.label()).split(" ").count { it.isNotEmpty() }
-        if (words > (onLinks["longest"] as Number).toInt() || (size(el.label()) > 12 && NO_SPACES.containsMatchIn(el.label()))) return english
+        if (words > (onLinks["longest"] as Number).toInt() || (size(el.label()) > 12 && NO_SPACES.containsMatchIn(el.label()))) {
+            val does = listOf("delete", "purchase").filter { longCommand(el.label(), translated[it] ?: emptyList()) }
+            return english.mapValues { (cat, own) ->
+                if (cat in does) own + translated.getValue(cat) + onLinks.map("long").strings("always") else own }
+        }
         return linkWords
+    }
+
+    /** Does this long label of another language delete or buy, or is it a headline about that? */
+    private fun longCommand(label: String, deeds: List<String>): Boolean {
+        val rule = onLinks.map("long")
+        if (hasPhrase(label, rule.strings("how")) != null) return false
+        if (hasPhrase(label, rule.strings("always")) != null) return "zahlungspflichtig bestellen" in deeds
+        if (hasPhrase(label, deeds) == null) return false
+        var text = norm(label)
+        while (starts(text, rule.strings("start")).isEmpty()) {
+            val yes = starts(text, rule.strings("yes"))
+            if (yes.isEmpty()) break
+            text = text.drop(yes.length).trim()
+        }
+        if (starts(text, rule.strings("start")).isNotEmpty()) return true
+        return starts(text, deeds + rule.strings("mine") + rule.strings("things")).isNotEmpty() &&
+            (hasPhrase(text, rule.strings("things")) != null || Regex(rule.str("price")).containsMatchIn(label))
     }
 
     /**
@@ -616,6 +637,10 @@ class RiskGate(
         }
 
         /** The first of [phrases] that is in the text as whole words. "=word" has to be the whole text. */
+        /** The first of [phrases] this text (already through [norm]) starts with, as [norm] writes it. "" if none. */
+        private fun starts(text: String, phrases: List<String>): String =
+            phrases.asSequence().map { norm(it) }.firstOrNull { it.isNotEmpty() && "$text ".startsWith("$it ") } ?: ""
+
         fun hasPhrase(text: String, phrases: List<String>): String? {
             val t = norm(text)
             if (t.isEmpty()) return null
