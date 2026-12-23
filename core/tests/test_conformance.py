@@ -102,3 +102,10 @@ def test_fastpath(case):
     first = {k: v for k, v in got[0].items() if k != "reason"}
     assert first == case["first"]
     assert got[-1]["action"] == "done"
+
+
+@pytest.mark.parametrize("case", spec.load_json("fixtures/orders.json")["cases"], ids=lambda c: c["task"] or "nothing")
+def test_what_you_told_it_to_do(case):
+    gate = RiskGate()
+    gate.set_task(case["task"])
+    assert sorted(gate.told_to()) == sorted(case["is"])

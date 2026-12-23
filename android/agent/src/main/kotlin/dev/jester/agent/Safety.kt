@@ -63,6 +63,23 @@ class RiskGate(
         return false
     }
 
+    /** What you told Jester to do that leaves a mark outside (send, delete, purchase). Narrower than inScope: an order, not a mention. */
+    fun toldTo(): Set<String> {
+        val rule = rules.map("task_orders")
+        val toYou = rule.strings("to_you")
+        val out = mutableSetOf<String>()
+        for (clause in CLAUSE.split(scope ?: "")) {
+            var s = norm(clause)
+            while (true) s = s.removePrefix(LEADS.firstOrNull { s.startsWith(it) } ?: break)
+            for (cat in rule.keys - setOf("\$comment", "to_you")) for (w in rule.strings(cat)) {
+                val n = norm(w.removePrefix("$"))
+                if (if (w[0] == '$') hasPhrase(s, listOf(w.drop(1))) != null
+                    else s == n || (s.startsWith("$n ") && s.drop(n.length).trim().split(" ")[0] !in toYou)) out += cat
+            }
+        }
+        return out
+    }
+
     /** ?word: also an English word or a name, so it counts only when the rest of the sentence is in its language. */
     private fun askedInAnotherLanguage(sentence: String, category: String): Boolean {
         for (language in languages) for ((w, re) in language.words[category] ?: continue) {
@@ -602,6 +619,10 @@ class RiskGate(
     }
 
     companion object {
+        /** Where one thing you ask for ends and the next begins. */
+        private val CLAUSE = Regex("[.!?\\n;:,।؟]+|(?i)(?<![\\p{L}\\p{M}\\p{N}_])(?:and|then|aur|phir|और|फिर)(?![\\p{L}\\p{M}\\p{N}_])")
+        /** Before what you want. */
+        private val LEADS = listOf("please ", "can you ", "could you ", "jester ", "hey ", "now ", "also ", "just ", "to ")
         private val KEY_ALIASES = mapOf("control" to "ctrl", "cmd" to "cmd", "command" to "cmd", "meta" to "cmd",
             "super" to "cmd", "win" to "cmd", "return" to "enter", "del" to "delete", "option" to "alt", "opt" to "alt")
         private val SELECT_ALL = setOf(setOf("ctrl", "a"), setOf("cmd", "a"), setOf("ctrl", "shift", "end"),

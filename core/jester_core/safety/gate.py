@@ -200,6 +200,9 @@ def _known_words() -> frozenset[str]:
     return frozenset(w for p in phrases for w in ([p] if _NO_SPACES.search(p) else _norm(p).split()))
 
 
+_LEADS = ("please ", "can you ", "could you ", "jester ", "hey ", "now ", "also ", "just ", "to ")      # before what you want
+
+
 class RiskGate:
     def __init__(self, extra_words: dict[str, list[str]] | None = None, safety: dict[str, Any] | None = None) -> None:
         self.rules = spec.risk_rules()
@@ -261,6 +264,23 @@ class RiskGate:
             if s and self._asked_in_another_language(s, category):
                 return True
         return False
+
+    def told_to(self) -> set[str]:
+        """What you told Jester to do that leaves a mark outside (send, delete, purchase). Narrower than in_scope: an order,
+        not a mention."""
+        rule, out = self.rules["task_orders"], set()
+        for clause in re.split(r"[.!?\n;:,।؟]+|\b(?:and|then|aur|phir)\b|(?<!\S)(?:और|फिर)(?!\S)", self.scope or "", flags=re.I):
+            s = _norm(clause)
+            while lead := next((x for x in _LEADS if s.startswith(x)), ""):
+                s = s[len(lead):]
+            for cat, words in rule.items():
+                if cat in ("$comment", "to_you"):
+                    continue
+                for w in words:
+                    n = _norm(w.lstrip("$"))
+                    if _has_phrase(s, [w[1:]]) if w[0] == "$" else (s == n or (s.startswith(n + " ") and s[len(n):].split()[0] not in rule["to_you"])):
+                        out.add(cat)
+        return out
 
     def _asked_in_another_language(self, sentence: str, category: str) -> bool:
         """?word: also an English word or a name, so it counts only when the rest of the sentence is in its language."""

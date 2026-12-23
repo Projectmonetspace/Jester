@@ -70,6 +70,25 @@ class ReliabilityTest {
         assertEquals(false, run(listOf(send, done()), Mail()).first.verified)       // nobody could confirm it: that is said
     }
 
+    @Test fun `done needs the step you asked for, and proof newer than it`() {
+        val typed = typing() - "submit"
+        val (none, fake) = run(listOf(typed, done("Subject"), done("Subject")), Mail())
+        assertEquals(false, none.verified)
+        assertTrue("you were told to send it, and no step has done that" in fake.said(2))
+        val (old, f) = run(listOf(typed, send, done("Invoices for May"), done("Invoices for May")), Mail())   // still in the box: not sent
+        assertEquals(false, old.verified)
+        assertTrue("was already" in f.said(3), f.said(3).takeLast(400))
+        assertEquals(true, run(listOf(typed, send, done("Message sent 1")), Mail()).first.verified)
+        assertEquals(true, run(listOf(typed, done("Invoices for May")), Mail(), task = "put invoices for may in the subject").first.verified)
+    }
+
+    @Test fun `what you told it to do`() {
+        for (c in Json.parse(File(System.getProperty("jester.spec") ?: "../../spec", "fixtures/orders.json").readText()).asMap()!!["cases"].asList()!!.map { it.asMap()!! }) {
+            val gate = RiskGate().apply { setTask(c.str("task")) }
+            assertEquals(c.strings("is").sorted(), gate.toldTo().sorted(), c.str("task"))
+        }
+    }
+
     @Test fun `the same approval again says so on the card`() {
         val ui = Asked()
         run(listOf(send, send, done("Message sent 2")), Mail(), ui)

@@ -43,3 +43,62 @@ def test_no_evidence_or_no_action_costs_nothing_extra():
     assert res.success and res.verified is None and len(fake.requests) == 2
     res, fake = run([{"action": "done", "summary": "It's 4 pm", "success": True, "evidence": "nowhere"}])
     assert res.verified is None and len(fake.requests) == 1  # answered without acting: nothing to check
+
+
+# ---------------------------------------------------------------- proof must be newer than what it proves
+
+def _agent(script, dev, task, yes=True):
+    cfg = config.load(overrides={"roles": {"planner": ["fake:demo"]}, "log": {"enabled": False}})
+    fake = FakeProvider(script=script)
+
+    class Yes(NullInteraction):
+        def approve(self, *a):
+            return yes
+    a = Agent(cfg, dev, Yes(), Router(cfg, providers={"fake": fake}), settle_s=0)
+    return a.run(task), fake
+
+
+COMPOSE = {"actions": [{"action": "click", "target": {"element": 1}, "reason": "Compose"}]}
+SUBJECT = {"action": "done", "summary": "Email sent", "success": True, "evidence": "Subject"}
+
+
+def test_a_word_from_a_screen_on_the_way_does_not_show_that_it_was_sent():
+    res, fake = _agent([OPEN_MAIL, COMPOSE, SUBJECT, SUBJECT], SimDevice(), "email Sam that I am late")
+    assert res.verified is False and "couldn't confirm" in res.summary
+    assert "you were told to send it, and no step has done that" in fake.requests[3].messages[-1].text
+
+
+def test_the_same_word_is_fine_when_opening_it_was_all_you_asked():
+    res, fake = _agent([OPEN_MAIL, COMPOSE, SUBJECT], SimDevice(), "open a new message window for me")
+    assert res.verified is True and len(fake.requests) == 3
+
+
+def test_after_sending_only_something_new_shows_it():
+    from test_reliability import Mail
+    send = {"actions": [{"action": "click", "target": {"element": 1}, "reason": "Sending"}]}
+
+    def done(evidence):
+        return {"action": "done", "summary": "Sent", "success": True, "evidence": evidence}
+    res, _ = _agent([send, done("Message sent 1")], Mail(), "send the mail")
+    assert res.verified is True
+    typing = {"actions": [{"action": "type", "text": "Hello Sam", "target": {"element": 2}}]}
+    res, fake = _agent([typing, send, done("Hello Sam"), done("Hello Sam")], Mail(), "send the mail")   # still in the box: not sent
+    assert res.verified is False and "was already there before your last step" in fake.requests[3].messages[-1].text
+
+
+def test_a_form_that_was_filled_in_is_shown_by_its_boxes():
+    from test_reliability import Mail
+    res, _ = _agent([{"actions": [{"action": "type", "text": "Asha Rao", "target": {"element": 2}}]},
+                     {"action": "done", "summary": "Filled in", "success": True, "evidence": "Asha Rao"}], Mail(), "put Asha Rao in the subject")
+    assert res.verified is True
+
+
+def test_words_older_than_the_last_step_are_not_called_proof():
+    """Nothing was sent or bought: no extra turn for it, but it isn't called confirmed either."""
+    from jester_core.sim import SimScreen, _el
+    button = _el(1, "button", "Next", 0, 0)
+    dev = SimDevice(screens={"home": SimScreen("home", "App", [button, _el(2, "text", "Welcome", 0, 90)], on_click={1: "list"}),
+                             "list": SimScreen("list", "App", [button, _el(2, "text", "Three letters", 0, 90)], on_click={1: "one"}),
+                             "one": SimScreen("one", "App", [_el(2, "text", "Three letters", 0, 90), _el(3, "text", "Dear Sam", 0, 180)])})
+    res, fake = _agent([OPEN_MAIL, OPEN_MAIL, {"action": "done", "summary": "ok", "success": True, "evidence": "Three letters"}], dev, "look at the newest one")
+    assert res.verified is None and len(fake.requests) == 3

@@ -528,6 +528,13 @@
       ]
     }
   },
+  "task_orders": {
+    "$comment": "What your request tells Jester to do that leaves a mark outside: \"done\" isn't believed while no step did it. A word counts at the start of a clause (\"email Sam\", \"write it and send it\"; not \"read my email\"), one with $ anywhere in it (Hindi puts the verb last). to_you: \"send me the list\" is an answer. Narrower than task_words, where a word too many only widens what you may be asked about.",
+    "send": ["send", "email", "e-mail", "mail", "reply", "forward", "post", "publish", "tweet", "message", "text", "whatsapp", "dm", "$bhejo", "$bhej do", "$message karo", "$mail karo", "$भेजो", "$भेज दो"],
+    "delete": ["delete", "uninstall", "$delete karo", "$delete kar do", "$mita do", "$मिटा दो", "$डिलीट करो"],
+    "purchase": ["buy", "purchase", "pay", "$khareedo", "$khareed lo", "$pay karo", "$खरीदो", "$ख़रीदो"],
+    "to_you": ["me", "us"]
+  },
   "out_of_scope": {
     "$comment": "What happens to an action in a category your request doesn't cover. block: refused, and the model is told to ask you. ask: the approval card says it isn't part of your task. `[safety] out_of_scope` in config.toml overrides per category.",
     "send": "block",

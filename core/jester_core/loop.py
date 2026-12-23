@@ -324,6 +324,8 @@ class _State:
     verify_retries: int = 0                  # times "done" was sent back because the screen didn't show it
     done_ok: list[tuple[str, str, bool]] = field(default_factory=list)  # approved and done: (category, card, sure it worked)
     start_text: str | None = None            # the words that were on the screen before anything was done
+    before: tuple[str, str] | None = None        # what the screen said before the last step that does something (see _said_there)
+    before_weighty: tuple[str, str] | None = None  # the same, before the last one you approved
     misread: bool = False                    # what was typed isn't what the box shows
     waits: int = 0                           # times in a row no model answered
     moved: int = 0                           # times in a row a step wasn't done because its target had moved or gone
@@ -336,6 +338,27 @@ class _Finish:
     summary: str
     success: bool
     verified: bool | None = None  # True: the screen shows the claimed result; False: it doesn't; None: not checked
+
+
+_DOES = {"click", "tap", "long_press", "double_tap", "type", "hotkey", "drag", "open_app"}      # not: scrolling, going back, waiting
+
+
+def _said_there(obs: Observation) -> tuple[str, str]:
+    """(everything the screen says, what stands in its text boxes), folded. A box is where Jester types: words in it show
+    that they were typed, not that they were sent."""
+    plain, boxes = [obs.window_title, obs.app], []
+    for e in obs.elements:
+        plain += [e.name, e.description]
+        (boxes if e.editable else plain).append(e.value)
+    return tuple(_fold(" \n ".join(t for t in texts if t)) for texts in (plain, boxes))  # type: ignore[return-value]
+
+
+def _new_since(evidence: str, before: tuple[str, str] | None, now: tuple[str, str]) -> bool:
+    """It is said now and wasn't before, or it is there more often (a second "Sent")."""
+    e = _fold(evidence)
+    if before is None:
+        return True
+    return f" {now[0]} ".count(e) > f" {before[0]} ".count(e)
 
 
 DIDNT = ("failed", "blocked", "invalid", "not ")      # how the outcome of a step that didn't happen begins
@@ -548,9 +571,12 @@ class Agent:
         """The model says it's done: check the screen. Deterministic, no model involved, no extra model call when
         things went well.
 
+        - you told it to send, delete or buy, and no step did: the model gets one more turn to finish the job
+          ("retry"); after that the task ends as done but not verified (False).
         - evidence given (text the model says is now on screen): looked for in the accessibility tree and the window
-          title. Found: verified. Not there: the model gets one more turn to finish the job or point at real
-          evidence ("retry"); after that the task ends as done but not verified (False).
+          title. Not there: one more turn, as above. Found, and new since the last step that does something (the last one
+          you approved, if there was one): verified. Older than that, it shows nothing: one more turn if something was
+          sent or bought, else not checked (None).
         - no evidence: not checked (None), so a model that leaves it out costs nothing extra.
         Tasks that only answered a question, and screens with no readable text, are not checked (None)."""
         acts = [s for s in st.history if spec.actions().get(s.action.get("action", ""), {}).get("kind") == "act"
@@ -562,6 +588,12 @@ class Agent:
             return self._send_back(st, action, f"not finished: your last step didn't work ({last.outcome[:120]})") if st.verify_retries < 1 else False
         if not acts:
             return None
+        missing = set() if st.done_ok or any(d.get("approved") for d in self.earlier) or \
+            any("did this step themselves" in s.outcome for s in st.history) else self.gate.told_to()
+        if missing:
+            what = " and ".join({"send": "send it", "delete": "delete it", "purchase": "buy it"}[c] for c in sorted(missing))
+            st.logger.write(st.step, "verify", result={"ok": False, "changed": False}, message=f"done check: no step did this: {what}")
+            return self._send_back(st, action, f"not finished: you were told to {what}, and no step has done that") if st.verify_retries < 1 else False
         weighty = bool(st.done_ok) and any(s.action.get("action") != "tool" for s in acts)      # sent, bought, deleted …: worth a look
         if not evidence:
             if not weighty:
@@ -600,7 +632,15 @@ class Agent:
             return self._send_back(st, action, f"not finished: “{evidence[:60]}” was already on the screen before you began, so it "
                                                "doesn't show that it worked") if st.verify_retries < 1 else False
         if found:
-            return True
+            now, before = _said_there(obs), st.before_weighty if weighty else st.before
+            if _new_since(evidence, before, now):
+                return True
+            typed = any(s.action.get("action") == "type" and _fold(evidence) in _fold(str(s.action.get("text") or "")) for s in acts)
+            if not weighty:                      # what you asked to have filled in stands in its box
+                return True if typed and _fold(evidence) in now[1] else None
+            st.logger.write(st.step, "verify", result={"ok": False, "changed": False}, message="done check: it was there before the last step")
+            return self._send_back(st, action, f"not finished: “{evidence[:60]}” was already there before your last step, so it doesn't "
+                                               "show that it worked") if st.verify_retries < 1 else False
         if st.verify_retries < 1:
             return self._send_back(st, action, f"not finished: “{evidence[:60]}” is not on the screen now")
         return False
@@ -1319,6 +1359,10 @@ class Agent:
             if self.control.stopped or self.control.paused:
                 return _END
         st.moved = 0
+        if name in _DOES:
+            st.before = _said_there(obs)
+            if approved_as:
+                st.before_weighty = st.before
         self._about_to(step, text, approved_as)
         t0 = time.monotonic()
         if name != "wait":

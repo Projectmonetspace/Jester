@@ -142,6 +142,8 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     val doneOk = mutableListOf<Triple<String, String, Boolean>>()
     /** The words that were on the screen before anything was done. */
     var startText: String? = null
+    var before: Pair<String, String>? = null           // what the screen said before the last step that does something
+    var beforeWeighty: Pair<String, String>? = null    // the same, before the last one you approved
     /** What was typed isn't what the box shows. */
     var misread = false
     var lastAction: Map<String, Any?> = emptyMap()
@@ -336,6 +338,13 @@ class Agent(
         if (evidence.isEmpty() && last != null && (DIDNT + "typed, but").any { last.outcome.startsWith(it) })
             return sendBack("not finished: your last step didn't work (${last.outcome.take(120)})")
         if (!acted) return null
+        val missing = if (st.doneOk.isNotEmpty() || earlier.any { truthy(it["approved"]) } || st.history.any { "did this step themselves" in it.outcome }) emptySet()
+            else gate.toldTo()
+        if (missing.isNotEmpty()) {
+            val what = missing.sorted().joinToString(" and ") { mapOf("send" to "send it", "delete" to "delete it", "purchase" to "buy it").getValue(it) }
+            st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to false), "message" to "done check: no step did this: $what")
+            return sendBack("not finished: you were told to $what, and no step has done that")
+        }
         val weighty = st.doneOk.isNotEmpty()        // something was sent, bought, deleted …: worth a look
         if (evidence.isEmpty()) {
             if (!weighty) return null
@@ -356,7 +365,27 @@ class Agent(
             return if (!weighty) null
             else sendBack("not finished: “${evidence.take(60)}” was already on the screen before you began, so it doesn't show that it worked")
         }
-        return true
+        val now = saidThere(obs)
+        if (newSince(evidence, if (weighty) st.beforeWeighty else st.before, now)) return true
+        if (!weighty) {                          // what you asked to have filled in stands in its box
+            val typed = st.history.any { it.action.str("action") == "type" && fold(evidence) in fold(it.action.str("text")) }
+            return if (typed && fold(evidence) in now.second) true else null
+        }
+        st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to false), "message" to "done check: it was there before the last step")
+        return sendBack("not finished: “${evidence.take(60)}” was already there before your last step, so it doesn't show that it worked")
+    }
+
+    /** (everything the screen says, what stands in its text boxes). A box is where Jester types: words in it show that they were typed, not sent. */
+    private fun saidThere(obs: Observation): Pair<String, String> {
+        val (boxes, others) = obs.elements.partition { it.editable }
+        fun all(t: List<String>) = fold(t.filter { it.isNotEmpty() }.joinToString(" \n "))
+        return all(listOf(obs.windowTitle, obs.app) + obs.elements.flatMap { listOf(it.name, it.description) } + others.map { it.value }) to all(boxes.map { it.value })
+    }
+
+    /** It is said now and wasn't before, or it is there more often (a second "Sent"). */
+    private fun newSince(evidence: String, before: Pair<String, String>?, now: Pair<String, String>): Boolean {
+        val e = fold(evidence)
+        return before == null || now.first.windowed(maxOf(1, e.length)).count { it == e } > before.first.windowed(maxOf(1, e.length)).count { it == e }
     }
 
     /** Lower-case, quotes unified, punctuation and spacing collapsed. Combining marks (Hindi vowels) stay. */
@@ -1059,6 +1088,10 @@ class Agent(
             if (control.stopped || control.paused) return End
         }
         st.moved = 0
+        if (name in DOES) {
+            st.before = saidThere(obs)
+            if (approvedAs.isNotEmpty()) st.beforeWeighty = st.before
+        }
         if (approvedAs.isNotEmpty()) try { onIntent?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         val t0 = nowMs()
         val result = try { device.perform(if (decision.breaks.isEmpty()) action else action + ("breaks" to decision.breaks), points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
@@ -1177,6 +1210,8 @@ class Agent(
 
     companion object {
         private const val UNCONFIRMED = "(Jester couldn't confirm this on the screen.)"
+        /** Not: scrolling, going back, waiting. */
+        private val DOES = setOf("click", "tap", "long_press", "double_tap", "type", "hotkey", "drag", "open_app")
         val TIMING_KEYS = listOf("capture_ms", "model_ms", "ttft_ms", "ground_ms", "action_ms", "verify_ms")
 
         fun sig(obs: Observation): List<Any?> = obs.elements.map { e ->
