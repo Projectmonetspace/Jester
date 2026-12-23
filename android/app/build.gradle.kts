@@ -18,6 +18,7 @@ android {
         // 0.6.2 → 602: a phone only installs an update with a higher code. (Up to 0.6.0 it was the build's number, 90.)
         versionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(versionName!!)!!.destructured
             .let { (major, minor, patch) -> major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt() }
+        testInstrumentationRunner = "dev.jester.app.WakeOnDevice"
         buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")
     }
 
@@ -38,9 +39,14 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (project.hasProperty("deviceTest")) proguardFiles("proguard-device-test.pro")
             signingConfig = if (ks != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
+
+    // The test on a real Android (WakeOnDevice) runs the shrunk release build, with the recordings the desktop tests use.
+    testBuildType = "release"
+    sourceSets["androidTest"].assets.srcDir("../../desktop/tests/data")
 
     // One APK for all ABIs is fine: the only native code is JNA's (0.1 MB for each).
     packaging {

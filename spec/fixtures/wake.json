@@ -333,7 +333,9 @@
   },
   {
    "said": "for jester lester",
-   "kind": ""
+   "kind": "",
+   "named": false,
+   "start": 0.0
   }
  ],
  "short_stop": [
