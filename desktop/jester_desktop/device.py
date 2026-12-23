@@ -166,6 +166,19 @@ class DesktopDevice:
         ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None
         return "text" if ref is not None and self.page is not None and self.page.active else "shift"
 
+    def make_ready(self, action: dict[str, Any]) -> bool:
+        """Wait here, not in perform(), until you leave the mouse and keyboard alone: whoever calls it can then look at
+        the screen once more. True if it had to wait."""
+        name, page = action["action"], self.page is not None and self.page.active
+        target = action.get("target")
+        ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None
+        if name not in INPUT_ACTIONS or (page and name == "click" and ref is not None) or (page and name == "scroll"):
+            return False
+        keys_only = bool(page and name == "type" and ref is not None)
+        t0 = time.monotonic()
+        self._wait_for_you(keys_only=keys_only)        # never let go: perform() waits too, and then says so
+        return time.monotonic() - t0 > 0.03
+
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name = action["action"]
         target = action.get("target")

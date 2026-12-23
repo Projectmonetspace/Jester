@@ -207,9 +207,7 @@ def test_no_answer_and_cancel_mean_no(rig):
     assert s.tab.sent == 0
 
 
-def test_what_you_approved_must_still_be_there(rig, monkeypatch):
-    import jester_core.loop as loop
-    monkeypatch.setattr(loop, "STALE_APPROVAL_S", 0.5)
+def test_what_you_approved_must_still_be_there(rig):
     s = rig
     s.script += [reply(OPEN), reply(SEND), reply({**DONE, "success": False, "summary": "it changed"})]
     s.submit("in the background, send the message")

@@ -4,8 +4,9 @@ Speed rules:
   * Act straight from the accessibility tree whenever it has the target; a screenshot goes to the planner only
     when the element list is not enough (no tree, a failed step, the user took over, or the planner asks to look).
   * The planner may return several actions per turn. Each one runs as soon as it is parsed from the stream.
-    Between them the screen is re-read locally (no model call); the rest of the batch is dropped if something
-    unexpected happened, and the planner looks again.
+    Before each one, the first included, the screen is re-read locally (no model call): a target that moved is
+    followed, and if it is gone or something else, nothing is done and the planner looks again. The same after
+    every approval, and after waiting for you to stop speaking or to let go of the mouse.
   * A vision grounder is called only for {"describe": ...} targets the tree has no element for.
 
 Platform code supplies a Device (screen + input) and an Interaction (HUD, approvals, questions). The loop
@@ -35,6 +36,8 @@ from .grounding.parse import ParseError, normalise, parse_action
 from .budget import BudgetExceeded
 from .log import StepLogger, new_task_id
 from .memory import Memory
+from .observe import again
+from .observe.again import rematch
 from .observe.frames import FrameGate, encode, hamming, small_change
 from .providers.base import Image, Message, ProviderError, Response
 from .providers.router import AllProvidersFailed, Cancelled, Router
@@ -49,7 +52,6 @@ log = logging.getLogger("jester.loop")
 
 Point = tuple[int, int]
 PILL_CHARS = 40          # what the pill shows of an approval; a longer one is shown whole on the card under it
-STALE_APPROVAL_S = 8.0   # an approval that took longer than this is checked against the screen again
 
 
 # --------------------------------------------------------------------------- interfaces
@@ -65,6 +67,8 @@ class Device(Protocol):
 
         type with an empty text and submit: press Enter where the keyboard is. action["breaks"] says how line breaks
         in a text must be typed: "shift" (Shift+Enter) or "text" (without any key, or not at all)."""
+
+    # Optional: make_ready(action) -> bool: wait until it may use the mouse and keyboard; True if it had to wait.
 
     # Optional: line_breaks(action) -> "enter", "shift" or "text": how the device can type a line break here
     # (see RiskGate.evaluate). Without it, a line break counts as a plain Enter.
@@ -274,20 +278,6 @@ def resolve(target: dict[str, Any], obs: Observation) -> Point:
     return to_pixels(float(target["x"]), float(target["y"]), (obs.width, obs.height))
 
 
-def rematch(eid: int, old: Observation, new: Observation) -> int | None:
-    """Find element eid of an earlier observation on the new screen: same role and label, nearest position."""
-    el = old.element(eid)
-    if el is None:
-        return None
-    if old is new:
-        return eid
-    same = [e for e in new.elements if e.role == el.role and e.label() == el.label()]
-    if not same:
-        return None
-    cx, cy = el.center
-    return min(same, key=lambda e: (e.center[0] - cx) ** 2 + (e.center[1] - cy) ** 2).id
-
-
 def _actionable(obs: Observation) -> int:
     return sum(1 for e in obs.elements if e.clickable or e.editable)
 
@@ -335,6 +325,7 @@ class _State:
     start_text: str | None = None            # the words that were on the screen before anything was done
     misread: bool = False                    # what was typed isn't what the box shows
     waits: int = 0                           # times in a row no model answered
+    moved: int = 0                           # times in a row a step wasn't done because its target had moved or gone
     misplaced: str = ""                      # the file, where it was first saved: not in the folder of the task
 
 
@@ -990,8 +981,9 @@ class Agent:
                 if first and timing.get("ttft") is not None:
                     self._time(st.step, "ttft_ms", float(timing["ttft"]))
             self._time(st.step, "capture_ms", capture_ms)
+            # The first one was chosen on a screen that is as old as the model's answer: seconds.
+            out = self._execute(st, raw, normalised, cur, stale=first and timing is not None)
             first = False
-            out = self._execute(st, raw, normalised, cur)
             t_prev_end = time.monotonic()
             if isinstance(out, _Finish) or out == _END:
                 return out if isinstance(out, _Finish) else None
@@ -1023,7 +1015,28 @@ class Agent:
 
     # ---------------------------------------------------------------- one action
 
-    def _execute(self, st: _State, raw: dict[str, Any], normalised: bool, obs: Observation) -> Any:
+    def _still_there(self, st: _State, action: dict[str, Any], obs: Observation, approved: bool = False
+                     ) -> tuple[dict[str, Any], Observation] | None:
+        """Read the screen again and point the action at the same thing on it. None: it must not be done; the model looks again."""
+        fresh, ms = self._observe(st)
+        self._time(st.step, "capture_ms", ms)
+        found, why = again.find(action, obs, fresh, approved)
+        if found is None and why == "picture" and st.moved >= 2 and not approved:
+            found = action             # a video, a game: it never stands still
+        if found is None:
+            self._not_there(st, action, again.WHY[why])
+            return None
+        return found, fresh
+
+    def _not_there(self, st: _State, action: dict[str, Any], why: str) -> None:
+        st.moved += 1
+        if st.moved > 2:
+            st.failures += 1
+        st.force_image = True
+        st.history.append(prompts.Step(action, f"not done: {why}. Look at the screen as it is now"))
+        st.logger.write(st.step, "verify", result={"ok": False, "changed": True}, message=f"the screen changed before acting: {why}")
+
+    def _execute(self, st: _State, raw: dict[str, Any], normalised: bool, obs: Observation, stale: bool = False) -> Any:
         logger, step = st.logger, st.step
         if normalised:
             action = raw
@@ -1086,7 +1099,14 @@ class Agent:
         if name == "tool":
             return self._tool(st, action)
 
+        if stale and name != "note":
+            now = self._still_there(st, action, obs)
+            if now is None:
+                return _END
+            action, obs = now
+
         # ---- ground described targets (vision model), before the gate sees the action
+        described = any("describe" in action[k] for k in ("target", "from", "to") if k in action)
         for k in ("target", "from", "to"):
             if k in action and "describe" in action[k]:
                 t0 = time.monotonic()
@@ -1101,6 +1121,11 @@ class Agent:
                 self._time(step, "ground_ms", (time.monotonic() - t0) * 1000)
         if any(k in action for k in ("target", "from", "to")):
             logger.write(step, "action", action=action, message="grounded")
+        if described and name != "note":       # finding it took a model's answer too
+            now = self._still_there(st, action, obs)
+            if now is None:
+                return _END
+            action, obs = now
 
         # ---- a note on the screen: harmless, never gated, never waits
         if name == "note":
@@ -1225,27 +1250,18 @@ class Agent:
         whole = judged or action
         decision = GateDecision("allow") if approved else self.gate.evaluate(whole, obs, *last, **ways)
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
-        asked_at = time.monotonic()
         details = decision.prompt if len(decision.prompt) > PILL_CHARS else ""  # the pill is short, its card isn't
         if decision.decision == "approve" and self.gate.orders:
             details = (f"{decision.prompt}\n\nCareful: text on the screen has tried to give Jester orders "
                        f"(“{self.gate.orders[:60]}”). Approve only what you asked for.")
         if decision.decision == "approve" and (twice := self._repeat(st, decision)):
             details = f"{details or decision.prompt}\n\n{twice}"
-        if decision.decision == "allow" and not approved and (stop := self._nameless(st, action, obs)) is not None:
-            return stop
-        stop = self._gated(st, action, decision, details)
+        nameless = self._nameless(st, action, obs) if decision.decision == "allow" and not approved else None
+        if nameless == _END:
+            return _END
+        stop = self._gated(st, action, nameless or decision, details)
         if stop is not None:
             return stop
-        if decision.decision == "approve" and time.monotonic() - asked_at > STALE_APPROVAL_S:
-            # You took your time (a background task waits for minutes): what you approved must still be what is there.
-            fresh, _ = self._observe(st)
-            again = self._remap(action, True, obs, fresh)
-            if again is None or self.gate.evaluate({**again, **({"submit": True} if judged else {})}, fresh, *last,
-                                                   **ways).prompt != decision.prompt:
-                st.history.append(prompts.Step(action, "not done: the screen changed while waiting for the user's OK"))
-                return _END
-            action, obs = again, fresh
         approved_as = decision.category if decision.decision == "approve" else ""
 
         # ---- act / point
@@ -1270,9 +1286,34 @@ class Agent:
         self._hud_step(text, "running")
         cursor = {"x": points["target"][0], "y": points["target"][1], "click": True} if "target" in points else None
         self._hud("acting", text, **({"cursor": cursor} if cursor else {}))
+        waited = self.control.held
         self.control.wait_hold()  # you are speaking: hear you out before the next click
+        ready = getattr(self.device, "make_ready", None)
+        waited = bool(ready is not None and ready(action)) or waited      # you had the mouse: the screen is as you left it
         if self.control.stopped or self.control.paused:
             return _END  # never act after a stop/takeover that arrived while we were deciding
+        asked = decision.decision == "approve" or nameless is not None
+        if asked or waited:
+            # Even a quick yes takes a second. What you approved must still be what is there.
+            now = self._still_there(st, action, obs, approved=asked)
+            if now is None:
+                self._hud_step(text, "failed")
+                return _END
+            action, obs = now
+            verdict = self.gate.evaluate({**(judged or {}), **action, **({"submit": True} if judged else {})}, obs, *last, **ways)
+            if not approved and (verdict.decision, verdict.prompt) != (decision.decision, decision.prompt):
+                self._not_there(st, action, "the screen changed, and it would do something else now")
+                self._hud_step(text, "failed")
+                return _END
+            try:
+                points = {k: resolve(action[k], obs) for k in points}
+            except LookupError as e:
+                st.failures += 1
+                st.history.append(prompts.Step(action, f"failed: {e}"))
+                return _END
+            if self.control.stopped or self.control.paused:
+                return _END
+        st.moved = 0
         self._about_to(step, text, approved_as)
         t0 = time.monotonic()
         try:
@@ -1319,7 +1360,7 @@ class Agent:
 
     def _nameless(self, st: _State, action: dict[str, Any], obs: Observation) -> Any:
         """A button without any words (an icon font, an unnamed picture): the model must see it before it presses it, once
-        per button. When no screenshot can go to it, you are asked instead."""
+        per button. When no screenshot can go to it, you are asked instead: _END, a decision to ask you, or None."""
         el = target_element(obs, action.get("target")) if "target" in action and "x" not in action["target"] else None
         if action["action"] not in ("click", "tap", "long_press") or el is None or st.saw_image or \
                 el.role not in ("button", "image_button", "image") or not says_nothing(el.label()):
@@ -1334,7 +1375,7 @@ class Agent:
             st.history.append(prompts.Step(action, "not pressed yet: this button has no name. Look at it in the screenshot; if it "
                                                    "is the right one, press it and say in the reason what it shows"))
             return _END
-        return self._gated(st, action, GateDecision("approve", "other", "a button without a name", "This button has no name. Press it?", el), "")
+        return GateDecision("approve", "other", "a button without a name", "This button has no name. Press it?", el)
 
     def _gated(self, st: _State, action: dict[str, Any], decision: GateDecision, details: str = "") -> Any:
         """Carry out the gate's decision: None to go ahead, else what ends the batch (or the task)."""

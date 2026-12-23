@@ -146,6 +146,7 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var misread = false
     var lastAction: Map<String, Any?> = emptyMap()
     var waits = 0                          // times in a row no model answered
+    var moved = 0                          // times in a row a step wasn't done because its target had moved or gone
     var verifyRetries = 0                  // times "done" was sent back because the screen didn't show it
 }
 
@@ -693,8 +694,9 @@ class Agent(
                 if (first) timing["ttft"]?.let { time(st.step, "ttft_ms", it) }
             }
             time(st.step, "capture_ms", captureMs)
+            // The first one was chosen on a screen that is as old as the model's answer: seconds.
+            val out = execute(st, raw, normalised, cur, stale = first && timing != null)
             first = false
-            val out = execute(st, raw, normalised, cur)
             tPrevEnd = nowMs()
             if (out is Finish) return out
             if (out === End) return null
@@ -714,7 +716,7 @@ class Agent(
                 else -> null
             } ?: continue
             val id = (if (eid is Number && eid !is Double) eid.toLong().toString() else pyStr(eid)).trim('[', '#', ']').toIntOrNull() ?: continue
-            val newId = rematch(id, old, new) ?: return null
+            val newId = Again.rematch(id, old, new) ?: return null
             out[k] = if (v is Map<*, *> || k == "target") linkedMapOf("element" to newId.toLong()) else newId.toLong()
         }
         return out
@@ -722,10 +724,29 @@ class Agent(
 
     // ------------------------------------------------------------------ one action
 
-    private fun execute(st: LoopState, raw: Map<String, Any?>, normalised: Boolean, obs: Observation): Any {
+    /** Read the screen again and point the action at the same thing on it. Null: it must not be done; the model looks again. */
+    private fun stillThere(st: LoopState, action: Map<String, Any?>, obs: Observation, approved: Boolean = false): Pair<Map<String, Any?>, Observation>? {
+        val (fresh, ms) = observe(st)
+        time(st.step, "capture_ms", ms)
+        val (found, why) = Again.find(action, obs, fresh, approved)
+        if (found != null) return found to fresh
+        if (why == "picture" && st.moved >= 2 && !approved) return action to fresh     // a video, a game: it never stands still
+        notThere(st, action, Again.WHY.getValue(why))
+        return null
+    }
+
+    private fun notThere(st: LoopState, action: Map<String, Any?>, why: String) {
+        if (++st.moved > 2) st.failures++
+        st.forceImage = true
+        st.history += Step(action, "not done: $why. Look at the screen as it is now")
+        st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to true), "message" to "the screen changed before acting: $why")
+    }
+
+    private fun execute(st: LoopState, raw: Map<String, Any?>, normalised: Boolean, obs0: Observation, stale: Boolean = false): Any {
+        var obs = obs0
         val log = st.log
         val step = st.step
-        val action: MutableMap<String, Any?> = if (normalised) LinkedHashMap(raw) else try {
+        var action: MutableMap<String, Any?> = if (normalised) LinkedHashMap(raw) else try {
             Parse.normalise(raw, platform)
         } catch (e: ParseError) {
             st.failures++
@@ -772,7 +793,13 @@ class Agent(
             }
         }
 
+        if (stale && name != "note") {
+            val now = stillThere(st, action, obs) ?: return End
+            action = LinkedHashMap(now.first); obs = now.second
+        }
+
         // Ground described targets (vision model) before the gate sees the action.
+        val described = listOf("target", "from", "to").any { action[it].asMap()?.containsKey("describe") == true }
         for (k in listOf("target", "from", "to")) {
             val t = action[k].asMap() ?: continue
             if ("describe" !in t) continue
@@ -790,6 +817,10 @@ class Agent(
             time(step, "ground_ms", nowMs() - t0)
         }
         if (listOf("target", "from", "to").any { it in action }) log.write(step, "action", "action" to action, "message" to "grounded")
+        if (described && name != "note") {      // finding it took a model's answer too
+            val now = stillThere(st, action, obs) ?: return End
+            action = LinkedHashMap(now.first); obs = now.second
+        }
 
         if (name == "note") {  // a note on the screen: harmless, never gated, never waits
             val note = linkedMapOf<String, Any?>("text" to action.str("text").take(300))
@@ -842,7 +873,7 @@ class Agent(
             val shown = misread(action, obs, fresh, strict = true)
             if (shown.isNotEmpty()) { noteMisread(st, shown, ", so Enter was not pressed"); return End }
         }
-        val field = RiskGate.targetElement(obs, action["target"].asMap())?.let { rematch(it.id, obs, fresh) }?.let { fresh.element(it) }
+        val field = RiskGate.targetElement(obs, action["target"].asMap())?.let { Again.rematch(it.id, obs, fresh) }?.let { fresh.element(it) }
         val press = linkedMapOf<String, Any?>("action" to "type", "text" to "", "submit" to true, "reason" to "Press Enter")
         if (risk != "none") press["risk"] = risk
         val typed = st.history.lastIndex
@@ -859,7 +890,7 @@ class Agent(
     private fun hasTheKeyboard(action: Map<String, Any?>, before: Observation, now: Observation): Boolean {
         if (action["action"] != "click" && action["action"] != "tap") return false
         val el = RiskGate.targetElement(before, action["target"].asMap())?.takeIf { it.editable } ?: return false
-        return rematch(el.id, before, now)?.let { now.element(it) }?.focused == true
+        return Again.rematch(el.id, before, now)?.let { now.element(it) }?.focused == true
     }
 
     /** What the box shows, if it changed and hasn't got what was typed into it; else "". Only letters and digits count, so a box
@@ -867,7 +898,7 @@ class Agent(
     private fun misread(action: Map<String, Any?>, before: Observation, now: Observation, strict: Boolean = false): String {
         if (action["action"] != "type" || action.str("text").isEmpty() || before.app != now.app || gate.isTerminal(now)) return ""
         val old = RiskGate.targetElement(before, action["target"].asMap()) ?: before.focused()
-        val new = (if (old != null) rematch(old.id, before, now)?.let { now.element(it) } else now.focused()) ?: return ""
+        val new = (if (old != null) Again.rematch(old.id, before, now)?.let { now.element(it) } else now.focused()) ?: return ""
         if (!new.editable || new.password || (old != null && new.value == old.value)) return ""
         val hide = cfg.observation["hide_sensitive"] as? Boolean ?: true
         fun letters(t: String) = t.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "")
@@ -935,15 +966,19 @@ class Agent(
      * One action on the screen: the gate, your approval, then the device. [judged]: the whole of which this action is
      * the first part, for the gate and the card. [approved]: you have already said yes to exactly this.
      */
-    private fun act(st: LoopState, action: Map<String, Any?>, obs: Observation, typedIn: Element? = null, settle: Double = settleS,
+    private fun act(st: LoopState, action0: Map<String, Any?>, obs0: Observation, typedIn: Element? = null, settle: Double = settleS,
                     judged: Map<String, Any?>? = null, approved: Boolean = false): Any {
+        var action = action0
+        var obs = obs0
         val log = st.log
         val step = st.step
         val name = action["action"] as String
         val spec = Spec.actions().map(name)
         val last = st.history.lastOrNull { it.action["action"] !in setOf("look", "note", "wait", "tool") && !it.outcome.startsWith("blocked") }
-        var decision = if (approved) GateDecision("allow") else gate.evaluate(judged ?: action, obs, last?.action, last?.label ?: "", typedIn,
+        fun judge(what: Map<String, Any?>, on: Observation) = gate.evaluate(what, on, last?.action, last?.label ?: "", typedIn,
             if (name == "type") device.lineBreaks(action) else "enter")
+        val ruled = if (approved) GateDecision("allow") else judge(judged ?: action, obs)
+        var decision = ruled
         if (decision.decision == "allow" && !approved) nameless(st, action, obs)?.let { decision = it as? GateDecision ?: return it }
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
         when (decision.decision) {
@@ -979,7 +1014,7 @@ class Agent(
         }
 
         val approvedAs = if (decision.decision == "approve") decision.category else ""
-        val points = try {
+        var points = try {
             listOf("target", "from", "to").filter { it in action }.associateWith { resolve(action[it].asMap()!!, obs) }
         } catch (e: LookupException) {
             st.failures++
@@ -1002,8 +1037,28 @@ class Agent(
         val tp = points["target"]
         if (tp != null) hud("acting", text, "cursor" to mapOf("x" to tp.first.toLong(), "y" to tp.second.toLong(), "click" to true))
         else hud("acting", text)
+        val waited = control.held
         control.waitHold() // you are speaking: hear you out before the next tap
         if (control.stopped || control.paused) return End // never act after a stop/takeover that arrived meanwhile
+        val asked = decision.decision == "approve"
+        if (asked || waited) {
+            // Even a quick yes takes a second. What you approved must still be what is there.
+            val now = stillThere(st, action, obs, approved = asked) ?: run { hudStep(text, "failed"); return End }
+            action = now.first; obs = now.second
+            val verdict = if (approved) ruled else judge((judged ?: emptyMap()) + action + (if (judged != null) mapOf("submit" to true) else emptyMap()), obs)
+            if (verdict.decision != ruled.decision || verdict.prompt != ruled.prompt) {
+                notThere(st, action, "the screen changed, and it would do something else now")
+                hudStep(text, "failed")
+                return End
+            }
+            points = try { points.mapValues { (k, _) -> resolve(action[k].asMap()!!, obs) } } catch (e: LookupException) {
+                st.failures++
+                st.history += Step(action, "failed: ${e.message}")
+                return End
+            }
+            if (control.stopped || control.paused) return End
+        }
+        st.moved = 0
         if (approvedAs.isNotEmpty()) try { onIntent?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         val t0 = nowMs()
         val result = try { device.perform(if (decision.breaks.isEmpty()) action else action + ("breaks" to decision.breaks), points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
@@ -1163,16 +1218,6 @@ class Agent(
             }
             if ("describe" in target) throw LookupException("a described target must be grounded first")
             return Coords.toPixels(target.num("x")!!, target.num("y")!!, obs.width to obs.height)
-        }
-
-        /** Find element [eid] of an earlier observation on the new screen: same role and label, nearest position. */
-        fun rematch(eid: Int, old: Observation, new: Observation): Int? {
-            val el = old.element(eid) ?: return null
-            if (old === new) return eid
-            val same = new.elements.filter { it.role == el.role && it.label() == el.label() }
-            if (same.isEmpty()) return null
-            val (cx, cy) = el.center
-            return same.minBy { (it.center.first - cx).let { d -> d * d } + (it.center.second - cy).let { d -> d * d } }.id
         }
 
         private fun actionable(obs: Observation) = obs.elements.count { it.clickable || it.editable }
