@@ -180,3 +180,10 @@ def test_done_after_a_step_that_was_never_possible_is_not_believed():
     dev = Mail()
     _, fake, _, res = run([typing(text="x" * 6000), DONE, DONE], dev, task="write the long text into the subject")
     assert dev.box == "" and res.verified is False and "not finished: your last step didn" in str(fake.requests[-1].messages)
+
+
+def test_a_box_that_was_not_cleared_is_noticed():
+    dev = Mail(types=lambda t: "First lin" + t)
+    dev.box = "First line"
+    _, fake, _, _ = run([typing(clear=True, submit=True), DONE], dev, task="send the mail with the subject invoices for may")
+    assert dev.entered == 0 and "First linInvoices for May”, not your text" in str(fake.requests[1].messages)

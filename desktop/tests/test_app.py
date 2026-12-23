@@ -158,3 +158,24 @@ def test_python_tidies_up_only_in_the_thread_of_the_windows():
     appmod.tidy()
     qapp.processEvents()
     assert len(seen) >= 4000 and all(seen)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="Cmd+A works in every Mac text box")
+@pytest.mark.parametrize("full,keys", [(False, ["mod+a", "backspace"]), (True, ["mod+a", "backspace", "ctrl+home", "ctrl+shift+end", "backspace"])])
+def test_a_box_that_ignores_ctrl_a_is_cleared_all_the_same(full, keys):
+    from jester_desktop.input import InjectionLog, InputDriver
+    did = []
+
+    class Quiet(InputDriver):
+        def __init__(self):
+            self.log = InjectionLog()
+
+        def hotkey(self, keys):
+            did.append("+".join(keys))
+
+        def _type(self, text):
+            did.append(text)
+    d = Quiet()
+    d.still_full = lambda: full
+    d.type_text("new", clear=True)
+    assert did == [*keys, "new"]

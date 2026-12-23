@@ -136,7 +136,9 @@ def test_stop_ends_a_long_text(book):
     res, _, dev = run("write the long text into the note", [
         [{"action": "type", "target": "@Note", "text": long, "clear": True, "reason": "Writing"}], [DONE]], control=control, hook=stop_soon)
     assert res.status == "stopped" and len(pieces) == 20 and time.monotonic() - t < 15
+    time.sleep(1.5)                                       # the program still draws the last piece it was sent
     note = next(e.value for e in dev.observe().elements if e.name == "Note")
+    assert note.startswith("all work") and len(note) < 900       # "First line" was cleared away, though this box doesn't know Ctrl+A
     time.sleep(1)
     assert next(e.value for e in dev.observe().elements if e.name == "Note") == note      # nothing goes on typing afterwards
 

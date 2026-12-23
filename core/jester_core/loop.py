@@ -1170,6 +1170,10 @@ class Agent:
         typed = str(action["text"])
         want, got = (re.sub(r"[\W_]+", "", t.casefold()) for t in
                      (privacy.clean(typed) if self.cfg.observation.get("hide_sensitive", True) else typed, new.value))
+        if action.get("clear") and old is not None and want in got:
+            was, rest = re.sub(r"[\W_]+", "", old.value.casefold()), got.replace(want, "", 1)
+            if len(rest) >= 3 and rest in was:                # it wasn't cleared: the old text is still there beside the new
+                return new.value
         if len(want) < 2 or not got or want in got or (len(new.value) >= 200 and (want[:40] in got or want[-40:] in got)) \
                 or (not strict and want.startswith(got)):
             return ""

@@ -50,6 +50,8 @@ Hands-free that keeps your voice to yourself.
   while you are still talking or typing. `jester measure` shows how fast Jester starts on your computer and what it uses while it waits.
 - **A busy model or a dropped connection** is tried again after 2, 5 and 10 seconds instead of ending the task. Stop, or your own mouse,
   now also ends a long text half-way.
+- **Windows: text boxes with several lines are really cleared.** Many ignore Ctrl+A, so new text landed behind the old. If a box still
+  shows the old text, Jester now notices.
 - **A rare crash** at the start of a task is fixed.
 - **Long links that delete or buy ask first**, in all seven languages.
 - **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.

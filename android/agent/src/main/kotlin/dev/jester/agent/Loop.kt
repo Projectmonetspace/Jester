@@ -873,6 +873,10 @@ class Agent(
         fun letters(t: String) = t.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "")
         val want = letters(if (hide) Privacy.clean(action.str("text")) else action.str("text"))
         val got = letters(new.value)
+        if (truthy(action["clear"]) && old != null && want in got) {
+            val rest = got.replaceFirst(want, "")
+            if (rest.length >= 3 && rest in letters(old.value)) return new.value      // it wasn't cleared: the old text is still there
+        }
         if (want.length < 2 || got.isEmpty() || want in got || (new.value.length >= 200 && (want.take(40) in got || want.takeLast(40) in got)) ||
             (!strict && want.startsWith(got))) return ""
         return new.value

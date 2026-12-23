@@ -118,6 +118,7 @@ class InputDriver:
     GLIDE_STEPS = 6
     GLIDE_S = 0.06
 
+    still_full: Callable[[], bool] = staticmethod(lambda: False)     # does the box show text after it was cleared?
     cancelled: Callable[[], bool] = staticmethod(lambda: False)      # checked while a long text is typed
 
     def __init__(self, log: InjectionLog | None = None) -> None:
@@ -218,6 +219,10 @@ class InputDriver:
         if clear:
             self.hotkey(["mod", "a"])
             self.hotkey(["backspace"])
+            if sys.platform != "darwin" and self.still_full():      # many boxes with several lines don't know Ctrl+A
+                self.hotkey(["ctrl", "home"])
+                self.hotkey(["ctrl", "shift", "end"])
+                self.hotkey(["backspace"])
         text = text.replace("\r\n", "\n")
         for n, line in enumerate(LINE_BREAK.split(text) if shift_enter else [text]):
             if n:

@@ -42,6 +42,7 @@ class DesktopDevice:
         self.a11y = a11y.backend() if cfg.get("accessibility", True) else a11y.NoBackend()
         self.injected = injected or InjectionLog()
         self.input = InputDriver(self.injected)
+        self.input.still_full = self._still_full
         self.link = link
         self.max_elements = max_elements
         self.map: ScreenMap | None = None
@@ -125,6 +126,9 @@ class DesktopDevice:
         except Exception:
             return []
         return [n for n in snap.nodes if n.focused and n.role == "text_field" and not n.password] if snap else []
+
+    def _still_full(self) -> bool:
+        return bool(self.cfg.get("verify_typing", True)) and any(n.value.strip() for n in self._focused_fields())
 
     def _drop_completion(self, text: str, cleared: bool) -> None:
         """A browser completes a typed address to a page you were on before, and Enter would open that one. Delete
