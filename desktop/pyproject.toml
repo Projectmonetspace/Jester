@@ -11,6 +11,11 @@ dependencies = [
   "mss>=10",
   "pynput>=1.8",
   "cryptography>=43",
+  # Word, Excel, PowerPoint and PDF files (loaded only when one is touched)
+  "python-docx>=1.1",
+  "openpyxl>=3.1",
+  "python-pptx>=1.0",
+  "pypdf>=5",
   "jeepney>=0.8; sys_platform == 'linux'",
   "comtypes>=1.4; sys_platform == 'win32'",
 ]

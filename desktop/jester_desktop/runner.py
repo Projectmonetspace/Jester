@@ -22,10 +22,12 @@ from jester_core.memory import Memory
 from jester_core.schedule import Schedules, parse
 from jester_core.secrets import hide_secrets
 from jester_core.skills import Skills
+from jester_core.tools import documents
 from jester_core.taskstore import MARK, TaskStore, done_steps, handover_text, resume_text
 from jester_core.tools.kit import Kit
 from jester_core.usage import UsageTracker
 
+from . import pdf
 from .background import APPROVAL_S, Background, Job
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
@@ -34,6 +36,7 @@ from .page import PageLink
 from .together import RemoteAsk, Together, also
 
 log = logging.getLogger(__name__)
+documents.make_pdf = pdf.write
 
 WATCH_STATES = {"thinking", "acting"}  # strict: any input of yours while Jester works pauses it
 SHARE_WATCH_STATES = {"acting"}        # share (default): only while it is using the mouse or keyboard

@@ -335,7 +335,7 @@ and 37 GB for the model, and the build environment had neither. To produce them 
   installed for the classic speech engine (many Windows Hindi voices are installed for newer apps only).
 - **New in 0.4:** the browser extension is tested in a real Chromium on Linux, not yet in Chrome or Edge on
   Windows or macOS. MCP connections are tested against the official Python and Node servers, without sign-in
-  (OAuth). Files: no PDF text. No run with a live model used these tools yet. On Android, the daily cap, "resume" and
+  (OAuth). Files: no text from scanned PDFs, no change to workbooks with charts, pivot tables, macros or pictures, no pictures in new documents. No run with a live model used these tools yet. On Android, the daily cap, "resume" and
   the check of "done" are tested on simulated screens only.
 - **Approvals by language:** buttons and tasks are recognised in English, Hindi, Spanish, French, German, Portuguese and
   Arabic (not checked by native speakers), and the most common words of other languages. Anywhere else, a button Jester

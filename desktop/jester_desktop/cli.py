@@ -698,6 +698,20 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         return type(a11y.backend()).__name__
     check("accessibility", accessibility, critical=False)
 
+    def office() -> str:
+        import tempfile
+
+        from jester_core.tools.files import Files
+
+        from . import runner  # noqa: F401 - it says how PDFs are drawn
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            f = Files([d], Path(d) / "bin")
+            for kind in ("docx", "xlsx", "pptx", "pdf"):
+                f.make_doc({"path": f"{d}/a.{kind}", "text": "# नमस्ते\n\nHello"})
+                assert "Hello" in f.read({"path": f"{d}/a.{kind}"}), kind
+        return "Word, Excel, PowerPoint and PDF files made and read back"
+    check("documents", office)
+
     def windows() -> str:
         from .app import ensure_qapp
         from .commandbar import CommandBar

@@ -39,7 +39,12 @@ browser, it can take up to half a minute to connect.
 **Tools… → Folders**, or `jester tools allow ~/Documents`. Jester may find, read, create, move and open files in
 those folders and nowhere else: "summarise the newest contract in Documents", "sort Downloads into folders by type".
 
-- Reads text files, Word, Excel and PowerPoint. PDFs only by opening them on screen.
+- Reads text files, Word, Excel, PowerPoint and PDF (a scanned PDF has no text: Jester opens that on screen).
+- Makes Word, Excel, PowerPoint and PDF files: headings, lists, tables, bold and italic, sheets with formulas, slides with notes.
+- Changes them: find and replace (the formatting stays), add at the end, cells and rows, delete a slide; for a PDF keep or reorder
+  pages, merge, turn, fill in form fields. You are asked first, and the old file stays in the bin. The work is done on a copy and read
+  back before it takes the old one's place. Not possible: pictures in new documents, the words of an existing PDF, workbooks with
+  charts, pivot tables, macros or pictures (they would be lost, so it refuses), and formulas that fetch something from the internet.
 - Replacing or deleting a file, or opening one that can run, asks you first. What it removes is kept for 30 days in
   the `bin` folder of Jester's data folder.
 - Hidden files, key files and program data are refused, also through links.

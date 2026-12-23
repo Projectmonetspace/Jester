@@ -39,6 +39,9 @@ Hands-free that keeps your voice to yourself.
 - **Spending limits hold with several tasks at once.** The most a call could cost is set aside before it is sent, for all tasks and
   programs together, and replaced by the real cost afterwards. Calls you stopped, replies that got lost and replies without a token
   count are no longer counted as free.
+- **Word, Excel, PowerPoint and PDF files:** Jester makes them, reads them and changes them inside the folders you allow. It asks
+  before it changes a file, and the old one stays in its bin for 30 days. Workbooks with charts, pivot tables, macros or pictures are
+  read but not changed, because those would be lost; the words of an existing PDF can't be changed.
 - **Background work in Windows programs:** "in the background, in Notepad, …" works in a program that is open, without your mouse,
   keyboard or the window in front ([what it can and can't do](../docs/BACKGROUND.md#in-a-windows-program)).
 - **Faster start of each task.** Speech, the models and the next task use one connection that stays open for a minute, and it is made

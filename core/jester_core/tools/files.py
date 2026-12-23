@@ -29,7 +29,7 @@ from xml.etree import ElementTree
 
 from .. import privacy
 from ..paths import config_dir, data_dir
-from . import Ask, Tool, ToolError
+from . import Ask, Tool, ToolError, documents
 
 log = logging.getLogger(__name__)
 
@@ -181,6 +181,40 @@ class Files:
         os.replace(tmp, p)
         return f"{'Replaced' if old else 'Created'} {p} ({len(text)} characters)"
 
+    # ---------------------------------------------------------------- Word, Excel, PowerPoint, PDF
+
+    def make_doc(self, args: dict[str, Any], cancel: Any = None) -> str:
+        p = self._doc(args.get("path"), must_exist=False)
+        old = p.exists()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        text = str(args.get("text") or "")
+        said = documents.save(lambda tmp: documents.make(tmp, text), p, lambda x: self._to_bin(x, copy=True), read_text)
+        return f"{'Replaced' if old else 'Created'} {p}: {said}"
+
+    def edit_doc(self, args: dict[str, Any], cancel: Any = None) -> str:
+        src = self._doc(args.get("path"))
+        to = self._doc(args["save_as"], must_exist=False) if args.get("save_as") else src
+        if to.suffix.lower() != src.suffix.lower():
+            raise ToolError("save_as must keep the same kind of file")
+        if src.stat().st_size > MAX_READ_BYTES * 3:
+            raise ToolError(f"{src.name} is too big")
+        to.parent.mkdir(parents=True, exist_ok=True)
+        said = documents.save(lambda tmp: documents.edit(src, args.get("changes"), tmp, self._where), to,
+                              lambda x: self._to_bin(x, copy=True), read_text)
+        return f"Changed {to}: {said}" + ("" if to != src else f" (the old one is kept for {self.keep_days} days)")
+
+    def _doc(self, raw: Any, must_exist: bool = True) -> Path:
+        p = self._where(raw, must_exist)
+        if p.is_dir() or p.suffix.lower() not in documents.KINDS:
+            raise ToolError("this works with .docx, .xlsx, .pptx and .pdf files")
+        return p
+
+    def _check_edit(self, args: dict[str, Any]) -> Ask | None:
+        to = self._try(args.get("save_as") or args.get("path"))
+        if to is None or not to.exists():
+            return None
+        return Ask("other", f"Replace {self.show(to)}?" if args.get("save_as") else f"Change {self.show(to)}?")
+
     def move(self, args: dict[str, Any], cancel: Any = None) -> str:
         src = self._where(args.get("from"))
         dst = self._where(args.get("to"), must_exist=False)
@@ -295,11 +329,21 @@ class Files:
                  wrap(self.list)),
             Tool("files.find", "Find files by part of the name or a pattern like *.pdf, newest first; inside: true also "
                  "searches their text", schema(["query"], query="string", path="string", inside="boolean"), wrap(self.find)),
-            Tool("files.read", "Read a text, CSV, code, Word, Excel or PowerPoint file; long ones come in pages",
+            Tool("files.read", "Read a text, CSV, code, Word, Excel, PowerPoint or PDF file; long ones come in pages",
                  schema(["path"], path="string", start="integer"), wrap(self.read)),
             Tool("files.write", "Create a file (.txt, .md, .csv, .html…) with this text; append: true adds to the end",
                  schema(["path", "text"], path="string", text="string", append="boolean"), wrap(self.write),
                  self._check_write, writes=True),
+            Tool("docs.write", "Create a Word, Excel, PowerPoint or PDF file (.docx .xlsx .pptx .pdf). text is Markdown: # headings, "
+                 "- points, 1. points, **bold**, | tables |, --- new page. PowerPoint: each # Title is a slide, Notes: … its notes. "
+                 "Excel: CSV or tables, # Name starts a sheet, =SUM(B2:B9) is a formula",
+                 schema(["path", "text"], path="string", text="string"), wrap(self.make_doc), self._check_write, writes=True),
+            Tool("docs.edit", "Change such a file; files.read it first. changes, done in order: {find, replace} or {append: text as in "
+                 "docs.write}; Excel also {cell: \"B2\", value, sheet} {row: [..], sheet}; PowerPoint {delete_slide: 3}; PDF only "
+                 "{pages: \"1-3,5\"} {merge: path} {rotate: 90} {fill: {field: value}}. save_as keeps the original",
+                 {"type": "object", "required": ["path", "changes"], "additionalProperties": False,
+                  "properties": {"path": {"type": "string"}, "changes": {"type": "array"}, "save_as": {"type": "string"}}},
+                 wrap(self.edit_doc), self._check_edit, writes=True),
             Tool("files.move", "Move or rename a file or folder; copy: true keeps the original",
                  {"type": "object", "required": ["from", "to"], "additionalProperties": False,
                   "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "copy": {"type": "boolean"}}},
@@ -356,7 +400,12 @@ def read_text(p: Path) -> str:
             raise ToolError(f"couldn't read {p.name}: {e}") from None
     data = p.read_bytes()
     if ext == ".pdf" or data[:5] == b"%PDF-":
-        raise ToolError("I can't read PDFs as files; files.open it and read it on the screen")
+        try:
+            return documents.pdf_text(p)
+        except (ToolError, OSError):
+            raise
+        except Exception as e:  # noqa: BLE001 - damaged in one of many ways
+            raise ToolError(f"couldn't read {p.name} ({type(e).__name__}); files.open it and read it on the screen") from None
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", errors="replace")
     if b"\0" in data[:8192]:
@@ -411,8 +460,13 @@ def _office(p: Path, ext: str) -> str:
         for i, n in enumerate(sheets):
             buf = io.StringIO()
             w = csv.writer(buf, lineterminator="\n")
+            at = 1
             for row in (e for e in _xml(z, n).iter() if _tag(e) == "row"):
                 cells: list[str] = []
+                num = int(row.get("r") or at)
+                for _ in range(min(num - at, 200)):      # empty rows aren't in the file; line 5 must be row 5
+                    buf.write("\n")
+                at = num + 1
                 for c in (e for e in row if _tag(e) == "c"):
                     col = _column(c.get("r", ""))
                     if col is not None and col < 500:
@@ -422,6 +476,8 @@ def _office(p: Path, ext: str) -> str:
                         v = shared[int(v)]
                     elif c.get("t") == "inlineStr":
                         v = "".join(t.text or "" for t in c.iter() if _tag(t) == "t")
+                    elif not v and (f := next((x.text for x in c if _tag(x) == "f"), "")):
+                        v = "=" + f                      # not worked out yet: Excel does that when it opens the file
                     cells.append(v)
                 w.writerow(cells)
             out.append(f"Sheet: {titles[i] if i < len(titles) else i + 1}\n{buf.getvalue()}")

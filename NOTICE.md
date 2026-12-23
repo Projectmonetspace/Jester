@@ -61,6 +61,11 @@ These are installed separately and are not included in this repository:
 | jeepney (AT-SPI over D-Bus, Linux) | MIT |
 | cryptography (makes this computer's certificate for the link to your phone) | Apache-2.0 or BSD-3-Clause |
 | comtypes (UI Automation, Windows) | MIT |
+| python-docx, python-pptx (Word and PowerPoint files) | MIT |
+| openpyxl, et-xmlfile (Excel files) | MIT |
+| pypdf (PDF files) | BSD-3-Clause |
+| lxml (used by python-docx and python-pptx) | BSD-3-Clause; contains libxml2 and libxslt (MIT) |
+| XlsxWriter (pulled in by python-pptx) | BSD-2-Clause |
 | pyobjc (AX, NSWorkspace, macOS; pulled in by pynput) | MIT |
 | sounddevice (push-to-talk, `voice` extra) | MIT; uses PortAudio (MIT-style) |
 
