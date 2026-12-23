@@ -24,7 +24,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, prompts, slots, spec, taskstore, tools, voice
+from . import chooser, fastpath, privacy, prompts, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -560,6 +560,8 @@ class Agent:
         except Exception:
             log.debug("couldn't look again to verify", exc_info=True)
             return None
+        if self.cfg.observation.get("hide_sensitive", True):
+            obs = privacy.clean_screen(obs)      # as the model saw it: its evidence may quote “[hidden code]”
         if all(s.action.get("action") == "tool" for s in acts):
             return None  # nothing was done on the screen, so the screen can't show it
         if not obs.elements and not obs.window_title:
@@ -621,6 +623,7 @@ class Agent:
             if not changed and st.last_sent_sig is not None:
                 changed = st.last_sent_sig != (obs.app, _sig(obs))
             obs.frame_hash, obs.changed = h, changed
+        obs = privacy.clean_screen(obs, words=bool(self.cfg.observation.get("hide_sensitive", True)))    # before any model sees it
         if st.pending_verify and st.prev_obs is not None:
             vstep, _vaction, acted_at = st.pending_verify
             t1 = time.monotonic()
@@ -1050,6 +1053,11 @@ class Agent:
         if name == "note":
             return self._note(st, action, obs)
 
+        if name == "type" and privacy.mark() in str(action.get("text") or ""):
+            st.failures += 1
+            st.history.append(prompts.Step(action, "not typed: “[hidden …]” stands for something Jester keeps from you. Change only the "
+                                                   "part around it, or ask the user to do this step"))
+            return _END
         if name == "type" and action.get("submit") and action.get("text"):
             return self._type_then_enter(st, action, obs)
         return self._act(st, action, obs)
@@ -1286,6 +1294,8 @@ class Agent:
                      result={"ok": ok, "error": None if ok else got[:300]}, message=f"{name}: {len(got)} characters")
         if self.control.stopped:
             return _END
+        if self.cfg.observation.get("hide_sensitive", True):
+            got = privacy.clean(got)
         st.results.add(tools.Result(name, tools.brief(args), got, ok))
         if not ok:
             st.failures += 1

@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import vault
 from .paths import data_dir
 from .secrets import redact
 
@@ -37,7 +38,7 @@ class TaskStore:
 
     def _read(self) -> dict[str, Any]:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(vault.read(self.path))
             if isinstance(data, dict):
                 return {"current": data.get("current"), "queue": list(data.get("queue") or []),
                         "interrupted": data.get("interrupted")}
@@ -47,10 +48,7 @@ class TaskStore:
 
     def _write(self) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.state, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            vault.write(self.path, json.dumps(self.state, ensure_ascii=False, indent=1))
         except OSError:
             log.warning("couldn't save the task list to %s", self.path)
 

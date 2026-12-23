@@ -44,7 +44,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -215,7 +215,11 @@ def _load(args: argparse.Namespace) -> jconfig.Config:
             logging.getLogger(__name__).info("config.toml: moved from v0.1's default profile (fast-cheap) to %s", jconfig.DEFAULT_PROFILE)
     except Exception:
         logging.getLogger(__name__).debug("couldn't upgrade the default profile", exc_info=True)
-    return jconfig.load(getattr(args, "config", None), overrides or None, profile=getattr(args, "profile", None))
+    cfg = jconfig.load(getattr(args, "config", None), overrides or None, profile=getattr(args, "profile", None))
+    from jester_core import vault
+
+    vault.use(bool(cfg.log.get("encrypt", True)))
+    return cfg
 
 
 # The offline demo: batched replies, as the real planner sends them.
@@ -1178,6 +1182,28 @@ def cmd_tools(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_log(args: argparse.Namespace) -> int:
+    """The logs are encrypted on disk; this shows one."""
+    from jester_core import log
+
+    cfg = _load(args)
+    root = Path(cfg.log.get("dir") or log.log_dir())
+    tasks = sorted((d for d in root.iterdir() if (d / "steps.jsonl").is_file()), reverse=True) if root.is_dir() else []
+    if args.task:
+        tasks = [d for d in tasks if d.name.startswith(args.task)] if args.task != "last" else tasks[:1]
+        if not tasks:
+            print("No such task. `jester log` lists them.", file=sys.stderr)
+            return 1
+        for rec in log.read(tasks[0]):
+            print(json.dumps(rec, ensure_ascii=False))
+        return 0
+    for d in tasks[:30]:
+        first = next((r for r in log.read(d) if r.get("task") or r.get("message")), {})
+        print(f"{d.name}  {str(first.get('task') or first.get('message') or '')[:80]}")
+    print("`jester log last`, or the start of a name, shows every step." if tasks else "No logs are kept.")
+    return 0
+
+
 def _settings_cli(args: argparse.Namespace) -> int:
     """`jester config …`: the same settings, checks and file as the window."""
     from jester_core import settings
@@ -1411,6 +1437,10 @@ def build_parser() -> argparse.ArgumentParser:
     tls.add_argument("--name", help="what to call the connection")
     tls.add_argument("args", nargs="*")
     tls.set_defaults(func=cmd_tools)
+
+    lg = sub.add_parser("log", help="what Jester did: the last tasks, or every step of one", parents=[common])
+    lg.add_argument("task", nargs="?", help="“last”, or the start of a name from the list")
+    lg.set_defaults(func=cmd_log)
 
     cfg = sub.add_parser("config", help="every setting: list, get, set, reset, export, import", parents=[common])
     cfg.add_argument("action", choices=["list", "get", "set", "reset", "export", "import", "init", "path", "show"])

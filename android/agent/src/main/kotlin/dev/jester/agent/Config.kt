@@ -166,7 +166,7 @@ class AgentConfig(
             "limits" to mapOf("max_steps" to 40L, "max_cost_usd" to 0.05, "cost_warn_usd" to 0.03, "max_minutes" to 15L,
                 "max_consecutive_failures" to 4L, "max_daily_usd" to 1.0, "unknown_price_per_m" to listOf(5.0, 15.0)),
             "observation" to mapOf("max_edge" to 1280L, "format" to "jpeg", "quality" to 70L, "change_threshold" to 6L,
-                "max_elements" to 150L, "send_image" to "auto"),
+                "max_elements" to 150L, "send_image" to "auto", "hide_sensitive" to true),
             "planner" to mapOf("max_batch" to 5L, "stream" to true),
             "safety" to mapOf("approval_timeout_s" to 10L, "approval_default" to "cancel", "extra_risk_words" to emptyMap<String, Any?>()),
         )

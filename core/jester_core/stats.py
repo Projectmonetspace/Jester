@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -47,11 +46,9 @@ def table(timings: list[dict[str, float]]) -> str:
 def from_log(path: str | Path) -> list[dict[str, float]]:
     """Read the per-step timing records back from a task's steps.jsonl."""
     out = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
+    from . import log
+
+    for rec in log.read(Path(path).parent):
         if isinstance(rec.get("timing"), dict):
             out.append({"step": rec.get("step", 0), **rec["timing"]})
     return out

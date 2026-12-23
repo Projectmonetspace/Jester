@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from jester_core import devices
+from jester_core import devices, vault
 from jester_core.loop import AgentControl, TaskResult
 from jester_core.memory import Memory
 from jester_core.paths import data_dir
@@ -590,7 +590,7 @@ class Together:
         if not live or not self._memory_on():
             return
         try:
-            at = (data_dir() / "memory.json").stat().st_mtime
+            at = vault.where(data_dir() / "memory.json").stat().st_mtime
         except OSError:
             at = 0.0
         if at == self._mem_at and all(w in self._shared or w in self._sent for w in live):

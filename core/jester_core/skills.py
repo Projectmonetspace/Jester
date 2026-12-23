@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import spec
+from . import spec, vault
 from .memory import _keyword, sensitive, words
 from .memory import rules as memory_rules
 from .paths import data_dir
@@ -105,7 +105,7 @@ class Skills:
 
     def _read(self) -> list[dict[str, Any]]:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(vault.read(self.path))
             items = data.get("skills") if isinstance(data, dict) else None
             return [s for s in items or [] if isinstance(s, dict) and words(str(s.get("name") or ""))]
         except (OSError, ValueError):
@@ -113,10 +113,7 @@ class Skills:
 
     def _write(self) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"skills": self.items}, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            vault.write(self.path, json.dumps({"skills": self.items}, ensure_ascii=False, indent=1))
         except OSError:
             log.warning("couldn't save skills to %s", self.path)
 

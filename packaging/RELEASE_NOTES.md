@@ -28,6 +28,10 @@ Hands-free that keeps your voice to yourself.
   words such as "Withdraw", "Close account" or "Deploy". A button without any name is looked at first, or you are asked.
 - **Text that gives orders to AI assistants** is recognised in 13 languages, also with hidden or look-alike letters. Approval cards then
   warn you, and a web address you never named needs your OK.
+- **Sensitive text is hidden before it goes to an AI model:** card and ID numbers, one-time codes, PINs, written passwords and keys, in
+  the words and on the picture. *Settings → Privacy* turns it off. A filter, not a promise: see the README.
+- **Memory, tasks, schedules, skills, logs and the command history are encrypted** with a key in your keychain or the Android Keystore.
+  What you have is taken over at the first start. Before you go back to an older version, turn it off in *Settings → Privacy*.
 - **A rare crash** at the start of a task is fixed.
 - **Long links that delete or buy ask first**, in all seven languages.
 - **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.

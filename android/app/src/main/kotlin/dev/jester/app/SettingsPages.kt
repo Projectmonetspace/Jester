@@ -398,7 +398,9 @@ private fun WhereItGoes() {
             Text(to, Modifier.padding(bottom = 8.dp), fontSize = 13.sp, color = JColors.support)
         }
         Text("Screenshots", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text("To the same models, as chosen below", fontSize = 13.sp, color = JColors.support)
+        Text("To the same models, as chosen below", Modifier.padding(bottom = 8.dp), fontSize = 13.sp, color = JColors.support)
+        Text("What stays on this phone", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text("Memory, tasks, schedules, skills and logs are encrypted and never backed up", fontSize = 13.sp, color = JColors.support)
     }
 }
 

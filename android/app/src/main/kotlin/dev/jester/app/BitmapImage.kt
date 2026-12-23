@@ -36,6 +36,14 @@ class BitmapImage(val bitmap: Bitmap, private val notTheApp: List<Rect> = emptyL
         return enc
     }
 
+    override fun blackout(parts: List<IntArray>): ScreenImage {
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        val c = android.graphics.Canvas(copy)
+        val black = android.graphics.Paint().apply { color = android.graphics.Color.BLACK }
+        for ((x, y, w, h) in parts) c.drawRect(x - 2f, y - 2f, x + w + 2f, y + h + 2f, black)
+        return BitmapImage(copy, notTheApp)
+    }
+
     override fun crop(x: Int, y: Int, w: Int, h: Int): ScreenImage = BitmapImage(Bitmap.createBitmap(bitmap, x, y, w, h))
 
     override fun grey(): Grey {

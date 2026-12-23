@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import schedule, wake
+from jester_core import schedule, vault, wake
 from jester_core.config import Config
 from jester_core.loop import TaskResult
 from jester_core.tools.kit import Kit
@@ -704,6 +704,7 @@ class DesktopApp:
 
     def _apply(self, cfg: Config) -> None:
         """What can change while Jester runs: the look, the shortcuts, what "morning" means."""
+        vault.use(bool(cfg.log.get("encrypt", True)))
         self.hud.style(cfg.appearance)
         rm = _motion_choice(cfg, None)
         self.hud.set_reduce_motion(plat.reduce_motion() if rm is None else rm)

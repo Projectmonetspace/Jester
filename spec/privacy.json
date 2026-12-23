@@ -1,0 +1,24 @@
+{
+ "$comment": "What Jester takes out of the words on the screen, and of what tools read, before they go to an AI model (Settings, Privacy, Hide sensitive text). rules: [kind, pattern, check, what is written instead]. Group 1, if there is one, stays. check: luhn (card numbers), iban, verhoeff (Aadhaar) must also be right. The same in Python and Java. Shared cases: fixtures/privacy.json.",
+ "mark": "[hidden ",
+ "rules": [
+  ["key", "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", "", "key"],
+  ["key", "\\b(?:sk|pk|rk|gsk|xai|csk|nvapi|hf|ghp|github_pat|sk-or-v1|sk-ant-api\\d\\d|sk-proj)[-_][A-Za-z0-9_\\-]{12,}", "", "key"],
+  ["key", "\\bAIza[0-9A-Za-z_\\-]{30,}", "", "key"],
+  ["key", "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b", "", "key"],
+  ["key", "\\b(?:gh[oprsu]|glpat|gldt|npm|pypi|dop_v1|shpat|whsec|sk_live|sk_test|rk_live|hvs|xox[abeoprs]|xapp|ya29|SG)[_\\-.][\\w.\\-]{12,}", "", "key"],
+  ["key", "\\beyJ[\\w\\-]{8,}\\.[\\w\\-]+(?:\\.[\\w\\-]*)?", "", "key"],
+  ["password", "(\\b[a-zA-Z][a-zA-Z0-9+.\\-]*://[^\\s/:@]*:)[^\\s/@]+(?=@)", "", "password"],
+  ["password", "(?i)(\\b(?:password|passwort|passphrase|contraseña|mot de passe|senha|पासवर्ड)\\b[ \\t]*(?:is\\b|:|=)[ \\t]*)(?!\\[hidden )[^\\s,;]{4,}", "", "password"],
+  ["cvv", "(?i)(\\b(?:cvv2?|cvc2?|card security code)\\b[^\\d\\n]{0,12})\\d{3,4}\\b", "", "card code"],
+  ["otp", "(?i)(\\b(?:otp|one[- ]time (?:code|password|pin|passcode)|verification code|security code|log[- ]?in code|sign[- ]?in code|passcode|2fa code|authentication code|confirmation code|access code|código de verificación|code de vérification|bestätigungscode|सत्यापन कोड|ओटीपी)\\b[^\\d\\n]{0,30})\\d{4,8}\\b", "", "code"],
+  ["otp", "(?i)\\b\\d{4,8}(?=\\s+(?:is|es|est|ist)\\s+(?:your|tu|su|votre|ihr|the)\\b[^\\n]{0,40}\\b(?:code|otp|pin|passcode|password|código)\\b)", "", "code"],
+  ["pin", "(?i)(\\b(?:upi pin|atm pin|m-?pin|pin)\\b(?!\\s*code)[ \\t]*(?:is\\b|:|=)[ \\t]*)\\d{4,6}\\b", "", "PIN"],
+  ["card", "(?<![\\d.\\-])\\d(?:[ \\-]?\\d){12,18}(?![\\d\\-]|\\.\\d)", "luhn", "card number"],
+  ["iban", "\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\\b", "iban", "account number"],
+  ["aadhaar", "(?<!\\d)[2-9]\\d{3} \\d{4} \\d{4}(?![ ]?\\d)", "verhoeff", "ID number"],
+  ["aadhaar", "(?i)(\\b(?:aadhaar|aadhar|आधार)\\b[^\\d\\n]{0,20})[2-9]\\d{11}\\b", "", "ID number"],
+  ["pan", "\\b[A-Z]{3}[ABCFGHLJPTK][A-Z]\\d{4}[A-Z]\\b", "", "ID number"],
+  ["ssn", "(?<![\\d\\-])(?!000|666|9)\\d{3}-(?!00)\\d{2}-(?!0000)\\d{4}(?![\\d\\-])", "", "ID number"]
+ ]
+}

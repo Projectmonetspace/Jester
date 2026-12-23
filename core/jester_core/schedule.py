@@ -28,7 +28,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import spec
+from . import spec, vault
 from .memory import sensitive, words
 from .paths import data_dir
 from .secrets import redact
@@ -449,7 +449,7 @@ class Schedules:
         """Read it again if another window or `jester schedule` changed it."""
         with self._lock:
             try:
-                st = self.path.stat()
+                st = vault.where(self.path).stat()
                 stamp = (st.st_mtime_ns, st.st_size)
             except OSError:
                 stamp = None
@@ -457,7 +457,7 @@ class Schedules:
                 return
             self._stamp = stamp
             try:
-                data = json.loads(self.path.read_text(encoding="utf-8")) if stamp else {}
+                data = json.loads(vault.read(self.path)) if stamp else {}
                 self.items = [i for i in data.get("schedules") or [] if _valid(i)]
                 self.paused = bool(data.get("paused"))
             except (OSError, ValueError, AttributeError):
@@ -466,12 +466,8 @@ class Schedules:
 
     def _write(self) -> bool:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"paused": self.paused, "schedules": self.items}, ensure_ascii=False, indent=1),
-                           encoding="utf-8")
-            tmp.replace(self.path)
-            st = self.path.stat()
+            vault.write(self.path, json.dumps({"paused": self.paused, "schedules": self.items}, ensure_ascii=False, indent=1))
+            st = vault.where(self.path).stat()
             self._stamp = (st.st_mtime_ns, st.st_size)
             return True
         except OSError:

@@ -172,7 +172,7 @@ voice by name.
 ("text my sister I'm late"). "What do you remember?" lists it, "forget my sister" removes it, and
 `jester-cli memory` lists, adds, forgets or clears everything. Only your own words are kept, never text
 from a web page or a message, and passwords, PINs, codes and card or account numbers are refused. A memory
-never approves anything. It lives in `memory.json` next to the config; `[memory] enabled = false` turns it
+never approves anything. It lives in `memory.json.enc` in the data folder, encrypted with a key in your keychain; `[memory] enabled = false` turns it
 off.
 
 **Sharing the mouse.** While Jester is thinking you can keep using your computer. When it needs to click or

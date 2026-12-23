@@ -683,8 +683,13 @@ def where_it_goes(cfg: jconfig.Config) -> list[tuple[str, str]]:
            ("What you say", speech)]
     if look_at == "never sent":
         out[1] = ("Screenshots", "never sent")
+    from jester_core import vault
+
+    here = "encrypted, with a key in this computer's keychain" if vault.is_on() else \
+        "not encrypted, as you chose" if not cfg.log.get("encrypt", True) else f"not encrypted. {vault.problem()}".strip()
+    out.append(("What stays on this computer", here))
     if cfg.roles.get("tts"):
-        out.append(("Replies read aloud", to("tts") or "the system's voice"))
+        out.insert(3, ("Replies read aloud", to("tts") or "the system's voice"))
     return out
 
 

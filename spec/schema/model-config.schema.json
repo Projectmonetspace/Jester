@@ -239,6 +239,10 @@
             "off"
           ],
           "description": "Second, zoomed-in look when a target is found from pixels. auto: when the screenshot was shrunk to half size or less, or the planner asks for the same target again (the first try likely missed). Costs one more grounder call."
+        },
+        "hide_sensitive": {
+          "type": "boolean",
+          "description": "Take card and ID numbers, one-time codes, written passwords and keys out of the words on the screen before they go to a model."
         }
       }
     },
@@ -337,6 +341,10 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 200
+        },
+        "encrypt": {
+          "type": "boolean",
+          "description": "Encrypt memory, tasks, schedules, skills, logs and the command history on this computer, with a key in the system's keychain."
         }
       }
     },

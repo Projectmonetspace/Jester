@@ -274,7 +274,7 @@ _USED = (".env", "logs", "spend.json", "tasks.json", "background.json", "schedul
 
 def used_before() -> bool:
     """Did Jester run here before, going by what it left behind? (config.toml aside)"""
-    return any((config_dir() / f).exists() or (data_dir() / f).exists() for f in _USED)
+    return any((d / n).exists() for f in _USED for n in (f, f + ".enc") for d in (config_dir(), data_dir()))
 
 
 def ask_voice(cfg: jconfig.Config) -> bool:

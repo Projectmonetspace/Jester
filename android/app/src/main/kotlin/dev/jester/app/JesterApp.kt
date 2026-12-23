@@ -34,6 +34,7 @@ class JesterApp : Application() {
         super.onCreate()
         instance = this
         keys = Keys(this)
+        dev.jester.agent.Vault.use(keys.dataKey())       // before anything reads or writes what Jester keeps
         prefs = Prefs(this)
         prefs.settleHandsFree()
         prefs.useTimes()

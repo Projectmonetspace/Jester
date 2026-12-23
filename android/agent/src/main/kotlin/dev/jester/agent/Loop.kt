@@ -307,7 +307,9 @@ class Agent(
         }
         val evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
         if (!acted || evidence.isEmpty()) return null
-        val obs = try { device.observe() } catch (e: Exception) { return null }
+        val obs = try {      // as the model saw it: its evidence may quote “[hidden code]”
+            Privacy.cleanScreen(device.observe(), cfg.observation["hide_sensitive"] as? Boolean ?: true)
+        } catch (e: Exception) { return null }
         if (obs.elements.isEmpty() && obs.windowTitle.isEmpty()) return null
         val texts = listOf(obs.windowTitle, obs.app) + obs.elements.flatMap { listOf(it.name, it.value, it.description) }
         val found = fold(evidence) in fold(texts.filter { it.isNotEmpty() }.joinToString(" "))
@@ -345,7 +347,7 @@ class Agent(
 
     private fun observe(st: LoopState): Pair<Observation, Double> {
         val t0 = nowMs()
-        val obs = device.observe()
+        var obs = device.observe()
         val captureMs = nowMs() - t0
         obs.image?.let { img ->
             var (changed, h) = frames.check(img)
@@ -379,6 +381,7 @@ class Agent(
             st.noChange = null
             st.log.write(late.first, "verify", "result" to mapOf("ok" to true, "changed" to true), "message" to "late")
         }
+        obs = Privacy.cleanScreen(obs, cfg.observation["hide_sensitive"] as? Boolean ?: true)      // before any model sees it
         for ((el, marker) in Injection.scan(obs)) {
             st.log.write(st.step, "observe", "message" to "possible injection in [${el.id}]: ${pyRepr(marker)}")
             if (gate.orders.isEmpty()) gate.orders = marker
@@ -758,6 +761,12 @@ class Agent(
             return Next
         }
 
+        if (name == "type" && Privacy.MARK in action.str("text")) {
+            st.failures++
+            st.history += Step(action, "not typed: “[hidden …]” stands for something Jester keeps from you. Change only the part around it, " +
+                "or ask the user to do this step")
+            return End
+        }
         if (name == "type" && truthy(action["submit"]) && action.str("text").isNotEmpty()) return typeThenEnter(st, action, obs)
         return act(st, action, obs)
     }

@@ -9,13 +9,13 @@ import java.io.File
  */
 class TaskStore(private val file: File) {
     private var state: MutableMap<String, Any?> = try {
-        val d = Json.parse(file.readText()).asMap()!!
+        val d = Json.parse(Vault.read(file)).asMap()!!
         mutableMapOf("current" to d["current"].asMap(), "interrupted" to d["interrupted"].asMap())
     } catch (e: Exception) {
         mutableMapOf("current" to null, "interrupted" to null)
     }
 
-    private fun write() { writeAtomically(file, Json.write(state)) }
+    private fun write() { Vault.write(file, Json.write(state)) }
 
     /** Call once at start-up: a task still marked as running was cut off. Returns the one to offer back, if any. */
     @Synchronized fun recover(): Map<String, Any?>? {

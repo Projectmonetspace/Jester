@@ -5,6 +5,12 @@ import pytest
 def offline_model_list(monkeypatch, tmp_path):
     """Tests never fetch OpenRouter's model list; reasoning settings fall back to the generic ones."""
     monkeypatch.setenv("JESTER_HOME", str(tmp_path / "jester-home"))  # task list, spending, logs: never the real ones
+    from jester_core import vault                                            # nor its keychain: files stay plain in tests
+
+    def none(*_a):
+        raise RuntimeError("no keychain in tests")
+    for name, value in (("_keychain_get", none), ("_keychain_set", none), ("_key", None), ("_asked", False), ("_on", False), ("_off", False)):
+        monkeypatch.setattr(vault, name, value)
     import jester_core.reasoning as r
 
     def offline():

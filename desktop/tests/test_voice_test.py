@@ -40,7 +40,8 @@ class Closing(Ears):
 
 
 def files() -> set[str]:
-    return {str(p) for root in {paths.config_dir(), paths.data_dir()} for p in root.rglob("*")}
+    return {str(p) for root in {paths.config_dir(), paths.data_dir()} for p in root.rglob("*")
+            if not p.name.startswith("model-catalogue")}       # the public model list: an earlier test's window may still be fetching it
 
 
 def test_it_counts_what_was_heard_and_nothing_is_sent_or_saved(net, monkeypatch):  # noqa: F811

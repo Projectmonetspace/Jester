@@ -83,6 +83,9 @@ object Redact {
 
     fun remember(secret: String?) { if (secret != null && secret.length >= 8) known += secret }
 
+    /** The saved keys, longest first. */
+    internal fun known(): List<String> = known.sortedByDescending { it.length }
+
     fun apply(text: String): String {
         if (text.isEmpty()) return text
         var t = text

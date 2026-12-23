@@ -102,7 +102,8 @@ it cancels by itself after 15 seconds. Password, PIN, one-time-code and card ste
 pill says *"This step needs your password, code or payment details. Please do it yourself, then press
 Resume."*
 
-Every step is logged on the phone (`files/logs/<task>/steps.jsonl` plus screenshots, with keys redacted).
+Every step is logged on the phone (`files/logs/<task>/steps.jsonl`, with keys redacted, encrypted like memory, tasks, schedules
+and skills with a key from the Android Keystore).
 Settings → *Step log* turns this off or deletes the logs.
 
 **Quick commands.** Obvious one-step commands run on the phone without calling a model, so they're instant,

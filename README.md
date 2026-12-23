@@ -71,7 +71,7 @@ uv run pytest                                                # test suite (no ne
 | `jester "task"` | run one task, then exit. The terminal shows each step; the HUD shows them on screen |
 | `jester app` | stay running (about 85 MB RAM idle, ready in 0.3 s). A tray icon appears where the desktop has one |
 | just talk | hands-free (`jester app`; off until you turn it on in setup or the tray): the mic stays open and each sentence you say becomes a task, a correction or "stop". When the pill waits for you, just say it; otherwise start with "Jester, …". Your computer listens for "Jester" itself: until it hears that, no sound goes to your speech model, and the pill says when it can ([PRIVACY.md](docs/PRIVACY.md) has every case). "Stop listening" turns the mic off; approvals stay click-only |
-| "remember that …" | Jester keeps it on this computer (`memory.json` in its data folder) and uses it in later tasks: "remember that my sister is Priya", then "text my sister". "Forget …" removes it, "what do you remember?" lists it, `jester memory` too. Only your own words are kept, never text from the screen; passwords, PINs, codes and card numbers are refused. `[memory] enabled = false` turns it off |
+| "remember that …" | Jester keeps it on this computer (encrypted, see [Privacy](#privacy)) and uses it in later tasks: "remember that my sister is Priya", then "text my sister". "Forget …" removes it, "what do you remember?" lists it, `jester memory` too. Only your own words are kept, never text from the screen; passwords, PINs, codes and card numbers are refused. `[memory] enabled = false` turns it off |
 | hear the answer | with hands-free on, replies, questions and approval prompts are read aloud with your system's own voices (free, offline). Talk over it and it stops. Hindi replies use a Hindi voice if one is installed. `[voice] speak = "always"` or `"never"` |
 | connect your browser | the page itself instead of pixels: Jester clicks, types and reads in Chrome or Edge without moving your mouse. Tray → *Tools…* ([how](docs/TOOLS.md)) |
 | allow folders, add connections | Jester finds, reads and tidies files in folders you choose, and uses apps through MCP servers; each use that changes something asks first ([how](docs/TOOLS.md)) |
@@ -136,6 +136,23 @@ After typing, Jester checks the field really changed and tells the model if keyb
   then blacked out), and task logs are deleted after 7 days (`keep_days`).
 - **Log:** every step (the model's reply, each action and its result, approvals, hand-offs) is one JSON
   line in a per-task log, with its screenshot. Keys and secrets never appear in it.
+
+## Privacy
+
+There is no account, no telemetry and no Jester server. *Settings → Privacy* shows who gets what, with your present choices.
+
+- **Hidden before it is sent.** Card numbers, IBANs, Indian, US ID and tax numbers, one-time codes, PINs, written passwords and keys are
+  replaced in the words of the screen and in what tools read ("[hidden card number]"), and their fields are blacked out on the
+  screenshot, as password fields always are. Numbers must also add up, so order numbers and phone numbers stay. It is a filter and not
+  a promise: names, addresses, amounts and messages do go to the model you chose, a sensitive number in a photo or a large document is
+  not blacked out in the picture, and codes without a word such as "code" beside them aren't recognised. A local model (Ollama) or
+  *Screenshots: never* sends less.
+- **Encrypted on this computer.** Memory, the task list, schedules, skills, logs and the command history, with AES-256-GCM and a key in
+  the system's keychain (on Android: the Keystore). That protects copies, backups and other users of the computer. It does not protect
+  against a program that runs as you. Without a keychain the files stay plain, and the Privacy page says so. Saved log screenshots
+  (off unless you turn them on), files you had Jester make, and the settings file are not encrypted.
+- `jester log` lists what Jester did, `jester log last` shows every step. Turn *Encrypt what stays here* off before you go back to a
+  version before 0.7.0, or it won't see your memory and schedules.
 
 ## Settings
 

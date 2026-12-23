@@ -19,7 +19,18 @@ def isolated_home(tmp_path, monkeypatch):
     import jester_core.secrets as s
     monkeypatch.setattr(s, "_known", set())
     _offline_model_list(monkeypatch)
+    _own_vault(monkeypatch)
     yield tmp_path
+
+
+def _own_vault(monkeypatch):
+    """No test reaches this computer's keychain: files stay plain unless a test brings its own (see test_vault.py)."""
+    from jester_core import vault
+
+    def none(*_a):
+        raise RuntimeError("no keychain in tests")
+    for name, value in (("_keychain_get", none), ("_keychain_set", none), ("_key", None), ("_asked", False), ("_on", False), ("_off", False)):
+        monkeypatch.setattr(vault, name, value)
 
 
 def _offline_model_list(monkeypatch):

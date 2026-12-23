@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import spec
+from . import spec, vault
 from .paths import data_dir
 
 log = logging.getLogger(__name__)
@@ -122,7 +122,7 @@ class Memory:
         """Someone else may have changed the file."""
         facts, gone = [], {}
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(vault.read(self.path))
             if isinstance(data, dict):
                 facts = [f for f in data.get("facts") or [] if isinstance(f, dict) and isinstance(f.get("text"), str)]
                 gone = {str(k): float(v) for k, v in (data.get("gone") or {}).items()}
@@ -132,11 +132,8 @@ class Memory:
 
     def _write(self) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
             doc = {"facts": self.facts, **({"gone": self.gone} if self.gone else {})}
-            tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            vault.write(self.path, json.dumps(doc, ensure_ascii=False, indent=1))
         except OSError:
             log.warning("couldn't save memory to %s", self.path)
 

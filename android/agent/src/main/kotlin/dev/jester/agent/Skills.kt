@@ -17,13 +17,13 @@ class Skills(private val file: File) {
     var items: List<Map<String, Any?>> = read(); private set
 
     private fun read(): List<Map<String, Any?>> = try {
-        (Json.parse(file.readText()).asMap()?.list("skills") ?: emptyList())
+        (Json.parse(Vault.read(file)).asMap()?.list("skills") ?: emptyList())
             .mapNotNull { s -> s.asMap()?.takeIf { Memory.words(it.str("name")).isNotEmpty() } }
     } catch (e: Exception) {
         emptyList()
     }
 
-    private fun write() { writeAtomically(file, Json.write(mapOf("skills" to items))) }
+    private fun write() { Vault.write(file, Json.write(mapOf("skills" to items))) }
 
     /** Keep a skill. [task0] must be your own words: they are what the skill may do. */
     fun save(name0: String, task0: String, steps: List<String> = emptyList(), guide: String = "",

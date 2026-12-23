@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+from .. import privacy
 from ..paths import config_dir, data_dir
 from . import Ask, Tool, ToolError
 
@@ -160,6 +161,9 @@ class Files:
     def write(self, args: dict[str, Any], cancel: Any = None) -> str:
         p = self._where(args.get("path"), must_exist=False)
         text = str(args.get("text") if args.get("text") is not None else "")
+        if privacy.mark() in text:
+            raise ToolError("the text has “[hidden …]” in it, which stands for something kept from you; writing it would destroy the "
+                            "original. Ask the user to do this part")
         if len(text) > MAX_WRITE_CHARS:
             raise ToolError(f"too long: at most {MAX_WRITE_CHARS} characters at once; use append for the rest")
         if p.is_dir():

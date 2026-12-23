@@ -110,6 +110,11 @@ def register(value: str) -> None:
         _known.add(value)
 
 
+def known() -> list[str]:
+    """Your saved keys, longest first."""
+    return sorted(_known, key=len, reverse=True)
+
+
 def redact(text: str) -> str:
     """Replace any known key, and anything shaped like a key, with ***."""
     if not text:

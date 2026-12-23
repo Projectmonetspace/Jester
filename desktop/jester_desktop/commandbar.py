@@ -8,10 +8,12 @@ The mic button (or holding the talk hotkey) dictates into the field.
 """
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable
 from typing import Any
 
+from jester_core import vault
 from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
@@ -378,6 +380,8 @@ def _settings() -> QSettings:
 def _load_history() -> list[str]:
     try:
         v = _settings().value("history", [])
+        if isinstance(v, str) and v.startswith(vault.LINE):
+            v = json.loads(vault.open_line(v, "history"))
         if isinstance(v, str):
             v = [v]
         return [str(x) for x in (v or [])][-200:]
@@ -387,7 +391,7 @@ def _load_history() -> list[str]:
 
 def _save_history(items: list[str]) -> None:
     try:
-        _settings().setValue("history", list(items))
+        _settings().setValue("history", vault.seal_line(json.dumps(items, ensure_ascii=False), "history") if vault.is_on() else list(items))
     except Exception:
         pass
 

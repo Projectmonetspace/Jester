@@ -31,7 +31,7 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
 
     @Synchronized private fun read() {
         try {
-            val d = Json.parse(file.readText()).asMap()!!
+            val d = Json.parse(Vault.read(file)).asMap()!!
             items = d.list("schedules").mapNotNull { it.asMap() }.filter(::valid)
             paused = d.bool("paused")
         } catch (e: Exception) {
@@ -39,7 +39,7 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
         }
     }
 
-    private fun write(): Boolean = writeAtomically(file, Json.write(mapOf("paused" to paused, "schedules" to items)))
+    private fun write(): Boolean = Vault.write(file, Json.write(mapOf("paused" to paused, "schedules" to items)))
 
     private fun change(id: String, f: (MutableMap<String, Any?>) -> Unit) {
         items = items.map { if (it.str("id") == id) it.toMutableMap().also(f) else it }

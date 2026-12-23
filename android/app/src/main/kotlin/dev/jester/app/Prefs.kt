@@ -231,7 +231,7 @@ class Prefs(context: Context) {
             "limits" to limits() + mapOf("max_steps" to maxSteps.toLong(), "cost_warn_usd" to money(maxCostUsd) * 0.6,
                 "max_minutes" to value("limits.max_minutes"), "max_consecutive_failures" to value("limits.max_consecutive_failures"),
                 "model_timeout_s" to value("limits.model_timeout_s")),
-            "observation" to mapOf("send_image" to sendImage) + section("observation", "max_edge", "quality", "max_elements", "zoom", "change_threshold"),
+            "observation" to mapOf("send_image" to sendImage) + section("observation", "max_edge", "quality", "max_elements", "zoom", "change_threshold", "hide_sensitive"),
             "planner" to section("planner", "max_batch", "stream"),
             "instructions" to section("instructions", "text", "apps"),
             "prompts" to section("prompts", "planner", "show_me"),

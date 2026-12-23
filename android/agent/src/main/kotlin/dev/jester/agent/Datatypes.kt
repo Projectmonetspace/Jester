@@ -53,6 +53,9 @@ interface ScreenImage {
     /** Downscale so the longest edge is at most [maxEdge], then compress. */
     fun encode(maxEdge: Int, format: String, quality: Int): EncodedImage
 
+    /** The same picture with these [x, y, w, h] parts black. */
+    fun blackout(parts: List<IntArray>): ScreenImage = this
+
     /** 64-bit difference hash as 16 hex characters, for change detection. */
     fun dhash(): String
 
