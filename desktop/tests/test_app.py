@@ -79,3 +79,26 @@ def test_one_task_and_out(cfg, monkeypatch):
     router = Router(cfg, providers={"fake": FakeProvider("fake", script=[done] * 3)})
     res = appmod.run_once(cfg, "look at the inbox", router=router, warn=lambda text: None)
     assert res is not None and res.success and res.summary.startswith("Nothing to do")
+
+
+def test_no_timer_outlives_the_app(cfg):
+    """A timer that fired after the app was gone called into freed memory: a crash, about once in twenty runs."""
+    from PySide6.QtCore import QObject
+    app = appmod.DesktopApp(cfg, resident=True)
+    ran = []
+    app.later(5, lambda: ran.append("late"))
+    app._mic_timer.start()
+    app.quit()
+    assert not [t for t in app.bridge.findChildren(QTimer) if t.isActive()]
+    for _ in range(20):
+        app.qapp.processEvents()
+        time.sleep(0.002)
+    assert ran == [] and not issubclass(appmod.DesktopApp, QObject)
+
+
+def test_timers_never_hold_a_method_weakly():
+    """`timeout.connect(self.method)` and `singleShot(ms, x.method)` are only safe when the object is a QObject."""
+    import re
+    from pathlib import Path
+    src = (Path(appmod.__file__)).read_text(encoding="utf-8")
+    assert not re.findall(r"(timeout\.connect|singleShot\([^,]+,\s*)\(?(self|app)\.[\w.]+\)", src)

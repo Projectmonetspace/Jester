@@ -160,9 +160,9 @@ class DesktopApp:
         self._dictated = False      # the command bar is sending words you said, not typed
         self._mic_to = ""           # who gets what you say, as the pill and the tray show it
         self._audio_action: QAction | None = None
-        self._mic_timer = QTimer()
-        self._mic_timer.setInterval(200)
-        self._mic_timer.timeout.connect(self._show_mic)
+        self._closed = False
+        self._timers: list[QTimer] = []
+        self._mic_timer = self.timer(200, lambda: self._show_mic())
         self.session.ready_free = lambda: not self.handsfree.clouds or self._spoken_to
         self.session.conversation_over = self._not_talking
         self.speaker = Speaker(cfg=cfg)
@@ -527,7 +527,7 @@ class DesktopApp:
         self._hf_shown = True
         self.hud.post({"state": "listening", "text": "Yes? I'm listening", "level": 0.0, "buttons": ["stop"]})
         follow = max(3.0, float(self.handsfree.follow_s or 0))
-        QTimer.singleShot(int(follow * 1000), lambda: self._hf_restore()
+        self.later(int(follow * 1000), lambda: self._hf_restore()
                           if self._hf_shown and not self.handsfree.segmenter.speaking
                           and self.hud.view.model.state == "listening" else None)
 
@@ -740,7 +740,28 @@ class DesktopApp:
         self.session.kit = self.kit
         threading.Thread(target=old.close, args=(self.kit.browser,), name="jester-tools-close", daemon=True).start()
 
+    def timer(self, ms: int, fn: Callable[[], Any], once: bool = False) -> QTimer:
+        """A timer that quit() stops. This class is no QObject, so Qt can't see it go: a timer that outlives it, or holds
+        one of its methods only weakly (`connect(self.method)`), calls into freed memory. Always a lambda, always this."""
+        t = QTimer(self.bridge, interval=ms, singleShot=once)
+        self._timers.append(t)
+
+        def fire() -> None:
+            if once and t in self._timers:
+                self._timers.remove(t)
+                t.deleteLater()
+            if not self._closed:
+                fn()
+        t.timeout.connect(lambda: fire())
+        return t
+
+    def later(self, ms: int, fn: Callable[[], Any]) -> None:
+        self.timer(ms, fn, once=True).start()
+
     def quit(self) -> None:
+        self._closed = True
+        for t in self._timers:
+            t.stop()
         if self.scheduler is not None:
             self.scheduler.close()
         self.session.stop()
@@ -807,22 +828,20 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
 
     if onboard.needs_setup(cfg):
         say("No model is set up yet: the setup window is open. Paste an OpenRouter or Gemini key there.")
-        QTimer.singleShot(100, app.open_setup)
+        app.later(100, lambda: app.open_setup())
     elif onboard.ask_voice(cfg):      # the key was there already, so Setup never opened: ask here, or "Jester" gets no answer
         say("How do you want to talk to Jester? The setup window is open.")
-        QTimer.singleShot(100, lambda: app.open_setup("voice"))
+        app.later(100, lambda: app.open_setup("voice"))
     hk = app.hotkeys
     note = app.session.recovery_note()
     if note:  # a crash cut a task off last time: offer it back, never re-run it on its own
         say(note)
-        QTimer.singleShot(1800, lambda: app.session.show_card("Unfinished from last time", note, ["hide"]))
+        app.later(1800, lambda: app.session.show_card("Unfinished from last time", note, ["hide"]))
     if app.together is not None:
-        QTimer.singleShot(1500, app.together.start)
-    daily = QTimer(app.bridge, interval=3_600_000)
-    daily.timeout.connect(lambda: app.look_for_updates())
-    daily.start()
-    QTimer.singleShot(20_000, lambda: app.look_for_updates())
-    QTimer.singleShot(12_000 if note else 4000, app.start_schedules)    # let what is said at the start be read first
+        app.later(1500, lambda: app.together.start())
+    app.timer(3_600_000, lambda: app.look_for_updates()).start()
+    app.later(20_000, lambda: app.look_for_updates())
+    app.later(12_000 if note else 4000, lambda: app.start_schedules())    # let what is said at the start be read first
     hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
     if hands_free:
         word, to = app.handsfree.wake_word.capitalize(), app.handsfree.clouds
@@ -840,5 +859,5 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     if not (listening or tray):
         app.bar.closed.connect(lambda: None if app.session.running else app.quit())  # no other way back in
     if open_bar:
-        QTimer.singleShot(150, app.bar.open)
+        app.later(150, lambda: app.bar.open())
     return app.exec()
