@@ -45,3 +45,13 @@ is deleted and never loaded.
 | Windows, Linux and Mac downloads | the engine (Vosk) and the English model | the Hindi model for "I also speak Hindi": 44 MB |
 | Python (`pip install 'jester[handsfree]'`) | – (pip fetches the engine) | the English model: 41 MB; Hindi: 44 MB |
 | Android | nothing | the engine and the English model: 55 MB; Hindi: 44 MB |
+
+## Text in a terminal (Linux)
+
+Jester can read the last lines of a terminal window on Linux. Before they go to a model, likely passwords and keys
+become `[hidden]`: `DB_PASSWORD=…`, `--password …`, `mysql -p…`, passwords in web addresses, private key blocks and
+the usual shapes of API keys. You still see the whole command on the approval card.
+
+This is a net, not a promise. A password with nothing around it that says so is not recognised. A **screenshot** that
+Jester sends to a model that can see still shows whatever is on the screen: clear the terminal first, or block the
+app in the settings.

@@ -10,6 +10,8 @@ import logging
 from collections import deque
 from typing import Any
 
+from jester_core.secrets import hide_secrets
+
 from . import Node, Snapshot, Timer
 
 log = logging.getLogger(__name__)
@@ -125,10 +127,11 @@ class AtspiBackend:
         except Exception:
             return None
 
-    def _text(self, ref: tuple[str, str], end: bool = False) -> str:
+    def _text(self, ref: tuple[str, str], end: int = 0) -> str:
+        """Its first 400 characters, or its last `end`."""
         try:
             text = str(self._call(ref[0], ref[1], TEXT, "GetText", "ii", (0, -1))[0])
-            return text.rstrip("\r\n")[-400:] if end else text[:400]
+            return text.rstrip("\r\n")[-end:] if end else text[:400]
         except Exception:
             return ""
 
@@ -187,6 +190,9 @@ class AtspiBackend:
         nodes = self._from_cache(win, timer, max_nodes)
         if nodes is None:
             nodes = self._walk(win, timer, max_nodes)
+        if any(n.shown is not None for n in nodes):      # a terminal's tab is often named after the command in it
+            for n in nodes:
+                n.name, n.description = hide_secrets(n.name), hide_secrets(n.description)
         return Snapshot(nodes, app, title, timer.ms)
 
     def _node(self, ref: tuple[str, str], role_n: int, bits: int, name: str, desc: str = "") -> Node | None:
@@ -197,11 +203,12 @@ class AtspiBackend:
         if ext is None or ext[2] <= 0 or ext[3] <= 0:
             return None
         editable = _has(bits, S_EDITABLE) or role == "text_field"
-        value = ""
+        value, shown = "", None
         if role == "text_field" and role_n != PASSWORD_ROLE:
             value = self._text(ref)
         elif role_n == TERMINAL_ROLE:   # its last lines: the command that waits there is on the approval card
-            value = self._text(ref, end=True)
+            text = self._text(ref, 8000)
+            value, shown = text[-400:], hide_secrets(text)[-400:]     # hidden before it is cut: half a key can't be told
         elif role == "slider":
             value = self._value(ref)
         checked = None
@@ -210,7 +217,7 @@ class AtspiBackend:
         return Node(role=role, bounds=ext, name=name, value=value, description=desc,
                     enabled=_has(bits, S_ENABLED) and _has(bits, S_SENSITIVE), focused=_has(bits, S_FOCUSED),
                     editable=editable, checked=checked, password=role_n == PASSWORD_ROLE,
-                    selected=_has(bits, S_SELECTED), native_id=ref[1])
+                    selected=_has(bits, S_SELECTED), native_id=ref[1], shown=shown)
 
     def _walk(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node]:
         out: list[Node] = []

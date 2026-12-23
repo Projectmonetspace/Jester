@@ -20,6 +20,7 @@ from jester_core.config import Config
 from jester_core.loop import Agent, AgentControl, TaskResult
 from jester_core.memory import Memory
 from jester_core.schedule import Schedules, parse
+from jester_core.secrets import hide_secrets
 from jester_core.skills import Skills
 from jester_core.taskstore import MARK, TaskStore, handover_text, resume_text
 from jester_core.tools.kit import Kit
@@ -106,7 +107,7 @@ class QtInteraction:
         self._drain()
         self._call(prompt)
         said = prompt if len(prompt) <= 160 else prompt[:140] + "… The rest is on the card."
-        self.say(f"{said} Click Approve if that's right.")  # only a click approves, never a voice
+        self.say(f"{hide_secrets(said)} Click Approve if that's right.")  # only a click approves, never a voice
         with self._also("approve", prompt, category, timeout_s):
             kind, _ = self._wait(control, {"approve", "cancel"}, timeout_s + 0.5)  # the HUD ring cancels at timeout_s
         return kind == "approve"
