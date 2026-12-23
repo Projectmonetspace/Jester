@@ -91,14 +91,15 @@ _VPN = ipaddress.ip_network("100.64.0.0/10")       # Tailscale and similar priva
 
 
 def vpn_address() -> str:
-    """This computer's address in your private network (Tailscale and the like), "" without one."""
+    """This computer's Tailscale address, "" without one. It is asked for while a phone waits, so nothing here may take long: a
+    lookup of the computer's own name takes some Macs many seconds."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("100.100.100.100", 9))      # nothing is sent: it only asks which way out it would take
-            first = [s.getsockname()[0]]
+            here = str(s.getsockname()[0])
     except OSError:
-        first = []
-    return next((a for a in first + addresses() if ipaddress.ip_address(a) in _VPN), "")
+        return ""
+    return here if ipaddress.ip_address(here) in _VPN else ""
 
 
 def away_addresses(typed: str, port: int) -> list[str]:

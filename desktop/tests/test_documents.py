@@ -144,7 +144,7 @@ def test_a_pdf_also_from_a_tasks_own_thread(files):
     t.start()
     t.join(30)
     p, said = out[0]
-    text = files.read({"path": "report.pdf"})
+    text = " ".join(files.read({"path": "report.pdf"}).split())       # how the words are spaced depends on the computer's fonts
     assert "2 pages" in said and "Garden report" in text and "Tomato" in text and "Next year" in text.split("[page 2]")[1]
     assert pypdf.PdfReader(str(p)).metadata.title == "Garden report"
     make(files, "more.pdf", "# Extra")

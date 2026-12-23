@@ -233,3 +233,12 @@ def test_turning_it_on_tells_a_connected_phone(pc, phone):
     pc.renew()
     until(lambda: not pc.connected())
     assert phone.connect() == ""
+
+
+def test_a_slow_name_lookup_does_not_keep_the_phone_waiting(pc, phone, monkeypatch):
+    phone.close()
+    until(lambda: not pc.connected())
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: time.sleep(20))
+    pc.away = True
+    t = time.monotonic()
+    assert phone.connect() == "" and time.monotonic() - t < 3
