@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 from . import chooser, fastpath, prompts, slots, spec, taskstore, tools, voice
-from .config import Config, ModelInfo
+from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
 from .grounding import som
@@ -388,6 +388,9 @@ class Agent:
         self._model = ""
         self._warning = ""
         self._timing: dict[int, dict[str, float]] = {}
+        self.wishes = str(cfg.instructions.get("text") or "").strip()     # yours, for every task; the gate never reads them
+        self.app_rules = [str(r) for r in cfg.instructions.get("apps") or []]
+        self.own_prompts = cfg.prompts
         self.done_hide_ms = 3000   # 0: the "done" pill stays (the resident app moves on to its ready state)
 
     # ---------------------------------------------------------------- HUD
@@ -396,9 +399,8 @@ class Agent:
         doc: dict[str, Any] = {"state": state, "text": text[:200], "task": self.said,
                                "steps": self._hud_steps[-5:], "model": self._model[:80],
                                "tokens": self.usage.tokens, "cost_usd": round(self.usage.cost_usd, 6)}
-        cap = float(self.cfg.limits.get("max_cost_usd") or 0)
-        if cap:
-            doc["cost_limit_usd"] = cap
+        cap = limit(self.cfg.limits, "max_cost_usd")
+        doc["cost_limit_usd"] = cap
         if self._warning:
             doc["warning"] = self._warning[:80]
         doc.update(extra)
@@ -419,7 +421,7 @@ class Agent:
     def _check_cost(self) -> None:
         warn = float(self.cfg.limits.get("cost_warn_usd") or 0)
         if warn and not self._warning and self.usage.cost_usd >= warn:
-            cap = float(self.cfg.limits.get("max_cost_usd") or 0)
+            cap = limit(self.cfg.limits, "max_cost_usd")
             self._warning = f"Cost ${self.usage.cost_usd:.3f}" + (f" of ${cap:.2f} limit" if cap else "")
 
     def _time(self, step: int, key: str, ms: float) -> None:
@@ -692,7 +694,8 @@ class Agent:
         if len(opts) < 2:
             return _PLAN
         state: Any = chooser.state_text(self._task, self.platform, obs, st.history, st.plan,
-                                        int(self.cfg.observation.get("max_elements", 150)))
+                                        int(self.cfg.observation.get("max_elements", 150)),
+                                        "\n".join(filter(None, [self.wishes, prompts.app_rule(self.app_rules, obs)])))
         role = "chooser"
         if self._chooser_image(st, obs):
             if self.router.first_available("chooser_vision") is not None:
@@ -753,7 +756,8 @@ class Agent:
                                     st.plan, st.steering, st.mode, send_image,
                                     int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch,
                                     memory=self._facts, skill=self._skill, tools=self._tools, results=st.results,
-                                    thoughts=st.thoughts)
+                                    thoughts=st.thoughts, wishes=self.wishes, app_rules=self.app_rules,
+                                    own_prompts=self.own_prompts)
         images: list[Image] = []
         if send_image:
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))

@@ -1,11 +1,13 @@
-"""Is there a newer Jester? Asks GitHub only when you do: nothing is checked, sent or installed by itself."""
+"""Is there a newer Jester? Asks GitHub when you do, and once a day if you turn that on. Nothing is installed by itself."""
 from __future__ import annotations
 
 import re
+import time
 
 import httpx
 
 from . import __version__
+from .paths import data_dir
 
 REPO = "Projectmonetspace/Jester"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -32,6 +34,24 @@ def newer(client: httpx.Client | None = None, have: str = __version__) -> str:
     if not found:
         raise ValueError("GitHub didn't name a version")
     return ".".join(map(str, found)) if found > parts(have) else ""   # built from numbers only: safe in a link
+
+
+def due(now: float | None = None) -> bool:
+    """A day has passed since the last look by itself. Notes the time, so a computer that starts often asks once."""
+    p = data_dir() / "update-check"
+    now = time.time() if now is None else now
+    try:
+        last = float(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = 0.0
+    if 0 <= now - last < 86_400:
+        return False
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(str(now), encoding="utf-8")
+    except OSError:
+        return False                     # it would ask at every start
+    return True
 
 
 def check(client: httpx.Client | None = None, have: str = __version__) -> tuple[str, str]:

@@ -32,10 +32,33 @@ class VoiceUnavailable(RuntimeError):
     pass
 
 
+def find_device(name: str, kind: str) -> int | None:
+    """The sound device with this name, or None (the system's own) when it isn't plugged in now."""
+    if not name:
+        return None
+    import sounddevice as sd  # type: ignore[import-not-found]
+
+    for i, d in enumerate(sd.query_devices()):
+        if d["name"] == name and d[f"max_{kind}_channels"] > 0:
+            return i
+    log.info("%r isn't connected: using the system's %s", name, "microphone" if kind == "input" else "speaker")
+    return None
+
+
+def devices(kind: str) -> list[str]:
+    """The names of the microphones ("input") or speakers ("output") of this computer."""
+    try:
+        import sounddevice as sd  # type: ignore[import-not-found]
+        return list(dict.fromkeys(d["name"] for d in sd.query_devices() if d[f"max_{kind}_channels"] > 0))
+    except Exception:  # noqa: BLE001 - no sound system: nothing to choose
+        return []
+
+
 class Recorder:
     """16 kHz mono int16 from the default microphone (sounddevice / PortAudio)."""
 
-    def __init__(self, rate: int = SAMPLE_RATE, max_s: float = MAX_SECONDS) -> None:
+    def __init__(self, rate: int = SAMPLE_RATE, max_s: float = MAX_SECONDS, device: str = "") -> None:
+        self.device = device
         self.rate = rate
         self.max_bytes = int(rate * max_s) * 2
         self._chunks: list[bytes] = []
@@ -61,7 +84,8 @@ class Recorder:
 
         try:
             self._stream = sd.RawInputStream(samplerate=self.rate, channels=1, dtype="int16",
-                                             blocksize=int(self.rate * 0.05), callback=cb)
+                                             blocksize=int(self.rate * 0.05), callback=cb,
+                                             device=find_device(self.device, "input"))
             self._stream.start()
         except Exception as e:
             self._stream = None
@@ -113,7 +137,8 @@ class PushToTalk:
         self.cfg = cfg
         self.on_level, self.on_partial, self.on_final, self.on_error = on_level, on_partial, on_final, on_error
         self.on_status = on_status or (lambda s: None)
-        self.recorder = recorder or Recorder()
+        self._own_recorder = recorder is None
+        self.recorder = recorder or self._recorder(cfg)
         self._transcriber = transcriber
         self.partial_every_s = partial_every_s
         self.local = engine_for(cfg) == "local"
@@ -121,8 +146,15 @@ class PushToTalk:
         self._gen = 0
         self._tx_lock = threading.Lock()
 
+    @staticmethod
+    def _recorder(cfg: Config) -> Recorder:
+        v = cfg.voice or {}
+        return Recorder(max_s=float(v.get("max_talk_s") or MAX_SECONDS), device=str(v.get("microphone") or ""))
+
     def configure(self, cfg: Config) -> None:
         """Use these settings from the next recording on."""
+        if self._own_recorder and not self.active:
+            self.recorder = self._recorder(cfg)
         with self._tx_lock:
             self.cfg, self._transcriber = cfg, None
             self.local = engine_for(cfg) == "local"
@@ -169,7 +201,7 @@ class PushToTalk:
         while self.active and gen == self._gen:
             self.on_level(self.recorder.level)
             if self.recorder.full:
-                self.on_status("That's 30 seconds: transcribing")
+                self.on_status(f"That's {self.recorder.max_bytes / 2 / self.recorder.rate:.0f} seconds: transcribing")
                 self.stop()
                 return
             now = time.monotonic()

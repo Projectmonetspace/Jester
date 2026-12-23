@@ -32,6 +32,8 @@ from jester_core.config import Config, expand_url, split_ref
 from jester_core.providers.base import ProviderError, raise_for_status
 from jester_core.secrets import get_secret, redact
 
+from .ptt import find_device
+
 log = logging.getLogger(__name__)
 
 # The macOS voices that read Hindi, best first. `say -v ?` lists what is installed.
@@ -88,6 +90,27 @@ def command(text: str, lang: str = "en", *, platform: str | None = None, rate: i
     if which("spd-say") and not out:
         return ["spd-say", "-w", "-l", "hi" if lang == "hi" else "en", "-r", str(10 * rate), "--", text]
     return None
+
+
+def voices() -> list[str]:
+    """The names of this system's voices, as `speak_voice` takes them."""
+    try:
+        if sys.platform == "win32":
+            import winreg
+            out = []
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Speech\Voices\Tokens") as root:
+                for i in range(winreg.QueryInfoKey(root)[0]):
+                    with winreg.OpenKey(root, winreg.EnumKey(root, i) + r"\Attributes") as k:
+                        out.append(str(winreg.QueryValueEx(k, "Name")[0]))
+            return out
+        if sys.platform == "darwin":
+            got = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=5).stdout
+            return [re.split(r"\s{2,}", ln)[0] for ln in got.splitlines() if ln.strip()]
+        exe = shutil.which("espeak-ng") or shutil.which("espeak")
+        got = subprocess.run([exe, "--voices"], capture_output=True, text=True, timeout=5).stdout if exe else ""
+        return [ln.split()[1] for ln in got.splitlines()[1:] if len(ln.split()) > 3]
+    except (OSError, subprocess.SubprocessError):
+        return []
 
 
 # What a character costs at worst when the model's price isn't known (dearest per-character price listed: $0.00008).
@@ -159,7 +182,8 @@ class CloudVoice:
             return
         import sounddevice as sd  # type: ignore[import-not-found]
 
-        out = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16")
+        name = str((self.cfg.voice or {}).get("speaker") or "")
+        out = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16", device=find_device(name, "output"))
         out.start()
         odd = b""
         for chunk in chunks:
@@ -200,6 +224,7 @@ class Speaker:
         except (TypeError, ValueError):
             self.rate = 0
         self.voice = str(v.get("speak_voice", "") or "")
+        self.max_chars = int(v.get("speak_chars") or speech.rules()["max_chars"])
 
     def available(self) -> bool:
         return command("test", platform=sys.platform) is not None
@@ -211,7 +236,7 @@ class Speaker:
 
     def say(self, text: str) -> bool:
         """Start saying `text` (cleaned and shortened for speech). False if there is no voice for it."""
-        t = speech.clean(text)
+        t = speech.clean(text, self.max_chars)
         if not t:
             return False
         if self.cfg is not None and self.models and get_secret(self.cfg.providers["openrouter"].get("key_env")):

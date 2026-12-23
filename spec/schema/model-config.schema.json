@@ -176,6 +176,19 @@
           "minItems": 2,
           "maxItems": 2,
           "description": "$ per 1M tokens [in, out] assumed for a model whose price is unknown."
+        },
+        "no_task_limit": {
+          "type": "boolean",
+          "description": "true: no cost limit for a task. false: max_cost_usd = 0 means free models only. Not set: 0 means no limit, as before 0.8."
+        },
+        "no_daily_limit": {
+          "type": "boolean",
+          "description": "The same for max_daily_usd."
+        },
+        "model_timeout_s": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 300
         }
       }
     },
@@ -319,6 +332,11 @@
         "keep_days": {
           "type": "number",
           "minimum": 0
+        },
+        "history": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
         }
       }
     },
@@ -366,6 +384,11 @@
           "minimum": 1,
           "maximum": 20,
           "description": "Most clicks in a row the decision model may choose before the planner looks again (default 4)."
+        },
+        "settle_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
         }
       }
     },
@@ -477,6 +500,52 @@
         },
         "speak_voice": {
           "type": "string"
+        },
+        "wake_spellings": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "stop_words": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "microphone": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "speaker": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sensitivity": {
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "max_talk_s": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 120
+        },
+        "max_sentence_s": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 30
+        },
+        "speak_chars": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 1000
         }
       }
     },
@@ -559,6 +628,13 @@
           "type": "boolean",
           "default": true,
           "description": "After a task, keep the pill up in its ready state with Jester's reply on the screen, instead of hiding it."
+        },
+        "update_check": {
+          "type": "boolean",
+          "description": "Ask GitHub once a day for the newest version. Nothing is installed."
+        },
+        "notifications": {
+          "type": "boolean"
         }
       }
     },
@@ -573,6 +649,11 @@
             "minLength": 1
           },
           "description": "Folders the file tools may use (read, write, move). Empty: the file tools are off."
+        },
+        "keep_deleted_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
         }
       }
     },
@@ -583,6 +664,11 @@
         "enabled": {
           "type": "boolean",
           "description": "false turns off every tool (files, MCP connections, browser)."
+        },
+        "timeout_s": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 600
         }
       }
     },
@@ -634,6 +720,22 @@
           "minimum": 3,
           "maximum": 300,
           "description": "How long the pill warns you before a scheduled task takes the screen."
+        },
+        "morning": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "afternoon": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "evening": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "night": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
         }
       }
     },
@@ -676,6 +778,11 @@
           "type": "integer",
           "minimum": 1024,
           "maximum": 65535
+        },
+        "keep_tabs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         }
       }
     },
@@ -873,6 +980,96 @@
             "pattern": "^[a-z0-9_\\-]+:.+$"
           },
           "description": "Models you added to the Uncensored tab."
+        }
+      }
+    },
+    "appearance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "position": {
+          "enum": [
+            "top",
+            "top-left",
+            "top-right",
+            "bottom",
+            "bottom-left",
+            "bottom-right"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 200
+        },
+        "opacity": {
+          "type": "integer",
+          "minimum": 85,
+          "maximum": 100
+        },
+        "orb": {
+          "enum": [
+            "orb",
+            "ring",
+            "dot"
+          ]
+        },
+        "done_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 15
+        },
+        "note_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "cursor": {
+          "type": "boolean"
+        },
+        "speed": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 200
+        },
+        "text": {
+          "type": "integer",
+          "minimum": 90,
+          "maximum": 200
+        }
+      }
+    },
+    "instructions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Your wishes for every task, and per app. Sent to the planner; the safety rules don't read it.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "apps": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "prompts": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Your own planner and show-me prompts. The safety rules and the reply format are always added.",
+      "properties": {
+        "planner": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "show_me": {
+          "type": "string",
+          "maxLength": 2000
         }
       }
     }

@@ -45,7 +45,7 @@ from jester_core.voice import (
 )
 from jester_core.wake import Heard, LocalEars, WakeUnavailable
 
-from .ptt import INSTALL_HINT, VoiceUnavailable, rms_level
+from .ptt import INSTALL_HINT, VoiceUnavailable, find_device, rms_level
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +60,10 @@ def _rms(pcm16: bytes) -> float:
     if not a:
         return 0.0
     return (sum(x * x for x in a) / len(a)) ** 0.5
+
+
+# How loud speech must be at least: a low sensitivity needs more, so a noisy room is ignored.
+FLOORS = {"low": 420.0, "normal": 260.0, "high": 150.0}
 
 
 class Segmenter:
@@ -163,7 +167,8 @@ class Segmenter:
 class MicStream:
     """The default microphone as a stream of 30 ms blocks (sounddevice / PortAudio)."""
 
-    def __init__(self, rate: int = SAMPLE_RATE) -> None:
+    def __init__(self, rate: int = SAMPLE_RATE, device: str = "") -> None:
+        self.device = device
         self.rate = rate
         self.blocks: queue.Queue[bytes] = queue.Queue(maxsize=2000)
         self._stream: Any = None
@@ -182,7 +187,8 @@ class MicStream:
 
         try:
             self._stream = sd.RawInputStream(samplerate=self.rate, channels=1, dtype="int16",
-                                             blocksize=int(self.rate * BLOCK_S), callback=cb)
+                                             blocksize=int(self.rate * BLOCK_S), callback=cb,
+                                             device=find_device(self.device, "input"))
             self._stream.start()
         except Exception as e:
             self._stream = None
@@ -278,7 +284,10 @@ class HandsFree:
         self._own_ears = ears is None
         self.hindi = _yes(v.get("hindi") or False)
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
-        self.segmenter = Segmenter(pause_s=_cfg_float(v, "pause_s", 0.7))
+        self.spellings = [str(w) for w in v.get("wake_spellings") or []]
+        self.stop_words = [str(w) for w in v.get("stop_words") or []]
+        self.segmenter = Segmenter(pause_s=_cfg_float(v, "pause_s", 0.7), max_s=_cfg_float(v, "max_sentence_s", 15.0),
+                                   floor=FLOORS.get(str(v.get("sensitivity")), 260.0))
         self.on_command, self.on_speech, self.on_level = on_command, on_speech, on_level
         self.on_wake, self.on_ignored, self.on_sleep, self.on_error = on_wake, on_ignored, on_sleep, on_error
         self.on_dismiss, self.on_hold = on_dismiss, on_hold
@@ -315,7 +324,7 @@ class HandsFree:
             except WakeUnavailable as e:   # never fall back to sending everything
                 self.on_error(str(e))
                 return False
-        mic = self.mic or MicStream()
+        mic = self.mic or MicStream(device=str((self.cfg.voice or {}).get("microphone") or ""))
         try:
             mic.start()
         except VoiceUnavailable as e:
@@ -336,12 +345,12 @@ class HandsFree:
         """The on-device detector, with the Hindi stop words if you speak Hindi and their files are here."""
         if self.hindi:
             try:
-                return LocalEars(self.wake_word, hindi=True)
+                return LocalEars(self.wake_word, hindi=True, stops=self.stop_words)
             except WakeUnavailable as e:
-                ears = LocalEars(self.wake_word)        # its own files may be the problem: then this raises
+                ears = LocalEars(self.wake_word, stops=self.stop_words)        # its own files may be the problem: then this raises
                 self.on_error(f"Hindi stop words are off for now: {e}")
                 return ears
-        return LocalEars(self.wake_word)
+        return LocalEars(self.wake_word, stops=self.stop_words)
 
     def _ears_failed(self) -> bool:
         """The detector broke. Nothing was sent. Start it afresh once; if it breaks again, turn listening off and say so."""
@@ -565,10 +574,10 @@ class HandsFree:
         return what
 
     def _decide(self, text: str, called: bool, free: bool) -> str:
-        rest = strip_wake(text, self.wake_word) if self.wake_word else None
+        rest = strip_wake(text, self.wake_word, self.spellings) if self.wake_word else None
         if rest is None and called and (said := strip_called(text, self.wake_word)) != text:
             rest = said
-        if self.busy() and is_halt(text if rest is None else rest):
+        if self.busy() and is_halt(text if rest is None else rest, more=self.stop_words):
             self.close_window()
             self.on_command("stop")  # "Jester stop", "no no wait", "ruko": stops at once, wake word or not
             return "stop"

@@ -290,7 +290,8 @@ class LocalEars:
 
     hindi: also listen for stop words with the Hindi model ("I also speak Hindi")."""
 
-    def __init__(self, word: str = "jester", *, hindi: bool = False, engine: Any = None, hindi_engine: Any = None) -> None:
+    def __init__(self, word: str = "jester", *, hindi: bool = False, engine: Any = None, hindi_engine: Any = None,
+                 stops: Iterable[str] = ()) -> None:
         self.word = " ".join(re.findall(r"[a-z']+", word.lower())) or "jester"
         self._lock = threading.Lock()
         self._recs: list[tuple[Any, Any]] = []         # (engine, recogniser), to close
@@ -301,10 +302,13 @@ class LocalEars:
             engine.close(None)
             raise WakeUnavailable(f"This computer can't listen for “{word.strip()}”: it isn't in the on-device word list. "
                                   "Choose an English word or name, such as “Jester”.")
+        # Your own stop words, as far as this computer knows them; the rest only count in text (see voice.is_halt).
+        own = [" ".join(s.lower().split()) for s in stops if s.strip()]
+        self.stops = [s for s in own if all(re.fullmatch("[a-z']+", w) and engine.knows(w) for w in s.split())]
         self.near = [w for w in _NEAR.get(self.word, []) if engine.knows(w)]
         used = set(self.word.split())
         phrases = [self.word, *(f"{g} {self.word}" for g in ("hey", "okay", "hello", *_BEFORE)),
-                   *(f"{self.word} {a}" for a in _AFTER), *self.near, *_STOP,
+                   *(f"{self.word} {a}" for a in _AFTER), *self.near, *_STOP, *self.stops,
                    *(w for w in _EVERYDAY if w not in used), *_PHRASES]
         self._rec = self._open(engine, phrases)
         self._stop_rec = self._open(engine, [*phrases, *_SOUNDS], guesses=10)
@@ -317,7 +321,8 @@ class LocalEars:
             except WakeUnavailable:
                 self.close()
                 raise
-            self._hindi_rec = self._open(self.hindi, [*_HI["stop"], *_HI["everyday"].split()], guesses=10)
+            self.hindi_stops = [s for s in own if s not in self.stops and all(self.hindi.knows(w) for w in s.split())]
+            self._hindi_rec = self._open(self.hindi, [*_HI["stop"], *self.hindi_stops, *_HI["everyday"].split()], guesses=10)
 
     def _open(self, engine: Any, phrases: list[str], guesses: int = 0) -> Any:
         rec = engine.recognizer(dict.fromkeys(phrases), guesses)
@@ -329,7 +334,7 @@ class LocalEars:
             if not self._recs:
                 return Heard("")
             words = self.engine.words(self._rec, pcm16)
-            heard = decide(words, self.word, self.near)
+            heard = decide(words, self.word, self.near, self.stops)
             if not heard.kind:
                 return Heard("stop") if self._short_stop(pcm16) else heard
             if heard.kind == "wake" and len(words) <= NAMED_WORDS and self._named_stop(pcm16):
@@ -356,15 +361,15 @@ class LocalEars:
         if seconds > STOP_S:
             return False
         pcm, short = louder(pcm16), seconds <= GUESS_S
-        if guessed(self.engine.guesses(self._stop_rec, pcm), sounds_like_stop, _SOUND_SET, EN_LEAD if short else 0.0):
+        if guessed(self.engine.guesses(self._stop_rec, pcm), lambda t: sounds_like_stop(t) or _is_stop(t, self.stops), _SOUND_SET, EN_LEAD if short else 0.0):
             return True
         if self.hindi is None:
             return False
-        if guessed(self.hindi.guesses(self._hindi_rec, pcm), hindi_stop, _SURE, HI_LEAD if short else 0.0):
+        if guessed(self.hindi.guesses(self._hindi_rec, pcm), lambda t: hindi_stop(t, more=self.hindi_stops), _SURE, HI_LEAD if short else 0.0):
             return True
         # One short word is easier to recognise when the same sound comes twice in a row.
         return short and guessed(self.hindi.guesses(self._hindi_rec, pcm + pcm),
-                                 lambda t: hindi_stop(t, 12) and "नहीं" not in t, _SURE, HI_LEAD)
+                                 lambda t: hindi_stop(t, 12, self.hindi_stops) and "नहीं" not in t, _SURE, HI_LEAD)
 
     def close(self) -> None:
         with self._lock, self._spot_lock:
@@ -398,7 +403,7 @@ def _load(lang: str) -> _Vosk:
     return _Vosk(lib, checked_model(lang))
 
 
-def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[str] = ()) -> Heard:
+def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[str] = (), stops: Iterable[str] = ()) -> Heard:
     """What a sentence was, from the words heard and when. The same places count as in voice.strip_wake: the start,
     after a greeting, or the end; so "he said yes to her" is not a call."""
     names, first = set(near), word.split()
@@ -414,7 +419,7 @@ def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[
         if lead or greeted or ends:
             at = i
             break
-    stop = _is_stop(_unnamed(texts, word, names))
+    stop = _is_stop(_unnamed(texts, word, names), stops)
     if at is None:
         return Heard("stop") if stop else Heard("")
     if stop:
@@ -471,12 +476,12 @@ def sounds_like_stop(texts: list[str]) -> bool:
     return _is_stop(texts, _SOUNDS)
 
 
-def hindi_stop(texts: list[str], most: int = 6) -> bool:
+def hindi_stop(texts: list[str], most: int = 6, more: Iterable[str] = ()) -> bool:
     """The same for the Hindi model: nothing but stop words, a filler or two, and the wake word."""
     if not 0 < len(texts) <= most or "[unk]" in texts:
         return False
     t, found = f" {' '.join(texts)} ", False
-    for ph in sorted(_HI["stop"], key=len, reverse=True):
+    for ph in sorted([*_HI["stop"], *more], key=len, reverse=True):
         while f" {ph} " in t:
             t, found = t.replace(f" {ph} ", "  ", 1), True
     return found and not set(t.split()) - set(_HI["fill"])

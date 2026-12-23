@@ -138,7 +138,7 @@ def test_hands_free_uses_the_hindi_files_when_they_are_there(monkeypatch):
     monkeypatch.setattr(listen, "clouds", lambda cfg: ["OpenRouter"])
     asked, said = [], []
 
-    def ears(word, hindi=False):
+    def ears(word, hindi=False, stops=()):
         asked.append(hindi)
         if hindi and len(asked) == 1:
             raise wake.WakeUnavailable("its files are missing")

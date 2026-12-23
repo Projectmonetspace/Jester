@@ -70,6 +70,16 @@ class Command:
 
 # ------------------------------------------------------------------------------ understanding the sentence
 
+# When "morning" and the others are for you (Settings, Behaviour). The words of every language follow the English one.
+_PART_OF = {"09:00": "morning", "14:00": "afternoon", "18:00": "evening", "21:00": "night"}
+PART_TIMES: dict[str, str] = {}
+
+
+def use_times(schedules: dict[str, Any]) -> None:
+    PART_TIMES.clear()
+    PART_TIMES.update({k: str(schedules[k]) for k in _PART_OF.values() if schedules.get(k)})
+
+
 def tidy(sentence: str) -> str:
     return " ".join(unicodedata.normalize("NFC", sentence).split()).rstrip(" .!।?")
 
@@ -224,7 +234,7 @@ def _when(atoms: list[Any], now: datetime, asked: bool = False) -> dict[str, Any
 
     plain = clock is None
     if plain:
-        h, mi = map(int, r["parts"].get(part, r["default_time"]).split(":"))
+        h, mi = map(int, PART_TIMES.get(_PART_OF.get(r["parts"].get(part, ""), ""), r["parts"].get(part, r["default_time"])).split(":"))
         got: tuple[int, int, bool, bool] | None = (h, mi, True, False)
     else:
         got = _clock_time(clock[0], clock[1], "" if half in ("baje", "बजे") or half.lower().startswith("o") else half, part)

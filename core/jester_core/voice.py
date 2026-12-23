@@ -18,7 +18,7 @@ import io
 import re
 import threading
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -633,23 +633,27 @@ _HALT = re.compile(r"(?<![\w\u0900-\u097F])(stop|stopp|halt|cancel|abort|wait|pa
                    r"रुको|रोको|बस|बंद करो)(?![\w\u0900-\u097F])", re.IGNORECASE)
 
 
-def is_halt(text: str, max_words: int = 6) -> bool:
-    """A short sentence that asks to stop, wherever the word is: 'Jester stop', 'no no wait', 'arre ruko'."""
+def is_halt(text: str, max_words: int = 6, more: Iterable[str] = ()) -> bool:
+    """A short sentence that asks to stop, wherever the word is: 'Jester stop', 'no no wait', 'arre ruko'.
+    more: your own stop words, besides the built-in ones."""
     t = " ".join((text or "").split())
-    return bool(t) and len(t.split()) <= max_words and bool(_HALT.search(t))
+    if not t or len(t.split()) > max_words:
+        return False
+    own = "|".join(re.escape(" ".join(w.split())) for w in more if w.strip())
+    return bool(_HALT.search(t)) or bool(own and re.search(rf"(?<![\w\u0900-\u097F])(?:{own})(?![\w\u0900-\u097F])", t, re.IGNORECASE))
 
 
-def _wake_words(word: str) -> list[str]:
+def _wake_words(word: str, more: Iterable[str] = ()) -> list[str]:
     w = word.strip().lower()
-    return _WAKE_SOUNDALIKES.get(w, [w]) if w else []
+    return [*_WAKE_SOUNDALIKES.get(w, [w]), *(m.strip().lower() for m in more if m.strip())] if w else []
 
 
-def strip_wake(text: str, word: str = "jester") -> str | None:
+def strip_wake(text: str, word: str = "jester", more: Iterable[str] = ()) -> str | None:
     """'Hey Jester, open Chrome' -> 'open Chrome'; 'open Chrome, Jester' -> 'open Chrome'.
 
     None when the wake word isn't there. '' when you only said the wake word (it should listen).
     """
-    names = _wake_words(word)
+    names = _wake_words(word, more)
     if not names:
         return text.strip()
     t = " ".join(text.split())

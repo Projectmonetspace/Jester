@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
 from . import platform as plat
 from . import theme as th
 from .cursor import CursorView
-from .view import STEER_HINT, HudView, font
+from .view import MARGIN, MAX_PILL, STEER_HINT, HudView, font
 
 FRAME_MS = 16
 TOP_GAP = 6
@@ -116,7 +116,9 @@ class HudWindow(QWidget):
         self._drag: QPoint | None = None
         self._press: str | None = None
         self._moved = False
-        self._user_offset: QPoint | None = None   # where you dragged the HUD, per session
+        self._user_offset: QPoint | None = None   # where you dragged the HUD
+        self._position = "top"
+        self._size = 1.0
         self._region_key: tuple | None = None
         self._excluded = False
         self._cut = plat.CutOut(self)
@@ -174,6 +176,52 @@ class HudWindow(QWidget):
     def cursor_changed(self) -> None:
         self.overlay.sync()
 
+    def style(self, a: dict[str, Any], place: bool = True) -> None:
+        """How it looks and where it sits: [appearance] in config.toml. Takes effect at once."""
+        moved = str(a.get("position") or "top") != self._position
+        self._position = str(a.get("position") or "top")
+        self.view.style(a)
+        self.cursor_view.style(a)
+        self._size = self.view.scale
+        self._fit(self._active_screen().availableGeometry())
+        if moved:                                    # choosing a place wins over where you dragged it
+            self._user_offset = None
+            _keep_offset(None)
+        self._region_key = None
+        if place:
+            self.place()
+        self._wake()
+
+    def _fit(self, avail: QRect) -> None:
+        """The size you chose, or as much of it as this screen has room for: Approve and Stop are never off its edge."""
+        k = max(0.6, min(self._size, (avail.width() - 24) / MAX_PILL))
+        self.view.scale = self.cursor_view.scale = k
+        w, h = self.view.size()
+        if (int(w), int(h)) != (self.width(), self.height()):
+            self.setFixedSize(int(w), int(h))
+            self.editor.setFont(font(14 * k))
+            self._region_key = None
+
+    def set_reduce_motion(self, on: bool) -> None:
+        self.view.set_reduce_motion(on)
+        self.cursor_view.set_reduce_motion(on)
+
+    def remember_place(self) -> None:
+        """Where you dragged it last time."""
+        self._user_offset = _kept_offset()
+
+    def _spot(self, avail: QRect) -> QPoint:
+        """The window's corner for the chosen place on this screen."""
+        k, side = self.view.scale, self._position.partition("-")[2]
+        edge = round(MARGIN * k) - 12
+        x = {"left": avail.left() - edge, "right": avail.right() - self.width() + edge}.get(
+            side, avail.center().x() - self.width() // 2)
+        if side:                                     # the pill is centred in the window, which is wider than it
+            room = (self.width() - round(MAX_PILL * k)) // 2 - edge
+            x += -room if side == "left" else room
+        y = avail.bottom() - self.height() + round(MARGIN * k) - 8 if self.view.up else avail.top() + TOP_GAP - round(20 * k)
+        return QPoint(x, y)
+
     def screen_geometry(self) -> QRect:
         return self._active_screen().geometry()
 
@@ -181,11 +229,21 @@ class HudWindow(QWidget):
         scr = self._active_screen()
         avail = scr.availableGeometry()
         self.overlay.place(scr.geometry())
+        self._fit(avail)
         self._dodged = False
+        self.view.up = self._position.startswith("bottom")
         if self._user_offset is not None:
-            self.move(avail.topLeft() + self._user_offset)
+            self.move(self._inside(avail, avail.topLeft() + self._user_offset))
         else:
-            self.move(avail.center().x() - self.width() // 2, avail.top() + TOP_GAP - 20)
+            self.move(self._spot(avail))
+
+    def _inside(self, avail: QRect, at: QPoint) -> QPoint:
+        """A place from another day or another screen: never where the pill can't be seen."""
+        k = self.view.scale
+        top = round((self.view.size()[1] / k - MARGIN - 48 if self.view.up else MARGIN) * k)
+        x = min(max(at.x(), avail.left() - self.width() // 2 + 60), avail.right() - self.width() // 2 - 60)
+        y = min(max(at.y(), avail.top() - top), avail.bottom() - top - 48)
+        return QPoint(x, y)
 
     # ------------------------------------------------------------ link to the device
 
@@ -218,8 +276,9 @@ class HudWindow(QWidget):
         if moved:
             g, avail = self._qscreen.geometry(), self._qscreen.availableGeometry()
             self.overlay.place(g)
+            self._fit(avail)
             if self._user_offset is None and not self._dodged:
-                self.move(avail.center().x() - self.width() // 2, avail.top() + TOP_GAP - 20)
+                self.move(self._spot(avail))
 
     def _to_local(self, x: float, y: float) -> tuple[float, float]:
         """Screenshot pixels → overlay coordinates."""
@@ -259,8 +318,10 @@ class HudWindow(QWidget):
         agent clicks only after the pill is out of the way."""
         scr = self._qscreen or self._active_screen()
         avail = scr.availableGeometry()
-        y = avail.bottom() - LOW if bottom else avail.top() + TOP_GAP - 20
-        self._dodged = bottom
+        k = self.view.scale
+        self.view.up = False                         # until the next task: then it is back in its place
+        y = avail.bottom() - round(LOW * k) if bottom else avail.top() + TOP_GAP - round(20 * k)
+        self._dodged = bottom or self._position.startswith("bottom")
         self.move(avail.center().x() - self.width() // 2, y)
         QApplication.processEvents()
         self._publish_rects()
@@ -363,6 +424,8 @@ class HudWindow(QWidget):
         elif self._press == "pill" and not self._moved and hit == "pill":
             if not self.on_pill():
                 self.view.toggle_panel()
+        if self._moved and self._user_offset is not None:
+            _keep_offset(self._user_offset)
         self.view.pressed = None
         self._drag, self._press = None, None
         self._wake()
@@ -469,6 +532,25 @@ class HudWindow(QWidget):
         if text:
             self.on_steer(text)
 
+
+
+def _keep_offset(at: QPoint | None) -> None:
+    """Remember where you dragged it, for the next start."""
+    from PySide6.QtCore import QSettings
+    try:
+        s = QSettings("Jester", "jester")
+        s.remove("pill_at") if at is None else s.setValue("pill_at", f"{at.x()},{at.y()}")
+    except Exception:
+        pass
+
+
+def _kept_offset() -> QPoint | None:
+    from PySide6.QtCore import QSettings
+    try:
+        x, y = str(QSettings("Jester", "jester").value("pill_at") or "").split(",")
+        return QPoint(int(x), int(y))
+    except (TypeError, ValueError):
+        return None
 
 
 def QRegion_empty() -> Any:  # noqa: N802

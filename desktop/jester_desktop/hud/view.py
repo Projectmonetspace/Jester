@@ -51,7 +51,13 @@ def font(px: float, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
     return made(px, weight)
 
 
-def paint_surface(p: QPainter, rect: QRectF, radius: float) -> None:
+def surface(solid: float = 1.0) -> QColor:
+    c = QColor(th.SURFACE)
+    c.setAlphaF(solid)
+    return c
+
+
+def paint_surface(p: QPainter, rect: QRectF, radius: float, solid: float = 1.0) -> None:
     """The pill's and the panel's surface: near-black, a thin light border and a soft shadow, so it stands on any screen."""
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)
@@ -59,8 +65,8 @@ def paint_surface(p: QPainter, rect: QRectF, radius: float) -> None:
         g = rect.adjusted(-i * 1.6, -i * 1.2 + 3, i * 1.6, i * 1.6 + 4)
         sp = QPainterPath()
         sp.addRoundedRect(g, radius + i * 1.6, radius + i * 1.6)
-        p.fillPath(sp, QColor(0, 0, 0, round(15 * (1 - i / 7))))
-    p.fillPath(path, QColor(th.SURFACE))
+        p.fillPath(sp if solid >= 1 else sp.subtracted(path), QColor(0, 0, 0, round(15 * (1 - i / 7))))
+    p.fillPath(path, surface(solid))
     p.setPen(QPen(_c(th.BORDER), 1.0))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
@@ -97,6 +103,8 @@ class HudView:
         self.color_from = _c(th.STATE_COLORS["hidden"])
         self.color_to = _c(th.STATE_COLORS["hidden"])
         self._rects: dict[str, QRectF] = {}
+        self.scale, self.solid, self.orb, self.speed = 1.0, 1.0, "orb", 1.0     # Settings, Appearance
+        self.up = False                          # the pill sits low: its panel opens upwards
         self._approval_fired = False
         self._hidden_fired = True
         self._f_text = font(15, QFont.Weight.Medium)
@@ -119,7 +127,15 @@ class HudView:
             s.snap = self.reduce_motion
 
     def size(self) -> tuple[float, float]:
-        return BOX_W, BOX_H
+        return BOX_W * self.scale, BOX_H * self.scale
+
+    def style(self, a: dict[str, Any]) -> None:
+        """[appearance] in config.toml."""
+        self.scale = min(2.0, max(0.8, float(a.get("size") or 100) / 100))
+        self.solid = min(1.0, max(0.85, float(a.get("opacity") or 100) / 100))
+        self.speed = min(2.0, max(0.5, float(a.get("speed") or 100) / 100))
+        self.orb = str(a.get("orb") or "orb")
+        self.up = str(a.get("position") or "top").startswith("bottom")
 
     def update(self, doc: dict[str, Any]) -> None:
         prev = self.model
@@ -177,6 +193,7 @@ class HudView:
     # ------------------------------------------------------------ time
 
     def tick(self, dt: float) -> None:
+        real, dt = dt, dt * self.speed               # your time to answer never runs faster
         self.t += dt
         self.panel.set(1.0 if self.expanded and self.model.state != "hidden" else 0.0)
         for s in (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.mic, self.level):
@@ -186,12 +203,12 @@ class HudView:
         self.check.tick(dt)
         m = self.model
         if m.state == "approval":
-            self.ring_t += dt
+            self.ring_t += real
             if self.ring_t >= m.approval_timeout_s and not self._approval_fired:
                 self._approval_fired = True
                 self.on_button("cancel", True)       # silence means no
         if m.state != "hidden" and m.auto_hide_ms:
-            self.done_t += dt
+            self.done_t += real
             if self.done_t * 1000 >= m.auto_hide_ms and self.appear.target > 0:
                 self.appear.set(0.0)
                 self.expanded = False
@@ -233,7 +250,8 @@ class HudView:
     def _layout(self) -> dict[str, QRectF]:
         a = self.appear.value
         cx = BOX_W / 2
-        top = MARGIN + (1 - a) * -14
+        up = self.up
+        top = BOX_H - MARGIN - PILL_H + (1 - a) * 14 if up else MARGIN + (1 - a) * -14
         w = self.pill_w.value
         pill = QRectF(cx - w / 2, top, w, PILL_H)
         r: dict[str, QRectF] = {"pill": pill}
@@ -249,19 +267,21 @@ class HudView:
         r["left"] = QRectF(x, pill.top(), self._left_w(), PILL_H)
         r["text"] = QRectF(pill.left() + ORB_D + 6, pill.top(), max(0.0, x - pill.left() - ORB_D - 6 - 20), PILL_H)
         r["chevron"] = QRectF(r["text"].right() + 2, pill.center().y() - 8, 16, 16)
-        y = pill.bottom() + GAP
+        y = pill.top() - GAP if up else pill.bottom() + GAP      # the next edge, going away from the pill
+        side = -1 if up else 1
         wv = self.warn.value
         if wv > 0.01:
             ww = QFontMetricsF(self._f_small).horizontalAdvance(self.model.warning or " ") + 46
-            r["warning"] = QRectF(cx - ww / 2, y, ww, WARN_H)
-            y += (WARN_H + 6) * wv
+            r["warning"] = QRectF(cx - ww / 2, y - (WARN_H if up else 0), ww, WARN_H)
+            y += side * (WARN_H + 6) * wv
         mv = self.mic.value
         if mv > 0.01:
             mw = QFontMetricsF(self._f_small).horizontalAdvance(self._mic_shown) + 46
-            r["mic"] = QRectF(cx - mw / 2, y, mw, WARN_H)
-            y += (WARN_H + 6) * mv
+            r["mic"] = QRectF(cx - mw / 2, y - (WARN_H if up else 0), mw, WARN_H)
+            y += side * (WARN_H + 6) * mv
         pw = max(PANEL_W, w)
-        r["panel"] = QRectF(cx - pw / 2, y, pw, self._panel_content_h() * self.panel.value)
+        ph = self._panel_content_h() * self.panel.value
+        r["panel"] = QRectF(cx - pw / 2, y - (ph if up else 0), pw, ph)
         return r
 
     def _panel_content_h(self) -> float:
@@ -287,7 +307,7 @@ class HudView:
     def hit(self, x: float, y: float) -> str | None:
         if self.model.state == "hidden" or self.appear.value < 0.5:
             return None
-        pt = QPointF(x, y)
+        pt = QPointF(x / self.scale, y / self.scale)
         r = self._rects or self._layout()
         for k, rect in r.items():
             if k.startswith("btn:") and rect.contains(pt):
@@ -308,8 +328,12 @@ class HudView:
         if self.appear.value <= 0.05:
             return []
         r = self._rects or self._layout()
-        return [r[k].adjusted(-2, -2, 2, 2).toAlignedRect() for k in ("pill", "orb", "warning", "mic", "panel")
+        return [self._scaled(r[k].adjusted(-2, -2, 2, 2)).toAlignedRect() for k in ("pill", "orb", "warning", "mic", "panel")
                 if k in r and r[k].height() > 1]
+
+    def _scaled(self, r: QRectF) -> QRectF:
+        k = self.scale
+        return QRectF(r.x() * k, r.y() * k, r.width() * k, r.height() * k)
 
     def input_region(self) -> QRegion:
         reg = QRegion()
@@ -321,12 +345,13 @@ class HudView:
         """Where the reply card hangs, for a view drawn at (ox, oy): (centre x, top below, bottom above)."""
         r = self._rects or self._layout()
         parts = [r[k] for k in ("pill", "warning", "mic", "panel") if k in r and r[k].height() > 1]
-        bottom = max(q.bottom() for q in parts)
-        return ox + r["pill"].center().x(), oy + bottom + 10, oy + r["pill"].top() - 10
+        k = self.scale
+        bottom, top = max(q.bottom() for q in parts), min(q.top() for q in parts)
+        return ox + r["pill"].center().x() * k, oy + bottom * k + 10, oy + top * k - 10
 
     def field_rect(self) -> QRectF | None:
         r = self._rects
-        return r.get("field") if self.panel.value > 0.98 else None
+        return self._scaled(r["field"]) if "field" in r and self.panel.value > 0.98 else None
 
     # ------------------------------------------------------------ paint
 
@@ -336,6 +361,7 @@ class HudView:
         if a < 0.01:
             return
         p.save()
+        p.scale(self.scale, self.scale)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
                          | QPainter.RenderHint.SmoothPixmapTransform)
         p.setOpacity(min(1.0, a))
@@ -352,7 +378,7 @@ class HudView:
     # ---- pill
 
     def _paint_pill(self, p: QPainter, r: dict[str, QRectF]) -> None:
-        paint_surface(p, r["pill"], PILL_H / 2)
+        paint_surface(p, r["pill"], PILL_H / 2, self.solid)
         self._paint_text(p, r["text"])
         self._paint_chevron(p, r["chevron"])
         if left := self._left_text():
@@ -431,7 +457,7 @@ class HudView:
         if m.state == "listening" and not self.reduce_motion:
             s *= 1 + 0.05 * self.level.value
         c = rect.center()
-        rad = ORB_R * s
+        rad = ORB_R * s * (0.72 if self.orb == "dot" else 1.0)
         p.save()
         if m.state in ("approval", "paused", "done", "error"):
             body: Any = col
@@ -439,9 +465,16 @@ class HudView:
             body = QRadialGradient(QPointF(c.x() - rad * 0.28, c.y() - rad * 0.44), rad * 1.7)
             body.setColorAt(0, QColor(th.SILVER[0]))
             body.setColorAt(1, _mix(col, QColor(th.SILVER[1]), self.color_fade.eased))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(body)
-        p.drawEllipse(c, rad, rad)
+        self._ink_color = th.BG
+        if self.orb == "ring":                       # the same signs, light on dark, inside a ring
+            self._ink_color = col.name() if m.state in ("approval", "paused", "done", "error") else th.TEXT
+            p.setPen(QPen(QColor(self._ink_color), 1.8))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, rad - 0.9, rad - 0.9)
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(body)
+            p.drawEllipse(c, rad, rad)
         getattr(self, "_glyph_" + m.state, lambda *a: None)(p, c, rad / ORB_R)
         if m.queue and m.state != "hidden":
             self._paint_queue_badge(p, QPointF(c.x() + 15, c.y() - 15), len(m.queue))
@@ -456,17 +489,17 @@ class HudView:
         p.setPen(QColor(th.TEXT))
         p.drawText(QRectF(c.x() - 9, c.y() - 9, 18, 18), Qt.AlignmentFlag.AlignCenter, str(n) if n < 10 else "9+")
 
-    @staticmethod
-    def _ink(width: float) -> QPen:
-        pen = QPen(QColor(th.BG), width)
+    _ink_color = th.BG
+
+    def _ink(self, width: float, color: str = "") -> QPen:
+        pen = QPen(QColor(color or self._ink_color), width)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         return pen
 
-    @staticmethod
-    def _dot(p: QPainter, x: float, y: float, r: float) -> None:
+    def _dot(self, p: QPainter, x: float, y: float, r: float) -> None:
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(th.BG))
+        p.setBrush(QColor(self._ink_color))
         p.drawEllipse(QPointF(x, y), r, r)
 
     @staticmethod
@@ -509,7 +542,7 @@ class HudView:
             path.lineTo(c.x() + x * k, c.y() + y * k)
         path.closeSubpath()
         p.setPen(self._ink(1.6 * k))
-        p.setBrush(QColor(th.BG))
+        p.setBrush(QColor(self._ink_color))
         p.drawPath(path)
         self._ring(p, c, th.TEXT, 0.0 if self.reduce_motion else self.t * 360 / 1.1 % 360, 0.28)
 
@@ -572,7 +605,7 @@ class HudView:
         p.setOpacity(p.opacity() * alpha)
         path = QPainterPath()
         path.addRoundedRect(rect, WARN_H / 2, WARN_H / 2)
-        p.fillPath(path, QColor(th.SURFACE))
+        p.fillPath(path, surface(self.solid))
         p.setPen(QPen(_c(color, 0.45), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
@@ -598,7 +631,7 @@ class HudView:
         full = QRectF(rect.left(), rect.top(), rect.width(), self._panel_content_h())
         p.save()
         p.setOpacity(p.opacity() * min(1.0, o * 1.4))
-        paint_surface(p, rect, 20)
+        paint_surface(p, rect, 20, self.solid)
         clip = QPainterPath()
         clip.addRoundedRect(rect, 20, 20)
         p.setClipPath(clip)
@@ -646,7 +679,7 @@ class HudView:
               self._f_strong, th.TEXT)
         write(m.tokens_text, y, self._f_body, th.SUPPORT, right)
         y += 20 + 8
-        frac = 0.0 if m.cost_usd is None else min(1.0, m.cost_usd / max(m.cost_limit_usd, 1e-9))
+        frac = 0.0 if m.cost_usd is None else min(1.0, m.cost_usd / max(m.cost_limit_usd or 0, 1e-9)) if m.cost_limit_usd else 0.0
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(th.CHIP))
         p.drawRoundedRect(QRectF(x, y, w, 4), 2, 2)
@@ -655,7 +688,7 @@ class HudView:
             p.drawRoundedRect(QRectF(x, y, max(4.0, w * frac), 4), 2, 2)
         y += 4 + 8
         write(m.cost_text[0].upper() + m.cost_text[1:] + ("" if m.cost_usd is None else " spent"), y, self._f_body, th.TEXT)
-        write(f"Limit ${m.cost_limit_usd:.2f}", y, self._f_body, th.SUPPORT, right)
+        write("No limit" if m.cost_limit_usd is None else f"Limit ${m.cost_limit_usd:.2f}" if m.cost_limit_usd else "Free models only", y, self._f_body, th.SUPPORT, right)
         y += 20 + 18
         # what you type to steer it, and the button that sends it
         send = QRectF(x + w - FIELD_H, y, FIELD_H, FIELD_H)
@@ -674,7 +707,7 @@ class HudView:
         sp = QPainterPath()
         sp.addRoundedRect(send, 10, 10)
         p.fillPath(sp, QColor("#e6e6e6" if self.hover == "send" else th.WHITE))
-        pen = self._ink(1.6)
+        pen = self._ink(1.6, th.BG)
         p.setPen(pen)
         kc = send.center()
         ret = QPainterPath(QPointF(kc.x() + 6, kc.y() - 6))

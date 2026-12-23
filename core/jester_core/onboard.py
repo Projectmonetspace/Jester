@@ -3,6 +3,7 @@ Jester can run yet. The desktop setup window and `jester setup --text` are thin 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tomllib
@@ -98,14 +99,19 @@ def _toml_list(refs: list[str]) -> str:
     return "[" + ", ".join('"' + r.replace("\\", "\\\\").replace('"', '\\"') + '"' for r in refs) + "]"
 
 
-def _save_table(table: str, comment: str, values: dict[str, str | None], path: str | Path | None = None
-                ) -> tuple[Path, str, dict[str, Any]]:
+def _save_table(table: str, comment: str, values: dict[str, str | None], path: str | Path | None = None,
+                text: str | None = None) -> tuple[Path, str, dict[str, Any]]:
     """config.toml with `key = value` set under [table] (None removes the line) and every other line and comment
     kept. Values are TOML text. Returns (path, new text, parsed); the caller checks it, then writes it."""
     p = Path(path) if path else jconfig.default_path()
-    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    if text is None:
+        text = p.read_text(encoding="utf-8") if p.exists() else ""
     lines = text.splitlines()
     head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{re.escape(table)}\]\s*(#.*)?$", ln)), None)
+    if head is None and all(v is None for v in values.values()):
+        doc = tomllib.loads(text)
+        spec.validate("model-config", doc)
+        return p, text, doc
     if head is None:
         if lines and lines[-1].strip():
             lines.append("")
@@ -150,17 +156,55 @@ def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = Non
 
 def save_values(table: str, values: dict[str, Any], path: str | Path | None = None, comment: str = "") -> Path:
     """Set plain settings (text, numbers, true/false, lists of text; None removes the line) under [table]."""
-    def text(v: Any) -> str | None:
-        if v is None:
-            return None
-        if isinstance(v, bool):
-            return "true" if v else "false"
-        if isinstance(v, (int, float)):
-            return repr(v)
-        return _toml_list([str(x) for x in v]) if isinstance(v, (list, tuple)) else _toml_list([str(v)])[1:-1]
     p, out, _ = _save_table(table, comment or f"# Set in Jester's settings: {table}.",
-                            {k: text(v) for k, v in values.items()}, path)
+                            {k: _toml(v) for k, v in values.items()}, path)
     return _write(p, out)
+
+
+def _toml(v: Any) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(json.dumps(str(x), ensure_ascii=False) for x in v) + "]"
+    return json.dumps(str(v), ensure_ascii=False)         # the escapes of JSON are all TOML's too
+
+
+def save_tables(tables: dict[str, dict[str, Any]], path: str | Path | None = None) -> Path:
+    """Several tables, and top-level values under "", in one write: all of it or nothing."""
+    p = Path(path) if path else jconfig.default_path()
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    for table, values in tables.items():
+        if not table:
+            for k, v in values.items():
+                text = _set_top(text, k, _toml(v))
+            continue
+        parent, _, name = table.rpartition(".")
+        inline: Any = tomllib.loads(text)
+        for part in table.split("."):
+            inline = inline.get(part) if isinstance(inline, dict) else None
+        if parent and isinstance(inline, dict) and not re.search(rf"^\s*\[{re.escape(table)}\]", text, re.M):
+            values = {**inline, **values}                 # written as { … } on one line: give it a table of its own
+            _, text, _ = _save_table(parent, "", {name: None}, p, text)
+        _, text, _ = _save_table(table, f"# Set in Jester's settings: {table}.", {k: _toml(v) for k, v in values.items()}, p, text)
+    spec.validate("model-config", tomllib.loads(text))
+    return _write(p, text)
+
+
+def _set_top(text: str, key: str, value: str | None) -> str:
+    """`key = value` above the first table."""
+    lines = text.splitlines()
+    first = next((i for i, ln in enumerate(lines) if re.match(r"^\s*\[", ln)), len(lines))
+    at = next((i for i in range(first) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
+    new = [f"{key} = {value}"] if value is not None else []
+    if at is not None:
+        lines[at:at + 1] = new
+    elif new:
+        lines[first:first] = [*new, ""] if first < len(lines) else new
+    return "\n".join(lines) + "\n"
 
 
 def drop_table(table: str, path: str | Path | None = None) -> Path:

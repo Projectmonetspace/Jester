@@ -880,8 +880,8 @@ def test_session_waits_in_ready_state_after_a_task(monkeypatch):
     from jester_core.loop import TaskResult
     from jester_core.usage import UsageTracker
     from jester_desktop import runner
-    monkeypatch.setattr(runner, "READY_AFTER_S", 0.0)
     s, hud, _launched = _idle_session(monkeypatch)
+    s.cfg.appearance = {**s.cfg.appearance, "done_s": 0.01}
     res = TaskResult("t", "done", "Hi! What can I do for you?", True, 1, UsageTracker(), "", [], [])
     s._after(res, s._gen)
     for _ in range(100):

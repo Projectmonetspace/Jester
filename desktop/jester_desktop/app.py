@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import wake
+from jester_core import schedule, wake
 from jester_core.config import Config
 from jester_core.loop import TaskResult
 from jester_core.tools.kit import Kit
@@ -27,8 +27,10 @@ from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from . import look
 from .commandbar import CommandBar, hotkey_label
 from .guard import DEFAULT_HOTKEYS
+from .hud import platform as plat
 from .hud.window import HudWindow
 from .listen import HandsFree
 from .look import app_icon, load_font
@@ -100,6 +102,10 @@ class DesktopApp:
         rm = _motion_choice(cfg, reduce_motion)      # theme: still accepted, but Jester has one look now
         self.bridge = Bridge()
         self.hud = HudWindow(reduce_motion=rm)
+        self.hud.style(cfg.appearance, place=False)
+        self.hud.remember_place()
+        look.set_text_size(cfg.appearance.get("text"))
+        schedule.use_times(cfg.schedules)
         stay = str((cfg.desktop or {}).get("stay_open", True)).lower() not in ("false", "0", "no", "off")
         # One task and out waits for the connections to be ready; the resident app starts them ahead of time.
         self.kit = Kit(cfg, wait_s=2.0 if resident else 30.0)
@@ -114,6 +120,7 @@ class DesktopApp:
         hk = {**DEFAULT_HOTKEYS, **dict((cfg.desktop or {}).get("hotkeys") or {})}
         self.hotkeys = hk
         self.bar = CommandBar(reduce_motion=rm, talk_hint=hotkey_label(hk["talk"]))
+        self.bar.set_history_size(int(cfg.log.get("history", 50)))
         self.bar.submitted.connect(self._typed)
         self.bar.micToggled.connect(self._mic_button)
         self.session.on_command_bar = self.bridge.openBar.emit
@@ -215,7 +222,7 @@ class DesktopApp:
 
     def _notice(self, title: str, text: str) -> None:
         """A system notification: reminders, approvals and results you may not be looking for."""
-        if self.tray is not None and self.tray.supportsMessages():
+        if self.tray is not None and self.tray.supportsMessages() and (self.cfg.desktop or {}).get("notifications", True):
             self.tray.showMessage(title, text, jester_icon(), 12_000)
 
     # ------------------------------------------------------------ voice
@@ -578,6 +585,11 @@ class DesktopApp:
 
     # ------------------------------------------------------------ tray
 
+    def _relabel(self) -> None:
+        """The tray menu names your shortcuts."""
+        self._key_actions["command_bar"].setText(f"New task…  ({hotkey_label(self.hotkeys['command_bar'])})")
+        self._key_actions["stop"].setText(f"Stop  (Esc Esc / {hotkey_label(self.hotkeys['stop'])})")
+
     def add_tray(self) -> bool:
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return False
@@ -596,7 +608,7 @@ class DesktopApp:
         menu.addSeparator()
         for label, fn in ((f"New task…  ({hotkey_label(self.hotkeys['command_bar'])})", self.open_bar),
                           (f"Stop  (Esc Esc / {hotkey_label(self.hotkeys['stop'])})", self.session.stop),
-                          ("Models, keys and voice…", lambda _=False: self.open_setup()),
+                          ("Settings…", lambda _=False: self.open_setup()),
                           ("Tools…", self.open_tools),
                           ("Check for updates…", self.check_updates),
                           ("Quit Jester", self.quit)):
@@ -609,6 +621,8 @@ class DesktopApp:
         tray.show()
         self.tray = tray
         self._tray_menu = menu
+        self._key_actions = {name: next(a for a in menu.actions() if a.text().startswith(start))
+                             for name, start in (("command_bar", "New task"), ("stop", "Stop"))}
         self._sync_tray()
         return True
 
@@ -617,6 +631,19 @@ class DesktopApp:
         from jester_core import updates
 
         threading.Thread(target=lambda: self.bridge.update.emit(*updates.check()), name="jester-update", daemon=True).start()
+
+    def look_for_updates(self) -> None:
+        """Once a day, if you turned it on (Settings, Behaviour): a notice, and only when there is a newer version."""
+        from jester_core import updates
+
+        if not (self.cfg.desktop or {}).get("update_check") or not updates.due():
+            return
+
+        def look() -> None:
+            text, page = updates.check()
+            if page:
+                self.bridge.notice.emit("A newer Jester is out", text)
+        threading.Thread(target=look, name="jester-update", daemon=True).start()
 
     def _told_update(self, text: str, page: str) -> None:
         self.session.show_card(text, "The download page opens in your browser." if page else "", ["hide"])
@@ -631,7 +658,8 @@ class DesktopApp:
             self._setup.raise_()
             self._setup.activateWindow()
             return
-        self._setup = SetupWindow(self.cfg, on_saved=self.reload_config, on_mic=self._lend_mic)
+        self._setup = SetupWindow(self.cfg, on_saved=self.reload_config, on_mic=self._lend_mic,
+                                  forget_history=self.bar.forget_history)
         self._setup.setWindowIcon(jester_icon())
         if page == "voice":
             self._setup.show_page(2)
@@ -662,6 +690,7 @@ class DesktopApp:
             return
         self.cfg = cfg
         self.session.cfg = cfg
+        self._apply(cfg)
         self.ptt.configure(cfg)       # a new key or model means a new speech engine, here too
         self.speaker.configure(cfg)
         self._new_kit()
@@ -672,6 +701,22 @@ class DesktopApp:
             self.start_hands_free(greet=not was)
         else:
             self.stop_hands_free()
+
+    def _apply(self, cfg: Config) -> None:
+        """What can change while Jester runs: the look, the shortcuts, what "morning" means."""
+        self.hud.style(cfg.appearance)
+        rm = _motion_choice(cfg, None)
+        self.hud.set_reduce_motion(plat.reduce_motion() if rm is None else rm)
+        look.set_text_size(cfg.appearance.get("text"))
+        schedule.use_times(cfg.schedules)
+        self.bar.set_history_size(int(cfg.log.get("history", 50)))
+        hk = {**DEFAULT_HOTKEYS, **dict((cfg.desktop or {}).get("hotkeys") or {})}
+        if hk != self.hotkeys:
+            self.hotkeys = hk
+            self.session.guard.use_hotkeys(hk)
+            self.bar.set_talk_hint(hotkey_label(hk["talk"]))
+            if self.tray is not None:
+                self._relabel()
 
     def reload_tools(self) -> None:
         """Folders, connections or the browser changed: use the new set from the next task on."""
@@ -773,6 +818,10 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
         QTimer.singleShot(1800, lambda: app.session.show_card("Unfinished from last time", note, ["hide"]))
     if app.together is not None:
         QTimer.singleShot(1500, app.together.start)
+    daily = QTimer(app.bridge, interval=3_600_000)
+    daily.timeout.connect(lambda: app.look_for_updates())
+    daily.start()
+    QTimer.singleShot(20_000, lambda: app.look_for_updates())
     QTimer.singleShot(12_000 if note else 4000, app.start_schedules)    # let what is said at the start be read first
     hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
     if hands_free:

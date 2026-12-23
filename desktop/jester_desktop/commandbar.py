@@ -51,6 +51,7 @@ class CommandBar(QWidget):
         self._hover: str | None = None
         self._was_active = False
         self.history: list[str] = _load_history()
+        self.keep = HISTORY_MAX
         self._hist_i: int | None = None
         self._draft = ""
         self._cut = plat.CutOut(self)
@@ -106,6 +107,21 @@ class CommandBar(QWidget):
         self.appear.set(0.0, now=True)
         self.closed.emit()
 
+    def set_history_size(self, n: int) -> None:
+        """How many of your tasks it remembers (Settings, Privacy). Fewer: the older ones are removed now."""
+        self.keep = max(0, n)
+        if len(self.history) > self.keep:
+            self.history = self.history[-self.keep:] if self.keep else []
+            _save_history(self.history)
+
+    def forget_history(self) -> None:
+        self.history = []
+        clear_history()
+
+    def set_talk_hint(self, keys: str) -> None:
+        self.hint = HINT + (f" · hold {keys} to talk" if keys else "")
+        self.update()
+
     def set_listening(self, on: bool) -> None:
         self.listening = on
         if not on:
@@ -150,7 +166,7 @@ class CommandBar(QWidget):
         if text in self.history:
             self.history.remove(text)
         self.history.append(text)
-        del self.history[:-HISTORY_MAX]
+        self.history = self.history[-self.keep:] if self.keep else []
         _save_history(self.history)
         if self.listening:
             self.set_listening(False)
@@ -351,6 +367,10 @@ class CommandBar(QWidget):
         draw_icon(p, "mic", QRectF(c.x() - 10, c.y() - 10, 20, 20), th.BG if self.listening else th.TEXT)
 
 
+def clear_history() -> None:
+    _save_history([])
+
+
 def _settings() -> QSettings:
     return QSettings("Jester", "jester")
 
@@ -360,7 +380,7 @@ def _load_history() -> list[str]:
         v = _settings().value("history", [])
         if isinstance(v, str):
             v = [v]
-        return [str(x) for x in (v or [])][-HISTORY_MAX:]
+        return [str(x) for x in (v or [])][-200:]
     except Exception:
         return []
 

@@ -1178,10 +1178,79 @@ def cmd_tools(args: argparse.Namespace) -> int:
     return 0
 
 
+def _settings_cli(args: argparse.Namespace) -> int:
+    """`jester config …`: the same settings, checks and file as the window."""
+    from jester_core import settings
+
+    from . import autostart
+
+    settings.external["startup.autostart"] = (autostart.enabled, autostart.turn)
+    cfg = _load(args)
+    name, words = args.name or "", " ".join(args.value or [])
+    try:
+        if args.action == "list":
+            items = settings.search(name + " " + words) if name else settings.all_settings()
+            page = ""
+            for s in items:
+                if s["page"] != page:
+                    page = s["page"]
+                    print(f"\n{next(p['title'] for p in settings.pages() if p['id'] == page)}")
+                star = "*" if settings.changed(cfg, s["key"]) else " "
+                print(f"{star} {s['key']:<36} {settings.show(s, settings.value(cfg, s['key'])):<24} {s['label']}")
+            print("\n* changed by you. `jester config get NAME` explains one." if items else "No setting has these words.")
+            return 0 if items else 1
+        if args.action == "export":
+            text = json.dumps(settings.export(cfg), indent=1, ensure_ascii=False) + "\n"
+            if name:
+                Path(name).write_text(text, encoding="utf-8")
+                print(f"Wrote {name}. Keys, folders and devices are not in it.")
+            else:
+                print(text, end="")
+            return 0
+        if args.action == "import":
+            if not name:
+                raise settings.SettingError("Which file? jester config import FILE")
+            good, left = settings.read_export(Path(name).read_text(encoding="utf-8"))
+            for k, v in good.items():
+                print(f"{k} = {settings.show(settings.find(k), v)}")
+            for line in left:
+                print(f"left out  {line}")
+            settings.save(cfg, good)
+            print(f"{len(good)} settings taken over.")
+            return 0
+        if not name:
+            raise settings.SettingError(f"Which setting? `jester config list` shows them; then: jester config {args.action} NAME")
+        s = settings.find(name)
+        if args.action == "set":
+            value: Any = " ".join(args.value or [])
+            if s["type"] == "map":
+                value = {**settings.value(cfg, name), **dict(p.split("=", 1) for p in args.value if "=" in p)}
+            elif s.get("no_limit") and str(value).lower() in ("none", "no limit", "off"):
+                value = None
+            settings.save(cfg, {name: value})
+        elif args.action == "reset":
+            settings.reset(cfg, [name])
+        cfg = _load(args)
+        print(f"{name} = {settings.show(s, settings.value(cfg, name))}")
+        if args.action == "get":
+            print(f"{s['label']}. {s['help']}".strip())
+            print(f"default: {settings.show(s, s['default'])}"
+                  + (f"; one of {', '.join(str(o) or 'empty' for o, _ in s['options'])}" if s.get("options") else "")
+                  + (f"; {s['min']} to {s['max']}" if "min" in s else ""))
+        elif "After a restart" in s["help"]:
+            print("It applies after Jester is started again.")
+        return 0
+    except (settings.SettingError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 1
+
+
 def cmd_config(args: argparse.Namespace) -> int:
     path = jconfig.default_path()
     if args.action == "path":
         print(path)
+    elif args.action in ("list", "get", "set", "reset", "export", "import"):
+        return _settings_cli(args)
     elif args.action == "init":
         if path.exists() and not args.force:
             print(f"{path} already exists (use --force to overwrite).")
@@ -1343,8 +1412,10 @@ def build_parser() -> argparse.ArgumentParser:
     tls.add_argument("args", nargs="*")
     tls.set_defaults(func=cmd_tools)
 
-    cfg = sub.add_parser("config", help="config file", parents=[common])
-    cfg.add_argument("action", choices=["init", "path", "show"])
+    cfg = sub.add_parser("config", help="every setting: list, get, set, reset, export, import", parents=[common])
+    cfg.add_argument("action", choices=["list", "get", "set", "reset", "export", "import", "init", "path", "show"])
+    cfg.add_argument("name", nargs="?", help="a setting (limits.max_steps), words to look for (list), or a file (export, import)")
+    cfg.add_argument("value", nargs="*", help="set: the new value; “none” for no limit")
     cfg.add_argument("--force", action="store_true")
     cfg.set_defaults(func=cmd_config)
     return ap

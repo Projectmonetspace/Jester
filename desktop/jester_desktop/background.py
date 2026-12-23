@@ -545,5 +545,5 @@ class Background:
             dev.close()
             return
         self._tabs.append(dev)
-        while len(self._tabs) > KEEP_TABS:
+        while len(self._tabs) > int(self.session.cfg.browser.get("keep_tabs", KEEP_TABS)):
             self._tabs.pop(0).close()

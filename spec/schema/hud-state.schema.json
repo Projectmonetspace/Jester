@@ -67,7 +67,7 @@
       "minimum": 0
     },
     "cost_limit_usd": {
-      "type": "number",
+      "type": ["number", "null"],
       "description": "The spending limit for this task"
     },
     "cost_usd": {

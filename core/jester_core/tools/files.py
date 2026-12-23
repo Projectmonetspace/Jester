@@ -49,7 +49,8 @@ RUNS = {".exe", ".msi", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe",
 
 
 class Files:
-    def __init__(self, folders: list[str], bin_dir: Path | None = None) -> None:
+    def __init__(self, folders: list[str], bin_dir: Path | None = None, keep_days: int = BIN_DAYS) -> None:
+        self.keep_days = keep_days
         self.roots = [Path(f).expanduser().resolve() for f in folders if str(f).strip()]
         self.bin = bin_dir or data_dir() / "bin"
 
@@ -199,7 +200,7 @@ class Files:
         if p in self.roots:
             raise ToolError("I never delete a whole allowed folder")
         kept = self._to_bin(p)
-        return f"Deleted {p} (kept for {BIN_DAYS} days in {kept})"
+        return f"Deleted {p} (kept for {self.keep_days} days in {kept})"
 
     def open(self, args: dict[str, Any], cancel: Any = None) -> str:
         p = self._where(args.get("path"))
@@ -228,8 +229,8 @@ class Files:
         return kept / p.name
 
     def empty_old(self, now: float | None = None) -> int:
-        """Remove what has been in the bin longer than BIN_DAYS. Only folders the bin itself named are touched."""
-        cutoff = (now if now is not None else time.time()) - BIN_DAYS * 86400
+        """Remove what has been in the bin longer than keep_days. Only folders the bin itself named are touched."""
+        cutoff = (now if now is not None else time.time()) - self.keep_days * 86400
         gone = 0
         for d in self.bin.iterdir() if self.bin.is_dir() else ():
             if re.fullmatch(r"\d{8}-\d{6}(_\d+)?", d.name) and d.is_dir() and not d.is_symlink():

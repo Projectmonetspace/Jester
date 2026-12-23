@@ -10,13 +10,14 @@ from typing import Any
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+    QButtonGroup, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from . import look
 from .hud import theme as t
+from .widgets import scrolled
 
 SIDE_W = 288
-SMALL_W, SMALL_H = 900, 620      # below this the sidebar gives way
+SMALL_W, SMALL_H = 900, 560      # below this the sidebar gives way
 
 
 class NavRow(QPushButton):
@@ -39,7 +40,7 @@ class NavRow(QPushButton):
         self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(SIDE_W - 48, 60 if self.sub else 44)
+        return QSize(SIDE_W - 60, look.sized(60 if self.sub else 44))
 
     minimumSizeHint = sizeHint
 
@@ -59,21 +60,23 @@ class NavRow(QPushButton):
         if on:
             look.draw_icon(p, "check", QRectF(right - 16, mid - 8, 16, 16), t.TEXT)
             right -= 24
-        f, small = look.font(14, QFont.Weight.Medium), look.font(13)
+        f, small = look.font(look.sized(14), QFont.Weight.Medium), look.font(look.sized(13))
         p.setFont(f)
         p.setPen(QColor(ink))
-        top = mid - (19 if self.sub else 10)
-        p.drawText(QRectF(41, top, right - 41, 20), Qt.AlignmentFlag.AlignVCenter, self.text())
+        line = look.sized(20)
+        top = mid - (line - 1 if self.sub else line / 2)
+        p.drawText(QRectF(41, top, right - 41, line), Qt.AlignmentFlag.AlignVCenter, self.text())
         if self.sub:
             p.setFont(small)
             p.setPen(QColor(t.SUPPORT))
-            p.drawText(QRectF(41, top + 20, right - 41, 18), Qt.AlignmentFlag.AlignVCenter,
+            p.drawText(QRectF(41, top + line, right - 41, look.sized(18)), Qt.AlignmentFlag.AlignVCenter,
                        QFontMetrics(small).elidedText(self.sub, Qt.TextElideMode.ElideRight, int(right - 41)))
         p.end()
 
 
 class Shell(QWidget):
-    def __init__(self, title: str, line: str, sign: QPixmap, note: str = "") -> None:
+    def __init__(self, title: str, line: str, sign: QPixmap, note: str = "", beside: bool = False,
+                 on_search: Callable[[str], None] | None = None) -> None:
         super().__init__()
         self.setObjectName("shell")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -86,29 +89,55 @@ class Shell(QWidget):
         self.side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.side.setFixedWidth(SIDE_W)
         s = QVBoxLayout(self.side)
-        s.setContentsMargins(24, 28, 24, 24)
+        s.setContentsMargins(24, 28, 12, 24)
         s.setSpacing(0)
         mark = QLabel()
         mark.setPixmap(sign)
-        s.addWidget(mark)
-        s.addSpacing(20)
-        for text, name, gap in ((title, "big", 6), (line, "dim", 24)):
-            w = QLabel(text)
-            w.setObjectName(name)
-            w.setWordWrap(True)
-            s.addWidget(w)
-            s.addSpacing(gap)
+        if beside:                                    # Jester's own mark with the title next to it
+            head = QHBoxLayout()
+            head.setSpacing(12)
+            head.addWidget(mark)
+            name = QLabel(title)
+            name.setObjectName("title")
+            head.addWidget(name, 1)
+            s.addLayout(head)
+            s.addSpacing(20)
+        else:
+            s.addWidget(mark)
+            s.addSpacing(20)
+            for text, name_, gap in ((title, "big", 6), (line, "dim", 24)):
+                w = QLabel(text)
+                w.setObjectName(name_)
+                w.setWordWrap(True)
+                s.addWidget(w)
+                s.addSpacing(gap)
+        self.search, self.search_small = QLineEdit(), QLineEdit()
+        for box in (self.search, self.search_small):
+            box.setPlaceholderText("Search settings")
+            box.setAccessibleName("Search settings")
+            box.setClearButtonEnabled(True)
+            box.addAction(look.icon("search", 16, t.NAV), QLineEdit.ActionPosition.LeadingPosition)
+            box.textEdited.connect(lambda text: (on_search or (lambda _t: None))(text))
+            box.setVisible(on_search is not None)
+        s.addWidget(self.search)
+        s.addSpacing(16 if on_search is not None else 0)
         self._nav, self._low = QVBoxLayout(), QVBoxLayout()
         for lay in (self._nav, self._low):
             lay.setSpacing(4)
-        s.addLayout(self._nav)
-        s.addStretch(1)
+        names = QWidget()
+        names.setObjectName("pane")
+        self._nav.setContentsMargins(0, 0, 12, 0)     # room for the scroll bar when the window is low
+        names.setLayout(self._nav)
+        self._nav.setAlignment(Qt.AlignmentFlag.AlignTop)
+        s.addWidget(scrolled(names), 1)
+        s.addSpacing(12)
         if note:
             w = QLabel(note)
             w.setObjectName("small")
             w.setWordWrap(True)
             s.addWidget(w)
             s.addSpacing(12)
+        self._low.setContentsMargins(0, 0, 12, 0)
         s.addLayout(self._low)
 
         self.top = QWidget()
@@ -126,6 +155,7 @@ class Shell(QWidget):
         self.pick.setAccessibleName("Page")
         self.pick.activated.connect(lambda i: self.on_page(i))
         h.addWidget(self.pick, 1)
+        h.addWidget(self.search_small, 1)
 
         self.pages = QStackedWidget()
         self.holder = QWidget()                       # the page's margins depend on the window's width
@@ -169,8 +199,9 @@ class Shell(QWidget):
 
     def show_page(self, i: int) -> None:
         self.pages.setCurrentIndex(i)
-        self.rows[i].setChecked(True)
-        self.pick.setCurrentIndex(i)
+        if i < len(self.rows):
+            self.rows[i].setChecked(True)
+            self.pick.setCurrentIndex(i)
 
     def resizeEvent(self, e: Any) -> None:  # noqa: N802
         super().resizeEvent(e)

@@ -45,7 +45,7 @@ class HudModel:
     model: str = ""
     tokens: int = 0
     cost_usd: float | None = None
-    cost_limit_usd: float = 0.05
+    cost_limit_usd: float | None = 0.05      # None: no limit. 0: free models only
     approval: dict[str, Any] | None = None
     point: dict[str, Any] | None = None
     cursor: dict[str, Any] | None = None
@@ -71,7 +71,8 @@ class HudModel:
             model=str(doc.get("model", keep.model) or ""),
             tokens=int(doc.get("tokens", keep.tokens) or 0),
             cost_usd=doc.get("cost_usd", keep.cost_usd),
-            cost_limit_usd=float(doc.get("cost_limit_usd", keep.cost_limit_usd) or 0.05),
+            cost_limit_usd=None if doc.get("cost_limit_usd", keep.cost_limit_usd) is None else float(
+                doc.get("cost_limit_usd", keep.cost_limit_usd)),
             approval=doc.get("approval"),
             point=doc.get("point"),
             cursor=doc.get("cursor"),

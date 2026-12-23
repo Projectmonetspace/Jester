@@ -75,7 +75,7 @@ def build_provider(cfg: Config, provider_id: str) -> Provider:
     if p.get("key_env") and not key:
         raise AuthError(f"{provider_id}: no key (set {p['key_env']})", provider_id)
     return cls(provider_id, base_url=expand_url(p.get("base_url", "")), api_key=key,
-               headers=p.get("headers"), timeout_s=float(p.get("timeout_s", 60)))
+               headers=p.get("headers"), timeout_s=float(p.get("timeout_s") or cfg.limits.get("model_timeout_s") or 60))
 
 
 class Router:

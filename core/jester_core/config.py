@@ -22,29 +22,32 @@ OFF_OK = ("chooser", "chooser_vision", "grounder", "stt", "tts")   # an empty li
 DEFAULTS: dict[str, Any] = {
     "limits": {"max_steps": 40, "max_cost_usd": 0.05, "cost_warn_usd": 0.03, "max_minutes": 15,
                "max_daily_usd": 1.0, "unknown_price_per_m": [5.0, 15.0],
-               "max_consecutive_failures": 4},
+               "max_consecutive_failures": 4, "model_timeout_s": 60},
     "observation": {"max_edge": 1280, "format": "jpeg", "quality": 70, "change_threshold": 6,
                     "max_elements": 150, "send_image": "auto", "zoom": "auto"},
-    "planner": {"max_batch": 5, "stream": True},
-    "safety": {"approval_timeout_s": 5, "approval_default": "cancel", "dual_check_coordinates": False,
+    "planner": {"max_batch": 5, "stream": True, "settle_s": 0.35},
+    "safety": {"approval_timeout_s": 10, "background_approval_timeout_s": 600, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
               "hands_free": False, "hindi": None, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
               # Replies read aloud with the system's own voices: auto (while hands-free is on), always, never.
-              "speak": "auto", "speak_rate": 0, "speak_voice": ""},
+              "speak": "auto", "speak_rate": 0, "speak_voice": "", "speak_chars": 300,
+              "wake_spellings": [], "stop_words": [], "microphone": "", "speaker": "", "sensitivity": "normal",
+              "max_talk_s": 30, "max_sentence_s": 15},
     # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
-    "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7},
+    "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7, "history": 50},
     # Things you ask Jester to remember ("remember that …"), on this device only. Off: nothing is read or saved.
     "memory": {"enabled": True},
     # What Jester can use besides the screen (desktop). Files: only inside the folders you list. MCP servers are in
     # mcp.json next to config.toml. Browser: the Jester extension, once you have paired it.
-    "tools": {"enabled": True},
-    "files": {"folders": []},
+    "tools": {"enabled": True, "timeout_s": 90},
+    "files": {"folders": [], "keep_deleted_days": 30},
     "skills": {"enabled": True},
-    "browser": {"enabled": True, "port": 47831},
+    "browser": {"enabled": True, "port": 47831, "keep_tabs": 3},
     # Tasks and reminders for later. countdown_s: how long the pill warns you before a scheduled task takes the screen.
-    "schedules": {"enabled": True, "countdown_s": 10},
+    "schedules": {"enabled": True, "countdown_s": 10, "morning": "09:00", "afternoon": "14:00", "evening": "18:00",
+                  "night": "21:00"},
     # Your phone, once you have paired it (Tools → Phone). Nothing listens before that. It is a direct, encrypted link.
     "devices": {"enabled": True, "port": 47832, "share_memory": True, "approve_from_phone": True, "notify_phone": True},
     # The model picker. frontier_top: closed models this high in the intelligence ranking are on the Frontier tab.
@@ -56,10 +59,31 @@ DEFAULTS: dict[str, Any] = {
     "workers": {},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,
+                "update_check": False, "notifications": True,
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
                             "panel": "<ctrl>+<alt>+h"}},
+    # How the pill and the windows look.
+    "appearance": {"position": "top", "size": 100, "opacity": 100, "orb": "orb", "done_s": 1.6, "note_s": 2.6,
+                   "cursor": True, "speed": 100, "text": 100},
+    # What you want Jester to keep in mind for every task (text) and in one app ("Gmail: never archive"). It is sent to the
+    # planner as your wishes; approvals and the other safety rules don't read it.
+    "instructions": {"text": "", "apps": []},
+    # Your own planner and show-me prompts. The safety rules and the reply format are always added.
+    "prompts": {"planner": "", "show_me": ""},
     "mode": "act",
 }
+
+MIN_APPROVAL_S = 3.0   # an approval card is never gone faster than this, whatever an old file says
+
+
+def limit(limits: dict[str, Any], key: str) -> float | None:
+    """A spending limit in dollars; None is no limit. 0 is "free models only" when the switch beside it says so. In a
+    file from before the switch existed, 0 still means no limit, as it did then."""
+    switch = (limits or {}).get({"max_cost_usd": "no_task_limit", "max_daily_usd": "no_daily_limit"}[key])
+    value = float((limits or {}).get(key) or 0)
+    if switch is True or (switch is None and value == 0):
+        return None
+    return value
 
 FREE_FLASH = "@free-flash"
 _FLASH_RE = re.compile(r"^gemini-(\d+(?:\.\d+)*)-flash$")
@@ -156,6 +180,9 @@ class Config:
     devices: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["devices"]))
     slots: dict[str, dict[str, Any]] = field(default_factory=dict)   # [slots.planner] thinking, temperature, host …
     picker: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["picker"]))
+    appearance: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["appearance"]))
+    instructions: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(DEFAULTS["instructions"]))
+    prompts: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["prompts"]))
 
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
@@ -301,6 +328,7 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
     if overrides:
         user = _merge(user, overrides)
     merged = _merge(DEFAULTS, {k: v for k, v in user.items() if k not in ("providers", "roles", "profile")})
+    merged["safety"]["approval_timeout_s"] = max(MIN_APPROVAL_S, float(merged["safety"]["approval_timeout_s"]))
     profs = profiles()
     name = profile or os.environ.get("JESTER_PROFILE") or user.get("profile") or DEFAULT_PROFILE
     if name not in profs:
@@ -335,7 +363,8 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
                   memory=merged["memory"], tools=merged["tools"], files=merged["files"],
                   skills=merged["skills"], browser=merged["browser"], workers=merged["workers"],
                   schedules=merged["schedules"], devices=merged["devices"], slots=merged["slots"],
-                  picker=merged["picker"])
+                  picker=merged["picker"], appearance=merged["appearance"], instructions=merged["instructions"],
+                  prompts=merged["prompts"])
 
 
 def expand_url(url: str) -> str:
@@ -344,7 +373,7 @@ def expand_url(url: str) -> str:
 
 
 EXAMPLE_TOML = """\
-# Jester configuration. Keys are never stored here: put them in the environment, the OS keychain
+# Jester configuration. Every setting is in the settings window too, and in `jester config list`. Keys are never stored here: put them in the environment, the OS keychain
 # (`jester keys set OPENROUTER_API_KEY`) or a .env file. Run `jester doctor` after editing.
 
 # instant (default): a decision model picks each click in one short call; a chat model plans and types.
@@ -365,7 +394,8 @@ profile = "instant"
 max_steps = 40
 max_cost_usd = 0.05    # per task; a 20-step task costs about $0.006-0.009 with fast-cheap, less with instant
 cost_warn_usd = 0.03   # HUD warning
-max_daily_usd = 1.00   # all spending in a day (tasks, speech, routing), checked before every call; 0 = no cap
+max_daily_usd = 1.00   # all spending in a day (tasks, speech, routing), checked before every call
+# no_daily_limit = true  # and no_task_limit: no cap at all. With false, a limit of 0 means free models only
 max_minutes = 15
 
 [planner]
@@ -412,6 +442,12 @@ stay_open = true       # after a task the pill waits for the next one (Hide or E
 # never = ["purchase"]                     # refused outright, even if you'd approve
 # blocked_apps = ["netbanking", "1password"]  # no action while one of these is in front (app or window title)
 # out_of_scope = { send = "block", submit = "ask" }  # an action your request never asked for
+
+# approval_timeout_s = 10                   # seconds an approval waits (3 or more); no answer means no
+
+# [instructions]
+# text = "Use Firefox. Answer me in Hindi."   # how you like things done; it can't change the safety rules
+# apps = ["Gmail: never archive"]
 
 [log]
 screenshots = false    # true saves each step's screenshot next to its log (password fields blacked out)

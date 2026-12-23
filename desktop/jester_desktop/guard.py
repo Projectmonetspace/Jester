@@ -82,17 +82,24 @@ class Guard:
         self._listeners = [ml, kl]
         return True
 
+    def use_hotkeys(self, hotkeys: dict[str, str]) -> None:
+        """New shortcuts from now on, without starting the listeners again. Esc twice is not one of them: it always works."""
+        self.hotkeys = dict(hotkeys)
+        if self._listeners:
+            self.load_hotkeys()
+
     def load_hotkeys(self) -> None:
         from pynput import keyboard
-        self._combos = []
+        combos = []
         for name, spec in self.hotkeys.items():
             if not spec:
                 continue
             try:
                 keys = {self._canon(k) for k in keyboard.HotKey.parse(spec)}
-                self._combos.append(_Combo(name, keys))
+                combos.append(_Combo(name, keys))
             except ValueError:
                 log.warning("bad hotkey %s = %r", name, spec)
+        self._combos = combos                            # in one go: the listener thread may be looking
 
     @property
     def listening(self) -> bool:

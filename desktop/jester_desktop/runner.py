@@ -502,7 +502,7 @@ class Session:
 
     def _toast(self, text: str) -> None:
         self._persist()
-        self.hud.post({"_keep": True, "note": {"text": text[:120], "ttl_ms": TOAST_MS}, "queue": self.queued_texts()})
+        self.hud.post({"_keep": True, "note": {"text": text[:120], "ttl_ms": int(float(self.cfg.appearance.get("note_s") or TOAST_MS / 1000) * 1000)}, "queue": self.queued_texts()})
 
     def _refresh(self) -> None:
         self._persist()
@@ -636,7 +636,7 @@ class Session:
             return  # Esc Esc / Stop: the pill went away, as you asked
         if res is not None and res.status not in ("done", "stopped"):
             return  # an error stays up with Retry; Hide or a new task moves on
-        delay = READY_AFTER_S if res is not None and res.status == "done" else 0.0
+        delay = float(self.cfg.appearance.get("done_s") or READY_AFTER_S) if res is not None and res.status == "done" else 0.0
         timer = threading.Timer(delay, self._ready, args=(gen,))
         timer.daemon = True
         timer.start()

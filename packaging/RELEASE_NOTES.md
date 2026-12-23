@@ -15,6 +15,13 @@ Hands-free that keeps your voice to yourself.
 - **A new look**, the same on the desktop, the phone and in the browser: near-black, white and silver, with three silver balls as the
   icon. Each state has its own sign, motion and words; amber, green and red only mean "asks you", "done" and "error". It is always
   dark: the old light theme is gone, and `theme` in your config file does nothing. Your keys and other settings stay.
+- **Settings for everything**, on their own pages: Behaviour, Appearance, Shortcuts, Privacy, Safety and Advanced, and more on Voice.
+  Each has one line that explains it, a way back to the default, and a search over all of them. Changes wait for *Save*. New: your own
+  instructions and rules per app, extra stop words and spellings of your wake word, microphone and speaker, where the pill sits and
+  how big it is, *No limit*, start with the computer, a daily look for updates (off), and export and import without keys.
+  `jester config list`, `get`, `set` and `reset` do the same in a terminal. The safety rules are shown there with a lock: nothing,
+  your own instructions included, turns them off.
+- **You have 10 seconds to answer an approval**, not 5. No answer still means no.
 - **Test my voice** (setup → *Voice*) counts how many of your own "Jester" and stop words are heard. Nothing is sent or saved.
 - **Long links that delete or buy ask first**, in all seven languages.
 - **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.

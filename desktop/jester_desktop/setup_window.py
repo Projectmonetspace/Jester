@@ -1,4 +1,4 @@
-"""The setup window: which model does each job (Models), and your keys (Providers).
+"""The settings window: which model does each job (Models), your keys (Providers), and every setting (the pages after).
 
 It opens on Models, or on Providers when no key is saved yet. Every model name on it comes from the config in force,
 so what you read is what Jester sends. Opening it, searching, filtering, sorting and choosing cost nothing: only
@@ -10,7 +10,7 @@ import html
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import catalogue, keys, onboard, slots
+from jester_core import catalogue, keys, onboard, settings, slots
 from jester_core import config as jconfig
 from jester_core.secrets import get_secret
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -18,40 +18,48 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from . import look
+from .commandbar import clear_history
 from .hud import theme as th
 from .shell import Shell
-from .widgets import scrolled
+from .widgets import button, clear, label, scrolled
 
 STYLE = look.STYLE
 
 
 class SetupWindow(QDialog):
     def __init__(self, cfg: jconfig.Config | None = None, on_saved: Callable[[], None] | None = None,
-                 on_mic: Callable[[bool], None] = lambda on: None, parent: QWidget | None = None) -> None:
+                 on_mic: Callable[[bool], None] = lambda on: None,
+                 forget_history: Callable[[], None] | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         from .models_page import ModelsPage            # these use STYLE's names; imported late, tools_window reads STYLE
         from .about_page import AboutPage
         from .providers_page import ProvidersPage
         from .voice_page import VoicePage
 
-        self.setWindowTitle("Jester setup")
+        from .settings_page import Edits, PrivacyTop, SettingsPane, locked_card, remove_box, share_box
+
+        self.cfg = cfg or jconfig.load()
+        first = onboard.needs_setup(self.cfg)
+        self.setWindowTitle("Jester setup" if first else "Jester settings")
+        from . import autostart
+        settings.external["startup.autostart"] = (autostart.enabled, autostart.turn)
         self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
         self.setSizeGripEnabled(True)
         look.dress(self)
         self.setMinimumSize(520, 480)
         self.resize(1240, 900)
-        self.cfg = cfg or jconfig.load()
         self.on_saved = on_saved
 
-        self.shell = Shell("Set up Jester", "Jester sees your screen and does what you ask, with the AI model you choose",
-                           look.monet_mark(56),
-                           "Jester sends screen text, and screenshots when the model can see them, to the models you choose.")
+        self.shell = Shell("Set up Jester" if first else "Settings",
+                           "Jester sees your screen and does what you ask, with the AI model you choose",
+                           look.monet_mark(56) if first else look.balls_pixmap(28),
+                           "Jester sends screen text, and screenshots when the model can see them, to the models you choose."
+                           if first else "", beside=not first, on_search=self._search)
         self.line = QLabel()
         self.line.setObjectName("dim")
         self.line.setWordWrap(True)
@@ -65,17 +73,45 @@ class SetupWindow(QDialog):
         self.models = ModelsPage(lambda: self.cfg, self._saved, self.say)
         self.providers = ProvidersPage(lambda: self.cfg, self._saved, self.say, self._key_added)
         self.voice = VoicePage(lambda: self.cfg, self._saved, self.say, on_mic)
+        self.edits = Edits(lambda: self.cfg)
+        self.edits.changed.connect(self._count)
+        both = QWidget()                              # how you talk, and under it the settings of voice
+        both.setObjectName("pane")
+        stack = QVBoxLayout(both)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(0)
+        more_voice = SettingsPane("voice", self.edits, head=False)
+        stack.addWidget(self.voice)
+        stack.addWidget(more_voice, 1)
         for name, icon, page in (("Models", "brain", self.models), ("Providers", "key-round", self.providers),
-                                 ("Voice", "mic", scrolled(self.voice))):
+                                 ("Voice", "mic", scrolled(both))):
             self.shell.add_page(name, icon, page)
+        self.panes = {"voice": more_voice}
+        self.privacy = PrivacyTop(lambda: self.cfg)
+        extra = {"privacy": dict(above=[self.privacy],
+                                 below=[remove_box(lambda: self.cfg, self.say, forget_history or clear_history)]),
+                 "safety": dict(above=[self._always_on(locked_card)]),
+                 "advanced": dict(below=[share_box(lambda: self.cfg, self.edits, self._saved, self.say)])}
+        self.page_ids = ["models", "providers", "voice"]
+        for info in settings.pages()[3:]:
+            pane = self.panes[info["id"]] = SettingsPane(info["id"], self.edits, **extra.get(info["id"], {}))
+            self.shell.add_page(info["title"], info["icon"], scrolled(pane))
+            self.page_ids.append(info["id"])
         self.shell.add_page("About Jester", "info", scrolled(AboutPage()), low=True)
+        self.page_ids.append("about")
+        self.found = QWidget()                        # what the search found; not in the sidebar
+        self.found.setObjectName("pane")
+        self.found_lay = QVBoxLayout(self.found)
+        self.found_lay.setContentsMargins(4, 4, 16, 20)
+        self._results = self.shell.pages.addWidget(scrolled(self.found))
+        self._before = 0
         self.shell.on_page = self.show_page
         self.pages, self.page_btns = self.shell.pages, self.shell.rows
         self._ask_voice = onboard.needs_setup(self.cfg)     # a first setup also asks how you want to talk
 
-        done = QPushButton("Done")
-        done.setAutoDefault(False)
-        done.clicked.connect(self._done)
+        self.done_btn = done = button("Done", self._done)
+        self.discard_btn = button("Discard", self._discard)
+        self.save_btn = button("Save", self._save, "primary")
         # What just happened stays in sight, next to Done, wherever the page is scrolled.
         said = QWidget()
         text = QVBoxLayout(said)
@@ -84,7 +120,9 @@ class SetupWindow(QDialog):
         text.addWidget(self.status)
         text.addWidget(self.line)
         self.shell.add_to_bar(said, 1)
-        self.shell.add_to_bar(done)
+        for b in (done, self.discard_btn, self.save_btn):
+            self.shell.add_to_bar(b)
+        self._count()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.shell)
@@ -113,12 +151,133 @@ class SetupWindow(QDialog):
         else:
             self.accept()
 
+    # ---------------------------------------------------------------- the settings pages
+
+    @staticmethod
+    def _always_on(card: Callable[[Any], QWidget]) -> QWidget:
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        lay.addWidget(label("Always on", "title"))
+        lay.addWidget(label("These protect you from mistakes and from pages that try to give Jester orders", "dim"))
+        lay.addSpacing(8)
+        lay.addWidget(card(settings.locked()))
+        return box
+
+    def _count(self) -> None:
+        """The bar: Done, or what isn't saved yet with Discard and Save."""
+        n = len(self.edits.pending)
+        self.done_btn.setVisible(not n)
+        self.discard_btn.setVisible(bool(n))
+        self.save_btn.setVisible(bool(n))
+        if n:
+            self.say(f"{n} {'change' if n == 1 else 'changes'} not saved", "info")
+        elif "not saved" in self.status.text():
+            self.status.hide()
+
+    def _save(self) -> bool:
+        try:
+            for key, v in self.edits.pending.items():
+                self.edits.rows[key].problem("")
+                settings.check(key, v)
+        except settings.SettingError as e:
+            self.edits.rows[key].problem(str(e))
+            self.show_setting(key)
+            self.say(html.escape(str(e)), "error")
+            return False
+        try:
+            path = settings.save(self.cfg, dict(self.edits.pending))
+        except (settings.SettingError, OSError, ValueError) as e:
+            self.say(f"Nothing was saved: {html.escape(str(e))}", "error")
+            return False
+        self.edits.pending = {}
+        self._saved(path)
+        self._count()
+        self.say("Saved.", "ok")
+        return True
+
+    def _discard(self) -> None:
+        self.edits.discard()
+        self.say("Your changes were dropped.", "info")
+
+    def show_setting(self, key: str) -> None:
+        """Go to one setting and put the keyboard on it."""
+        page = settings.find(key)["page"]
+        if page not in self.panes:
+            return
+        row = self.panes[page].row(key)
+        self.show_page(self.page_ids.index(page))
+
+        def there() -> None:
+            area = self.shell.pages.currentWidget()
+            area.ensureWidgetVisible(row, 0, 80)
+            first = row.nextInFocusChain()
+            while first is not None and first is not row and row.isAncestorOf(first):
+                if first.focusPolicy() != Qt.FocusPolicy.NoFocus and first.isVisibleTo(row) and first is not row.back:
+                    first.setFocus(Qt.FocusReason.TabFocusReason)
+                    break
+                first = first.nextInFocusChain()
+        QTimer.singleShot(0, there)
+
+    def _search(self, text: str) -> None:
+        if not text.strip():
+            self.show_page(self._before)
+            return
+        from .settings_page import plain
+
+        clear(self.found_lay)
+        hits = settings.search(text)
+        titles = {p["id"]: p["title"] for p in settings.pages()}
+        self.found_lay.addWidget(label("Search", "big"))
+        self.found_lay.addWidget(label(f"{len(hits)} {'setting' if len(hits) == 1 else 'settings'}" if hits else
+                                       "No setting has these words. Models and keys are on their own pages", "dim"))
+        self.found_lay.addSpacing(16)
+        for s in hits[:40]:
+            b = button(f"{s['label']}", lambda k=s["key"]: self.show_setting(k), "found")
+            b.setAccessibleDescription(f"{titles[s['page']]}. {s['help']}")
+            row = QVBoxLayout()
+            row.setSpacing(0)
+            row.addWidget(b)
+            note = plain(f"{titles[s['page']]}  ·  {s['help']}" if s["help"] else titles[s["page"]], "small")
+            note.setContentsMargins(17, 0, 0, 12)
+            row.addWidget(note)
+            self.found_lay.addLayout(row)
+        self.found_lay.addStretch(1)
+        self.shell.pages.setCurrentIndex(self._results)
+        self.line.hide()
+
+    def reject(self) -> None:
+        """Closing with changes that aren't saved: ask, once."""
+        if self.edits.pending and not self._leaving():
+            return
+        super().reject()
+
+    def _leaving(self) -> bool:
+        from PySide6.QtWidgets import QMessageBox
+        n = len(self.edits.pending)
+        box = QMessageBox(self)
+        box.setWindowTitle("Jester settings")
+        box.setText(f"Save your {'change' if n == 1 else f'{n} changes'} before you go?")
+        save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        drop = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("Stay here", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is save:
+            return self._save()
+        return box.clickedButton() is drop
+
     def show_page(self, i: int) -> None:
         self.shell.show_page(i)
         if i == 2:
             self._ask_voice = False
             self.status.hide()
             self.voice.asked()
+        self._before = i if i < len(self.page_ids) else self._before
+        if i < len(self.page_ids):
+            for box in (self.shell.search, self.shell.search_small):
+                box.clear()
+        self._count()
         self.line.setVisible(i == 1)              # the Models page shows the same with a Change button each
 
     def say(self, text: str, tone: str = "info") -> None:
@@ -141,6 +300,8 @@ class SetupWindow(QDialog):
         self.models.reload()
         self.providers.reload()
         self.voice.reload()
+        self.edits.reload()
+        self.privacy.reload()
         if self.on_saved:
             self.on_saved()
 

@@ -514,7 +514,8 @@ class Server:
                     val = args[k] if isinstance(args[k], str) else json.dumps(args[k])
                     extra[f"Mcp-Param-{v['x-mcp-header']}"] = _header_value(val)
         try:
-            res = self._rpc("tools/call", {"name": tool["name"], "arguments": args}, cancel=cancel, headers=extra)
+            res = self._rpc("tools/call", {"name": tool["name"], "arguments": args}, timeout=self.call_s, cancel=cancel,
+                            headers=extra)
         except McpError as e:
             if e.code == 404 and self._t is not None and getattr(self._t, "session", None):
                 self.close()  # an old server forgot our session: the next call signs in again

@@ -248,6 +248,13 @@ QPushButton:disabled {{ color: {t.MUTED}; border-color: {t.css(t.LINE)}; }}
 QPushButton#primary {{ background: {t.WHITE}; color: {t.BG}; border-color: {t.WHITE}; font-weight: 600; }}
 QPushButton#primary:hover {{ background: #e6e6e6; border-color: #e6e6e6; }}
 QPushButton#primary:disabled {{ background: {t.CHIP}; border-color: {t.CHIP}; color: {t.SUPPORT}; }}
+QPushButton#found {{ border-color: transparent; text-align: left; font-size: 15px; }}
+QPushButton#step {{ border-color: transparent; border-radius: 9px; min-width: 38px; max-width: 38px; padding: 0; }}
+QPushButton#back {{ border-color: transparent; min-width: 38px; max-width: 38px; padding: 0; }}
+QPushButton#keys {{ background: {t.SURFACE}; border-radius: 10px; }}
+QFrame#stepper {{ background: {t.SURFACE}; border: 1px solid {t.css(t.BORDER)}; border-radius: 10px; }}
+QFrame#stepper QLineEdit {{ background: transparent; border: 0; padding: 0; }}
+QFrame#stepper QLineEdit:disabled {{ color: {t.MUTED}; }}
 QPushButton#link {{ border-color: transparent; color: {t.NAV}; }}
 QPushButton#link:hover {{ color: {t.TEXT}; }}
 QPushButton#tab {{ border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: {t.NAV}; padding: 0 2px;
@@ -308,10 +315,34 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 """
 
 
+_text = 1.0
+
+
+def set_text_size(percent: Any) -> None:
+    """Text size in windows (Settings, Appearance). Windows opened from now on have it."""
+    global _text
+    _text = min(2.0, max(0.9, float(percent or 100) / 100))
+
+
+def sized(px: float) -> int:
+    return max(1, round(px * _text))
+
+
+def style() -> str:
+    """STYLE at your text size. What holds one line of text grows with it."""
+    if _text == 1.0:
+        return STYLE
+    s = re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {sized(int(m[1]))}px", STYLE)
+    if _text > 1:
+        s = re.sub(r"(min|max)-height: (38|40)px", lambda m: f"{m[1]}-height: {sized(int(m[2]))}px", s)
+        s = s.replace("border-radius: 19px", f"border-radius: {sized(38) // 2}px")
+    return s
+
+
 def dress(window: QWidget) -> None:
     """Give a window Jester's look."""
     load_font()
-    window.setStyleSheet(STYLE)
+    window.setStyleSheet(style())
     window.ring = FocusRing(window)  # type: ignore[attr-defined]
 
 

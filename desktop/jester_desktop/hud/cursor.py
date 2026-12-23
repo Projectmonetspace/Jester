@@ -48,7 +48,14 @@ class CursorView:
         self.anchor_alpha = 1.0                    # the pill's own fade: the reply card follows it
         self.screen_h = 0.0
         self._card_rects: list[QRectF] = []
+        self.scale, self.speed, self.show_cursor = 1.0, 1.0, True       # Settings, Appearance
         self.set_reduce_motion(reduce_motion)
+
+    def style(self, a: dict[str, Any]) -> None:
+        """[appearance] in config.toml."""
+        self.scale = min(2.0, max(0.8, float(a.get("size") or 100) / 100))
+        self.speed = min(2.0, max(0.5, float(a.get("speed") or 100) / 100))
+        self.show_cursor = bool(a.get("cursor", True))
 
     def set_reduce_motion(self, on: bool) -> None:
         self.reduce_motion = on
@@ -147,6 +154,7 @@ class CursorView:
     # ------------------------------------------------------------ time
 
     def tick(self, dt: float) -> None:
+        real, dt = dt, dt * self.speed
         self.t += dt
         self.pos.tick(dt)
         self.alpha.tick(dt)
@@ -165,7 +173,7 @@ class CursorView:
         for m in self.marks:
             m["age"] += dt
         for t in self.toasts:
-            t["age"] += dt
+            t["age"] += real
         self.toasts = [t for t in self.toasts if t["age"] < t["ttl"]]
 
     # ------------------------------------------------------------ paint
@@ -173,16 +181,16 @@ class CursorView:
     def paint(self, p: QPainter) -> None:
         p.save()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
-        if self.typing_box and self.box_alpha.value > 0.01:
+        if self.show_cursor and self.typing_box and self.box_alpha.value > 0.01:
             self._paint_box(p)
-        for x, y, age in self.ripples:
+        for x, y, age in self.ripples if self.show_cursor else ():
             self._paint_ripple(p, x, y, age)
         if self.point:
             self._paint_point(p, self.point)
         for m in self.marks:
             self._paint_mark(p, m)
         self._paint_cards(p)
-        if self.alpha.value > 0.01:
+        if self.show_cursor and self.alpha.value > 0.01:
             self._paint_cursor(p, *self.pos.value)
         p.restore()
 
@@ -243,7 +251,11 @@ class CursorView:
     def _paint_cards(self, p: QPainter) -> None:
         """The reply card under the pill, then any toasts under it."""
         self._card_rects = []
-        cx, below, above = self.anchor
+        k = self.scale                               # drawn in the pill's own size
+        cx, below, above = (v / k for v in self.anchor)
+        screen_h = (self.screen_h or 0) / k
+        p.save()
+        p.scale(k, k)
         y = below
         items: list[tuple[str, float, bool]] = []
         if self.reply and self.anchor_alpha > 0.01:
@@ -252,7 +264,7 @@ class CursorView:
             fade = min(1.0, t["age"] / 0.2, (t["ttl"] - t["age"]) / 0.4)
             items.append((t["text"], max(0.0, fade), False))
         f_body = font(14)
-        limit_h = max(120.0, (self.screen_h or 900) * 0.45)
+        limit_h = max(120.0, (screen_h or 900) * 0.45)
         rects: list[tuple[QRectF, str, float, bool]] = []
         for text, a, main in items:
             tw, th_ = self._wrapped(text, f_body, CARD_W - 32, limit_h)
@@ -262,13 +274,14 @@ class CursorView:
             h = th_ + head + 22 + (small[1] + 8 if small[1] else 0)
             rects.append((QRectF(cx - w / 2, y, w, h), text, a, main))
             y += h + 8
-        if rects and self.screen_h and y > self.screen_h - 8 and above > 0:
+        if rects and screen_h and y > screen_h - 8 and above > 0:
             # the pill sits low (it dodged a target): stack the cards upwards instead
             shift = above - y  # the last card ends just above the pill
             rects = [(r.translated(0, shift), t, a, m) for r, t, a, m in rects]
         for r, text, a, main in rects:
             self._paint_card(p, r, text, a, main, f_body)
-            self._card_rects.append(r)
+            self._card_rects.append(QRectF(r.x() * k, r.y() * k, r.width() * k, r.height() * k))
+        p.restore()
 
     def _paint_card(self, p: QPainter, r: QRectF, text: str, a: float, main: bool, f_body: QFont) -> None:
         if a <= 0.01:

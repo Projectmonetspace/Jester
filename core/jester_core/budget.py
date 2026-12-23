@@ -6,7 +6,7 @@ price. A model with no known price is charged at `limits.unknown_price_per_m` (d
 provider does not report what a call cost, that estimate is what gets recorded. Two caps apply:
 
 - the task cap (`limits.max_cost_usd`): what one task may spend;
-- the daily cap (`limits.max_daily_usd`, 0 = none): everything Jester spends in a day, kept in
+- the daily cap (`limits.max_daily_usd`): everything Jester spends in a day, kept in
   <data dir>/spend.json so it holds across restarts.
 """
 
@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .config import limit
 from .paths import data_dir
 from .providers.base import AllProvidersFailed
 
@@ -102,8 +103,8 @@ class Budget:
     def __init__(self, limits: dict[str, Any] | None = None, ledger_: Ledger | None = None,
                  task_limited: bool = True) -> None:
         lim = limits or {}
-        self.task_cap = float(lim.get("max_cost_usd", 0) or 0)
-        self.daily_cap = float(lim.get("max_daily_usd", 0) or 0)
+        self.task_cap = limit(lim, "max_cost_usd")          # None: no limit. 0: free models only
+        self.daily_cap = limit(lim, "max_daily_usd")
         u = lim.get("unknown_price_per_m") or DEFAULT_UNKNOWN
         self.unknown = (float(u[0]), float(u[1]))
         self.ledger = ledger_ or ledger()
@@ -113,10 +114,12 @@ class Budget:
         """Raise BudgetExceeded if `estimate` more could pass a cap. Free calls (estimate 0) always pass."""
         if estimate <= 0:
             return
-        if self.task_limited and self.task_cap and task_spent + estimate > self.task_cap:
+        if 0 in (self.task_cap if self.task_limited else None, self.daily_cap):
+            raise BudgetExceeded(f"stopped before {what}: your limit is $0, so only free models may be used")
+        if self.task_limited and self.task_cap is not None and task_spent + estimate > self.task_cap:
             raise BudgetExceeded(f"stopped before {what}: up to ${estimate:.4f} more would pass this task's "
                                  f"${self.task_cap:.2f} limit (spent ${task_spent:.4f})")
-        if self.daily_cap:
+        if self.daily_cap is not None:
             today = self.ledger.spent_today()
             if today + estimate > self.daily_cap:
                 raise BudgetExceeded(f"stopped before {what}: up to ${estimate:.4f} more would pass today's "
