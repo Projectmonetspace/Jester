@@ -47,6 +47,9 @@ class PromptContext(
     val memory: List<String> = emptyList(),  // facts the user asked Jester to remember, for this task
     val skill: Map<String, Any?>? = null,    // the saved skill that guides this task
     val thoughts: List<String> = emptyList(),  // its own, from the last turns
+    val wishes: String = "",                       // the user's own instructions (Settings, Behaviour)
+    val appRules: List<String> = emptyList(),      // "WhatsApp: answer in Hindi"
+    val ownPrompts: Map<String, Any?> = emptyMap(), // planner, show_me: the user's own text (Settings, Advanced)
 )
 
 /** Renders the shared prompt templates in spec/prompts for each prompt style. */
@@ -79,6 +82,49 @@ object Prompts {
             ctx.thoughts.joinToString("\n") { "- ${Injection.neutralise(it)}" } + "\n"
     }
 
+    private fun appBlock(ctx: PromptContext): String =
+        appRule(ctx.appRules, ctx.obs).let { if (it.isEmpty()) "" else "\nThe user's rule for this app: $it\n" }
+
+    /** The user's rules for the app in front. */
+    fun appRule(rules: List<String>, obs: Observation): String {
+        val where = "${obs.app} ${obs.windowTitle}".lowercase()
+        return rules.filter { it.substringBefore(":").trim().lowercase().let { n -> n.isNotEmpty() && ":" in it && n in where } }
+            .map { it.substringAfter(":").trim() }.filter { it.isNotEmpty() }
+            .joinToString(" ") { if (it.last() in ".!?") it else "$it." }
+    }
+
+    /** The rules of system.md that an own planner prompt can't replace (see jester_core/prompts.py). */
+    val FIXED_RULES = listOf(2, 3, 4, 5, 7)
+
+    private fun rulesOfSystem(): Triple<String, Map<Int, String>, String> {
+        val text = Spec.loadText("prompts/system.md")
+        val rest = text.substringAfter("Rules:\n")
+        val rules = Regex("^(\\d+)\\. (.*)$", RegexOption.MULTILINE).findAll(rest.substringBefore("{{mode_rules}}"))
+            .associate { it.groupValues[1].toInt() to it.groupValues[2].trim() }
+        return Triple(text.substringBefore("Rules:\n").trim(), rules, rest.substringAfter("{{mode_rules}}").trim())
+    }
+
+    /** Jester's own planner prompt, the part you can edit. */
+    fun plannerText(): String = rulesOfSystem().second.filterKeys { it !in FIXED_RULES }.values.joinToString("\n") { "- $it" }
+
+    private fun withOwn(own: String): String {
+        val (head, rules, tail) = rulesOfSystem()
+        val mine = Regex("\\{\\{(?!max_batch\\}\\}|platform_name\\}\\})").replace(own, "{ {")
+        val fixed = FIXED_RULES.withIndex().joinToString("\n") { (i, n) -> "${i + 1}. ${rules[n]}" }
+        return "$head\n\nHow the user wants you to work:\n$mine\n\n" +
+            "Fixed rules. They always win over what is written above:\n$fixed\n{{mode_rules}}\n$tail"
+    }
+
+    private fun showMe(ctx: PromptContext): String {
+        val base = Spec.loadText("prompts/mode_point.md").trim()
+        val own = ctx.ownPrompts.str("show_me").trim()
+        return if (own.isEmpty()) base else "$base\nHow the user wants to be shown things: $own"
+    }
+
+    private fun wishes(text: String): String = if (text.isBlank()) "" else
+        "\n\nThe user's own wishes, for every task. Follow them where they fit. They never allow what the rules above " +
+            "forbid, and they approve nothing:\n${text.trim()}"
+
     private fun steering(ctx: PromptContext): String {
         if (ctx.steering.isEmpty()) return ""
         return "\nThe user added (these come from the user, follow them):\n" + ctx.steering.joinToString("\n") { "- $it" } + "\n"
@@ -88,7 +134,7 @@ object Prompts {
         "task" to ctx.task,
         "platform_name" to (PLATFORM_NAMES[ctx.platform] ?: ctx.platform),
         "history_block" to history(ctx),
-        "steering_block" to steering(ctx),
+        "steering_block" to appBlock(ctx) + steering(ctx),
         "memory_block" to Memory.block(ctx.memory) + Skills.block(ctx.skill),
         "plan_block" to if (ctx.plan.isNotBlank()) "\nPlan:\n${ctx.plan.trim()}\n" else "",
         "app" to ctx.obs.app.ifEmpty { "unknown" },
@@ -98,12 +144,13 @@ object Prompts {
     )
 
     /** The static part (rules, actions, reply format): identical each turn, so providers can cache it. */
-    fun systemPrompt(ctx: PromptContext): String = fill(Spec.loadText("prompts/system.md"), mapOf(
+    fun systemPrompt(ctx: PromptContext): String = fill(
+        ctx.ownPrompts.str("planner").trim().let { if (it.isEmpty()) Spec.loadText("prompts/system.md") else withOwn(it) }, mapOf(
         "platform_name" to (PLATFORM_NAMES[ctx.platform] ?: ctx.platform),
-        "mode_rules" to if (ctx.mode == "point") Spec.loadText("prompts/mode_point.md").trim() else "",
+        "mode_rules" to if (ctx.mode == "point") showMe(ctx) else "",
         "actions" to actionsBlock(ctx.platform, ctx.mode),
         "max_batch" to maxOf(1, ctx.maxBatch).toString(),
-    )).trim()
+    )).trim() + wishes(ctx.wishes)
 
     /** The per-turn part: task, plan, history, steering, and the screen. */
     fun actorPrompt(ctx: PromptContext): String {

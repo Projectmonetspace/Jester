@@ -72,6 +72,9 @@ class AgentConfig(
     val observation: Map<String, Any?> = DEFAULTS.map("observation"),
     val safety: Map<String, Any?> = DEFAULTS.map("safety"),
     val planner: Map<String, Any?> = DEFAULTS.map("planner"),
+    /** Your wishes for every task and per app, and your own prompts. The planner reads them; the safety rules don't. */
+    val instructions: Map<String, Any?> = emptyMap(),
+    val prompts: Map<String, Any?> = emptyMap(),
     val mode: String = "act",
     val profile: String = DEFAULT_PROFILE,
     val modelCache: Map<String, Map<String, Any?>> = emptyMap(),
@@ -142,7 +145,7 @@ class AgentConfig(
         if (keyEnv != null && key == null) throw AuthError("$providerId: no key (add $keyEnv in Settings)", providerId)
         val url = expandUrl(p.str("base_url"))
         val headers = p.map("headers").mapValues { it.value.toString() }
-        val timeout = p.num("timeout_s") ?: 60.0
+        val timeout = p.num("timeout_s") ?: limits.num("model_timeout_s") ?: 60.0
         return when (val kind = p.str("kind", "openai")) {
             "openai" -> OpenAICompatProvider(providerId, url, key, headers, timeout, client)
             "gemini" -> GeminiProvider(providerId, url, key, headers, timeout, client)
@@ -165,7 +168,7 @@ class AgentConfig(
             "observation" to mapOf("max_edge" to 1280L, "format" to "jpeg", "quality" to 70L, "change_threshold" to 6L,
                 "max_elements" to 150L, "send_image" to "auto"),
             "planner" to mapOf("max_batch" to 5L, "stream" to true),
-            "safety" to mapOf("approval_timeout_s" to 5L, "approval_default" to "cancel", "extra_risk_words" to emptyMap<String, Any?>()),
+            "safety" to mapOf("approval_timeout_s" to 10L, "approval_default" to "cancel", "extra_risk_words" to emptyMap<String, Any?>()),
         )
 
         fun profiles(): Map<String, Any?> = Spec.catalog().map("profiles")
@@ -197,7 +200,7 @@ class AgentConfig(
             }
             fun section(k: String) = merge(DEFAULTS.map(k), user.map(k))
             return AgentConfig(providers, roles, section("limits"), section("observation"), section("safety"), section("planner"),
-                user["mode"] as? String ?: "act", name, modelCache, keys)
+                user.map("instructions"), user.map("prompts"), user["mode"] as? String ?: "act", name, modelCache, keys)
         }
 
         fun splitRef(ref: String): Pair<String, String> {

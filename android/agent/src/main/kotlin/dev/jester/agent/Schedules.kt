@@ -319,6 +319,11 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
 
         private fun number(t: String): Int = t.toIntOrNull() ?: R.map("numbers").num(t.lowercase())!!.toInt()
 
+        /** When "morning" and the others are for you (Settings, Behaviour), by their English names. */
+        @Volatile private var times: Map<String, String> = emptyMap()
+        private val PART_OF = mapOf("09:00" to "morning", "14:00" to "afternoon", "18:00" to "evening", "21:00" to "night")
+        fun useTimes(t: Map<String, String>) { times = t }
+
         private class At(val hour: Int, val minute: Int, val sure: Boolean, val nextDay: Boolean = false)
 
         private fun clockTime(hour: Int, minute: Int, half0: String, part: String): At? {
@@ -410,7 +415,7 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
                 else mapOf("type" to "every", "minutes" to every.toLong(), "from" to iso(now))
             if (weekday != null && days != null) return null
 
-            val got = if (clock == null) hhmm(R.map("parts").str(part, R.str("default_time"))).let { At(it.first, it.second, true) }
+            val got = if (clock == null) hhmm(times[PART_OF[R.map("parts").str(part)]] ?: R.map("parts").str(part, R.str("default_time"))).let { At(it.first, it.second, true) }
                 else clockTime(clock.first, clock.second,
                     if (half in setOf("baje", "बजे") || half.lowercase().startsWith("o")) "" else half, part) ?: return null
             val usual = if (got.sure) got.hour else if (got.hour == 12) 12 else if (got.hour < 7) got.hour + 12 else got.hour

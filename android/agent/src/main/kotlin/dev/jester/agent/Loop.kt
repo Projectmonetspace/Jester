@@ -167,6 +167,8 @@ class Agent(
     private val maxBatch = maxOf(1, (cfg.planner.num("max_batch") ?: 5.0).toInt())
     private val chooserConf = cfg.planner.num("chooser_confidence") ?: 0.6
     private val chooserMaxStreak = maxOf(1, (cfg.planner.num("chooser_max_streak") ?: 4.0).toInt())
+    private val wishes = cfg.instructions.str("text").trim()             // the gate never reads these
+    private val appRules = cfg.instructions["apps"].asList().orEmpty().map { it.toString() }
     private var hudSteps = mutableListOf<MutableMap<String, String>>()
     private var task = ""
     private var facts: List<String> = emptyList()
@@ -201,7 +203,7 @@ class Agent(
     private fun checkCost() {
         val warn = cfg.limits.num("cost_warn_usd") ?: 0.0
         if (warn > 0 && warning.isEmpty() && usage.costUsd >= warn) {
-            val cap = cfg.limits.num("max_cost_usd") ?: 0.0
+            val cap = JesterSettings.limit(cfg.limits, "max_cost_usd") ?: 0.0
             warning = "Cost $" + "%.3f".format(java.util.Locale.ROOT, usage.costUsd) +
                 if (cap > 0) " of $" + "%.2f".format(java.util.Locale.ROOT, cap) + " limit" else ""
         }
@@ -421,7 +423,7 @@ class Agent(
         val opts = Chooser.options(obs)
         if (opts.size < 2) return Plan
         val text = Chooser.stateText(task, platform, obs, st.history.toList(), st.plan,
-            (cfg.observation.num("max_elements") ?: 150.0).toInt())
+            (cfg.observation.num("max_elements") ?: 150.0).toInt(), listOf(wishes, Prompts.appRule(appRules, obs)).filter { it.isNotEmpty() }.joinToString("\n"))
         var state: Any = text
         var role = "chooser"
         if (chooserImage(st, obs)) {
@@ -481,7 +483,7 @@ class Agent(
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
             (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill,
-            thoughts = st.thoughts)
+            thoughts = st.thoughts, wishes = wishes, appRules = appRules, ownPrompts = cfg.prompts)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)

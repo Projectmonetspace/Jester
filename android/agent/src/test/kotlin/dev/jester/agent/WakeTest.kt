@@ -299,14 +299,14 @@ class WakeTest {
     @Test fun theDetectorIsFetchedCheckedAndOpened() {
         val f = files()
         assertFalse(f.here())
-        assertThrows<WakeUnavailable> { f.open("jester", false, open) }
+        assertThrows<WakeUnavailable> { f.open("jester", false, engine = open) }
         val seen = mutableListOf<Double>()
         f.fetch(false) { seen += it }
         assertTrue(f.here() && !f.here(true) && seen.last() == 1.0 && seen == seen.sorted())
         assertFalse(File(tmp, "wake/libvosk.so").canWrite() && System.getProperty("user.name") != "root")
         f.fetch(true)
         assertTrue(f.here(true))
-        f.open("jester", true, open).close()
+        f.open("jester", true, engine = open).close()
         assertEquals(setOf("libvosk.so", "wake-model", "wake-model-hindi"), File(tmp, "wake").list()!!.toSet())
         f.delete()
         assertFalse(f.here())

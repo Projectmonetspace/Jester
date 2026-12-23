@@ -709,7 +709,7 @@ object Injection {
 /** Per-task limits: steps, cost, time and consecutive failures. */
 class Limits(
     val maxSteps: Int = 40,
-    val maxCostUsd: Double = 0.05,
+    val maxCostUsd: Double? = 0.05,   // null: no limit. 0: free models only
     val maxMinutes: Double = 15.0,
     val maxConsecutiveFailures: Int = 4,
     private val clock: () -> Double = ::monotonicSeconds,
@@ -718,7 +718,7 @@ class Limits(
 
     fun exceeded(steps: Int, usage: UsageTracker, failures: Int): String? {
         if (steps >= maxSteps) return "reached the step limit ($maxSteps)"
-        if (maxCostUsd > 0 && usage.costUsd >= maxCostUsd) return "reached the cost limit (\$${"%.2f".format(maxCostUsd)})"
+        if (maxCostUsd != null && usage.costUsd > 0 && usage.costUsd >= maxCostUsd) return "reached the cost limit (\$${"%.2f".format(maxCostUsd)})"
         if ((clock() - started) / 60 >= maxMinutes) return "reached the time limit (${fmtG(maxMinutes)} min)"
         if (failures >= maxConsecutiveFailures) return "$failures steps in a row failed"
         return null
@@ -726,7 +726,7 @@ class Limits(
 
     companion object {
         fun from(d: Map<String, Any?>, clock: () -> Double = ::monotonicSeconds) = Limits(
-            d.num("max_steps")?.toInt() ?: 40, d.num("max_cost_usd") ?: 0.05, d.num("max_minutes") ?: 15.0,
+            d.num("max_steps")?.toInt() ?: 40, if ("max_cost_usd" in d) JesterSettings.limit(d, "max_cost_usd") else 0.05, d.num("max_minutes") ?: 15.0,
             d.num("max_consecutive_failures")?.toInt() ?: 4, clock)
     }
 }

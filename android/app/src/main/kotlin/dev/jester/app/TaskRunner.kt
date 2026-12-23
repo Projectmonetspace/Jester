@@ -103,7 +103,7 @@ object TaskRunner {
         val app = JesterApp.instance
         val service = JesterService.instance
         if (!demo && service == null) return "Turn on Jester in Accessibility settings first"
-        var cfg = try { app.prefs.agentConfig(app.keys, if (onEnd != null) Scheduled.APPROVAL_S else null) } catch (e: Exception) { return "Settings problem: ${e.message}" }
+        var cfg = try { app.prefs.agentConfig(app.keys, if (onEnd != null) app.prefs.num("safety.background_approval_timeout_s").toLong() else null) } catch (e: Exception) { return "Settings problem: ${e.message}" }
         var router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
         if (demo && router.firstAvailable("planner") == null) {
             // No key yet: the demo replays a scripted model so the approval flow can still be seen.
@@ -127,7 +127,7 @@ object TaskRunner {
         val device = if (demo) SimDevice("android") else service!!
         val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, ui, router, control = ctl,
-            settleS = if (demo) 0.2 else 0.4, logDir = logDir, memory = if (app.prefs.memoryOn && !demo) memory else null,
+            settleS = if (demo) 0.2 else app.prefs.num("planner.settle_s"), logDir = logDir, logKeepDays = app.prefs.num("log.keep_days"), memory = if (app.prefs.memoryOn && !demo) memory else null,
             onCheckpoint = store?.let { it::checkpoint }, skills = if (demo) null else skills)
         service?.overlay?.taskStarted(ctl)
         notify(context, words)
@@ -165,8 +165,8 @@ object TaskRunner {
     @Volatile private var shown = false   // the pill shows hands-free "Listening…" / "Got it…"
     private var readySeq = 0
     private var lastReply = ""
-    private const val READY_AFTER_MS = 1600L
-    private const val READY_MS = 30_000L  // then the wake word is needed, so a song Jester started isn't a task
+    private val READY_AFTER_MS get() = (JesterApp.instance.prefs.num("appearance.done_s") * 1000).toLong()
+    private val READY_MS get() = (JesterApp.instance.prefs.num("voice.ready_listen_s") * 1000).toLong()  // then the wake word is needed, so a song Jester started isn't a task
 
     /** Jester is waiting on you: no wake word needed. */
     val engaged: Boolean get() = _pending.value is Pending.Question || (!isRunning && (shown || readyOpen))

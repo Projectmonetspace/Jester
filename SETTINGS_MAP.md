@@ -1,8 +1,11 @@
 # Settings map
 
 Every constant, default, threshold, prompt, hotkey, colour and timing found in the code on 22 December 2026, with a
-proposal for each: should you be able to change it, on which page, and if not, why not. Nothing here is built yet.
-Change any row and I'll build to that.
+proposal for each: should you be able to change it, on which page, and if not, why not.
+
+**Built since** (23 December 2026): the pages of sections 3 to 9, on the computer and the phone, from `spec/settings.json`.
+That file is what counts now; this map stays for the reasons. Not built: Sarvam and translation, per-job settings beyond
+those on Models, the phone's shortcuts (it has none).
 
 **How to read it**
 

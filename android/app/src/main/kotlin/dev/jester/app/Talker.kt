@@ -31,7 +31,7 @@ object Talker : TextToSpeech.OnInitListener {
 
     /** Start saying [text] (cleaned and shortened). False if the phone has no voice for its language. */
     fun say(text: String): Boolean {
-        val t = Speech.clean(text)
+        val t = Speech.clean(text, JesterApp.instance.prefs.num("voice.speak_chars").toInt())
         if (t.isEmpty()) return false
         val e = engine(JesterApp.instance)
         if (!ready) { pending = text; return true }  // the engine is still starting: say it when it's up

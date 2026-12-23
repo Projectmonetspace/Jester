@@ -91,7 +91,7 @@ class WakeFiles(private val dir: File, private val abis: List<String>, client: O
     /** Check every file, then start the detector. A changed file is never loaded: the download is thrown away. */
     @Throws(WakeUnavailable::class)
     @JvmOverloads
-    fun open(word: String, hindi: Boolean, engine: (File, File) -> WakeEngine = ::Vosk): LocalEars {
+    fun open(word: String, hindi: Boolean, stops: List<String> = emptyList(), engine: (File, File) -> WakeEngine = ::Vosk): LocalEars {
         if (!here()) throw WakeUnavailable("The on-device wake word needs its files (${megabytes(false)} MB, once).")
         val want = abi ?: throw WakeUnavailable("The detector doesn't run on this phone's processor.")
         if (sha(library) != lib.map("files").str(want) || !intact(folder(false), files(false))) {
@@ -105,7 +105,7 @@ class WakeFiles(private val dir: File, private val abis: List<String>, client: O
         }
         val en = engine(library, folder(false))
         val hi = if (second) try { engine(library, folder(true)) } catch (e: Exception) { en.close(); throw e } else null
-        return LocalEars(word, en, hi)
+        return LocalEars(word, en, hi, stops)
     }
 
     fun delete() { dir.deleteRecursively() }

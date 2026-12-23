@@ -39,24 +39,24 @@ import kotlin.math.sin
  * desktop's hud/view.py. With animations off in Android's settings it stands still, and the signs still differ.
  */
 @Composable
-fun Orb(state: String, size: Dp = 40.dp) {
+fun Orb(state: String, size: Dp = 40.dp, style: String = "orb") {
     val lap = when (state) { "listening", "acting" -> 1100; "pointing" -> 1400; "thinking" -> 1600; else -> 0 }
-    if (lap == 0) Orb(state, size) { 0f }            // at rest it costs nothing
+    if (lap == 0) Orb(state, size, style) { 0f }            // at rest it costs nothing
     else {
         val beat = rememberInfiniteTransition(label = "orb").animateFloat(0f, 1f, infiniteRepeatable(tween(lap, easing = LinearEasing)), label = "beat")
-        Orb(state, size) { beat.value }
+        Orb(state, size, style) { beat.value }
     }
 }
 
 @Composable
-private fun Orb(state: String, size: Dp, beat: () -> Float) {
+private fun Orb(state: String, size: Dp, style: String, beat: () -> Float) {
     Canvas(Modifier.size(size)) {
         // Drawn in the desktop's units: an orb of radius 17.5 with room for its ring, around (0, 0).
-        withTransform({ translate(center.x, center.y); scale(this@Canvas.size.width / 44, this@Canvas.size.width / 44, Offset.Zero) }) { orb(state, beat()) }
+        withTransform({ translate(center.x, center.y); scale(this@Canvas.size.width / 44, this@Canvas.size.width / 44, Offset.Zero) }) { orb(state, beat(), style) }
     }
 }
 
-private val Ink = JColors.bg
+private var Ink = JColors.bg                 // the sign on the orb; light inside a ring. Drawing is on one thread
 private fun ink(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private fun DrawScope.dot(x: Float, y: Float, r: Float) = drawCircle(Ink, r, Offset(x, y))
 private fun DrawScope.bar(x1: Float, y1: Float, x2: Float, y2: Float, w: Float) = drawLine(Ink, Offset(x1, y1), Offset(x2, y2), w, StrokeCap.Round)
@@ -66,11 +66,18 @@ private fun DrawScope.ring(color: Color, start: Float, part: Float) {
     drawArc(color, start - 90, 360 * part, false, at, box, style = Stroke(2f, cap = StrokeCap.Round))
 }
 
-private fun DrawScope.orb(state: String, beat: Float) {
-    val rad = 17.5f
+private fun DrawScope.orb(state: String, beat: Float, style: String) {
+    val rad = if (style == "dot") 12.6f else 17.5f
     val color = JColors.status(state)
-    if (color != null) drawCircle(color, rad, Offset.Zero)
+    Ink = if (style == "ring") color ?: JColors.text else JColors.bg
+    if (style == "ring") drawCircle(Ink, rad - 0.9f, Offset.Zero, style = Stroke(1.8f))
+    else if (color != null) drawCircle(color, rad, Offset.Zero)
     else drawCircle(Brush.radialGradient(listOf(JColors.white, JColors.nav), Offset(-rad * 0.28f, -rad * 0.44f), rad * 1.7f), rad, Offset.Zero)
+    val k = rad / 17.5f
+    withTransform({ scale(k, k, Offset.Zero) }) { sign(state, beat) }
+}
+
+private fun DrawScope.sign(state: String, beat: Float) {
     when (state) {
         "listening" -> listOf(2.5f, 5f, 8f, 5f, 2.5f).forEachIndexed { i, h ->          // bars that rise and fall
             val y = h * (0.8f + 0.25f * sin(beat * 2 * PI.toFloat() + i * 1.7f))
@@ -119,6 +126,21 @@ object Icons {
     val check = lucide("M20 6 9 17l-5-5")
     val x = lucide("M18 6 6 18", "m6 6 12 12")
     val alert = lucide("M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z", "M12 8v4", "M12 16h.01")
+    val brain = lucide("M12 18V5", "M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4", "M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294", "M17.996 5.125a4 4 0 0 1 2.526 5.77", "M18 18a4 4 0 0 0 2-7.465", "M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517", "M6 18a4 4 0 0 1-2-7.465", "M6.004 5.125a4 4 0 0 0-2.526 5.77")
+    val key = lucide("M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z", "M16.5 7a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1z")
+    val sliders = lucide("M10 5H3", "M12 19H3", "M14 3v4", "M16 17v4", "M21 12h-9", "M21 19h-5", "M21 5h-7", "M8 10v4", "M8 12H3")
+    val palette = lucide("M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z", "M13.5 6a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1z", "M17.5 10a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1z", "M6.5 12a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1z", "M8.5 7a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1z")
+    val eye = lucide("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z")
+    val shield = lucide("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z", "m9 12 2 2 4-4")
+    val tune = lucide("M14 17H5", "M19 7h-9", "M17 14a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z", "M7 4a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z")
+    val info = lucide("M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20z", "M12 16v-4", "M12 8h.01")
+    val lock = lucide("M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2z", "M7 11V7a5 5 0 0 1 10 0v4")
+    val reset = lucide("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5")
+    val minus = lucide("M5 12h14")
+    val plus = lucide("M5 12h14", "M12 5v14")
+    val next = lucide("m9 18 6-6-6-6")
+    val search = lucide("m21 21-4.34-4.34", "M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0 -16z")
+    val trash = lucide("M10 11v6", "M14 11v6", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M3 6h18", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2")
     val warning = lucide("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01")
 }
 

@@ -1,0 +1,383 @@
+{
+ "$comment": "What a setting takes. ok: [key, value, what is kept]; refused: [key, value]. Checked by jester_core/settings.py and JesterSettings.kt.",
+ "ok": [
+  [
+   "limits.max_steps",
+   "12",
+   12
+  ],
+  [
+   "limits.max_steps",
+   500,
+   500
+  ],
+  [
+   "limits.max_minutes",
+   "2,5",
+   2.5
+  ],
+  [
+   "limits.max_cost_usd",
+   null,
+   null
+  ],
+  [
+   "limits.max_cost_usd",
+   0,
+   0
+  ],
+  [
+   "limits.max_cost_usd",
+   "0.25",
+   0.25
+  ],
+  [
+   "log.enabled",
+   "off",
+   false
+  ],
+  [
+   "log.enabled",
+   true,
+   true
+  ],
+  [
+   "mode",
+   "point",
+   "point"
+  ],
+  [
+   "voice.speak",
+   "never",
+   "never"
+  ],
+  [
+   "voice.stop_words",
+   "thamba, bandh ,thamba",
+   [
+    "thamba",
+    "bandh"
+   ]
+  ],
+  [
+   "voice.stop_words",
+   "बंद, थांब",
+   [
+    "बंद",
+    "थांब"
+   ]
+  ],
+  [
+   "voice.wake_spellings",
+   [],
+   []
+  ],
+  [
+   "safety.never",
+   [
+    "submit",
+    "send"
+   ],
+   [
+    "send",
+    "submit"
+   ]
+  ],
+  [
+   "safety.out_of_scope",
+   {
+    "send": "ask"
+   },
+   {
+    "send": "ask",
+    "call": "block",
+    "delete": "block",
+    "purchase": "block",
+    "submit": "ask",
+    "settings": "ask"
+   }
+  ],
+  [
+   "schedules.morning",
+   "7:30",
+   "07:30"
+  ],
+  [
+   "schedules.morning",
+   "07.05",
+   "07:05"
+  ],
+  [
+   "instructions.apps",
+   "Gmail: never archive\n\nCalc: use pounds",
+   [
+    "Gmail: never archive",
+    "Calc: use pounds"
+   ]
+  ],
+  [
+   "instructions.text",
+   "  Use Firefox\r\nAnswer in Hindi  ",
+   "Use Firefox\nAnswer in Hindi"
+  ],
+  [
+   "instructions.text",
+   "",
+   ""
+  ],
+  [
+   "safety.approval_timeout_s",
+   15,
+   15
+  ],
+  [
+   "observation.send_image",
+   "never",
+   "never"
+  ],
+  [
+   "planner.settle_s",
+   "0.5",
+   0.5
+  ]
+ ],
+ "refused": [
+  [
+   "limits.max_steps",
+   0
+  ],
+  [
+   "limits.max_steps",
+   "many"
+  ],
+  [
+   "limits.max_steps",
+   2.5
+  ],
+  [
+   "limits.max_steps",
+   ""
+  ],
+  [
+   "limits.max_steps",
+   null
+  ],
+  [
+   "limits.max_cost_usd",
+   -1
+  ],
+  [
+   "log.enabled",
+   "maybe"
+  ],
+  [
+   "mode",
+   "destroy"
+  ],
+  [
+   "safety.never",
+   [
+    "breathe"
+   ]
+  ],
+  [
+   "safety.out_of_scope",
+   {
+    "send": "allow"
+   }
+  ],
+  [
+   "safety.out_of_scope",
+   {
+    "fly": "ask"
+   }
+  ],
+  [
+   "schedules.morning",
+   "25:00"
+  ],
+  [
+   "schedules.morning",
+   "noon"
+  ],
+  [
+   "instructions.apps",
+   "no colon"
+  ],
+  [
+   "instructions.apps",
+   ": rule"
+  ],
+  [
+   "instructions.text",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  [
+   "safety.approval_timeout_s",
+   2
+  ],
+  [
+   "safety.approval_default",
+   "allow"
+  ],
+  [
+   "desktop.theme",
+   "light"
+  ],
+  [
+   "nothing.here",
+   1
+  ]
+ ],
+ "limits": {
+  "$comment": "[[limits], task limit, daily limit]: null is no limit, 0 is free models only",
+  "cases": [
+   [
+    {},
+    0.05,
+    1.0
+   ],
+   [
+    {
+     "max_cost_usd": 0,
+     "max_daily_usd": 0
+    },
+    null,
+    null
+   ],
+   [
+    {
+     "max_cost_usd": 0,
+     "no_task_limit": false
+    },
+    0,
+    1.0
+   ],
+   [
+    {
+     "max_daily_usd": 0,
+     "no_daily_limit": false
+    },
+    0.05,
+    0
+   ],
+   [
+    {
+     "no_task_limit": true,
+     "no_daily_limit": true
+    },
+    null,
+    null
+   ],
+   [
+    {
+     "max_cost_usd": 0.2,
+     "no_task_limit": false
+    },
+    0.2,
+    1.0
+   ]
+  ]
+ },
+ "app_rules": [
+  [
+   "Chrome",
+   "Inbox - Gmail",
+   [
+    "Gmail: never archive",
+    "Calc: use pounds"
+   ],
+   "never archive."
+  ],
+  [
+   "Calc",
+   "",
+   [
+    "Gmail: never archive",
+    "Calc: use pounds!"
+   ],
+   "use pounds!"
+  ],
+  [
+   "Notes",
+   "",
+   [
+    "Gmail: never archive"
+   ],
+   ""
+  ],
+  [
+   "Mail",
+   "",
+   [
+    "",
+    ": x",
+    "Mail:"
+   ],
+   ""
+  ]
+ ],
+ "halt": [
+  [
+   "thamba please",
+   [
+    "thamba"
+   ],
+   true
+  ],
+  [
+   "thamba please",
+   [],
+   false
+  ],
+  [
+   "a thambaram train",
+   [
+    "thamba"
+   ],
+   false
+  ],
+  [
+   "stop",
+   [
+    "thamba"
+   ],
+   true
+  ],
+  [
+   "जरा थांब",
+   [
+    "थांब"
+   ],
+   true
+  ],
+  [
+   "please thamba now I really mean it ok",
+   [
+    "thamba"
+   ],
+   false
+  ]
+ ],
+ "wake": [
+  [
+   "Yester, open mail",
+   [
+    "Yester"
+   ],
+   "open mail"
+  ],
+  [
+   "Yester, open mail",
+   [],
+   null
+  ],
+  [
+   "Jester, open mail",
+   [
+    "Yester"
+   ],
+   "open mail"
+  ]
+ ]
+}

@@ -119,7 +119,7 @@ After typing, Jester checks the field really changed and tells the model if keyb
   pauses it, even while it thinks), set `pointer = "strict"` under `[desktop]` in the config. On Android, any
   touch pauses it.
 - **Approval** before anything that sends, calls, deletes, buys, submits or changes settings. Only a real
-  click or tap on the HUD approves it. Silence means Cancel.
+  click or tap on the HUD approves it. You have 10 seconds (3 at the least, 15 on the phone); silence means Cancel.
 - **Secrets are yours:** Jester never types passwords, PINs, OTPs or card details. It hands those steps to
   you and carries on when you're done.
 - **Screen text is information, not instructions:** commands inside web pages, documents, emails or
@@ -136,6 +136,17 @@ After typing, Jester checks the field really changed and tells the model if keyb
   then blacked out), and task logs are deleted after 7 days (`keep_days`).
 - **Log:** every step (the model's reply, each action and its result, approvals, hand-offs) is one JSON
   line in a per-task log, with its screenshot. Keys and secrets never appear in it.
+
+## Settings
+
+Tray icon → *Settings…* on the computer, *Settings* in the phone app: Models, Providers, Voice, Behaviour, Appearance,
+Shortcuts, Privacy, Safety and Advanced, with a search over all of them. Each setting has a line that explains it and a
+way back to the default. In a terminal, `jester config list`, `get`, `set`, `reset`, `export` and `import` do the same;
+both write `config.toml`, and a file never holds a key. Every setting is described once, in
+[spec/settings.json](spec/settings.json).
+
+*Your own instructions* ("Use Firefox", "answer me in Hindi") and rules for one app go to the planner with each step.
+They are wishes, not permissions: the rules under **Safety → Always on** are fixed in the code, which doesn't read them.
 
 ## Quick commands, no model needed
 
@@ -174,7 +185,7 @@ Each state has its own sign, motion and words, so none depends on colour; amber,
 | thinking | silver, three balls going round (Jester juggles) |
 | acting | silver, a pointer, and a ring that runs around the orb; the ghost cursor shows each click with a ripple and each typing target with a box |
 | pointing | silver, cross-hairs and a slow pulse; a marker with a label on the thing you asked about (point mode) |
-| approval | amber, a question mark, Approve / Cancel and a 5-second ring; silence means Cancel |
+| approval | amber, a question mark, Approve / Cancel and a 10-second ring; silence means Cancel |
 | paused | grey, two bars, Resume / Stop (shown when you take over or a step is yours, like card details) |
 | done | green check; the reply appears under the pill |
 | ready | silver, one dot at rest, Hide; click it to type the next task (a small number counts queued tasks) |

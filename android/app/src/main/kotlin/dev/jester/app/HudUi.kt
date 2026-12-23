@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -62,16 +63,29 @@ import kotlinx.coroutines.delay
 
 /** The HUD pill: what Jester is doing, the last steps, and the buttons that matter right now. */
 @Composable
-fun HudPill(state: Map<String, Any?>, pending: Pending?) {
+fun HudPill(state: Map<String, Any?>, pending: Pending?, look: Look = Look()) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density * look.size, d.fontScale)) { Pill(state, pending, look) }
+}
+
+/** How the pill looks (Settings, Appearance). */
+data class Look(val size: Float = 1f, val solid: Float = 1f, val orb: String = "orb") {
+    companion object {
+        fun of(p: Prefs) = Look((p.num("appearance.size") / 100).toFloat(), (p.num("appearance.opacity") / 100).toFloat(), p.value("appearance.orb").toString())
+    }
+}
+
+@Composable
+private fun Pill(state: Map<String, Any?>, pending: Pending?, look: Look) {
     val s = state.str("state", "hidden")
     if (s == "hidden" && pending == null) { Box(Modifier.size(1.dp)); return }
     val shown = if (pending is Pending.Approve) "approval" else s
     val shape = RoundedCornerShape(26.dp)
     // No size animation: an approval must be readable the moment it appears.
-    Column(Modifier.padding(horizontal = 12.dp).widthIn(min = 220.dp, max = 440.dp).clip(shape).background(JColors.surface)
+    Column(Modifier.padding(horizontal = 12.dp).widthIn(min = 220.dp, max = 440.dp).clip(shape).background(JColors.surface.copy(alpha = look.solid))
         .border(1.dp, JColors.border, shape).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Orb(shown)
+            Orb(shown, style = look.orb)
             Spacer(Modifier.width(10.dp))
             Text(headline(state, pending), color = JColors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                 maxLines = if (pending is Pending.Approve) 18 else 3,  // what you approve is never cut
@@ -180,12 +194,12 @@ object PointerMarks {
 
 /** Full-screen, untouchable layer: a ripple where Jester taps, and the marker in "show me" mode. */
 @Composable
-fun PointerLayer(state: Map<String, Any?>, pending: Pending?) {
+fun PointerLayer(state: Map<String, Any?>, pending: Pending?, showTaps: Boolean = true) {
     val density = LocalDensity.current
     val cursor = state["cursor"].asMap()
     val pt = (pending as? Pending.Point)
     Box(Modifier.fillMaxSize()) {
-        if (cursor != null && state.str("state") == "acting") {
+        if (showTaps && cursor != null && state.str("state") == "acting") {
             val x = cursor.num("x")!!.toFloat(); val y = cursor.num("y")!!.toFloat()
             val ripple = remember(x, y) { Animatable(0f) }
             LaunchedEffect(x, y) { ripple.animateTo(1f, tween(550)) }

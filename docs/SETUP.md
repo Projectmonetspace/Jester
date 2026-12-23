@@ -206,6 +206,8 @@ while Jester is open. Guide: [BACKGROUND.md](BACKGROUND.md).
 
 **With your phone:** "on my phone, …", answers on either device, files and shared memory. Guide: [DEVICES.md](DEVICES.md).
 
+**Settings:** tray icon → *Settings…*. Search finds any of them, and nothing changes until you press *Save*.
+
 **The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
 (macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
 A text log of each task is in the `logs` folder next to it (on Linux, `~/.local/share/jester`) and is deleted

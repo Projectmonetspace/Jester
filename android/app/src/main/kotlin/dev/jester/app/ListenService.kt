@@ -95,7 +95,7 @@ class ListenService : Service() {
         // While a video or music plays, the waiting pill doesn't take any sentence: the wake word is needed,
         // so lyrics or a video's voice can't become a task.
         rules = HandsFreeRules(app.prefs.wakeWord.ifEmpty { if (phone) "" else "jester" }, FOLLOW_S, engaged = { TaskRunner.engaged && audio?.isMusicActive != true },
-            busy = { TaskRunner.isRunning })
+            busy = { TaskRunner.isRunning }, spellings = app.prefs.list("voice.wake_spellings"), stops = app.prefs.list("voice.stop_words"))
         try {
             startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: Exception) { // Android refuses a microphone service started from the background
@@ -488,8 +488,16 @@ class ListenService : Service() {
         private const val NOTIFICATION_ID = 8
         private const val ACTION_STOP = "dev.jester.app.STOP_LISTENING"
         private const val ACTION_STOP_TASK = "dev.jester.app.STOP_TASK"
-        const val FOLLOW_S = 20.0
-        const val PAUSE_S = 0.7
+        private val soon = android.os.Handler(android.os.Looper.getMainLooper())
+        /** A voice setting changed: listen with it, once you stop changing it. */
+        fun restartSoon(context: Context) {
+            val app = context.applicationContext
+            soon.removeCallbacksAndMessages(null)
+            soon.postDelayed({ if (active.value) { stop(app); start(app) } }, 1500)
+        }
+
+        val FOLLOW_S get() = JesterApp.instance.prefs.num("voice.follow_s")
+        val PAUSE_S get() = JesterApp.instance.prefs.num("voice.pause_s")
         private const val SILENT_BLOCKS = 100  // 3 s of exact zeros
 
         private val _blocked = MutableStateFlow(false)
@@ -554,7 +562,7 @@ class ListenService : Service() {
         internal var makeSpeech: (AgentConfig) -> CloudSpeech = { CloudSpeech(it, budget = JesterApp.instance.speechBudget(it)) }
 
         /** Jester's own detector, from its checked files. Tests put a pretend one here. */
-        internal var openEars: (Context) -> Ears = { JesterApp.instance.run { wakeFiles.open(prefs.wakeWord.ifEmpty { "jester" }, prefs.hindi) } }
+        internal var openEars: (Context) -> Ears = { JesterApp.instance.run { wakeFiles.open(prefs.wakeWord.ifEmpty { "jester" }, prefs.hindi, prefs.list("voice.stop_words")) } }
 
         fun hasRecogniser(context: Context) = SpeechRecognizer.isRecognitionAvailable(context)
 

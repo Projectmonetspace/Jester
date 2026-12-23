@@ -47,9 +47,11 @@ object Wake {
     private val REPEAT = Regex("(.{2,48}?)(?: \\1){3,}")
 
     /** A short sentence that asks to stop, wherever the word is: "Jester stop", "no no wait", "arre ruko". */
-    fun isHalt(text: String, maxWords: Int = 6): Boolean {
+    fun isHalt(text: String, maxWords: Int = 6, more: Collection<String> = emptyList()): Boolean {
         val t = norm(text)
-        return t.isNotEmpty() && t.split(" ").size <= maxWords && HALT.containsMatchIn(t)
+        if (t.isEmpty() || t.split(" ").size > maxWords) return false
+        val own = more.map(::norm).filter { it.isNotEmpty() }.joinToString("|") { Regex.escape(it) }       // your own, besides the built-in ones
+        return HALT.containsMatchIn(t) || (own.isNotEmpty() && Regex("(?<![$B])(?:$own)(?![$B])", RegexOption.IGNORE_CASE).containsMatchIn(t))
     }
 
     /** "NONE", "(no speech)", "[silence]": the model heard nobody. */
@@ -74,10 +76,10 @@ object Wake {
      * "Hey Jester, open Chrome" -> "open Chrome"; "open Chrome, Jester" -> "open Chrome".
      * null when the wake word isn't there; "" when only the wake word was said (it should listen).
      */
-    fun strip(text: String, word: String = "jester"): String? {
+    fun strip(text: String, word: String = "jester", more: Collection<String> = emptyList()): String? {
         val w = word.trim().lowercase()
         if (w.isEmpty()) return text.trim()
-        val names = SOUNDALIKES[w] ?: listOf(w)
+        val names = (SOUNDALIKES[w] ?: listOf(w)) + more.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val t = norm(text)
         val alt = names.joinToString("|") { Regex.escape(it) }
         Regex("^$GREETING(?:$alt)(?![\\p{L}\\p{M}\\p{N}])[\\s,.:;!?-]*", RegexOption.IGNORE_CASE).find(t)?.let {
@@ -285,7 +287,9 @@ class HearsWhere(val where: Where, val service: String = "", val open: Boolean =
  */
 class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0,
                      private val clock: () -> Double = { System.nanoTime() / 1e9 },
-                     private val engaged: () -> Boolean = { false }, private val busy: () -> Boolean = { false }) {
+                     private val engaged: () -> Boolean = { false }, private val busy: () -> Boolean = { false },
+                     /** Your own spellings of the wake word and stop words, besides the built-in ones. */
+                     private val spellings: List<String> = emptyList(), private val stops: List<String> = emptyList()) {
     data class Heard(val kind: String, val text: String = "")
 
     @Volatile var openUntil = 0.0; private set
@@ -305,10 +309,10 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
         val text = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
         if (text.isEmpty() || text.none { it.isLetterOrDigit() } || Wake.noSpeech(text)) return Heard("empty")
         if (Wake.suspicious(text, seconds)) return Heard("suspicious", text)
-        val rest = if (wakeWord.isBlank()) null else Wake.strip(text, wakeWord)
+        val rest = if (wakeWord.isBlank()) null else Wake.strip(text, wakeWord, spellings)
             ?: if (called) Wake.stripCalled(text, wakeWord).takeIf { it != text } else null
         // "Jester stop", "no no wait", "ruko": stops the task at once, wake word or not.
-        if (busy() && Wake.isHalt(rest ?: text)) { closeWindow(); return Heard("stop", "stop") }
+        if (busy() && Wake.isHalt(rest ?: text, more = stops)) { closeWindow(); return Heard("stop", "stop") }
         if (rest == null && !(free ?: listeningFreely())) {
             if (busy() && text.split(" ").size <= 3 && Wake.isStop(text)) return Heard("stop", "stop")
             return Heard("ignored", text)

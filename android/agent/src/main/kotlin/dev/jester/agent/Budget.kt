@@ -41,19 +41,20 @@ class Ledger(private val file: File? = null, private val today: () -> LocalDate 
 }
 
 /** The task cap and the daily cap for one [Router]. */
-class Budget(limits: Map<String, Any?> = emptyMap(), val ledger: Ledger = Ledger(), private val taskLimited: Boolean = true) {
-    private val taskCap = limits.num("max_cost_usd") ?: 0.0
-    private val dailyCap = limits.num("max_daily_usd") ?: 0.0
+class Budget(limits: Map<String, Any?> = emptyMap(), val ledger: Ledger = Ledger(), taskLimited: Boolean = true) {
+    private val taskCap = if (taskLimited) JesterSettings.limit(limits, "max_cost_usd") else null      // null: no limit. 0: free models only
+    private val dailyCap = JesterSettings.limit(limits, "max_daily_usd")
     private val unknown: Pair<Double, Double> = limits["unknown_price_per_m"].asList()?.mapNotNull { (it as? Number)?.toDouble() }
         ?.takeIf { it.size == 2 }?.let { it[0] to it[1] } ?: DEFAULT_UNKNOWN
 
     /** Throws [BudgetExceeded] if [estimate] more could pass a cap. Free calls (0) always pass. */
     fun check(estimate: Double, taskSpent: Double, what: String = "this call") {
         if (estimate <= 0) return
-        if (taskLimited && taskCap > 0 && taskSpent + estimate > taskCap)
+        if (taskCap == 0.0 || dailyCap == 0.0) throw BudgetExceeded("stopped before $what: your limit is \$0, so only free models may be used")
+        if (taskCap != null && taskSpent + estimate > taskCap)
             throw BudgetExceeded("stopped before $what: up to ${usd(estimate, 4)} more would pass this task's " +
                 "${usd(taskCap, 2)} limit (spent ${usd(taskSpent, 4)})")
-        if (dailyCap > 0) {
+        if (dailyCap != null) {
             val today = ledger.spentToday()
             if (today + estimate > dailyCap)
                 throw BudgetExceeded("stopped before $what: up to ${usd(estimate, 4)} more would pass today's " +

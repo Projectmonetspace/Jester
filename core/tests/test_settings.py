@@ -269,3 +269,37 @@ def test_the_example_file_and_the_schema_know_every_setting():
             node = node.get(part) or node.get("properties", {}).get(part) or node.get("additionalProperties")
         assert node, s["key"]
     tomllib.loads(config.EXAMPLE_TOML)
+
+
+# ---------------------------------------------------------------- the same as the phone (spec/fixtures/settings.json)
+
+SHARED = json.loads((spec.spec_dir() / "fixtures" / "settings.json").read_text(encoding="utf-8")) if hasattr(spec, "spec_dir") else spec.load_json("fixtures/settings.json")
+
+
+@pytest.mark.parametrize("key,value,kept", SHARED["ok"])
+def test_shared_taken(key, value, kept):
+    assert settings.check(key, value) == kept
+
+
+@pytest.mark.parametrize("case", SHARED["refused"], ids=lambda c: c[0])
+def test_shared_refused(case):
+    with pytest.raises(settings.SettingError):
+        settings.check(*case)
+
+
+def test_shared_limits_rules_and_words():
+    for over, task, day in SHARED["limits"]["cases"]:
+        lim = {**config.DEFAULTS["limits"], **over}
+        assert (config.limit(lim, "max_cost_usd"), config.limit(lim, "max_daily_usd")) == (task, day), over
+    for app, title, rules, want in SHARED["app_rules"]:
+        assert prompts.app_rule(rules, Observation("desktop", 9, 9, app=app, window_title=title)) == want
+    for text, more, want in SHARED["halt"]:
+        assert voice.is_halt(text, more=more) == want, text
+    for text, more, want in SHARED["wake"]:
+        assert voice.strip_wake(text, more=more) == want, text
+
+
+def test_what_the_phone_says_about_a_setting():
+    for s in ALL:
+        p = s.get("phone")
+        assert p is None or set(p) <= {"default", "min", "max", "help", "label", "options"}, s["key"]

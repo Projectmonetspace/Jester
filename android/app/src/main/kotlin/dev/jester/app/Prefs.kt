@@ -2,7 +2,9 @@ package dev.jester.app
 
 import android.content.Context
 import dev.jester.agent.AgentConfig
+import dev.jester.agent.JesterSettings
 import dev.jester.agent.Json
+import dev.jester.agent.Schedules
 import dev.jester.agent.asList
 import dev.jester.agent.asMap
 import dev.jester.agent.num
@@ -153,24 +155,90 @@ class Prefs(context: Context) {
         }.toMap()
         set(v) = p.edit().putString("speeds", Json.write(v.mapValues { (_, x) -> mapOf("s" to x.first, "at" to x.second) })).apply()
 
+    // ------------------------------------------------------------------ every setting, by its name in spec/settings.json
+
+    /** What applies now. null: a limit that is switched off. */
+    fun value(key: String): Any? = when (key) {
+        "limits.max_steps" -> maxSteps.toLong()
+        "limits.max_cost_usd", "limits.max_daily_usd" -> JesterSettings.limit(limits(), key.substringAfter("."))
+        "observation.send_image" -> sendImage
+        "voice.speak" -> speak
+        "voice.speak_rate" -> speakRate.toLong()
+        "memory.enabled" -> memoryOn
+        "log.enabled" -> keepLogs
+        "devices.share_memory" -> shareMemory
+        "devices.approve_from_phone" -> approveElsewhere
+        "mode" -> if (showMode) "point" else "act"
+        else -> p.getString("s.$key", null)?.let { Json.parseOrNull(it).asMap()?.get("v") } ?: JesterSettings.default(key)
+    }
+
+    /** Checked first; throws [dev.jester.agent.SettingError] and changes nothing when it can't be used. */
+    fun put(key: String, value: Any?) {
+        val v = JesterSettings.check(key, value)
+        when (key) {
+            "limits.max_steps" -> maxSteps = (v as Number).toInt()
+            "limits.max_cost_usd", "limits.max_daily_usd" -> {
+                val task = key.endsWith("cost_usd")
+                p.edit().putBoolean(if (task) "no_task_limit" else "no_daily_limit", v == null).apply()
+                if (v != null) (v as Number).toFloat().let { if (task) maxCostUsd = it else maxDailyUsd = it }
+            }
+            "observation.send_image" -> sendImage = v.toString()
+            "voice.speak" -> speak = v.toString()
+            "voice.speak_rate" -> speakRate = (v as Number).toInt()
+            "memory.enabled" -> memoryOn = v == true
+            "log.enabled" -> keepLogs = v == true
+            "devices.share_memory" -> shareMemory = v == true
+            "devices.approve_from_phone" -> approveElsewhere = v == true
+            "mode" -> showMode = v == "point"
+            else -> p.edit().putString("s.$key", Json.write(mapOf("v" to v))).apply()
+        }
+        if (key == "log.history") p.edit().putString("history", Json.write(history.take(num(key).toInt()))).apply()
+        if (key.startsWith("schedules.")) useTimes()
+    }
+
+    fun reset(key: String) = put(key, JesterSettings.default(key))
+    fun num(key: String): Double = (value(key) as? Number)?.toDouble() ?: 0.0
+    fun on(key: String): Boolean = value(key) == true
+    fun list(key: String): List<String> = value(key).asList().orEmpty().map { it.toString() }
+
+    /** What "morning" and the others mean, for the words you say. */
+    fun useTimes() = Schedules.useTimes(listOf("morning", "afternoon", "evening", "night").associateWith { value("schedules.$it").toString() })
+
+    /** The limits as config.toml has them. Without the switch (from before it), 0 means no limit. */
+    private fun limits(): Map<String, Any?> = linkedMapOf<String, Any?>("max_cost_usd" to money(maxCostUsd), "max_daily_usd" to money(maxDailyUsd)).also {
+        if (p.contains("no_task_limit")) it["no_task_limit"] = p.getBoolean("no_task_limit", false)
+        if (p.contains("no_daily_limit")) it["no_daily_limit"] = p.getBoolean("no_daily_limit", false)
+    }
+
+    private fun money(v: Float) = v.toString().toDouble()          // 0.05f, not 0.05000000074505806
+
+    fun forgetHistory() = p.edit().remove("history").apply()
+
     val history: List<String>
         get() = Json.parseOrNull(p.getString("history", "[]")!!).asList()?.map { it.toString() } ?: emptyList()
 
     fun remember(task: String) {
         val t = task.trim()
         if (t.isEmpty()) return
-        p.edit().putString("history", Json.write((listOf(t) + history.filter { it != t }).take(20))).apply()
+        p.edit().putString("history", Json.write((listOf(t) + history.filter { it != t }).take(num("log.history").toInt()))).apply()
     }
+
+    private fun section(table: String, vararg names: String) = names.associateWith { value("$table.$it") }
 
     /** The agent configuration: catalogue + profile + these settings. Keys come only from the Keystore. */
     fun agentConfig(keys: Keys, approvalS: Long? = null): AgentConfig {
         val user = linkedMapOf<String, Any?>(
-            "limits" to mapOf("max_steps" to maxSteps.toLong(), "max_cost_usd" to maxCostUsd.toDouble(),
-                "max_daily_usd" to maxDailyUsd.toDouble(),
-                "cost_warn_usd" to (maxCostUsd * 0.6).toDouble()),
-            "observation" to mapOf("send_image" to sendImage),
+            "limits" to limits() + mapOf("max_steps" to maxSteps.toLong(), "cost_warn_usd" to money(maxCostUsd) * 0.6,
+                "max_minutes" to value("limits.max_minutes"), "max_consecutive_failures" to value("limits.max_consecutive_failures"),
+                "model_timeout_s" to value("limits.model_timeout_s")),
+            "observation" to mapOf("send_image" to sendImage) + section("observation", "max_edge", "quality", "max_elements", "zoom", "change_threshold"),
+            "planner" to section("planner", "max_batch", "stream"),
+            "instructions" to section("instructions", "text", "apps"),
+            "prompts" to section("prompts", "planner", "show_me"),
+            "safety" to mapOf("approval_timeout_s" to (approvalS ?: value("safety.approval_timeout_s")), "never" to value("safety.never"),
+                "blocked_apps" to value("safety.blocked_apps"), "out_of_scope" to value("safety.out_of_scope"),
+                "extra_risk_words" to mapOf("other" to value("safety.extra_risk_words.other"))),
         )
-        if (approvalS != null) user["safety"] = mapOf("approval_timeout_s" to approvalS)
         val chain = plannerChain.split(",").map { it.trim() }.filter { ":" in it }
         val grounder = grounderChain.split(",").map { it.trim() }.filter { ":" in it }
         val roles = linkedMapOf<String, Any?>()

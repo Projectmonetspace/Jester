@@ -29,12 +29,18 @@ interface Ears : Closeable {
 
 class WakeUnavailable(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-class LocalEars(word: String = "jester", private val engine: WakeEngine, private val hindi: WakeEngine? = null) : Ears {
+class LocalEars(word: String = "jester", private val engine: WakeEngine, private val hindi: WakeEngine? = null,
+                stops: Collection<String> = emptyList()) : Ears {
     /** kind: "wake", "stop" or "" (not for Jester). start: where what is meant for Jester begins, in seconds. named: the wake word was in it. */
     data class Heard(val kind: String, val start: Double = 0.0, val named: Boolean = false)
 
     private val word = Regex("[a-z']+").findAll(word.lowercase()).joinToString(" ") { it.value }.ifEmpty { "jester" }
     private val near = (NEAR[this.word] ?: emptyList()).filter { engine.knows(it) }
+    /** Your own stop words, as far as this phone knows them; the rest only count in text ([Wake.isHalt]). */
+    val stops: List<String> = stops.map { it.lowercase().trim().split(Regex("\\s+")).joinToString(" ") }
+        .filter { s -> s.isNotEmpty() && s.split(" ").all { Regex("[a-z']+").matches(it) && engine.knows(it) } }
+    private val hindiStops: List<String> = if (hindi == null) emptyList() else stops.map { it.trim().split(Regex("\\s+")).joinToString(" ") }
+        .filter { s -> s.isNotEmpty() && s !in this.stops && s.split(" ").all { hindi.knows(it) } }
     private val rec: Any
     private val stopRec: Any
     private val spotRec: Any
@@ -49,18 +55,18 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
         }
         val used = this.word.split(" ").toSet()
         val phrases = listOf(this.word) + (listOf("hey", "okay", "hello") + BEFORE).map { "$it ${this.word}" } +
-            AFTER.map { "${this.word} $it" } + near + STOP +
+            AFTER.map { "${this.word} $it" } + near + STOP + this.stops +
             EVERYDAY.filter { it !in used } + PHRASES
         rec = engine.recognizer(phrases.distinct())
         stopRec = engine.recognizer((phrases + SOUNDS).distinct(), GUESSES)
         spotRec = engine.recognizer(phrases.distinct())
-        hindiRec = hindi?.recognizer((HINDI_STOP + HINDI_EVERYDAY).distinct(), GUESSES)
+        hindiRec = hindi?.recognizer((HINDI_STOP + hindiStops + HINDI_EVERYDAY).distinct(), GUESSES)
     }
 
     @Synchronized override fun hear(pcm: ByteArray): Heard {
         if (!open) return Heard("")
         val words = engine.words(rec, pcm)
-        val heard = decide(words, word, near)
+        val heard = decide(words, word, near, stops)
         if (heard.kind.isEmpty()) return if (shortStop(pcm)) Heard("stop") else heard
         return if (heard.kind == "wake" && words.size <= NAMED_WORDS && namedStop(pcm)) Heard("stop", 0.0, true) else heard
     }
@@ -82,11 +88,11 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
         if (seconds > STOP_S) return false
         val loud = louder(pcm)
         val short = seconds <= GUESS_S
-        if (guessed(engine.guesses(stopRec, loud), ::soundsLikeStop, SOUNDS.toSet(), if (short) EN_LEAD else 0.0)) return true
+        if (guessed(engine.guesses(stopRec, loud), { soundsLikeStop(it) || isStop(it, stops) }, SOUNDS.toSet(), if (short) EN_LEAD else 0.0)) return true
         if (hindi == null || hindiRec == null) return false
-        if (guessed(hindi.guesses(hindiRec, loud), { hindiStop(it) }, SURE, if (short) HI_LEAD else 0.0)) return true
+        if (guessed(hindi.guesses(hindiRec, loud), { hindiStop(it, more = hindiStops) }, SURE, if (short) HI_LEAD else 0.0)) return true
         // One short word is easier to recognise when the same sound comes twice in a row.
-        return short && guessed(hindi.guesses(hindiRec, loud + loud), { hindiStop(it, 12) && "नहीं" !in it }, SURE, HI_LEAD)
+        return short && guessed(hindi.guesses(hindiRec, loud + loud), { hindiStop(it, 12, hindiStops) && "नहीं" !in it }, SURE, HI_LEAD)
     }
 
     @Synchronized override fun close(): Unit = synchronized(spotLock) {
@@ -156,7 +162,8 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
         private fun split(t: String) = t.split(" ").filter { it.isNotEmpty() }
 
         /** What a sentence was, from the words heard and when: the wake word counts at the start, after a greeting, or at the end. */
-        fun decide(words: List<Pair<String, Double>>, word: String = "jester", near: Collection<String> = NEAR[word] ?: emptyList()): Heard {
+        fun decide(words: List<Pair<String, Double>>, word: String = "jester", near: Collection<String> = NEAR[word] ?: emptyList(),
+                   stops: Collection<String> = emptyList()): Heard {
             val names = near.toSet()
             val first = word.split(" ")
             val texts = words.map { it.first }
@@ -169,7 +176,7 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
                 val ends = whole && i > 0 && i + first.size == texts.size
                 if (lead || greeted || ends) { at = i; break }
             }
-            val stop = isStop(unnamed(texts, word, names))
+            val stop = isStop(unnamed(texts, word, names), stops)
             if (at < 0) return if (stop) Heard("stop") else Heard("")
             if (stop) return Heard("stop", 0.0, true)
             if (at + first.size == texts.size && at > 1 && texts[at - 1] !in GREET)
@@ -224,9 +231,9 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
         fun soundsLikeStop(texts: List<String>) = isStop(texts, SOUNDS)
 
         /** The same for the Hindi model: nothing but stop words, a filler or two, and the wake word. */
-        fun hindiStop(texts: List<String>, most: Int = 6): Boolean {
+        fun hindiStop(texts: List<String>, most: Int = 6, more: Collection<String> = emptyList()): Boolean {
             if (texts.isEmpty() || texts.size > most || "[unk]" in texts) return false
-            val (found, rest) = strike(texts, HINDI_STOP)
+            val (found, rest) = strike(texts, HINDI_STOP + more)
             return found && (rest.toSet() - HINDI_FILL).isEmpty()
         }
     }
