@@ -96,8 +96,15 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVE
 | MockWebServer (tests only, not in the APK) | Apache-2.0 |
 | JUnit 5 (tests only, not in the APK) | EPL-2.0 |
 
-The HUD's look (orb, juggling-ball
-mark, pill, panel, ghost cursor) is Jester's own and is drawn in code; no third-party artwork or fonts are bundled.
+Jester's own look (orb, three juggling balls, pill, panel, ghost cursor) is drawn in code. It also bundles:
+
+| What | Where | Licence |
+|---|---|---|
+| Manrope, a font by the Manrope Project Authors | app, browser extension, phone app | [OFL-1.1](packaging/fonts/Manrope-OFL.txt) |
+| Icons from Lucide, some of them from Feather by Cole Bemis | desktop and phone app | [ISC and MIT](desktop/jester_desktop/assets/icons/LICENSE.txt) |
+
+The Project Monet mark in Setup and About belongs to Project Monet. It is not covered by Jester's Apache licence: it says who
+makes Jester, and a changed copy of Jester should leave it out.
 
 ### Models
 

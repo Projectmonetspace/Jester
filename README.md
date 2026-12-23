@@ -180,17 +180,16 @@ steering Jester mid-task. Drag the pill to move it. The orb has one colour and g
 | error | red, Retry |
 
 The HUD never takes focus (except while you type in the steering box). Clicks pass through everywhere
-except the pill and the panel. It follows the OS light/dark setting and appears on the monitor you're
+except the pill and the panel. It always has the same dark look and appears on the monitor you're
 using, and it honours the OS reduce-motion setting (`--reduce-motion` forces it). Windows and macOS hide
 it from screenshots and screen sharing, so Jester never sees its own HUD. On Linux/X11 that isn't
 possible: the HUD steps aside for the ~60 ms of each screenshot (if it can't in time, its rectangle is
-painted over with the surrounding colour), and the pill uses a denser tint because it can't blur
-what's behind it. If a click target sits under the pill, the HUD moves to the bottom of the screen.
+painted over with the surrounding colour). If a click target sits under the pill, the HUD moves to the bottom of the screen.
 
 `jester --demo-hud` plays a scripted task. It sends no clicks or keys and calls no model. `--theme
-light|dark`, `--record demo.mp4` (needs ffmpeg) and `--shots DIR` render it offline.
+light|dark` picks the made-up desktop behind it; `--record demo.mp4` (needs ffmpeg) and `--shots DIR` render it offline.
 See also [the reply and ready pill](docs/hud/hud-ready-dark.png), [a note on the screen](docs/hud/hud-note-dark.png),
-[the panel](docs/hud/hud-acting-panel-dark.png), [light theme](docs/hud/hud-states-light.png),
+[the panel](docs/hud/hud-acting-panel-dark.png), [over a light desktop](docs/hud/hud-states-light.png),
 [point mode](docs/hud/hud-pointing-light.png) and [the demo video](docs/hud/jester-hud-demo-dark.mp4).
 
 ## On Android

@@ -398,7 +398,6 @@ speak_rate = 0         # -10 (slow) to 10 (fast)
 
 [desktop]
 monitor = "active"     # the monitor under the pointer when a task starts, or 1, 2, …
-theme = "auto"         # auto (follow the OS), light, dark
 pointer = "share"      # share: use your mouse while Jester thinks; it waits for you, then puts the pointer back
                        # stay: same, pointer stays where Jester clicked; strict: any input of yours pauses it
 stay_open = true       # after a task the pill waits for the next one (Hide or Esc Esc puts it away)

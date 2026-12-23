@@ -21,6 +21,10 @@ datas = [(str(p), str(Path("jester_core/_spec") / p.parent.relative_to(SPEC)))
 # The browser extension: Jester copies it to its data folder, and Chrome or Edge loads it from there.
 datas += [(str(p), "jester_desktop/extension") for p in (ROOT / "desktop" / "jester_desktop" / "extension").iterdir()]
 
+# The font, the icons and the marks (look.py).
+ASSETS = ROOT / "desktop" / "jester_desktop" / "assets"
+datas += [(str(p), str(Path("jester_desktop/assets") / p.parent.relative_to(ASSETS))) for p in ASSETS.rglob("*") if p.is_file()]
+
 datas += [(str(ROOT / "LICENSE"), "."), (str(ROOT / "NOTICE.md"), ".")]      # the licences of what is inside
 
 # The on-device wake word: Vosk's library (only the library: jester_core.wake calls it directly) and its slimmed model.

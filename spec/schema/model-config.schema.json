@@ -508,7 +508,8 @@
             "auto",
             "light",
             "dark"
-          ]
+          ],
+          "description": "Does nothing since the dark look became the only one. Kept so that older files still load."
         },
         "reduce_motion": {
           "enum": [
