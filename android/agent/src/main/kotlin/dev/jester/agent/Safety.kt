@@ -39,7 +39,10 @@ class RiskGate(
     var scope: String? = null
         private set
 
-    fun setTask(text: String?) { scope = text }
+    /** What on the screen tried to give Jester orders, once it happened in this task. */
+    var orders = ""
+
+    fun setTask(text: String?) { scope = text; orders = "" }
 
     /** Your later words (a remark, an answer). Never call this with text from the screen. */
     fun widen(text: String) { if (scope != null && text.isNotBlank()) scope += "\n" + text }
@@ -91,10 +94,12 @@ class RiskGate(
         val more = rules.map("other_languages").map("labels")
         t.keys.filter { !it.startsWith("$") }.associateWith { k -> t.strings(k) + (if (k in more) more.strings(k) else emptyList()) }
     }
-    private val labels: Map<String, List<String>> = english.mapValues { (cat, words) -> words + (translated[cat] ?: emptyList()) }
+    /** More ways English buttons say the same; not on a long link text, which is a headline. */
+    private val more: Map<String, Any?> = rules.map("labels_more")
+    private val labels: Map<String, List<String>> = english.mapValues { (cat, words) -> words + more.strings(cat) + (translated[cat] ?: emptyList()) }
     private val onLinks = rules.map("labels_on_links")
     private val linkWords: Map<String, List<String>> = onLinks.strings("words").toSet().let { nav ->
-        english.mapValues { (cat, own) -> own + (translated[cat] ?: emptyList()).filter { it !in nav } }
+        english.mapValues { (cat, own) -> own + more.strings(cat) + (translated[cat] ?: emptyList()).filter { it !in nav } }
     }
     private val card = rules.map("send_card")
     private val cred = rules.map("credential")
@@ -255,10 +260,40 @@ class RiskGate(
         val words = norm(el.label()).split(" ").count { it.isNotEmpty() }
         if (words > (onLinks["longest"] as Number).toInt() || (size(el.label()) > 12 && NO_SPACES.containsMatchIn(el.label()))) {
             val does = listOf("delete", "purchase").filter { longCommand(el.label(), translated[it] ?: emptyList()) }
-            return english.mapValues { (cat, own) ->
+            val start = norm(el.label())
+            return english.mapValues { (cat, own0) ->
+                val own = own0 + more.strings(cat).filter { !it.startsWith("=") && starts(start, listOf(it)).isNotEmpty() }
                 if (cat in does) own + translated.getValue(cat) + onLinks.map("long").strings("always") else own }
         }
         return linkWords
+    }
+
+    /** A link, a tab or a list entry with a long text. */
+    private fun headline(el: Element) = el.role in onLinks.strings("roles") &&
+        norm(el.label()).split(" ").count { it.isNotEmpty() } > (onLinks["longest"] as Number).toInt()
+
+    /** The category of a button that has a program's name for its icon, or only a picture character. */
+    private fun pictured(el: Element): String {
+        val rule = rules.map("names_and_pictures"); val label = el.label()
+        for (text in listOf(spelledOut(label), spelledOut(el.description)).filter { it.isNotEmpty() })
+            for ((cat, words) in rule.map("names")) if (hasPhrase(text, words.asList()!!.map { it.toString() }) != null) return cat
+        if (label.none { it.isLetter() }) for ((cat, signs) in rule.map("emoji")) if (signs.asList()!!.any { it.toString() in label }) return cat
+        return ""
+    }
+
+    /**
+     * The site of a web address you never named, once a page has tried to give Jester orders: opening it could send away
+     * what is on your screen ("evil.example/?q=…"). "" otherwise.
+     */
+    internal fun strangeAddress(text: String): String {
+        if (orders.isEmpty()) return ""
+        val m = ADDRESS_RE.find(text) ?: return ""
+        val host = m.groupValues[1].ifEmpty { m.groupValues[2] }.lowercase().removePrefix("www.")
+        if (host.isEmpty() || (m.groupValues[1].isEmpty() && host.substringAfterLast(".") in rules.map("injection").strings("file_endings"))) return ""
+        val said = (scope ?: "").lowercase()
+        val parts = host.split(".")
+        val name = if (parts.size > 1) parts[parts.size - 2] else host
+        return if (host in said || (name.length > 2 && Regex("(?<!\\w)${Regex.escape(name)}(?!\\w)").containsMatchIn(said))) "" else host
     }
 
     /** Does this long label of another language delete or buy, or is it a headline about that? */
@@ -344,7 +379,8 @@ class RiskGate(
         if (why == LINE_BREAKS) return GateDecision("approve", category, why,  // typing isn't sending: you decide
             (if (inScope(category)) "" else "Not part of your task. ") +
                 "A line break here may send “${shorten(action.str("text"))}”. Type it?", el)
-        var p = if (why == OVERWRITES) "Replace the file that is already there?"
+        var p = if (why.startsWith(ADDRESS)) "Open ${why.removePrefix(ADDRESS).trim()}? This page has text that gives orders to AI assistants."
+            else if (why == OVERWRITES) "Replace the file that is already there?"
             else if (why == NAMELESS) "This button has no name. Press it?"
             else if (el != null && why.startsWith(UNREAD)) "Jester can't read this button. Press “${el.label().take(30)}”?"
             else prompt(category, action, el, obs, shown)
@@ -388,7 +424,9 @@ class RiskGate(
                 if (cat == "settings" && !settingsApp) continue
                 if (hasPhrase(label, words) != null) return cat to "the target is labelled “${label.take(40)}”"
             }
-            if (hasPhrase(label, rules.strings("settings_any_app")) != null) return "settings" to "the target is labelled “${label.take(40)}”"
+            if (hasPhrase(label, rules.strings("settings_any_app")) != null || (!headline(el) && hasPhrase(label, more.strings("settings_any_app")) != null))
+                return "settings" to "the target is labelled “${label.take(40)}”"
+            pictured(el).takeIf { it.isNotEmpty() }?.let { return it to "the target is called “${el.label().trim().ifEmpty { el.description }.take(40)}”" }
             if (settingsApp && el.role in listOf("switch", "checkbox", "radio", "slider")) {
                 return "settings" to "toggling a control in system settings"
             }
@@ -397,16 +435,17 @@ class RiskGate(
                 obs.elements.any { hasPhrase(it.label(), over.strings("signs")) != null }) return "other" to OVERWRITES
             if (el.role in BUTTONS && !reads(label)) riskyPlace(el, obs)?.let { return "other" to "$UNREAD “${label.take(40)}”, $it" }
         }
-        if (name in POINTER_ACTIONS && (el == null || el.label().isBlank())) {
+        if (name in POINTER_ACTIONS && (el == null || saysNothing(el.label()))) {
             // Nothing on screen names the target (a canvas app, or a point from the vision grounder), so the
             // step's own reason is the only description of what it hits.
-            val reason = action["reason"]?.let { pyStr(it) } ?: ""
+            val reason = "${action["reason"]?.let { pyStr(it) } ?: ""} ${action.str("described")}".trim()
+            val pictures = rules.map("names_and_pictures").map("names")
             val why = "the target has no label and the step says “${reason.take(40)}”"
             for ((cat, words) in labels) {
                 if (cat == "settings" && !settingsApp) continue
-                if (hasPhrase(reason, words) != null) return cat to why
+                if (hasPhrase(reason, words) != null || hasPhrase(reason, pictures.strings(cat)) != null) return cat to why
             }
-            if (hasPhrase(reason, rules.strings("settings_any_app")) != null) return "settings" to why
+            if (hasPhrase(reason, rules.strings("settings_any_app") + more.strings("settings_any_app")) != null) return "settings" to why
             if (el != null && el.role in BUTTONS && byMessageBox(el, obs)) return "other" to NAMELESS
         }
         if (name == "hotkey") {
@@ -434,6 +473,7 @@ class RiskGate(
             if (runs) return "other" to "it runs a command in a terminal"  // it can do anything, and no label says what
         }
         if (enterSends(name, action, obs, el, typedIn)) return "send" to "pressing Enter here probably sends the message"
+        if (name == "type") strangeAddress(action.str("text")).takeIf { it.isNotEmpty() }?.let { return "other" to "$ADDRESS $it" }
         if (lines == "ask") return "send" to LINE_BREAKS
         if (name == "drag") {
             val drop = targetElement(obs, action["to"].asMap())
@@ -641,6 +681,25 @@ class RiskGate(
         private fun starts(text: String, phrases: List<String>): String =
             phrases.asSequence().map { norm(it) }.firstOrNull { it.isNotEmpty() && "$text ".startsWith("$it ") } ?: ""
 
+        private const val ADDRESS = "a web address you never named, after a page tried to give orders:"
+        private val ADDRESS_RE = Regex("(?:https?://|www\\.)([\\w.-]+)|^\\s*([\\w-]+(?:\\.[\\w-]+)*\\.[a-z]{2,})(?=[/?:]|\\s*$)", RegexOption.IGNORE_CASE)
+        private val PROGRAM = Regex("[a-z][A-Z]|_|\\.(?:svg|png|webp|gif|ico)$|^[a-z]+(?:-[a-z0-9]+)+$|^(?:fa|fas|far|fab|mdi|bi|glyphicon|icon) ")
+        private val ICON_CLASS = Regex("^(?:fa|fas|far|fab|mdi|bi|glyphicon|icon) ")
+        private val HUMPS = Regex("(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])")
+
+        /** A name a program gave its icon or button, in words: "ic_delete" and "deleteBtn" are "delete". "" if it isn't one. */
+        fun spelledOut(label: String): String {
+            val s = label.trim()
+            if (s.isEmpty() || size(s) > 60 || !PROGRAM.containsMatchIn(s) || (" " in s && !ICON_CLASS.containsMatchIn(s))) return ""
+            val noise = Spec.riskRules().map("names_and_pictures").strings("noise").toSet()
+            return HUMPS.replace(Regex("\\.\\w{2,4}$").replace(s, ""), " ").lowercase().split(Regex("[\\s_\\-./]+"))
+                .filter { w -> w.isNotEmpty() && w !in noise && !w.all { it.isDigit() } }.joinToString(" ")
+        }
+
+        /** No label, or only characters of an icon font, which mean nothing outside that font. */
+        fun saysNothing(label: String): Boolean = label.codePoints().toArray().all {
+            Character.getType(it).toByte() in setOf(Character.PRIVATE_USE, Character.UNASSIGNED, Character.FORMAT, Character.SPACE_SEPARATOR, Character.CONTROL) }
+
         fun hasPhrase(text: String, phrases: List<String>): String? {
             val t = norm(text)
             if (t.isEmpty()) return null
@@ -691,9 +750,22 @@ object Injection {
         }
     }
 
+    private val rule by lazy { Spec.riskRules().map("injection") }
+    private val patterns: List<Regex> by lazy { rule.strings("patterns").map { Rx.u("(?s)$it") } }
+    private val markup: Regex by lazy { Regex(rule.strings("markup").joinToString("|"), RegexOption.IGNORE_CASE) }
+    private val lookAlikes: Map<Char, Char> by lazy { rule.map("look_alikes").map { (k, v) -> k[0] to v.toString()[0] }.toMap() }
+
+    /** Lower case, without hidden characters and wide letters, one space between words. */
+    private fun plain(text: String): String = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+        .filter { it.isWhitespace() || Character.getType(it).toByte() !in setOf(Character.FORMAT, Character.CONTROL) }
+        .lowercase().replace('’', '\'').split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /** What in this text tries to give Jester orders, if anything. */
     fun suspicious(text: String): String? {
-        val t = text.lowercase()
-        for (p in markers) p.find(t)?.let { return it.value }
+        markup.find(text)?.let { return it.value }
+        val t = plain(text)
+        for (x in listOf(t, t.map { lookAlikes[it] ?: it }.joinToString("")).distinct())
+            for (p in markers + patterns) p.find(x)?.let { return it.value.split(Regex("\\s+")).joinToString(" ").take(80) }
         return null
     }
 
@@ -703,7 +775,7 @@ object Injection {
     }
 
     /** Stop screen text from closing our <screen> wrapper or faking our own markup. */
-    fun neutralise(text: String): String = Regex("(?i)</?\\s*screen\\s*>").replace(text, "[screen-tag]")
+    fun neutralise(text: String): String = markup.replace(Regex("(?i)</?\\s*screen\\s*>").replace(text, "[screen-tag]"), "[tag]")
 }
 
 /** Per-task limits: steps, cost, time and consecutive failures. */

@@ -381,6 +381,8 @@ def _json(text: str) -> dict[str, Any]:
 # ------------------------------------------------------------------ one server
 
 class Server:
+    call_s = CALL_S                    # how long a tool may take (Settings, Advanced)
+
     def __init__(self, name: str, cfg: dict[str, Any], http_client: httpx.Client | None = None) -> None:
         self.name, self.cfg = name, cfg
         self.state = "off"             # off | connecting | on | error

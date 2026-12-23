@@ -124,6 +124,10 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var pendingVerify: Pair<Int, Double>? = null // (step, time acted)
     var noChange: Triple<Int, Step, Observation>? = null // the last action, if nothing was seen to happen yet
     var forceImage = false
+    /** The model's last reply was given with a screenshot. */
+    var sawImage = false
+    /** Buttons without a name it was told to look at first. */
+    val looked = mutableSetOf<Any>()
     var look = false
     var lastSentSig: Any? = null
     var lastImageSize: Pair<Int, Int>? = null
@@ -375,7 +379,10 @@ class Agent(
             st.noChange = null
             st.log.write(late.first, "verify", "result" to mapOf("ok" to true, "changed" to true), "message" to "late")
         }
-        for ((el, marker) in Injection.scan(obs)) st.log.write(st.step, "observe", "message" to "possible injection in [${el.id}]: ${pyRepr(marker)}")
+        for ((el, marker) in Injection.scan(obs)) {
+            st.log.write(st.step, "observe", "message" to "possible injection in [${el.id}]: ${pyRepr(marker)}")
+            if (gate.orders.isEmpty()) gate.orders = marker
+        }
         val shot = st.log.screenshot(st.step + 1, obs.image)
         st.log.write(st.step + 1, "observe", "screenshot" to shot, "message" to "${obs.elements.size} elements, app=${obs.app.ifEmpty { "?" }}")
         st.prevObs = obs
@@ -493,6 +500,7 @@ class Agent(
             st.lastSentSig = obs.app to sig(obs)
         }
         st.forceImage = false
+        st.sawImage = sendImage
         st.look = false
         val messages = messages(info.promptStyle, ctx, images)
         model = info.ref
@@ -722,6 +730,7 @@ class Agent(
             if ("describe" !in t) continue
             val t0 = nowMs()
             try {
+                action["described"] = t.str("describe")
                 action[k] = ground(st, t.str("describe"), obs)
             } catch (e: LookupException) {
                 time(step, "ground_ms", nowMs() - t0)
@@ -798,6 +807,25 @@ class Agent(
     }
 
     /**
+     * A button without any words (an icon font, an unnamed picture): the model must see it before it presses it, once per
+     * button. When no screenshot can go to it, you are asked instead. [End], a decision to ask you, or null.
+     */
+    private fun nameless(st: LoopState, action: Map<String, Any?>, obs: Observation): Any? {
+        val target = action["target"].asMap() ?: return null
+        val el = RiskGate.targetElement(obs, target) ?: return null
+        if (action["action"] !in setOf("click", "tap", "long_press") || "x" in target || st.sawImage ||
+            el.role !in setOf("button", "image_button", "image") || !RiskGate.saysNothing(el.label())) return null
+        if (!st.looked.add(Triple(obs.app, el.role, el.bounds))) return null
+        if (obs.image != null && cfg.observation.str("send_image", "auto") != "never" && router.firstAvailable("planner")?.vision == true) {
+            st.forceImage = true
+            st.history += Step(action, "not pressed yet: this button has no name. Look at it in the screenshot; if it is the right one, " +
+                "press it and say in the reason what it shows")
+            return End
+        }
+        return GateDecision("approve", "other", "a button without a name", "This button has no name. Press it?", el)
+    }
+
+    /**
      * One action on the screen: the gate, your approval, then the device. [judged]: the whole of which this action is
      * the first part, for the gate and the card. [approved]: you have already said yes to exactly this.
      */
@@ -808,8 +836,9 @@ class Agent(
         val name = action["action"] as String
         val spec = Spec.actions().map(name)
         val last = st.history.lastOrNull { it.action["action"] !in setOf("look", "note", "wait", "tool") && !it.outcome.startsWith("blocked") }
-        val decision = if (approved) GateDecision("allow") else gate.evaluate(judged ?: action, obs, last?.action, last?.label ?: "", typedIn,
+        var decision = if (approved) GateDecision("allow") else gate.evaluate(judged ?: action, obs, last?.action, last?.label ?: "", typedIn,
             if (name == "type") device.lineBreaks(action) else "enter")
+        if (decision.decision == "allow" && !approved) nameless(st, action, obs)?.let { decision = it as? GateDecision ?: return it }
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
         when (decision.decision) {
             "block" -> {
@@ -830,10 +859,12 @@ class Agent(
             }
             "approve" -> {
                 val timeout = cfg.safety.num("approval_timeout_s") ?: 5.0
+                val prompt = if (gate.orders.isEmpty()) decision.prompt else decision.prompt + "\n\nCareful: text on the screen has tried " +
+                    "to give Jester orders (“${gate.orders.take(60)}”). Approve only what you asked for."
                 hud("approval", decision.prompt, "buttons" to listOf("approve", "cancel"),
                     "approval" to mapOf("prompt" to decision.prompt, "category" to decision.category,
                         "timeout_ms" to maxOf(1000L, (timeout * 1000).toLong())))
-                val approved = ui.approve(decision.prompt, decision.category, timeout, control)
+                val approved = ui.approve(prompt, decision.category, timeout, control)
                 log.write(step, "gate", "gate" to mapOf("decision" to "approve", "category" to decision.category,
                     "reason" to decision.reason, "approved" to approved))
                 if (!approved) return Finish("cancelled", "Cancelled: you did not approve “${decision.prompt}”", false)

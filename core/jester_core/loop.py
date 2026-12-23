@@ -39,7 +39,7 @@ from .observe.frames import FrameGate, encode, hamming, small_change
 from .providers.base import Image, Message, ProviderError, Response
 from .providers.router import AllProvidersFailed, Cancelled, Router
 from .safety import injection
-from .safety.gate import GateDecision, RiskGate, target_element
+from .safety.gate import GateDecision, RiskGate, says_nothing, target_element
 from .safety.limits import Limits
 from .skills import Skills
 from .stats import TIMING_KEYS
@@ -321,6 +321,8 @@ class _State:
     no_change: tuple[int, prompts.Step, Observation] | None = None  # the last action, if nothing was seen to happen yet
     grounded: set[str] = field(default_factory=set)  # descriptions already grounded in this task
     force_image: bool = False
+    saw_image: bool = False                                   # the model's last reply was given with a screenshot
+    looked: set[Any] = field(default_factory=set)             # buttons without a name it was told to look at first
     look: bool = False
     last_sent_sig: tuple | None = None
     last_image_size: tuple[int, int] | None = None
@@ -644,6 +646,7 @@ class Agent:
             st.logger.write(vstep, "verify", result={"ok": True, "changed": True}, message="late")
         for el, marker in injection.scan(obs):
             st.logger.write(st.step, "observe", message=f"possible injection in [{el.id}]: {marker!r}")
+            self.gate.orders = self.gate.orders or marker
         shot = st.logger.screenshot(st.step + 1, obs.image, hide=_password_rects(obs))
         st.logger.write(st.step + 1, "observe", screenshot=shot,
                         message=f"{len(obs.elements)} elements, app={obs.app or '?'}")
@@ -768,6 +771,7 @@ class Agent:
             self.frames.mark_sent(obs.frame_hash)
             st.last_sent_sig = (obs.app, _sig(obs))
         st.force_image = st.look = False
+        st.saw_image = send_image
         messages = self._messages(info.prompt_style, ctx, images)
         self._model = info.ref
         self._hud("thinking", "Thinking…")
@@ -1031,7 +1035,7 @@ class Agent:
             if k in action and "describe" in action[k]:
                 t0 = time.monotonic()
                 try:
-                    action[k] = self._ground(st, action[k]["describe"], obs)
+                    action["described"], action[k] = action[k]["describe"], self._ground(st, action[k]["describe"], obs)
                 except LookupError as e:
                     self._time(step, "ground_ms", (time.monotonic() - t0) * 1000)
                     st.failures += 1
@@ -1108,6 +1112,11 @@ class Agent:
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
         asked_at = time.monotonic()
         details = decision.prompt if len(decision.prompt) > PILL_CHARS else ""  # the pill is short, its card isn't
+        if decision.decision == "approve" and self.gate.orders:
+            details = (f"{decision.prompt}\n\nCareful: text on the screen has tried to give Jester orders "
+                       f"(“{self.gate.orders[:60]}”). Approve only what you asked for.")
+        if decision.decision == "allow" and not approved and (stop := self._nameless(st, action, obs)) is not None:
+            return stop
         stop = self._gated(st, action, decision, details)
         if stop is not None:
             return stop
@@ -1185,6 +1194,25 @@ class Agent:
             if past.action.get("action") not in ("look", "note", "wait", "tool") and not past.outcome.startswith("blocked"):
                 return past.action, past.label
         return None, ""
+
+    def _nameless(self, st: _State, action: dict[str, Any], obs: Observation) -> Any:
+        """A button without any words (an icon font, an unnamed picture): the model must see it before it presses it, once
+        per button. When no screenshot can go to it, you are asked instead."""
+        el = target_element(obs, action.get("target")) if "target" in action and "x" not in action["target"] else None
+        if action["action"] not in ("click", "tap", "long_press") or el is None or st.saw_image or \
+                el.role not in ("button", "image_button", "image") or not says_nothing(el.label()):
+            return None
+        sig = (obs.app, el.role, el.bounds)
+        if sig in st.looked:
+            return None
+        st.looked.add(sig)
+        info = self.router.first_available("planner")
+        if obs.image is not None and self.cfg.observation.get("send_image", "auto") != "never" and info is not None and info.vision:
+            st.force_image = True
+            st.history.append(prompts.Step(action, "not pressed yet: this button has no name. Look at it in the screenshot; if it "
+                                                   "is the right one, press it and say in the reason what it shows"))
+            return _END
+        return self._gated(st, action, GateDecision("approve", "other", "a button without a name", "This button has no name. Press it?", el), "")
 
     def _gated(self, st: _State, action: dict[str, Any], decision: GateDecision, details: str = "") -> Any:
         """Carry out the gate's decision: None to go ahead, else what ends the batch (or the task)."""

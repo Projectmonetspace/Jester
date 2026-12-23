@@ -23,6 +23,12 @@ Hands-free that keeps your voice to yourself.
   your own instructions included, turns them off.
 - **You have 10 seconds to answer an approval**, not 5. No answer still means no.
 - **Test my voice** (setup → *Voice*) counts how many of your own "Jester" and stop words are heard. Nothing is sent or saved.
+- **More buttons ask before they are pressed.** Of 184 risky buttons the old rules didn't know, 95 passed unless the AI model itself
+  said they were risky; now 9 do. New: buttons that are only a picture ("🗑"), that programs call `ic_delete` or `btnPay`, and everyday
+  words such as "Withdraw", "Close account" or "Deploy". A button without any name is looked at first, or you are asked.
+- **Text that gives orders to AI assistants** is recognised in 13 languages, also with hidden or look-alike letters. Approval cards then
+  warn you, and a web address you never named needs your OK.
+- **A rare crash** at the start of a task is fixed.
 - **Long links that delete or buy ask first**, in all seven languages.
 - **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.
 

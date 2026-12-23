@@ -69,7 +69,7 @@ class LoopTest {
         val s = agent(email, UI(ok = true))
         val res = s.agent.run("email Sam")
         assertEquals("done", res.status); assertTrue(res.success)
-        assertEquals(listOf("Jester can't see any text in the box. Send to sam@example.com?" to "send"), s.ui.approvals)
+        assertEquals(listOf("Jester can't see any text in the box. Send to sam@example.com?" to "send"), s.ui.approvals.map { (p, c) -> p.substringBefore("\n\n") to c })
         assertEquals("sent", s.dev.current)
         assertEquals("sam@example.com", s.dev.screens.getValue("compose").elements[0].value)
     }

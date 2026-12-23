@@ -403,7 +403,7 @@ object TaskRunner {
 
         override fun approve(prompt: String, category: String, timeoutS: Double, control: AgentControl): Boolean {
             buzz(context)
-            say("$prompt Tap Approve if that's right.")  // only a tap approves, never a voice
+            say("${prompt.substringBefore("\n\n")} Tap Approve if that's right.")  // only a tap approves, never a voice
             val ms = (maxOf(timeoutS, 15.0) * 1000).toLong() // a phone needs longer than a desktop key press
             return waitFor(prompt) { ask(Pending.Approve(prompt, category, System.currentTimeMillis() + ms), ms, control, false, remote) }.also { if (it) approved = true }
         }
