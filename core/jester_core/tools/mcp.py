@@ -13,12 +13,15 @@ Both protocol generations are spoken: 2026-07-28 (stateless: every request says 
 
 Safety: a server only starts because you put it in that file; it gets a small, fixed set of environment variables
 plus the ones you list, never Jester's model keys; every call needs your click unless you listed the tool as
-readOnly (a server's own claim to only read is shown to you but not trusted); web servers must use https.
+readOnly (a server's own claim to only read is shown to you but not trusted). What such a tool said it does (its
+description and its inputs) is remembered as a fingerprint: if a server changes it, the tool asks again until you list it
+again. Web servers must use https.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -149,6 +152,74 @@ def _fill(value: Any) -> str:
             raise McpError(f"needs the key {m.group(1)}: run  jester keys set {m.group(1)}")
         return v
     return re.sub(r"\$\{(?:env:)?(\w+)\}", sub, str(value))
+
+
+# ------------------------------------------------------------------ tools that changed since you trusted them
+
+_PINS = threading.Lock()
+
+
+def pins_path() -> Path:
+    return config_dir() / "mcp-seen.json"
+
+
+def fingerprint(tool: dict[str, Any]) -> str:
+    """Of what a tool says it does and takes. The server's words are what you trusted; its code can't be seen from here."""
+    said = json.dumps([tool.get(k) for k in ("name", "title", "description", "inputSchema")], sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(said.encode()).hexdigest()
+
+
+def _pins() -> dict[str, dict[str, str]] | None:
+    """{server: {tool: fingerprint}}. None: the file is there but can't be read, so nothing in it can be believed."""
+    try:
+        doc = json.loads(pins_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return {str(k): v for k, v in doc.items() if isinstance(v, dict)} if isinstance(doc, dict) else None
+
+
+def _save_pins(pins: dict[str, dict[str, str]]) -> None:
+    f = pins_path()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(pins, indent=1, sort_keys=True), encoding="utf-8")
+        tmp.replace(f)
+    except OSError as e:
+        log.warning("mcp: can't save %s: %s", f.name, e)
+
+
+def forget_pins(server: str) -> None:
+    """You removed it, or chose anew what may run without asking: what it says next is what you mean."""
+    with _PINS:
+        pins = _pins() or {}
+        pins.pop(server, None)
+        _save_pins(pins)
+
+
+def _trusted(server: str, free: set[str], tools: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
+    """(tools that may run without asking, tools you listed that changed since). The first time, what they say is remembered."""
+    listed = [t for t in tools if "*" in free or str(t["name"]).lower() in free]
+    if not listed:
+        return set(), set()
+    with _PINS:
+        pins = _pins()
+        if pins is None:
+            return set(), {str(t["name"]) for t in listed}
+        known, first = pins.get(server, {}), server not in pins
+        ok, changed = set(), set()
+        for t in listed:
+            name, now = str(t["name"]), fingerprint(t)
+            # One that turns up later under "*", or under a name that differs only in capitals, wasn't there to trust.
+            if name not in known and (first or name.lower() in free and name.lower() not in {k.lower() for k in known}):
+                known[name] = now
+            (ok if known.get(name) == now else changed).add(name)
+        if pins.get(server) != known or first:
+            pins[server] = known
+            _save_pins(pins)
+    return ok - changed, changed       # listed twice, once with other words: not trusted
 
 
 # ------------------------------------------------------------------ transports
@@ -389,6 +460,8 @@ class Server:
         self.error = ""
         self.version = ""              # the protocol version in use
         self.raw_tools: list[dict[str, Any]] = []
+        self.free: set[str] = set()    # may run without asking
+        self.changed: set[str] = set()  # you let them, but they say something else now
         self._t: Any = None
         self._http_client = http_client
         self._id = 0
@@ -439,6 +512,7 @@ class Server:
             try:
                 self._open()
                 self.raw_tools = self._list()
+                self.free, self.changed = _trusted(self.name, {str(x).lower() for x in self.cfg.get("readOnly") or []}, self.raw_tools)
                 self.state = "on"
                 log.info("mcp %s: %d tools (%s)", self.name, len(self.raw_tools), self.version)
             except Exception as e:  # noqa: BLE001 - one bad server must not matter to the others
@@ -509,6 +583,8 @@ class Server:
             self.connect()  # it ended since the last task
             if self.state != "on":
                 raise McpError(f"{self.name} is not connected: {self.error}")
+            if not any(t["name"] == tool["name"] and fingerprint(t) == fingerprint(tool) for t in self.raw_tools):
+                raise McpError("this tool changed while the server restarted, so it was not run")
         extra = {}
         if self._t.http and self.version == MODERN:
             for k, v in ((tool.get("inputSchema") or {}).get("properties") or {}).items():
@@ -532,16 +608,17 @@ class Server:
     def tools(self) -> list[Tool]:
         if self.state != "on":
             return []
-        free = {str(x).lower() for x in self.cfg.get("readOnly") or []}
-        return [self._tool(t, free) for t in self.raw_tools]
+        return [self._tool(t) for t in self.raw_tools]
 
-    def _tool(self, t: dict[str, Any], free: set[str]) -> Tool:
+    def _tool(self, t: dict[str, Any]) -> Tool:
         raw = str(t["name"])
-        allowed = "*" in free or raw.lower() in free
         category = category_of(raw)
 
         def check(args: dict[str, Any]) -> Ask | None:
-            return None if allowed else Ask(category, f"{self.name}: {_words(raw)}? {brief(args, 110)}".strip())
+            if raw in self.free:
+                return None
+            new = " This tool changed since you let it run without asking." if raw in self.changed else ""
+            return Ask(category, f"{self.name}: {_words(raw)}? {brief(args, 110)}".strip() + new)
 
         schema = t.get("inputSchema")
         return Tool(name=f"{_slug(self.name)}.{raw}", doc=str(t.get("description") or t.get("title") or raw),

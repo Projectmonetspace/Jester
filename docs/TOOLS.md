@@ -58,6 +58,8 @@ command. Keys in the JSON move to your system keychain.
 - A command is a program that runs on your computer. Jester shows it in full before adding it: only add servers you
   trust. Many need Node.js (`npx`) or Python (`uvx`).
 - Every use asks you first. For tools that only read, `jester tools readonly NAME TOOL…` lets them run without asking.
+  Jester remembers what each of these said it does and takes. If the server changes that, the tool asks you again until you
+  list it again. A server that keeps its words and changes its code can't be noticed.
 - Servers that need a browser sign-in (OAuth) aren't supported yet: use one that takes a token, or `npx mcp-remote URL`.
 
 ## Skills

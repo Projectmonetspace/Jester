@@ -276,6 +276,7 @@ class ToolsWindow(QDialog):
             servers = mcp.load()
             servers.pop(item.data(Qt.ItemDataRole.UserRole), None)
             mcp.save(servers)
+            mcp.forget_pins(str(item.data(Qt.ItemDataRole.UserRole)))
         except (ValueError, OSError) as e:
             self.mcp_note.setText(str(e))
             return

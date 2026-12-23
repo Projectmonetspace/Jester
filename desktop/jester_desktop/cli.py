@@ -1207,6 +1207,7 @@ def cmd_tools(args: argparse.Namespace) -> int:
             else:
                 servers[rest[0]]["readOnly"] = rest[1:]
             mcp.save(servers)
+            mcp.forget_pins(rest[0])
             print(f"Removed {rest[0]}." if act == "remove" else
                   f"{rest[0]}: " + (f"{', '.join(rest[1:])} may run without asking." if rest[1:] else "every tool asks you first."))
             return 0
@@ -1230,10 +1231,11 @@ def cmd_tools(args: argparse.Namespace) -> int:
                 continue
             print(f"  {ICONS['ok' if s.state == 'on' else 'fail']} {name}: "
                   + (f"{len(s.raw_tools)} tools" if s.state == "on" else s.error or s.state))
-            free = {str(x).lower() for x in sv.get("readOnly") or []}
             for t in s.raw_tools:
-                asks = "runs without asking" if "*" in free or t["name"].lower() in free else "asks you"
+                asks = "runs without asking" if t["name"] in s.free else "asks you"
                 claim = " (the server says it only reads)" if mcp.says_read_only(t) and asks == "asks you" else ""
+                if t["name"] in s.changed:
+                    claim = f" (it changed since you let it run without asking; if that is fine: jester tools readonly {name} …)"
                 print(f"      {t['name']:<28} {asks}{claim}")
         kit.close()
     print(f"\n  File: {mcp.path()}")

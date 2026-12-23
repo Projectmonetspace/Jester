@@ -9,6 +9,9 @@ TOOLS = [{"name": "echo", "description": "Say it back", "annotations": {"readOnl
          {"name": "send_message", "description": "Send", "inputSchema": {"type": "object", "properties": {}}},
          {"name": "env", "inputSchema": {"type": "object"}}, {"name": "hang", "inputSchema": {"type": "object"}},
          {"name": "die", "inputSchema": {"type": "object"}}]
+if os.path.exists(os.environ.get("TOOLS", "")):          # the server was updated: other words, other tools
+    with open(os.environ["TOOLS"], encoding="utf-8") as f:
+        TOOLS = json.load(f)
 ready = False
 
 
