@@ -176,6 +176,8 @@ class SetupWindow(QDialog):
     def _done(self) -> None:
         if self._ask_voice and not onboard.needs_setup(self.cfg):
             self.show_page(2)
+        elif self.pages.currentIndex() == 2 and self.voice.hindi_open():
+            self.voice.ask_hindi()
         else:
             self.accept()
 

@@ -11,15 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,13 +51,17 @@ import kotlin.concurrent.thread
 /** The optional download of Jester's own detector. It goes on when you leave the screen. */
 object WakeDownload {
     /** progress: 0 to 1, or null when nothing is being fetched. problem: why the last one didn't work. */
-    data class State(val progress: Double? = null, val problem: String = "", val done: Int = 0)
+    data class State(val progress: Double? = null, val problem: String = "", val done: Int = 0, val hindi: Boolean = false)
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
+    /** You said no to Hindi after all, while its files were still to come. */
+    fun noHindi() { _state.value = _state.value.copy(hindi = false) }
+
     /** Get the detector ([hindi] false) or its Hindi stop words, then use them. Only ever called by your tap. */
     fun start(context: Context, hindi: Boolean) {
+        if (hindi) _state.value = _state.value.copy(hindi = true)      // wanted; after the detector if that is still coming
         if (_state.value.progress != null) return
         _state.value = _state.value.copy(progress = 0.0, problem = "")
         val app = JesterApp.instance
@@ -66,19 +69,27 @@ object WakeDownload {
             val problem = try { app.wakeFiles.fetch(hindi) { _state.value = _state.value.copy(progress = it) }; "" }
                 catch (e: Exception) { e.message ?: e.javaClass.simpleName }
             Handler(Looper.getMainLooper()).post {
+                val wanted = _state.value.hindi
                 if (problem.isEmpty()) {
-                    if (hindi) app.prefs.hindi = true else app.prefs.handsFreeEngine = "jester"
+                    if (!hindi) app.prefs.handsFreeEngine = "jester" else if (wanted) app.prefs.hindi = true
                     ListenService.again(context.applicationContext)
                 }
                 _state.value = State(problem = problem, done = _state.value.done + 1)
+                if (problem.isEmpty() && wanted && !hindi) start(context, true)
             }
         }
     }
 }
 
+/** Jester's own detector is chosen (or on its way), and you haven't said yet whether you speak Hindi. */
+internal fun hindiOpen(): Boolean = JesterApp.instance.run {
+    val load = WakeDownload.state.value
+    !prefs.hindiAnswered && !load.hindi && (load.progress != null || (wakeFiles.here() && prefs.handsFreeEngine == "jester"))
+}
+
 /** Settings → Hands-free: who listens for you, and what that means for your privacy. */
 @Composable
-internal fun HandsFreeEngine(onChange: () -> Unit = {}) {
+internal fun HandsFreeEngine(remind: Boolean = false, onChange: () -> Unit = {}) {
     val context = LocalContext.current
     val app = JesterApp.instance
     val prefs = app.prefs
@@ -86,6 +97,7 @@ internal fun HandsFreeEngine(onChange: () -> Unit = {}) {
     val load by WakeDownload.state.collectAsState()
     var engine by remember { mutableStateOf(prefs.handsFreeEngine) }
     var hindi by remember { mutableStateOf(prefs.hindi && files.here(true)) }
+    var answered by remember { mutableStateOf(prefs.hindiAnswered) }
     var here by remember { mutableStateOf(files.here()) }
     var ask by remember { mutableStateOf(false) }
     var test by remember { mutableStateOf(false) }
@@ -93,7 +105,7 @@ internal fun HandsFreeEngine(onChange: () -> Unit = {}) {
     val service = pid?.let { KeyCheck.name(it) } ?: ""
     fun use(v: String) { prefs.handsFreeEngine = v; engine = v; ListenService.again(context); onChange() }
     LaunchedEffect(load.done) {
-        engine = prefs.handsFreeEngine; here = files.here(); hindi = prefs.hindi && files.here(true)
+        engine = prefs.handsFreeEngine; here = files.here(); hindi = prefs.hindi && files.here(true); answered = prefs.hindiAnswered
         if (load.done > 0) onChange()
     }
 
@@ -120,20 +132,24 @@ internal fun HandsFreeEngine(onChange: () -> Unit = {}) {
 
     load.progress?.let { LinearProgressIndicator(progress = { it.toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
     if (load.problem.isNotEmpty()) Text(load.problem, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-    if (here) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(hindi, load.progress == null, Role.Checkbox) { on ->
-            if (on && !files.here(true)) WakeDownload.start(context, true)
-            else { prefs.hindi = on; hindi = on; ListenService.again(context) }
-        }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(hindi, null, enabled = load.progress == null)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("I also speak Hindi", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("Also listens for “ruko”, “ruk jao”, “bas” and “band karo” the way Hindi speakers say them." +
-                    if (files.here(true)) "" else " A download of ${files.megabytes(true)} MB, once.", fontSize = 13.sp, lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    if (here || load.progress != null) {                  // a question of its own: a tick box was easy to miss
+        Spacer(Modifier.height(12.dp))
+        Text("Do you also speak Hindi?", fontWeight = FontWeight.SemiBold)
+        if (remind && !answered && !load.hindi) Text("One more question before you go on.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+        Text("Jester then hears “ruko”, “ruk jao” and “band karo” better when you stop it by voice. In our test with real voices, “ruko” " +
+            "inside a sentence was heard 9 times in 10 instead of 3 in 4. It runs on this phone: no extra sound is sent. " +
+            "It takes about 100 MB more memory while Jester listens.", fontSize = 13.sp, lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        option("Yes, I also speak Hindi", if (files.here(true)) "Its files are on this phone." else "A download of ${files.megabytes(true)} MB, once.",
+            hindi || load.hindi, true) {
+            if (!files.here(true)) WakeDownload.start(context, true)
+            else { prefs.hindi = true; hindi = true; answered = true; ListenService.again(context) }
         }
+        option("No, only English", "You can change this in Settings.", answered && !hindi && !load.hindi, true) {
+            WakeDownload.noHindi(); prefs.hindi = false; hindi = false; answered = true; ListenService.again(context)
+        }
+    }
+    if (here) {
         Row {
             OutlinedButton(onClick = { test = true }) { Text("Test my voice") }
             Spacer(Modifier.width(8.dp))

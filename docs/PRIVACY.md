@@ -42,7 +42,7 @@ is deleted and never loaded.
 
 | | In the installer | Downloaded, when you ask for it |
 |---|---|---|
-| Windows, Linux and Mac downloads | the engine (Vosk) and the English model | the Hindi model for "I also speak Hindi": 44 MB |
+| Windows, Linux and Mac downloads | the engine (Vosk) and the English model | the Hindi model for "Do you also speak Hindi?": 44 MB |
 | Python (`pip install 'jester[handsfree]'`) | – (pip fetches the engine) | the English model: 41 MB; Hindi: 44 MB |
 | Android | nothing | the engine and the English model: 55 MB; Hindi: 44 MB |
 

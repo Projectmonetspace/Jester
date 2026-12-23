@@ -118,15 +118,16 @@ def test_i_also_speak_hindi_fetches_its_files_once(window, monkeypatch):  # noqa
     w = window()
     w.show_page(2)
     p = w.voice
-    assert p.hindi.text() == "I also speak Hindi" and not p.hindi.isChecked() and "44 MB" in p.hindi_note.text()
-    p.hindi.click()
+    assert not p.hindi_yes.isChecked() and "44 MB" in p.hindi_yes.text()
+    p.hindi_yes.click()
     wait(qapp, lambda: not p._busy)
-    assert not p.hindi.isChecked() and "hindi" not in saved() and "stopped" in w.status.text()
-    p.hindi.click()
+    assert not p.hindi_yes.isChecked() and "hindi" not in saved() and "stopped" in w.status.text()
+    p.hindi_yes.click()
     wait(qapp, lambda: not p._busy)
-    assert saved()["hindi"] is True and p.hindi.isChecked() and "MB" not in p.hindi_note.text()
-    p.hindi.click()
-    p.hindi.click()
+    assert saved()["hindi"] is True and p.hindi_yes.isChecked() and "MB" not in p.hindi_yes.text()
+    p.hindi_no.click()
+    assert saved()["hindi"] is False
+    p.hindi_yes.click()
     assert got == ["hi", "hi"] and saved()["hindi"] is True
     assert "hands_free" not in saved()                      # its own choice
 

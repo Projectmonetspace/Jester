@@ -237,7 +237,7 @@ class HandsFree:
             self.wake_word = "jester"  # "every sentence counts" would send every sentence away
         self.ears = ears
         self._own_ears = ears is None
-        self.hindi = _yes(v.get("hindi", False))
+        self.hindi = _yes(v.get("hindi") or False)
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
         self.segmenter = Segmenter(pause_s=_cfg_float(v, "pause_s", 0.7))
         self.on_command, self.on_speech, self.on_level = on_command, on_speech, on_level

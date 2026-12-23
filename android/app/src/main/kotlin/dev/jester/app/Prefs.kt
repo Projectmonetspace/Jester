@@ -79,6 +79,9 @@ class Prefs(context: Context) {
         get() = p.getBoolean("hindi", false)
         set(v) = p.edit().putBoolean("hindi", v).apply()
 
+    /** You said yes or no to "Do you also speak Hindi?". Until then, Setup asks. */
+    val hindiAnswered: Boolean get() = p.contains("hindi")
+
     /** The last crash, so the home screen can show it (Android only says "malfunctioning"). Never holds keys. */
     var lastCrash: String
         get() = p.getString("last_crash", "")!!

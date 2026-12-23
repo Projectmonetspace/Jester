@@ -199,8 +199,9 @@ private fun Onboarding(onDone: () -> Unit) {
             }
             4 -> {
                 Title("How do you want to talk to Jester?")
-                VoiceChoice()
-                Next("Next") { step++ }
+                var remind by remember { mutableStateOf(false) }
+                VoiceChoice(remind)
+                Next("Next") { if (hindiOpen()) remind = true else step++ }
             }
             else -> {
                 Title("You're set")
@@ -341,7 +342,7 @@ private fun UnfinishedCard(onResume: () -> Unit) {
 
 /** Setup: tap to talk (the default), or hands-free, with what each one means for your privacy. */
 @Composable
-internal fun VoiceChoice() {
+internal fun VoiceChoice(remind: Boolean = false) {
     val context = LocalContext.current
     val prefs = JesterApp.instance.prefs
     var hands by rememberSaveable { mutableStateOf(prefs.handsFree) }
@@ -369,7 +370,7 @@ internal fun VoiceChoice() {
         else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
     problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
-    if (!ListenService.hasRecogniser(context)) HandsFreeEngine {
+    if (!ListenService.hasRecogniser(context)) HandsFreeEngine(remind) {
         changed++
         if (ListenService.hearsWhere(context).where == HearsWhere.Where.NOBODY) set(false)
     }

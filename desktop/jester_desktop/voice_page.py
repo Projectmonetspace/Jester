@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QButtonGroup, QCheckBox, QLabel, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QLabel, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 from jester_core import config as jconfig
 from jester_core import onboard, wake
@@ -28,10 +28,18 @@ QCheckBox:disabled { color: #A3A3B2; }
 QProgressBar { background: rgba(255,255,255,0.10); border: 0; border-radius: 4px; max-height: 8px; }
 QProgressBar::chunk { background: #C4B5FD; border-radius: 4px; }
 """
+HINDI_WHY = ("Jester then hears “ruko”, “ruk jao” and “band karo” better when you stop it by voice. In our test with real "
+             "voices, “ruko” inside a sentence was heard 9 times in 10 instead of 3 in 4. It runs on this computer: no extra sound "
+             "is sent. It takes about 100 MB more memory while Jester listens.")
+
+
+def answered(cfg: jconfig.Config, key: str) -> bool:
+    """You said yes or no to this. Until then, Setup asks."""
+    return (cfg.voice or {}).get(key) is not None
 
 
 def is_on(cfg: jconfig.Config, key: str = "hands_free") -> bool:
-    return str((cfg.voice or {}).get(key, False)).lower() not in ("false", "0", "no", "off", "")
+    return str((cfg.voice or {}).get(key) or False).lower() not in ("false", "0", "no", "off", "")
 
 
 def names(services: list[str]) -> str:
@@ -49,7 +57,7 @@ class VoicePage(QWidget):
         self.setStyleSheet(STYLE)
         self.get_cfg, self.saved, self.say = get_cfg, saved, say
         self.on_mic = on_mic                              # the voice test needs the microphone for itself
-        self._busy = False
+        self._busy = self._want_hindi = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 8, 4, 8)
         lay.setSpacing(4)
@@ -72,15 +80,25 @@ class VoicePage(QWidget):
         self.get = QPushButton("Try the download again")
         self.get.setAutoDefault(False)
         self.get.clicked.connect(lambda: self.choose(True))
-        self.hindi = QCheckBox("I also speak Hindi")
-        self.hindi_note = QLabel()
+        self.hindi = QWidget()                            # a question of its own: a tick box was easy to miss
+        ask = QVBoxLayout(self.hindi)
+        ask.setContentsMargins(0, 8, 0, 12)
+        ask.setSpacing(4)
+        q = QLabel("Do you also speak Hindi?")
+        q.setObjectName("title")
+        self.hindi_note = QLabel(HINDI_WHY)
         self.hindi_note.setObjectName("dim")
         self.hindi_note.setWordWrap(True)
-        self.hindi_note.setContentsMargins(28, 0, 0, 12)
-        self.hindi_note.setBuddy(self.hindi)
+        self.hindi_yes, self.hindi_no = QRadioButton(), QRadioButton("No, only English")
+        self._hindi_group = QButtonGroup(self)
+        for w in (q, self.hindi_note, self.hindi_yes, self.hindi_no):
+            ask.addWidget(w)
+        for radio in (self.hindi_yes, self.hindi_no):
+            self._hindi_group.addButton(radio)
+            radio.setAccessibleDescription(HINDI_WHY)
         lay.addWidget(self.hindi)
-        lay.addWidget(self.hindi_note)
-        self.hindi.clicked.connect(self.choose_hindi)
+        self.hindi_yes.clicked.connect(lambda: self.choose_hindi(True))
+        self.hindi_no.clicked.connect(lambda: self.choose_hindi(False))
         self.test = QPushButton("Test my voice")
         self.test.setAutoDefault(False)
         self.test.clicked.connect(self.run_test)
@@ -128,13 +146,14 @@ class VoicePage(QWidget):
         self.hands.setEnabled(bool(engine) and not (services and wake.lib_path() is None) or is_on(cfg))
         (self.hands if is_on(cfg) else self.hold).setChecked(True)
         here = bool(services) and wake.lib_path() is not None      # this computer listens for the words itself
-        self.hindi.setVisible(here)
-        self.hindi_note.setVisible(here)
-        self.hindi.setChecked(is_on(cfg, "hindi"))
-        self.hindi.setEnabled(not self._busy)
-        self.hindi_note.setText("Hands-free also listens for “ruko”, “ruk jao”, “bas” and “band karo” the way Hindi speakers "
-                                "say them, on this computer."
-                                + ("" if wake.model_dir("hi") else f" Downloads {wake.megabytes('hi')} MB once, from alphacephei.com."))
+        self.hindi.setVisible(here and self.hands.isChecked())
+        self.hindi_yes.setText("Yes, I also speak Hindi" + ("" if wake.model_dir("hi") else
+                                                            f" (downloads {wake.megabytes('hi')} MB once, from alphacephei.com)"))
+        yes = self._want_hindi or is_on(cfg, "hindi")
+        self._hindi_group.setExclusive(False)             # until you answer, neither is chosen
+        self.hindi_yes.setChecked(yes)
+        self.hindi_no.setChecked(not yes and answered(cfg, "hindi"))
+        self._hindi_group.setExclusive(True)
         self.test.setVisible(here)
         self.test_note.setVisible(here)
         ready = here and not wake.problem()
@@ -154,9 +173,18 @@ class VoicePage(QWidget):
             return
         self._save(on)
 
+    def hindi_open(self) -> bool:
+        """Hands-free is chosen, and you haven't said yet whether you speak Hindi."""
+        return not self.hindi.isHidden() and not (self.hindi_yes.isChecked() or self.hindi_no.isChecked())
+
+    def ask_hindi(self) -> None:
+        self.say("One more question: do you also speak Hindi? You can change it here later.", "warn")
+        self.hindi_yes.setFocus()
+
     def choose_hindi(self, on: bool) -> None:
-        if on and wake.model_dir("hi") is None:
-            self._download("hi")
+        self._want_hindi = on and wake.model_dir("hi") is None
+        if self._want_hindi:
+            self._download("hi")                          # after the wake word files, if those are still coming
         else:
             self._save_hindi(on)
 
@@ -185,7 +213,6 @@ class VoicePage(QWidget):
         if self._busy:
             return
         self._busy = True
-        self.hindi.setEnabled(False)
         self.test.setEnabled(False)
         self.bar.setValue(0)
         self.bar.show()
@@ -203,12 +230,16 @@ class VoicePage(QWidget):
     def _got_files(self, lang: str, error: str) -> None:
         self._busy = False
         if error:
+            self._want_hindi = False
             self.reload()
             self.get.setVisible(lang == "en")
             self.say(error, "error")
         elif lang == "hi":
-            self._save_hindi(True)
+            wanted, self._want_hindi = self._want_hindi, False
+            self._save_hindi(True) if wanted else self.reload()
         elif self.hands.isChecked():
             self._save(True)
         else:
             self.reload()                                 # you changed your mind while it was loading
+        if lang == "en" and not error and self._want_hindi:
+            self._download("hi")

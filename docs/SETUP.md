@@ -60,7 +60,7 @@ quit that Jester before you install, then delete its folder.
 
 Builds are for Apple silicon (M1 and later).
 
-1. Download `jester-<version>-macos-arm64.dmg`, open it, and drag **Jester** onto *Applications*.
+1. Download `jester-<version>-macos-arm64.dmg` (if a release has none, its Mac build didn't run: use an earlier one), open it, and drag **Jester** onto *Applications*.
 2. Open it. macOS says it can't check it for malware. Open **System Settings → Privacy & Security**, scroll
    down and click **Open Anyway**. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Jester.app`.)
 3. Paste your key in the setup window, as in step 4 for Windows.
@@ -136,9 +136,10 @@ while the conversation goes on: for `follow_s` (20 s) after you speak to it, whi
 pill waits for your next task (30 s). Whenever sound can go out, the pill and the tray menu say *What you say goes to
 OpenRouter* (or whoever it is). A task you type, or one from a schedule, doesn't open that window. "Stop" is also heard on
 your computer, without the name and without sending anything. If another sentence sounds like "Jester", it is sent once,
-found not to be for Jester, and ignored; in our tests that was about 1 in 250 ordinary sentences. If you say
-"ruko" or "bas", tick **I also speak Hindi** on the *Voice* page (a download of 44 MB, once). A stop word can still be missed, most
-often a quick "bas": say "ruko", or use **Esc Esc**. **Test my voice** on the same page shows how many of your own "Jester" and
+found not to be for Jester, and ignored; in our tests that was about 1 in 250 ordinary sentences. **To stop
+Jester, say "ruko" or "stop", or press Esc twice.** "bas" works too, but about one in five is missed, and more without the Hindi files. Setup asks
+**Do you also speak Hindi?** (also on the *Voice* page): with *Yes* (a download of 44 MB, once, and about 100 MB more memory) Hindi
+stop words are heard better, "ruko" inside a sentence 9 times in 10 instead of 3 in 4. **Test my voice** on the same page shows how many of your own "Jester" and
 stop words it hears; nothing is sent or saved. What happens to sound in each case is in [PRIVACY.md](PRIVACY.md). Another `wake_word` must be an
 English word or name. The desktop downloads include what this needs. With Python: `pip install 'jester[handsfree]'`, and setup
 fetches the wake word files (41 MB) once. With speech-to-text on your own computer (`pip install 'jester[voice]'`), nothing is
@@ -279,8 +280,8 @@ recogniser (Google's on most phones) listens, and it may send everything said ne
 the wake word. Jester says so in setup, on the home screen, in the notification and on the pill. To keep speech on the phone,
 download your language in Android's speech recognition settings. In *Settings → Hands-free* you can choose
 **Jester's own detector** instead: a download of 55 MB, once. It listens for "Jester" and "stop" on the phone, and nothing you say
-before "Jester" leaves it; what follows goes to your OpenRouter, Gemini or Groq key. Tick **I also speak Hindi** there for "ruko" and
-"bas" (44 MB more), and tap **Test my voice** to see how well it hears you. The third choice sends **every sentence** to that key, also
+before "Jester" leaves it; what follows goes to your OpenRouter, Gemini or Groq key. It asks **Do you
+also speak Hindi?**: *Yes* (44 MB more) hears "ruko" and other Hindi stop words better. To stop, say "ruko" or "stop", or tap Stop. Tap **Test my voice** to see how well it hears you. The third choice sends **every sentence** to that key, also
 those without "Jester"; Jester asks for a clear yes first. A phone without a speech recogniser needs one of these two: until
 you choose, hands-free stays off. All cases are in [PRIVACY.md](PRIVACY.md). An hour of talking costs a few cents. Android only lets an app open the microphone while it
 is on screen, so after a restart, or if Android closed Jester, open Jester once and it starts listening

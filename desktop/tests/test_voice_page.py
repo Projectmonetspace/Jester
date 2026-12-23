@@ -1,6 +1,7 @@
 """Setup → Voice, and what the pill and the tray say about who gets your speech."""
 from __future__ import annotations
 
+import threading
 import time
 import tomllib
 
@@ -105,6 +106,65 @@ def test_a_first_setup_asks_how_you_want_to_talk(window, monkeypatch):
     w.show()
     w._done()
     assert not w.isVisible()
+
+
+def test_a_first_setup_asks_whether_you_speak_hindi(window, cloud, monkeypatch):
+    need, files, got = [True], {"en": False, "hi": False}, []
+    monkeypatch.setattr(onboard, "needs_setup", lambda cfg=None: need[0])
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files[lang] else None)
+    monkeypatch.setattr(wake, "problem", lambda word="jester": "" if files["en"] else "no files yet")
+    hold = threading.Event()
+
+    def fetch(progress=None, lang="en", **kw):
+        hold.wait(5)
+        got.append(lang)
+        files[lang] = True
+    monkeypatch.setattr(wake, "fetch_model", fetch)
+    app, w = appmod.ensure_qapp(), window()
+    p = w.voice
+    w.show()
+    need[0] = False
+    w._done()
+    assert p.hindi.isHidden()                      # with a key to hold there are no stop words to listen for
+    p.hands.click()                                # its files are on their way
+    p.hindi.setVisible(True)
+    assert not p.hindi.isHidden() and not p.hindi_yes.isChecked() and not p.hindi_no.isChecked()
+    assert "44 MB" in p.hindi_yes.text() and "9 times in 10" in p.hindi_note.text()
+    w._done()
+    assert w.isVisible() and "do you also speak Hindi" in w.status.text()         # it can't be missed
+    p.hindi_yes.click()
+    hold.set()
+    wait(app, lambda: saved().get("hindi") is True)
+    assert got == ["en", "hi"] and saved() == {"hands_free": True, "hindi": True} and p.hindi_yes.isChecked()
+    w._done()
+    assert not w.isVisible()
+
+
+def test_no_to_hindi_is_an_answer_too(window):
+    w = window()
+    w.show()
+    w.show_page(2)
+    w.voice.hands.click()
+    w._done()
+    assert w.isVisible()
+    w.voice.hindi_no.click()
+    assert saved() == {"hands_free": True, "hindi": False}
+    w._done()
+    assert not w.isVisible()
+
+
+def test_hindi_files_that_do_not_come_leave_the_question_open(window, monkeypatch):
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if lang == "en" else None)
+
+    def fetch(progress=None, **kw):
+        raise wake.WakeUnavailable("The download stopped.")
+    monkeypatch.setattr(wake, "fetch_model", fetch)
+    app, w = appmod.ensure_qapp(), window()
+    w.show_page(2)
+    w.voice.hands.click()
+    w.voice.hindi_yes.click()
+    wait(app, lambda: not w.voice._busy)
+    assert "stopped" in w.status.text() and "hindi" not in saved() and w.voice.hindi_open()
 
 
 def test_without_a_speech_model_hands_free_cannot_be_chosen(window, monkeypatch):

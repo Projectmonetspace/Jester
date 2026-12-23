@@ -50,7 +50,7 @@ class VoiceTestScreenTest {
         fun say() = (Segmenter.tone(0.6, 40) + Segmenter.tone(0.8, 4000) + Segmenter.tone(1.0, 40)).toList().chunked(960).forEach { sounds.put(it.toByteArray()) }
 
         val screen = Screen { HandsFreeEngine() }
-        screen.sees("I also speak Hindi")
+        screen.sees("Do you also speak Hindi?")
         screen.picture("detector")
         screen.tap("Test my voice")
         screen.sees("Say “Jester” (1 of 5)")
