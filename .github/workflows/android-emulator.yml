@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 40
     env:
       IMAGE: system-images;android-34;default;x86_64
+      ANDROID_AVD_HOME: /home/runner/avd        # avdmanager and the emulator look in different places by themselves
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -37,12 +38,16 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$SDK/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$SDK/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6
+          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          echo "disk.dataPartition.size=3G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds; "$ANDROID_HOME/emulator/emulator" -accel-check; df -h / | tail -1
       - name: Start it
         run: |
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
             -memory 3072 > emulator.txt 2>&1 &
-          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device || { tail -30 emulator.txt; exit 1; }
           for i in $(seq 1 100); do
             [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && exit 0
             sleep 3
