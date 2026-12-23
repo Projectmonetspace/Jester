@@ -174,3 +174,9 @@ def test_a_click_into_the_field_that_has_the_keyboard_worked():
     dev.perform = lambda a, p: ActionResult(ok=True) if a["action"] == "click" else real(a, p)
     _, fake, _, _ = run([{"actions": [click, typing()]}, DONE], dev, task="write the subject invoices for may")
     assert dev.box == "Invoices for May" and len(fake.requests) == 2            # one reply did both: no look in between
+
+
+def test_done_after_a_step_that_was_never_possible_is_not_believed():
+    dev = Mail()
+    _, fake, _, res = run([typing(text="x" * 6000), DONE, DONE], dev, task="write the long text into the subject")
+    assert dev.box == "" and res.verified is False and "not finished: your last step didn" in str(fake.requests[-1].messages)

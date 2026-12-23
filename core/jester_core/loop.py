@@ -346,6 +346,7 @@ class _Finish:
     verified: bool | None = None  # True: the screen shows the claimed result; False: it doesn't; None: not checked
 
 
+DIDNT = ("failed", "blocked", "invalid", "not ")      # how the outcome of a step that didn't happen begins
 UNSURE = ". It may still have gone through: look before you try again"
 _END = "end"        # stop the batch, plan again
 _NEXT = "next"      # carry on with the batch
@@ -557,10 +558,10 @@ class Agent:
         - no evidence: not checked (None), so a model that leaves it out costs nothing extra.
         Tasks that only answered a question, and screens with no readable text, are not checked (None)."""
         acts = [s for s in st.history if spec.actions().get(s.action.get("action", ""), {}).get("kind") == "act"
-                and not s.outcome.startswith(("failed", "blocked", "not allowed", "screenshot"))]
+                and not s.outcome.startswith((*DIDNT, "screenshot"))]
         evidence = " ".join(str(action.get("evidence") or "").split())
         last = next((s for s in reversed(st.history) if spec.actions().get(s.action.get("action", ""), {}).get("kind") == "act"), None)
-        if not evidence and last is not None and last.outcome.startswith(("failed", "blocked", "typed, but")):
+        if not evidence and last is not None and last.outcome.startswith((*DIDNT, "typed, but")):
             st.logger.write(st.step, "verify", result={"ok": False, "changed": False}, message="done check: the last step didn't work")
             return self._send_back(st, action, f"not finished: your last step didn't work ({last.outcome[:120]})") if st.verify_retries < 1 else False
         if not acts:

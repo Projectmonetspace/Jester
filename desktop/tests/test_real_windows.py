@@ -127,7 +127,7 @@ def test_a_dropped_connection_in_the_middle(book):
 
 
 def test_stop_ends_a_long_text(book):
-    control, long, pieces = AgentControl(), "all work and no play " * 500, []
+    control, long, pieces = AgentControl(), "all work and no play " * 230       # 5,000 letters are the most for one step, []
 
     def stop_soon(a, dev):
         real = dev.input._type

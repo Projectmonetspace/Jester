@@ -103,6 +103,9 @@ class TaskResult(
 
 private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null)
 
+/** How the outcome of a step that didn't happen begins. */
+private val DIDNT = listOf("failed", "blocked", "invalid", "not ")
+
 private object End   // stop the batch, plan again
 private object Next  // carry on with the batch
 private object Plan  // the chooser passes: let the planner take this turn
@@ -317,7 +320,7 @@ class Agent(
     private fun verifyDone(st: LoopState, action: Map<String, Any?>, retry: () -> Unit): Boolean? {
         val acted = st.history.any { s ->
             Spec.actions().map(s.action.str("action")).str("kind") == "act" &&
-                listOf("failed", "blocked", "not allowed", "screenshot").none { s.outcome.startsWith(it) }
+                (DIDNT + "screenshot").none { s.outcome.startsWith(it) }
         }
         val evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
         fun sendBack(why: String): Boolean {
@@ -329,7 +332,7 @@ class Agent(
             return false
         }
         val last = st.history.lastOrNull { Spec.actions().map(it.action.str("action")).str("kind") == "act" }
-        if (evidence.isEmpty() && last != null && listOf("failed", "blocked", "typed, but").any { last.outcome.startsWith(it) })
+        if (evidence.isEmpty() && last != null && (DIDNT + "typed, but").any { last.outcome.startsWith(it) })
             return sendBack("not finished: your last step didn't work (${last.outcome.take(120)})")
         if (!acted) return null
         val weighty = st.doneOk.isNotEmpty()        // something was sent, bought, deleted …: worth a look

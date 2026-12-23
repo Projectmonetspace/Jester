@@ -128,10 +128,16 @@ After typing, Jester checks the field really changed and tells the model if keyb
   refused by a fixed rule, whatever the screen or the model says; only your own task, remarks and answers
   widen it ("email Sam…", "haan, delete karo"). Submits and setting changes outside your request get an
   approval card marked "Not part of your task". `[safety] never` and `blocked_apps` add hard limits.
+- **Buttons it can't read:** pictures ("🗑"), names from the program ("ic_delete") and everyday words count too; a button without any
+  name is looked at first, or you are asked. **Orders to AI assistants** in a page are recognised in 13 languages; from then on
+  the cards warn you, and a web address you never named needs your OK.
+- **It checks for itself:** text is read back from the field before Enter, "done" needs something new on the screen, and after a send,
+  purchase or deletion you are told if nobody could confirm it. An approved step is written down before it is done, so a crash can't
+  make it happen twice unseen.
 - **Limits:** 40 steps, $0.05 and 15 minutes per task by default (`[limits]` in the config), with a warning
   at $0.03, and $1.00 a day across everything (tasks, speech, routing). Each model call is checked against
   both caps *before* it is sent, at its worst-case cost; a model with an unknown price is charged at a high
-  assumed rate, so it can't slip past.
+  assumed rate, so it can't slip past. That money is set aside first, so several tasks at once can't pass a limit together.
 - **Privacy:** screenshots are not saved unless you turn on `[log] screenshots = true` (password fields are
   then blacked out), and task logs are deleted after 7 days (`keep_days`).
 - **Log:** every step (the model's reply, each action and its result, approvals, hand-offs) is one JSON
@@ -346,6 +352,11 @@ and 37 GB for the model, and the build environment had neither. To produce them 
   written but untried. No run with a live model used these yet ([details](docs/BACKGROUND.md#what-has-been-tried)).
 - **New in 0.6:** the phone link is tested with the real Android app on a simulated phone against the real desktop code, on one
   machine. Not yet with a real phone, over a real Wi-Fi, or with a live model ([details](docs/DEVICES.md#what-has-been-tried)).
+- **New in 0.7:** whole tasks are tested on a real Windows screen with a scripted model, not yet with a live one. Background work in a
+  Windows program is tested with one ordinary program (WinForms); modern apps (Office, Store apps) may offer less. Use away from
+  home is tested between the two programs, not over a real VPN. On macOS the tests run; nobody has used Jester on a Mac yet.
+- **Safety rules are rules:** of 184 risky buttons they had never seen, 9 passed unless the model itself said they were risky (such as
+  "Release" or "Archive all"). Orders hidden in pictures are seen only by the model, not by the rules.
 - **Schedules need Jester running:** on the desktop it has to be open (*Start Jester when I sign in* does that), and a
   computer that is asleep runs nothing.
 - **Desktop only:** the browser extension, folders, MCP connections, background tasks and workers. Skills, memory and
