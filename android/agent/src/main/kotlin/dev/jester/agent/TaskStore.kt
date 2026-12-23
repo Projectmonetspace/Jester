@@ -37,18 +37,35 @@ class TaskStore(private val file: File) {
         return rec
     }
 
-    @Synchronized fun begin(text: String, mode: String) {
-        state["current"] = mapOf("text" to text, "mode" to mode, "done" to emptyList<Any?>())
+    /** [done]: what an earlier run of it did already; cut off again, it still knows the first steps. */
+    @Synchronized fun begin(text: String, mode: String, done: List<Map<String, Any?>> = emptyList()) {
+        state["current"] = mapOf("text" to text, "mode" to mode, "done" to done.takeLast(MAX_DONE).map { it + ("did" to Redact.apply(it.str("did")).take(160)) })
         write()
     }
 
     /** One action finished. [did] is the plain description shown on the pill (redacted again here). */
     @Synchronized fun checkpoint(step: Int, did: String, approved: String = "") {
-        val cur = state["current"].asMap() ?: return
+        val cur = settle(state["current"].asMap() ?: return, step)
         val entry = linkedMapOf<String, Any?>("step" to step.toLong(), "did" to Redact.apply(did).take(160))
         if (approved.isNotEmpty()) entry["approved"] = approved
         state["current"] = cur + ("done" to (cur.list("done").takeLast(MAX_DONE - 1) + entry))
         write()
+    }
+
+    /** Something you approved is about to happen. Written down first: after a crash right then, nobody can tell whether it did,
+     *  and it must not simply be done again. */
+    @Synchronized fun intent(step: Int, did: String, approved: String) {
+        val cur = settle(state["current"].asMap() ?: return, step)
+        state["current"] = cur + ("doing" to mapOf("step" to step.toLong(), "did" to Redact.apply(did).take(160), "approved" to approved))
+        write()
+    }
+
+    /** What was about to happen before this: the same step has happened now; an earlier one failed, and may have worked. */
+    private fun settle(cur: Map<String, Any?>, step: Int): Map<String, Any?> {
+        val doing = cur["doing"].asMap() ?: return cur
+        val rest = cur - "doing"
+        return if (doing.num("step")?.toInt() == step) rest
+        else rest + ("done" to (cur.list("done").takeLast(MAX_DONE - 1) + (doing + ("unsure" to true))))
     }
 
     /** The running task so far. */
@@ -66,14 +83,19 @@ class TaskStore(private val file: File) {
         fun isResume(text: String) = RESUME.matches(text.trim())
         fun isForget(text: String) = FORGET.matches(text.trim())
 
+        /** What a cut-off task did, with the step it was cut off in at the end ("unsure"). */
+        fun doneSteps(rec: Map<String, Any?>): List<Map<String, Any?>> =
+            rec.list("done").mapNotNull { it.asMap() } + listOfNotNull(rec["doing"].asMap()?.plus("unsure" to true))
+
         private fun steps(done: List<Map<String, Any?>>) = done.joinToString("\n") { d ->
-            "- ${d.str("did")}" + (if (d.str("approved").isNotEmpty()) "  [you approved this: ${d.str("approved")}]" else "")
+            "- ${d.str("did")}" + (if (d.str("approved").isNotEmpty()) "  [you approved this: ${d.str("approved")}]" else "") +
+                (if (d["unsure"] == true) "  [it is not known whether this worked. Look, or ask]" else "")
         }
 
         /** A task that was begun on your computer (or phone) and goes on here. */
         fun handoverText(rec: Map<String, Any?>, device: String): String {
             val text = rec.str("text").trim()
-            val done = rec.list("done").mapNotNull { it.asMap() }
+            val done = doneSteps(rec)
             if (done.isEmpty()) return text
             return "$text$RESUME_MARK the user began this task on their $device and wants it finished here. These steps were already " +
                 "done there:\n${steps(done)}\nThis is another screen: apps, pages and drafts that were open on the $device " +
@@ -84,7 +106,7 @@ class TaskStore(private val file: File) {
         /** The task to run again: the original words plus what was already done. */
         fun resumeText(rec: Map<String, Any?>): String? {
             val text = rec.str("text").trim().ifEmpty { return null }
-            val done = rec.list("done").mapNotNull { it.asMap() }
+            val done = doneSteps(rec)
             if (done.isEmpty()) return text
             val lines = steps(done)
             return "$text$RESUME_MARK Jester stopped unexpectedly part-way through this task. These steps were already done:\n" +

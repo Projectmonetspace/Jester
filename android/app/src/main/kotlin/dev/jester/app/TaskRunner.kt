@@ -121,14 +121,13 @@ object TaskRunner {
         left = null; handed = false
         val store = if (demo) null else app.tasks
         store?.takeInterrupted()  // you moved on to something else: the unfinished task is no longer offered
-        store?.begin(words, mode)
-        if (resumed != null) resumed.list("done").mapNotNull { it.asMap() }.forEach {  // a second crash still knows the first steps
-            store?.checkpoint(it.num("step")?.toInt() ?: 0, it.str("did"), it.str("approved")) }
+        val before = resumed?.let(TaskStore::doneSteps).orEmpty()       // a second crash still knows the first steps
+        store?.begin(words, mode, before)
         val device = if (demo) SimDevice("android") else service!!
         val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, ui, router, control = ctl,
             settleS = if (demo) 0.2 else app.prefs.num("planner.settle_s"), logDir = logDir, logKeepDays = app.prefs.num("log.keep_days"), memory = if (app.prefs.memoryOn && !demo) memory else null,
-            onCheckpoint = store?.let { it::checkpoint }, skills = if (demo) null else skills)
+            onCheckpoint = store?.let { it::checkpoint }, onIntent = store?.let { it::intent }, earlier = before, skills = if (demo) null else skills)
         service?.overlay?.taskStarted(ctl)
         notify(context, words)
         readyOpen = false; readySeq++; shown = false

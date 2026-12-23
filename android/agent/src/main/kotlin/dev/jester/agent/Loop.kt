@@ -135,6 +135,14 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var chooserStreak = 0                  // taps the decision model chose in a row
     var chooserLast: Pair<String, String>? = null // (role, label) of its last pick
     var chooserSteps = 0
+    /** Approved and done: (category, card, sure it worked). */
+    val doneOk = mutableListOf<Triple<String, String, Boolean>>()
+    /** The words that were on the screen before anything was done. */
+    var startText: String? = null
+    /** What was typed isn't what the box shows. */
+    var misread = false
+    var lastAction: Map<String, Any?> = emptyMap()
+    var waits = 0                          // times in a row no model answered
     var verifyRetries = 0                  // times "done" was sent back because the screen didn't show it
 }
 
@@ -154,6 +162,12 @@ class Agent(
     /** Called after every action that worked (step, description, category you approved or ""), so [TaskStore] can
      *  checkpoint it; a crash then never repeats a finished step. */
     private val onCheckpoint: ((Int, String, String) -> Unit)? = null,
+    /** The same, before something you approved is done ([TaskStore.intent]). */
+    private val onIntent: ((Int, String, String) -> Unit)? = null,
+    /** What this task did before it was cut off ([TaskStore.doneSteps]). */
+    private val earlier: List<Map<String, Any?>> = emptyList(),
+    /** How long to wait before asking again when no model answers. */
+    private val modelWaits: List<Double> = listOf(2.0, 5.0, 10.0),
     /** Tasks you saved under a name: saying the name runs the words it was saved with. */
     private val skills: Skills? = null,
 ) {
@@ -306,7 +320,25 @@ class Agent(
                 listOf("failed", "blocked", "not allowed", "screenshot").none { s.outcome.startsWith(it) }
         }
         val evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
-        if (!acted || evidence.isEmpty()) return null
+        fun sendBack(why: String): Boolean {
+            if (st.verifyRetries++ < 1) {
+                st.history += Step(action, "$why. Check what is missing and do it, or finish again with evidence that is visible")
+                st.forceImage = true
+                retry()
+            }
+            return false
+        }
+        val last = st.history.lastOrNull { Spec.actions().map(it.action.str("action")).str("kind") == "act" }
+        if (evidence.isEmpty() && last != null && listOf("failed", "blocked", "typed, but").any { last.outcome.startsWith(it) })
+            return sendBack("not finished: your last step didn't work (${last.outcome.take(120)})")
+        if (!acted) return null
+        val weighty = st.doneOk.isNotEmpty()        // something was sent, bought, deleted …: worth a look
+        if (evidence.isEmpty()) {
+            if (!weighty) return null
+            val still = try { st.noChange?.let { !changed(it.third, device.observe(), frames.threshold) } ?: true } catch (e: Exception) { true }
+            return if (last?.outcome == "no visible change" && still) sendBack("not finished: nothing on the screen changed after your last step")
+            else false                              // it is said that nobody could confirm it
+        }
         val obs = try {      // as the model saw it: its evidence may quote “[hidden code]”
             Privacy.cleanScreen(device.observe(), cfg.observation["hide_sensitive"] as? Boolean ?: true)
         } catch (e: Exception) { return null }
@@ -315,13 +347,12 @@ class Agent(
         val found = fold(evidence) in fold(texts.filter { it.isNotEmpty() }.joinToString(" "))
         st.log.write(st.step, "verify", "result" to mapOf("ok" to found, "changed" to found),
             "message" to "done check: ${if (found) "found" else "not found"} ${pyRepr(evidence.take(80))}")
-        if (!found && st.verifyRetries++ < 1) {
-            st.history += Step(action, "not finished: “${evidence.take(60)}” is not on the screen now. Check what is " +
-                "missing and do it, or finish again with evidence that is visible")
-            st.forceImage = true
-            retry()
+        if (!found) return sendBack("not finished: “${evidence.take(60)}” is not on the screen now")
+        if (fold(evidence) in st.startText.orEmpty()) {     // there before anything was done, so it shows nothing
+            return if (!weighty) null
+            else sendBack("not finished: “${evidence.take(60)}” was already on the screen before you began, so it doesn't show that it worked")
         }
-        return found
+        return true
     }
 
     /** Lower-case, quotes unified, punctuation and spacing collapsed. Combining marks (Hindi vowels) stay. */
@@ -356,6 +387,9 @@ class Agent(
             obs.frameHash = h
             obs.changed = changed
         }
+        if (st.startText == null) st.startText = fold((listOf(obs.windowTitle) + obs.elements.flatMap { listOf(it.name, it.value, it.description) })
+            .filter { it.isNotEmpty() }.joinToString(" "))
+        st.misread = false
         val pv = st.pendingVerify
         val prev = st.prevObs
         val late = st.noChange
@@ -374,6 +408,7 @@ class Agent(
             time(vstep, "verify_ms", (t0 - actedAt) + (nowMs() - t1))
             st.log.write(vstep, "verify", "result" to mapOf("ok" to moved, "changed" to moved))
             st.pendingVerify = null
+            if (moved) misread(st.lastAction, prev, obs).let { if (it.isNotEmpty()) noteMisread(st, it) }
         } else if (late != null && changed(late.third, obs, frames.threshold)) {
             // Slow apps show it only now. Left at "no visible change", the model would do it again or undo it.
             late.second.outcome = "worked, a moment later"
@@ -527,8 +562,15 @@ class Agent(
             return Finish("limit", "Stopped at the spending limit: " + (e.message ?: "").take(200), false)
         } catch (e: AllProvidersFailed) {
             st.log.write(st.step, "error", "message" to e.message)
-            return Finish("error", "All models failed: " + (e.message ?: "").take(150), false)
+            if (e.waitS == null || e.waitS > 35 || st.waits >= modelWaits.size)
+                return Finish("error", "All models failed: " + (e.message ?: "").take(150), false)
+            val wait = maxOf(e.waitS, modelWaits[st.waits++])      // a busy model or a dropped connection: nothing was done yet
+            st.forceImage = st.sawImage
+            hud("thinking", "The model doesn't answer. Trying again in ${Math.round(wait)} s")
+            control.sleep(wait)
+            return null
         }
+        st.waits = 0
         model = info.ref
         val size = st.lastImageSize ?: (obs.width to obs.height)
         if (st.steering.isNotEmpty()) st.steering = mutableListOf()
@@ -628,7 +670,7 @@ class Agent(
                 val prevFailures = st.failures
                 val o = observe(st)
                 cur = o.first; captureMs = o.second
-                if (st.failures > prevFailures && !trusted) break
+                if ((st.failures > prevFailures || st.misread) && !trusted) break
                 val ctl = raw["action"]?.toString()?.lowercase() in Batches.TERMINAL + "wait"
                 if (cur.app != batchObs.app && !trusted && !ctl && listOf("target", "from", "to", "element").none { it in raw }) {
                     st.history += Step(mapOf("action" to "look"), "the app changed; looking again")
@@ -785,11 +827,17 @@ class Agent(
         val out = act(st, typing, obs, settle = minOf(settleS, 0.25), judged = if (command) action else null)
         if (out is Finish || st.history.size == before || st.history.last().outcome != "ok") return out
         st.pendingVerify = null  // what counts is what Enter does
-        val fresh = observe(st).first
+        var fresh = observe(st).first
         if (fresh.app != obs.app) {
             st.history.last().outcome = "ok, but another app came to the front, so Enter was not pressed"
             st.forceImage = true
             return End
+        }
+        if (!command && misread(action, obs, fresh, strict = true).isNotEmpty()) {
+            control.sleep(0.4)                       // a slow box may still be filling
+            fresh = observe(st).first
+            val shown = misread(action, obs, fresh, strict = true)
+            if (shown.isNotEmpty()) { noteMisread(st, shown, ", so Enter was not pressed"); return End }
         }
         val field = RiskGate.targetElement(obs, action["target"].asMap())?.let { rematch(it.id, obs, fresh) }?.let { fresh.element(it) }
         val press = linkedMapOf<String, Any?>("action" to "type", "text" to "", "submit" to true, "reason" to "Press Enter")
@@ -802,6 +850,41 @@ class Agent(
             st.history[typed] = Step(action, "ok", st.history[typed].label)
         } else if (st.history.size == size) st.history[typed].outcome = "ok, Enter not pressed"
         return if (out === Next || enter is Finish) enter else End  // you were asked about the text: look again
+    }
+
+    /** What the box shows, if it changed and hasn't got what was typed into it; else "". Only letters and digits count, so a box
+     *  may format a number. [strict]: a beginning of it isn't enough. The same as Agent._misread in Python. */
+    private fun misread(action: Map<String, Any?>, before: Observation, now: Observation, strict: Boolean = false): String {
+        if (action["action"] != "type" || action.str("text").isEmpty() || before.app != now.app || gate.isTerminal(now)) return ""
+        val old = RiskGate.targetElement(before, action["target"].asMap()) ?: before.focused()
+        val new = (if (old != null) rematch(old.id, before, now)?.let { now.element(it) } else now.focused()) ?: return ""
+        if (!new.editable || new.password || (old != null && new.value == old.value)) return ""
+        val hide = cfg.observation["hide_sensitive"] as? Boolean ?: true
+        fun letters(t: String) = t.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        val want = letters(if (hide) Privacy.clean(action.str("text")) else action.str("text"))
+        val got = letters(new.value)
+        if (want.length < 2 || got.isEmpty() || want in got || (new.value.length >= 200 && (want.take(40) in got || want.takeLast(40) in got)) ||
+            (!strict && want.startsWith(got))) return ""
+        return new.value
+    }
+
+    private fun noteMisread(st: LoopState, shown: String, more: String = "") {
+        st.history.last().outcome = "typed, but the box now shows “${shown.trim().split(Regex("\\s+")).joinToString(" ").take(80)}”, not your text$more. Look, and correct it"
+        st.forceImage = true
+        st.misread = true
+        st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to true), "message" to "the box doesn't show what was typed")
+    }
+
+    /** A warning for the card if this was already done, in this task or before it was cut off. */
+    private fun repeat(st: LoopState, d: GateDecision): String {
+        st.doneOk.lastOrNull { it.first == d.category && it.second == d.prompt }?.let {
+            return "You already approved this once in this task" + (if (it.third) ", and it was done" else "; it may have worked") +
+                ". Approve only if it should happen again."
+        }
+        return earlier.lastOrNull { it.str("approved") == d.category }?.let {
+            "Before Jester was cut off, you approved “${it.str("did").take(80)}”" + (if (it["unsure"] == true) ", and it may have happened" else ", and it was done") +
+                ". Approve only if this is something else."
+        } ?: ""
     }
 
     /**
@@ -868,7 +951,8 @@ class Agent(
             }
             "approve" -> {
                 val timeout = cfg.safety.num("approval_timeout_s") ?: 5.0
-                val prompt = if (gate.orders.isEmpty()) decision.prompt else decision.prompt + "\n\nCareful: text on the screen has tried " +
+                val twice = repeat(st, decision).let { if (it.isEmpty()) "" else "\n\n$it" }
+                val prompt = if (gate.orders.isEmpty()) decision.prompt + twice else decision.prompt + twice + "\n\nCareful: text on the screen has tried " +
                     "to give Jester orders (“${gate.orders.take(60)}”). Approve only what you asked for."
                 hud("approval", decision.prompt, "buttons" to listOf("approve", "cancel"),
                     "approval" to mapOf("prompt" to decision.prompt, "category" to decision.category,
@@ -906,6 +990,7 @@ class Agent(
         else hud("acting", text)
         control.waitHold() // you are speaking: hear you out before the next tap
         if (control.stopped || control.paused) return End // never act after a stop/takeover that arrived meanwhile
+        if (approvedAs.isNotEmpty()) try { onIntent?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         val t0 = nowMs()
         val result = try { device.perform(if (decision.breaks.isEmpty()) action else action + ("breaks" to decision.breaks), points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
         val actionMs = nowMs() - t0
@@ -915,13 +1000,16 @@ class Agent(
         if (!result.ok) {
             st.failures++
             hudStep(text, "failed")
-            st.history += Step(action, "failed: ${result.error}")
+            st.history += Step(action, "failed: ${result.error}" + if (approvedAs.isEmpty()) "" else ". It may still have gone through: look before you try again")
+            if (approvedAs.isNotEmpty()) st.doneOk += Triple(approvedAs, decision.prompt, false)
             st.forceImage = true
             return End
         }
+        if (approvedAs.isNotEmpty()) st.doneOk += Triple(approvedAs, decision.prompt, true)
         val el = if (name != "drag") RiskGate.targetElement(obs, action["target"].asMap()) else null
         st.history += Step(action, "ok", el?.takeIf { !it.password }?.label()?.take(60) ?: "")
         try { onCheckpoint?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
+        st.lastAction = action
         if (spec["expects_change"] == true) st.pendingVerify = step to nowMs() else st.failures = 0
         control.sleep(settle)
         return if (risky) End else Next

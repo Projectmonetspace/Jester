@@ -151,7 +151,7 @@ def _plain(s):
 def test_sending_can_be_approved_on_the_phone(pair):
     s = pair
     on_screen(s)
-    s.script += [reply(SEND), reply(DONE)]
+    s.script += [reply(SEND), reply(DONE), reply(DONE)]   # this screen never changes, so it is asked to look once more
     s.phone.say({"t": "task", "id": "t1", "text": "send the draft"})
     ask = s.phone.get("ask")
     assert ask["kind"] == "approve" and ask["id"] == "t1" and ask["category"] == "send" and s.did == []

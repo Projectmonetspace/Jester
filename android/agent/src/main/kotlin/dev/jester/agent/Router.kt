@@ -9,9 +9,10 @@ import java.util.concurrent.TimeoutException
 /** The user stopped the task while a model call was in flight. */
 class Cancelled : Exception("cancelled")
 
-open class AllProvidersFailed(message: String) : ProviderError(message)
+/** [waitS]: how soon asking again could help (a busy model, no connection); null: it can't. */
+open class AllProvidersFailed(message: String, val waitS: Double? = null) : ProviderError(message)
 
-data class Attempt(val ref: String, val outcome: String)
+data class Attempt(val ref: String, val outcome: String, val again: Double? = null)
 
 class RoutedDecision(val decision: Decision, val info: ModelInfo, val costUsd: Double?, val attempts: List<Attempt>,
                      val sentImages: Boolean)
@@ -60,7 +61,7 @@ class Router(
             val off = synchronized(this@Router) { disabled[pid] }
             if (off != null) { attempts += Attempt(ref, "skipped: $off"); continue }
             val wait = synchronized(this@Router) { cooldown[ref] ?: 0.0 } - clock()
-            if (wait > 0) { attempts += Attempt(ref, "cooling down ${Math.rint(wait).toLong()}s after rate limit"); continue }
+            if (wait > 0) { attempts += Attempt(ref, "cooling down ${Math.rint(wait).toLong()}s after rate limit", wait); continue }
             val info = cfg.modelInfo(pid, model)
             val provider = try { provider(pid) } catch (e: AuthError) {
                 val why = (e.message ?: "").substringAfter(": ")
@@ -97,10 +98,11 @@ class Router(
             is RateLimited -> {
                 val cool = e.retryAfter ?: 30.0
                 cooldown[ref] = clock() + minOf(cool, 3600.0)
-                attempts += Attempt(ref, "rate limited; cooling down ${Math.rint(cool).toLong()}s")
+                attempts += Attempt(ref, "rate limited; cooling down ${Math.rint(cool).toLong()}s", cool)
             }
             is AuthError -> { disabled[pid] = "authentication failed"; attempts += Attempt(ref, Redact.apply(e.message ?: "")) }
-            else -> attempts += Attempt(ref, Redact.apply(e.message ?: ""))
+            else -> attempts += Attempt(ref, Redact.apply(e.message ?: ""),
+                if (e !is BadRequest && (e.status == null || e.status in setOf(408, 425) || e.status >= 500)) 0.0 else null)
         }
     }
 
@@ -136,7 +138,8 @@ class Router(
 
     private fun allFailed(role: String, attempts: List<Attempt>): AllProvidersFailed {
         synchronized(usage) { usage.failed[role] = attempts.associate { it.ref to it.outcome } }
-        return AllProvidersFailed("all models for '$role' failed (" + attempts.joinToString("; ") { "${it.ref}: ${it.outcome}" } + ")")
+        return AllProvidersFailed("all models for '$role' failed (" + attempts.joinToString("; ") { "${it.ref}: ${it.outcome}" } + ")",
+            attempts.mapNotNull { it.again }.minOrNull())
     }
 
     fun complete(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,

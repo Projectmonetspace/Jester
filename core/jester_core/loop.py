@@ -331,6 +331,10 @@ class _State:
     chooser_steps: int = 0
     results: tools.Results = field(default_factory=tools.Results)  # what tools returned
     verify_retries: int = 0                  # times "done" was sent back because the screen didn't show it
+    done_ok: list[tuple[str, str, bool]] = field(default_factory=list)  # approved and done: (category, card, sure it worked)
+    start_text: str | None = None            # the words that were on the screen before anything was done
+    misread: bool = False                    # what was typed isn't what the box shows
+    waits: int = 0                           # times in a row no model answered
     misplaced: str = ""                      # the file, where it was first saved: not in the folder of the task
 
 
@@ -342,6 +346,7 @@ class _Finish:
     verified: bool | None = None  # True: the screen shows the claimed result; False: it doesn't; None: not checked
 
 
+UNSURE = ". It may still have gone through: look before you try again"
 _END = "end"        # stop the batch, plan again
 _NEXT = "next"      # carry on with the batch
 _PLAN = "plan"      # the chooser passes: let the planner take this turn
@@ -366,6 +371,9 @@ class Agent:
         # Called after every completed action with (step, what it did, approved category or ""), so a
         # TaskStore can checkpoint it; a crash then never repeats a finished step.
         self.on_checkpoint: Callable[[int, str, str], None] | None = None
+        self.on_intent: Callable[[int, str, str], None] | None = None      # the same, before something you approved is done
+        self.earlier: list[dict[str, Any]] = []      # what this task did before it was cut off (TaskStore's "done")
+        self.model_waits = (2.0, 5.0, 10.0)          # how long to wait before asking again when no model answers
         self.control = control or AgentControl()
         self.clock = clock
         self.settle_s = settle_s
@@ -550,11 +558,20 @@ class Agent:
         Tasks that only answered a question, and screens with no readable text, are not checked (None)."""
         acts = [s for s in st.history if spec.actions().get(s.action.get("action", ""), {}).get("kind") == "act"
                 and not s.outcome.startswith(("failed", "blocked", "not allowed", "screenshot"))]
+        evidence = " ".join(str(action.get("evidence") or "").split())
+        last = next((s for s in reversed(st.history) if spec.actions().get(s.action.get("action", ""), {}).get("kind") == "act"), None)
+        if not evidence and last is not None and last.outcome.startswith(("failed", "blocked", "typed, but")):
+            st.logger.write(st.step, "verify", result={"ok": False, "changed": False}, message="done check: the last step didn't work")
+            return self._send_back(st, action, f"not finished: your last step didn't work ({last.outcome[:120]})") if st.verify_retries < 1 else False
         if not acts:
             return None
-        evidence = " ".join(str(action.get("evidence") or "").split())
+        weighty = bool(st.done_ok) and any(s.action.get("action") != "tool" for s in acts)      # sent, bought, deleted …: worth a look
         if not evidence:
-            return None  # unconfirmed; the step-by-step screen-change check already ran on every action
+            if not weighty:
+                return None  # unconfirmed; the step-by-step screen-change check already ran on every action
+            if last is not None and last.outcome == "no visible change" and st.verify_retries < 1 and self._still_nothing(st):
+                return self._send_back(st, action, "not finished: nothing on the screen changed after your last step")
+            return False         # it is said that nobody could confirm it
         try:
             obs = self.device.observe()
         except Exception:
@@ -578,11 +595,25 @@ class Agent:
                 return self._send_back(st, action, f"not finished: the file is in the wrong folder, {elsewhere[:200]}. Save it "
                                                    "again under the right one: type folder and name together, like ~/Documents/notes.txt")
             return False
+        if found and st.start_text and _fold(evidence) in st.start_text:
+            # It was there before anything was done, so it shows nothing. Only worth another turn if something was sent or bought.
+            st.logger.write(st.step, "verify", result={"ok": False, "changed": False}, message="done check: it was there from the start")
+            if not weighty:
+                return None
+            return self._send_back(st, action, f"not finished: “{evidence[:60]}” was already on the screen before you began, so it "
+                                               "doesn't show that it worked") if st.verify_retries < 1 else False
         if found:
             return True
         if st.verify_retries < 1:
             return self._send_back(st, action, f"not finished: “{evidence[:60]}” is not on the screen now")
         return False
+
+    def _still_nothing(self, st: _State) -> bool:
+        """Slow apps show it only now: look once more before asking the model."""
+        try:
+            return st.no_change is None or not _changed(st.no_change[2], self.device.observe(), self.frames.threshold)
+        except Exception:
+            return True
 
     def _send_back(self, st: _State, action: dict[str, Any], why: str) -> str:
         st.verify_retries += 1
@@ -624,6 +655,9 @@ class Agent:
                 changed = st.last_sent_sig != (obs.app, _sig(obs))
             obs.frame_hash, obs.changed = h, changed
         obs = privacy.clean_screen(obs, words=bool(self.cfg.observation.get("hide_sensitive", True)))    # before any model sees it
+        if st.start_text is None:
+            st.start_text = _fold(" ".join([obs.window_title, *(t for e in obs.elements for t in (e.name, e.value, e.description) if t)]))
+        st.misread = False
         if st.pending_verify and st.prev_obs is not None:
             vstep, _vaction, acted_at = st.pending_verify
             t1 = time.monotonic()
@@ -641,6 +675,8 @@ class Agent:
             self._time(vstep, "verify_ms", (t0 - acted_at) * 1000 + (time.monotonic() - t1) * 1000)
             st.logger.write(vstep, "verify", result={"ok": moved, "changed": moved})
             st.pending_verify = None
+            if moved and (shown := self._misread(_vaction, st.prev_obs, obs)):
+                self._note_misread(st, st.history[-1], shown)
         elif st.no_change and _changed(st.no_change[2], obs, self.frames.threshold):
             # Slow apps show it only now. Left at "no visible change", the model would do it again or undo it.
             vstep, past, _before = st.no_change
@@ -797,7 +833,14 @@ class Agent:
             return _Finish("limit", "Stopped at the spending limit: " + str(e)[:200], False)
         except AllProvidersFailed as e:
             st.logger.write(st.step, "error", message=str(e))
-            return _Finish("error", "All models failed: " + str(e)[:150], False)
+            if e.wait_s is None or e.wait_s > 35 or st.waits >= len(self.model_waits):
+                return _Finish("error", "All models failed: " + str(e)[:150], False)
+            wait = max(e.wait_s, self.model_waits[st.waits])      # a busy model or a dropped connection: nothing was done yet
+            st.waits, st.force_image = st.waits + 1, st.saw_image
+            self._hud("thinking", f"The model doesn't answer. Trying again in {wait:.0f} s")
+            self.control.sleep(wait)
+            return None
+        st.waits = 0
         self._model = info.ref
         size = st.last_image_size or (obs.width, obs.height)
         if st.steering:
@@ -916,7 +959,7 @@ class Agent:
                 # Re-read the screen locally (no model call) and make sure the plan still fits it.
                 prev_failures = st.failures
                 cur, capture_ms = self._observe(st)
-                if st.failures > prev_failures and not trusted:
+                if (st.failures > prev_failures or st.misread) and not trusted:
                     break  # the previous action had no visible effect: re-plan
                 control = str(raw.get("action", "")).lower() in TERMINAL | {"wait", "tool"}
                 if (cur.app != batch_obs.app and not trusted and not control
@@ -1084,6 +1127,14 @@ class Agent:
         if field is not None:
             again = rematch(field.id, obs, fresh)
             field = fresh.element(again) if again is not None else None
+        if not command and self._misread(action, obs, fresh, strict=True):
+            self.control.sleep(0.4)                  # a slow box may still be filling
+            fresh, _ = self._observe(st)
+            if shown := self._misread(action, obs, fresh, strict=True):
+                self._note_misread(st, st.history[-1], shown, ", so Enter was not pressed")
+                return _END
+            again = rematch(target_element(obs, action["target"]).id, obs, fresh) if field is not None else None  # type: ignore[union-attr]
+            field = fresh.element(again) if again is not None else None
         press = {"action": "type", "text": "", "submit": True, "reason": "Press Enter", **({"risk": risk} if risk != "none" else {})}
         approved = command and self._is_what_you_approved(action, before, self.gate.terminal_line(fresh))
         typed = st.history[-1]
@@ -1096,6 +1147,48 @@ class Agent:
         elif len(st.history) == done:
             typed.outcome = "ok, Enter not pressed"
         return out
+
+    def _misread(self, action: dict[str, Any], before: Observation, now: Observation, strict: bool = False) -> str:
+        """What the box shows, if it changed and hasn't got what was typed into it; else "". Read from the screen, not asked of
+        the model. Only letters and digits count, so a box may format a number. `strict`: a beginning of it isn't enough."""
+        if action.get("action") != "type" or not action.get("text") or before.app != now.app or self.gate.is_terminal(now):
+            return ""
+        old = target_element(before, action.get("target")) or before.focused()
+        new = now.element(rematch(old.id, before, now) or -1) if old is not None else now.focused()
+        if new is None or not new.editable or new.password or (old is not None and new.value == old.value):
+            return ""
+        typed = str(action["text"])
+        want, got = (re.sub(r"[\W_]+", "", t.casefold()) for t in
+                     (privacy.clean(typed) if self.cfg.observation.get("hide_sensitive", True) else typed, new.value))
+        if len(want) < 2 or not got or want in got or (len(new.value) >= 200 and (want[:40] in got or want[-40:] in got)) \
+                or (not strict and want.startswith(got)):
+            return ""
+        return new.value
+
+    @staticmethod
+    def _note_misread(st: _State, step: prompts.Step, shown: str, more: str = "") -> None:
+        step.outcome = f"typed, but the box now shows “{' '.join(shown.split())[:80]}”, not your text{more}. Look, and correct it"
+        st.force_image = st.misread = True
+        st.logger.write(st.step, "verify", result={"ok": False, "changed": True}, message="the box doesn't show what was typed")
+
+    def _repeat(self, st: _State, decision: GateDecision) -> str:
+        """A warning for the card if this was already done, in this task or before it was cut off. "" if not."""
+        for category, card, sure in reversed(st.done_ok):
+            if (category, card) == (decision.category, decision.prompt):
+                return "You already approved this once in this task" + (", and it was done" if sure else "; it may have worked") + \
+                    ". Approve only if it should happen again."
+        for d in reversed(self.earlier):
+            if d.get("approved") == decision.category:
+                return f"Before Jester was cut off, you approved “{str(d.get('did') or '')[:80]}”" + \
+                    (", and it may have happened" if d.get("unsure") else ", and it was done") + ". Approve only if this is something else."
+        return ""
+
+    def _about_to(self, step: int, text: str, category: str) -> None:
+        if category and self.on_intent is not None:
+            try:
+                self.on_intent(step, text, category)
+            except Exception:  # a full disk must not stop the task
+                log.debug("couldn't write the intent", exc_info=True)
 
     @staticmethod
     def _is_what_you_approved(action: dict[str, Any], before: tuple[str, bool] | None, now: tuple[str, bool] | None) -> bool:
@@ -1123,6 +1216,8 @@ class Agent:
         if decision.decision == "approve" and self.gate.orders:
             details = (f"{decision.prompt}\n\nCareful: text on the screen has tried to give Jester orders "
                        f"(“{self.gate.orders[:60]}”). Approve only what you asked for.")
+        if decision.decision == "approve" and (twice := self._repeat(st, decision)):
+            details = f"{details or decision.prompt}\n\n{twice}"
         if decision.decision == "allow" and not approved and (stop := self._nameless(st, action, obs)) is not None:
             return stop
         stop = self._gated(st, action, decision, details)
@@ -1164,6 +1259,7 @@ class Agent:
         self.control.wait_hold()  # you are speaking: hear you out before the next click
         if self.control.stopped or self.control.paused:
             return _END  # never act after a stop/takeover that arrived while we were deciding
+        self._about_to(step, text, approved_as)
         t0 = time.monotonic()
         try:
             result = self.device.perform({**action, "breaks": decision.breaks} if decision.breaks else action, points)
@@ -1177,9 +1273,13 @@ class Agent:
         if not result.ok:
             st.failures += 1
             self._hud_step(text, "failed")
-            st.history.append(prompts.Step(action, f"failed: {result.error}"))
+            st.history.append(prompts.Step(action, f"failed: {result.error}" + (UNSURE if approved_as else "")))
+            if approved_as:
+                st.done_ok.append((approved_as, decision.prompt, False))
             st.force_image = True
             return _END
+        if approved_as:
+            st.done_ok.append((approved_as, decision.prompt, True))
         el = target_element(obs, action.get("target")) if name != "drag" else None
         st.history.append(prompts.Step(action, "ok", el.label()[:60] if el is not None and not el.password else ""))
         if self.on_checkpoint is not None:
@@ -1271,7 +1371,9 @@ class Agent:
             st.history.append(prompts.Step(action, f"failed: {wrong}"[:400]))
             return _END
         decision = self.gate.evaluate_tool(action, tool.check(args))
-        stop = self._gated(st, action, decision, decision.prompt + tools.details(args))
+        weighty = decision.category if decision.decision == "approve" else ""
+        twice = self._repeat(st, decision) if weighty else ""
+        stop = self._gated(st, action, decision, decision.prompt + tools.details(args) + (f"\n\n{twice}" if twice else ""))
         if stop is not None:
             return stop
         text = _status_text(action)
@@ -1280,6 +1382,7 @@ class Agent:
         self.control.wait_hold()
         if self.control.stopped or self.control.paused:
             return _END
+        self._about_to(step, text, weighty)
         t0 = time.monotonic()
         try:
             got, ok = str(tool.run(args, self.control.stop_event)), True
@@ -1297,10 +1400,12 @@ class Agent:
         if self.cfg.observation.get("hide_sensitive", True):
             got = privacy.clean(got)
         st.results.add(tools.Result(name, tools.brief(args), got, ok))
+        if weighty:
+            st.done_ok.append((weighty, decision.prompt, ok))
         if not ok:
             st.failures += 1
             self._hud_step(text, "failed")
-            st.history.append(prompts.Step(action, f"failed: {got[:200]}"))
+            st.history.append(prompts.Step(action, f"failed: {got[:200]}" + (UNSURE if weighty else "")))
             return _END
         st.failures = 0
         st.history.append(prompts.Step(action, "ok, see Tool results"))

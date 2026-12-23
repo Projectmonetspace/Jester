@@ -32,6 +32,12 @@ Hands-free that keeps your voice to yourself.
   the words and on the picture. *Settings → Privacy* turns it off. A filter, not a promise: see the README.
 - **Memory, tasks, schedules, skills, logs and the command history are encrypted** with a key in your keychain or the Android Keystore.
   What you have is taken over at the first start. Before you go back to an older version, turn it off in *Settings → Privacy*.
+- **Jester checks for itself.** It reads back what it typed and doesn't press Enter if the box shows something else. "Done" needs
+  words on the screen that weren't there before; after a send, purchase or deletion it tells you when it couldn't confirm it.
+- **Nothing you approved happens twice by accident.** An approved step is written down before it is done, so after a crash Jester knows
+  it may have happened. If the same step comes up again, the card says you already approved it.
+- **A busy model or a dropped connection** is tried again after 2, 5 and 10 seconds instead of ending the task. Stop, or your own mouse,
+  now also ends a long text half-way.
 - **A rare crash** at the start of a task is fixed.
 - **Long links that delete or buy ask first**, in all seven languages.
 - **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.

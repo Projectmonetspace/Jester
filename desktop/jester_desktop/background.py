@@ -526,6 +526,7 @@ class Background:
                 self.store.checkpoint(step, text, approved_as)
 
         agent.on_checkpoint = checkpoint
+        agent.on_intent = self.store.intent if self.store is not None else None
         try:
             res = agent.run(job.text, mode="act")
             if isinstance(device, BackgroundDevice):

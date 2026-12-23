@@ -102,3 +102,22 @@ def test_timers_never_hold_a_method_weakly():
     from pathlib import Path
     src = (Path(appmod.__file__)).read_text(encoding="utf-8")
     assert not re.findall(r"(timeout\.connect|singleShot\([^,]+,\s*)\(?(self|app)\.[\w.]+\)", src)
+
+
+def test_stop_ends_a_long_text_half_way():
+    from jester_desktop.input import InputDriver
+    typed: list[str] = []
+
+    class Quiet(InputDriver):
+        def __init__(self):
+            from jester_desktop.input import InjectionLog
+            self.log = InjectionLog()
+
+        def _type(self, text):
+            typed.append(text)
+
+    d = Quiet()
+    d.cancelled = lambda: len(typed) == 2
+    with pytest.raises(RuntimeError, match="interrupted after 64 of 500"):
+        d.type_text("x" * 500)
+    assert len(typed) == 2

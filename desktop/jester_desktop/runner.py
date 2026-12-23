@@ -22,7 +22,7 @@ from jester_core.memory import Memory
 from jester_core.schedule import Schedules, parse
 from jester_core.secrets import hide_secrets
 from jester_core.skills import Skills
-from jester_core.taskstore import MARK, TaskStore, handover_text, resume_text
+from jester_core.taskstore import MARK, TaskStore, done_steps, handover_text, resume_text
 from jester_core.tools.kit import Kit
 from jester_core.usage import UsageTracker
 
@@ -475,7 +475,7 @@ class Session:
             self._persist()
             return self._start_next()
         mode = ((rec.get("task") or {}).get("mode")) or None
-        return self._launch(text, mode, done=(rec.get("task") or {}).get("done"))
+        return self._launch(text, mode, done=done_steps(rec.get("task") or {}))
 
     def recovery_note(self) -> str:
         """What to say at start-up about work a crash cut off ("" if nothing)."""
@@ -560,13 +560,15 @@ class Session:
         if self.resident:
             agent.done_hide_ms = 0
         agent.given = list(given or [])
+        agent.earlier = [d for d in done or [] if isinstance(d, dict)]
+        driver = getattr(self.device, "input", None)
+        if driver is not None:           # Stop, or your own mouse, also ends a long text half-way
+            driver.cancelled = lambda: self.control.stopped or self.control.paused
         store = None if given else self.store   # without its files a run can't be resumed; the schedule tells about it
         if store is not None:
             with self._lock:
                 waiting = list(self.queue)
-            store.begin(words, mode, waiting)
-            for d in done or []:            # cut off again, it still knows the first steps
-                store.checkpoint(int(d.get("step") or 0), str(d.get("did") or ""), str(d.get("approved") or ""))
+            store.begin(words, mode, waiting, done)
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:
             if approved_as:
@@ -575,6 +577,7 @@ class Session:
                 store.checkpoint(step, text, approved_as)
 
         agent.on_checkpoint = checkpoint
+        agent.on_intent = store.intent if store is not None else None
         with self._lock:
             self.current = words
             self._gen += 1

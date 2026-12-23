@@ -18,7 +18,7 @@ from ..secrets import get_secret, redact
 from ..usage import UsageTracker
 from .anthropic import AnthropicProvider
 from .base import AllProvidersFailed  # noqa: F401  (re-exported: callers import it from here)
-from .base import (AuthError, Decision, Image, Message, Provider, ProviderError, RateLimited, Request,
+from .base import (AuthError, BadRequest, Decision, Image, Message, Provider, ProviderError, RateLimited, Request,
                    Response)
 from .fake import FakeProvider
 from .gemini import GeminiProvider
@@ -44,6 +44,7 @@ class Cancelled(Exception):
 class Attempt:
     ref: str
     outcome: str
+    again: float | None = None       # asking again after this many seconds could help (busy, no connection)
 
 
 @dataclass
@@ -119,7 +120,7 @@ class Router:
                 continue
             wait = self._cooldown.get(ref, 0) - self._clock()
             if wait > 0:
-                attempts.append(Attempt(ref, f"cooling down {wait:.0f}s after rate limit"))
+                attempts.append(Attempt(ref, f"cooling down {wait:.0f}s after rate limit", wait))
                 continue
             info = self.cfg.model_info(pid, model)
             try:
@@ -188,13 +189,14 @@ class Router:
         if isinstance(e, RateLimited):
             cool = e.retry_after if e.retry_after is not None else 30.0
             self._cooldown[ref] = self._clock() + min(cool, 3600)
-            attempts.append(Attempt(ref, f"rate limited; cooling down {cool:.0f}s"))
+            attempts.append(Attempt(ref, f"rate limited; cooling down {cool:.0f}s", cool))
             log.info("%s rate limited, falling back", ref)
         elif isinstance(e, AuthError):
             self._disabled[pid] = "authentication failed"
             attempts.append(Attempt(ref, redact(str(e))))
         else:
-            attempts.append(Attempt(ref, redact(str(e))))
+            passing = not isinstance(e, BadRequest) and (e.status is None or e.status in (408, 425) or e.status >= 500)
+            attempts.append(Attempt(ref, redact(str(e)), 0.0 if passing else None))
 
     def _prices(self, info: ModelInfo) -> tuple[float | None, float | None]:
         """Known price per 1M tokens, (0, 0) for free and local models, None where nobody knows."""
@@ -230,7 +232,9 @@ class Router:
     def _all_failed(self, role: str, attempts: list[Attempt]) -> AllProvidersFailed:
         self.usage.failed.setdefault(role, {}).update({a.ref: a.outcome for a in attempts})
         detail = "; ".join(f"{a.ref}: {a.outcome}" for a in attempts)
-        return AllProvidersFailed(f"all models for {role!r} failed ({detail})")
+        failed = AllProvidersFailed(f"all models for {role!r} failed ({detail})")
+        failed.wait_s = min((a.again for a in attempts if a.again is not None), default=None)
+        return failed
 
     # ------------------------------------------------------------------ one-shot
 

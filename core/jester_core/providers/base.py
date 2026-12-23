@@ -98,6 +98,7 @@ class ProviderError(Exception):
     """A provider call failed. retryable: worth trying the next provider in the chain."""
 
     retryable = True
+    wait_s: float | None = None      # AllProvidersFailed: how soon asking again could help; None: it can't
 
     def __init__(self, message: str, provider: str = "", status: int | None = None) -> None:
         super().__init__(message)

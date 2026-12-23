@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -117,6 +118,8 @@ class InputDriver:
     GLIDE_STEPS = 6
     GLIDE_S = 0.06
 
+    cancelled: Callable[[], bool] = staticmethod(lambda: False)      # checked while a long text is typed
+
     def __init__(self, log: InjectionLog | None = None) -> None:
         from pynput import keyboard, mouse
         self.log = log or InjectionLog()
@@ -220,6 +223,8 @@ class InputDriver:
             if n:
                 self.hotkey(["shift", "enter"])
             for i in range(0, len(line), 32):  # chunks keep the guard's busy window fresh on long text
+                if self.cancelled():
+                    raise RuntimeError(f"interrupted after {i} of {len(line)} characters")
                 chunk = line[i:i + 32]
                 self.log.mark(hold_s=0.3 + 0.02 * len(chunk))
                 self._type(chunk)
