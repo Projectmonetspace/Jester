@@ -268,6 +268,9 @@ def test_it_shows_that_it_heard_you_while_you_still_speak(run):
     assert seen == [("sending", ""), ("command", "open the calculator")]
     assert order == [("called", True, 0, [])]              # you are still speaking, and nothing has been sent
     assert len(ears.looks) == 2 and ears.looks[1] > ears.looks[0]
+    end = time.monotonic() + 3                             # it is made on a thread of its own
+    while not cloud.warmed and time.monotonic() < end:
+        time.sleep(0.01)
     assert cloud.warmed == 1                               # the connection is made then, not after the sentence
 
 
