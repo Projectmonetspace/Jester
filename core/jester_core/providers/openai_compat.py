@@ -11,7 +11,7 @@ from typing import Any, Generator
 import httpx
 
 from .base import (BadRequest, Decision, Message, Provider, ProviderError, Request, Response, Usage,
-                   raise_for_status)
+                   http_client, raise_for_status)
 
 
 def _content(m: Message, cache_control: bool = False) -> Any:
@@ -72,7 +72,7 @@ class OpenAICompatProvider(Provider):
 
     def _client_or_new(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(timeout=self.timeout_s)
+            self._client = http_client(self.timeout_s)
         return self._client
 
     def _body(self, req: Request, stream: bool = False) -> dict[str, Any]:

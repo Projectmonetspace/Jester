@@ -173,6 +173,14 @@ def parse_retry_after(value: str | None) -> float | None:
         return None
 
 
+def http_client(timeout_s: float) -> Any:
+    """A client that keeps its connection for a minute between requests. httpx drops it after 5 s, so each slower step
+    would wait for a new one (DNS, TCP and TLS: three or four trips to the server)."""
+    import httpx
+
+    return httpx.Client(timeout=timeout_s, limits=httpx.Limits(keepalive_expiry=60.0))
+
+
 def raise_for_status(status: int, body: str, provider: str, retry_after: str | None = None) -> None:
     """Map HTTP status codes onto the error types the router understands."""
     if status < 400:

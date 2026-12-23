@@ -25,7 +25,7 @@ from typing import Any, Protocol
 import httpx
 
 from .config import Config, expand_url, split_ref
-from .providers.base import AuthError, ProviderError, raise_for_status
+from .providers.base import AuthError, ProviderError, http_client, raise_for_status
 from .secrets import get_secret
 from .usage import Ran
 
@@ -162,7 +162,7 @@ class OpenAIAudioTranscriber:
         self.name = f"{provider_id}:{model}"
         self.provider_id, self.model, self.base_url = provider_id, model, base_url.rstrip("/")
         self.api_key, self.language = api_key, language
-        self._client = client or httpx.Client(timeout=30)
+        self._client = client or http_client(30)
 
     def warm(self) -> None:
         _warm_connection(self._client, self.base_url)
@@ -194,7 +194,7 @@ class OpenRouterTranscriber:
         self.provider_id, self.model, self.base_url = "openrouter", model, base_url.rstrip("/")
         self.name = f"openrouter:{model}"
         self.api_key, self.language = api_key, language
-        self._client = client or httpx.Client(timeout=30)
+        self._client = client or http_client(30)
 
     def warm(self) -> None:
         _warm_connection(self._client, self.base_url)
@@ -285,7 +285,7 @@ class ChatAudioTranscriber:
         self.models = [model] if isinstance(model, str) else list(model)
         self.name = f"{provider_id}:{self.models[0]}"
         self.provider_id, self.base_url, self.api_key = provider_id, base_url.rstrip("/"), api_key
-        self._client = client or httpx.Client(timeout=30)
+        self._client = client or http_client(30)
 
     def warm(self) -> None:
         """Open the connection (and learn the model's reasoning switch) while you are still speaking."""
@@ -351,7 +351,7 @@ class GeminiAudioTranscriber:
     def __init__(self, model: str, base_url: str, api_key: str | None, client: httpx.Client | None = None) -> None:
         self.name = f"gemini:{model}"
         self.model, self.base_url, self.api_key = model, base_url.rstrip("/"), api_key
-        self._client = client or httpx.Client(timeout=30)
+        self._client = client or http_client(30)
 
     def warm(self) -> None:
         _warm_connection(self._client, self.base_url)
