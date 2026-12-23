@@ -73,7 +73,8 @@ Builds are for Apple silicon (M1 and later).
    After changing these, quit Jester and open it again.
 
 **Update:** the menu bar icon → **Check for updates…**, then the same steps. macOS may ask for the permissions again,
-because the app isn't signed: remove Jester from the lists and add it anew.
+because the app isn't signed: remove Jester from the lists and add it anew. macOS may also ask whether *Jester* (or *jester-cli*) may
+use a key named "jester" in your keychain: that is your own API key and the key your memory is encrypted with. Choose **Always Allow**.
 
 ---
 

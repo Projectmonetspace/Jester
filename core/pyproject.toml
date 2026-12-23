@@ -1,6 +1,6 @@
 [project]
 name = "jester-core"
-version = "0.6.2"
+dynamic = ["version"]
 description = "Jester agent core: loop, providers, grounding and safety (no GUI)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -19,6 +19,9 @@ voice = ["faster-whisper>=1.1"]
 [build-system]
 requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "jester_core/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["jester_core"]

@@ -14,6 +14,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 from .paths import data_dir
 from .secrets import SERVICE
@@ -24,8 +25,11 @@ MAGIC = b"JESTER1\0"
 LINE = "J1:"
 FILES = ("memory.json", "tasks.json", "background.json", "schedules.json", "skills.json")
 
+WAIT_S = 120.0                   # macOS may ask you whether Jester may use the keychain; a question nobody sees must not hang it
+
 _lock = threading.RLock()
 _key: bytes | None = None
+_left = False                    # leave_alone()
 _asked = False                   # the keychain was asked for the key in this process
 _on = _off = False              # _off: you turned it off, so what is still encrypted becomes plain
 _why = ""
@@ -47,19 +51,44 @@ def _keychain_set(value: str) -> None:
     keyring.set_password(SERVICE, NAME, value)
 
 
+def _patiently(fn: Any, *args: Any) -> Any:
+    """Ask the keychain, but not for ever."""
+    out: list[Any] = []
+
+    def run() -> None:
+        try:
+            out.append((fn(*args), None))
+        except Exception as e:  # noqa: BLE001 - told to the caller
+            out.append((None, e))
+    t = threading.Thread(target=run, name="jester-keychain", daemon=True)
+    t.start()
+    t.join(WAIT_S)
+    if not out:
+        raise TimeoutError("the keychain didn't answer")
+    if out[0][1] is not None:
+        raise out[0][1]
+    return out[0][0]
+
+
+def leave_alone() -> None:
+    """For checks of a build: nothing of yours is touched, not even a question from the keychain."""
+    global _key, _asked, _why, _left
+    _key, _asked, _why, _left = None, True, "This is only a check.", True
+
+
 def _find(create: bool = False) -> bytes | None:
     global _key, _asked, _why
     with _lock:
-        if _key is not None or (_asked and not create):
+        if _left or _key is not None or (_asked and not create):
             return _key
         _asked = True
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-            have = _keychain_get()
+            have = _patiently(_keychain_get)
             if not have and create:
-                _keychain_set(base64.b64encode(AESGCM.generate_key(256)).decode())
-                have = _keychain_get()               # another Jester may have been first: the stored one counts
+                _patiently(_keychain_set, base64.b64encode(AESGCM.generate_key(256)).decode())
+                have = _patiently(_keychain_get)               # another Jester may have been first: the stored one counts
             _key = base64.b64decode(have) if have else None
             if _key is not None and len(_key) != 32:
                 _key = None
@@ -147,6 +176,8 @@ def write(p: Path, text: str) -> None:
                 read(p)
                 lock_up = lock_up or not _off
             except Locked:                           # never destroy what another key could still open
+                if _key is None:                     # the keychain doesn't answer now: it may next time, so don't touch it
+                    raise
                 e.replace(e.with_name(f"{e.name}.locked-{time.strftime('%Y%m%d-%H%M%S')}"))
                 log.warning("%s couldn't be read; it is kept beside the new one", e.name)
         to, old = (e, p) if lock_up else (p, e)

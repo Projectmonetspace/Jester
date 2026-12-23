@@ -1,6 +1,7 @@
 """The settings pages: what you change waits for Save, and then works at once where it can."""
 from __future__ import annotations
 
+import sys
 import json
 import os
 
@@ -129,7 +130,9 @@ def test_shortcuts_are_pressed_not_typed(net):  # noqa: F811
     QTest.keyClick(k, Qt.Key.Key_Escape)                      # never mind: Esc belongs to the emergency stop
     assert k.text() == "Ctrl+Alt+V" and not w.edits.pending
     QTest.mouseClick(k, Qt.MouseButton.LeftButton)
-    QTest.keyClick(k, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    # Qt calls the Mac's Control key "Meta" (its Control is the Command key)
+    ctrl = Qt.KeyboardModifier.MetaModifier if sys.platform == "darwin" else Qt.KeyboardModifier.ControlModifier
+    QTest.keyClick(k, Qt.Key.Key_K, ctrl | Qt.KeyboardModifier.ShiftModifier)
     assert w.edits.pending == {"desktop.hotkeys.talk": "<ctrl>+<shift>+k"} and k.text() == "Ctrl+Shift+K"
     w._save()
     assert saved().desktop["hotkeys"]["talk"] == "<ctrl>+<shift>+k"

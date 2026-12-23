@@ -14,7 +14,8 @@ android {
         applicationId = "dev.jester.app"
         minSdk = 30          // takeScreenshot() and the accessibility overlay APIs we rely on
         targetSdk = 35
-        versionName = System.getenv("JESTER_VERSION_NAME") ?: "0.6.2"
+        versionName = System.getenv("JESTER_VERSION_NAME")?.ifBlank { null }
+            ?: Regex("""__version__ = "([^"]+)"""").find(rootDir.resolve("../core/jester_core/__init__.py").readText())!!.groupValues[1]
         // 0.6.2 → 602: a phone only installs an update with a higher code. (Up to 0.6.0 it was the build's number, 90.)
         versionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(versionName!!)!!.destructured
             .let { (major, minor, patch) -> major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt() }

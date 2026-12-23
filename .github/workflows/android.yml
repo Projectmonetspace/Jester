@@ -13,7 +13,7 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths: ["android/**", "spec/**", "desktop/jester_desktop/peer.py", "desktop/jester_desktop/together.py", ".github/workflows/android.yml"]
+    paths: ["android/**", "spec/**", "core/jester_core/__init__.py", "desktop/jester_desktop/peer.py", "desktop/jester_desktop/together.py", ".github/workflows/android.yml"]
   pull_request:
     paths: ["android/**", "spec/**"]
 
@@ -72,13 +72,14 @@ jobs:
 
       - name: Build APK
         env:
-          JESTER_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.6.2-dev' }}
+          JESTER_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           JESTER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           JESTER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           JESTER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          export JESTER_VERSION_NAME="${JESTER_VERSION_NAME#v}"   # the app shows 0.6.2, not v0.6.2
+          export JESTER_VERSION_NAME="${JESTER_VERSION_NAME#v}"   # the app shows 1.2.3, not v1.2.3
+          [ -n "$JESTER_VERSION_NAME" ] || JESTER_VERSION_NAME="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' ../core/jester_core/__init__.py)-dev"
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export JESTER_KEYSTORE="$RUNNER_TEMP/release.jks"

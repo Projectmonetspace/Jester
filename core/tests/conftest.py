@@ -29,7 +29,7 @@ def _own_vault(monkeypatch):
 
     def none(*_a):
         raise RuntimeError("no keychain in tests")
-    for name, value in (("_keychain_get", none), ("_keychain_set", none), ("_key", None), ("_asked", False), ("_on", False), ("_off", False)):
+    for name, value in (("_keychain_get", none), ("_keychain_set", none), ("_key", None), ("_asked", False), ("_on", False), ("_off", False), ("_left", False)):
         monkeypatch.setattr(vault, name, value)
 
 

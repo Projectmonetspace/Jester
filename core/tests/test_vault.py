@@ -132,3 +132,34 @@ def test_a_log_folder_of_your_own_stays_readable(keychain, tmp_path):
     lg.write(1, "action", message="plain")
     lg.close()
     assert "plain" in (tmp_path / "mine" / "t1" / "steps.jsonl").read_text(encoding="utf-8")
+
+
+def test_a_keychain_that_never_answers_does_not_hang_it(monkeypatch):
+    import time
+    monkeypatch.setattr(vault, "WAIT_S", 0.2)
+    monkeypatch.setattr(vault, "_keychain_get", lambda: time.sleep(5))
+    t = time.monotonic()
+    assert vault.use(True) is False and time.monotonic() - t < 2 and "TimeoutError" in vault.problem()
+
+
+def test_a_check_of_a_build_asks_the_keychain_nothing(monkeypatch):
+    asked = []
+    monkeypatch.setattr(vault, "_keychain_get", lambda: asked.append(1))
+    vault.leave_alone()
+    assert vault.use(True) is False and asked == []
+
+
+def test_while_the_keychain_is_away_the_encrypted_file_stays(keychain, monkeypatch):
+    vault.use(True)
+    Memory().add("The blue folder has the invoices")
+    before = (data_dir() / "memory.json.enc").read_bytes()
+    restart(monkeypatch)
+    real = vault._keychain_get
+    monkeypatch.setattr(vault, "_keychain_get", lambda: (_ for _ in ()).throw(RuntimeError("locked")))
+    vault.use(True)
+    Memory().add("Not kept")
+    assert (data_dir() / "memory.json.enc").read_bytes() == before and not (data_dir() / "memory.json").exists()
+    restart(monkeypatch)
+    monkeypatch.setattr(vault, "_keychain_get", real)
+    vault.use(True)
+    assert [f["text"] for f in Memory().facts] == ["The blue folder has the invoices"]

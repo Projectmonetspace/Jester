@@ -1,3 +1,3 @@
 """Jester desktop app and CLI."""
 
-__version__ = "0.6.2"
+from jester_core import __version__  # noqa: F401

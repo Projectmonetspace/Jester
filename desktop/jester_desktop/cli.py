@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from jester_core import __version__
 from jester_core import config as jconfig
 from jester_core import doctor, memory, models, onboard, schedule, stats
 from jester_core.memory import Memory
@@ -630,8 +631,11 @@ def cmd_measure(args: argparse.Namespace) -> int:
     """How fast Jester starts here and what it uses while it waits. No model is called."""
     import tempfile
 
+    from jester_core import vault
+
     from . import measure
 
+    vault.leave_alone()
     cfg = _load(args)
     lines: list[str] = []
 
@@ -669,7 +673,9 @@ def cmd_selftest(args: argparse.Namespace) -> int:
             lines.append(f"{'FAIL' if critical else 'warn'}  {name}: {type(e).__name__}: {e}")
             failed += critical
 
-    from jester_core import onboard, picks, spec, voice
+    from jester_core import onboard, picks, spec, vault, voice
+
+    vault.leave_alone()
 
     check("spec", lambda: f"{len(spec.actions())} actions from {spec.spec_dir()}")
     check("catalogue", lambda: f"{len(spec.catalog()['providers'])} providers, picks for {picks.rules()['profile']}")
@@ -1345,7 +1351,7 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jester", description="Jester: sees your screen and does what you ask.")
-    ap.add_argument("--version", action="version", version="jester 0.6.2")
+    ap.add_argument("--version", action="version", version=f"jester {__version__}")
     ap.add_argument("--config", help="path to config.toml")
     ap.add_argument("--profile", help="model profile: instant (default), jester-0.5, fast-cheap, instant-free, local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")

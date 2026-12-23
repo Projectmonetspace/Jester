@@ -22,7 +22,7 @@ Android phone from your computer over ADB.
 **Step-by-step setup for every system: [docs/SETUP.md](docs/SETUP.md).**
 
 The builds aren't signed yet: Windows SmartScreen wants *More info → Run anyway*, and macOS wants
-*Privacy & Security → Open Anyway* ([details](packaging/RELEASE_NOTES.md#these-builds-are-not-signed-yet)).
+*Privacy & Security → Open Anyway* ([what signing would take](docs/CODE_SIGNING.md), [details](packaging/RELEASE_NOTES.md#these-builds-are-not-signed-yet)).
 
 **Paste a key and go.** On first run Jester opens its setup screen. Paste an OpenRouter key
 (`sk-or-…`, [openrouter.ai/keys](https://openrouter.ai/keys)) or a Gemini key (`AIza…`, free tier,

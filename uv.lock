@@ -791,7 +791,6 @@ wheels = [
 
 [[package]]
 name = "jester"
-version = "0.6.2"
 source = { editable = "desktop" }
 dependencies = [
     { name = "comtypes", marker = "sys_platform == 'win32'" },
@@ -844,11 +843,10 @@ requires-dist = [
     { name = "vosk", marker = "sys_platform == 'darwin' and extra == 'handsfree'", specifier = "==0.3.44" },
     { name = "vosk", marker = "sys_platform != 'darwin' and extra == 'handsfree'", specifier = "==0.3.45" },
 ]
-provides-extras = ["keyring", "voice", "handsfree"]
+provides-extras = ["handsfree", "keyring", "voice"]
 
 [[package]]
 name = "jester-core"
-version = "0.6.2"
 source = { editable = "core" }
 dependencies = [
     { name = "fastjsonschema" },
@@ -876,7 +874,7 @@ provides-extras = ["keyring", "voice"]
 
 [[package]]
 name = "jester-workspace"
-version = "0.6.2"
+version = "0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
