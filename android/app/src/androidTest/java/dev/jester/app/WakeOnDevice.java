@@ -25,7 +25,13 @@ public class WakeOnDevice extends Instrumentation {
         try {
             WakeFiles files = ((JesterApp) getTargetContext().getApplicationContext()).getWakeFiles();
             for (boolean hindi : new boolean[]{false, true}) {
-                files.fetch(hindi, progress -> kotlin.Unit.INSTANCE);
+                for (int tries = 0; ; tries++) {
+                    try { files.fetch(hindi, progress -> kotlin.Unit.INSTANCE); break; }
+                    catch (Exception e) {                 // a phone that has just started has no internet yet
+                        if (tries == 11) throw e;
+                        SystemClock.sleep(10_000);
+                    }
+                }
                 out.append(hindi ? "Hindi files" : "detector").append(" downloaded: ").append(files.here(hindi)).append('\n');
                 Ears ears = files.open("jester", hindi);
                 String heard = "";
@@ -41,7 +47,7 @@ public class WakeOnDevice extends Instrumentation {
                 ok = heard.equals("wake, stop, nothing") && (!hindi || ok);
             }
         } catch (Throwable e) {
-            out.append(android.util.Log.getStackTraceString(e));
+            out.append(e).append('\n').append(android.util.Log.getStackTraceString(e));
         }
         Bundle result = new Bundle();
         result.putString(REPORT_KEY_STREAMRESULT, out + (ok ? "PASS" : "FAIL") + "\n");

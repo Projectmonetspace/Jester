@@ -62,10 +62,17 @@ def wanted(text: str) -> tuple[int, str, str] | None:
 
 # ------------------------------------------------------------------------------ Windows itself
 
+_dlls: Any = None
+
+
 def _win() -> Any:
     from ctypes import wintypes as w
 
-    u, g = ctypes.windll.user32, ctypes.windll.gdi32  # type: ignore[attr-defined]
+    global _dlls
+    if _dlls is not None:
+        return _dlls
+    # Libraries of our own: what is said about their arguments here must not change what others in this program do with them.
+    u, g = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")  # type: ignore[attr-defined]
     H = ctypes.c_void_p
     for f, res, args in (
             (u.GetWindowDC, H, [H]), (u.ReleaseDC, ctypes.c_int, [H, H]), (u.PrintWindow, w.BOOL, [H, H, w.UINT]),
@@ -79,7 +86,8 @@ def _win() -> Any:
             (g.DeleteObject, w.BOOL, [H]), (g.DeleteDC, w.BOOL, [H]),
             (g.GetDIBits, ctypes.c_int, [H, H, w.UINT, w.UINT, H, H, w.UINT])):
         f.restype, f.argtypes = res, args
-    return u, g
+    _dlls = u, g
+    return _dlls
 
 
 def _top_level() -> list[int]:
@@ -398,4 +406,9 @@ class WindowDevice:
         _win()[0].SetForegroundWindow(self.hwnd)
 
     def close(self) -> None:
-        self._els, self._live = {}, {}
+        """Let go of the program's controls, in the thread that asked for them: Windows wants that, and Python alone would do it
+        whenever and wherever it tidies up."""
+        import gc
+
+        self._els, self._live, self._uia = {}, {}, None
+        gc.collect()

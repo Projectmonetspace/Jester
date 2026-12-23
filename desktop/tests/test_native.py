@@ -52,6 +52,19 @@ def book():
         p.kill()
 
 
+@pytest.fixture
+def opened(book):
+    """Devices that are closed in this thread, as a background task does."""
+    made = []
+
+    def make():
+        made.append(native.WindowDevice(book, "TestBook"))
+        return made[-1]
+    yield make
+    for d in made:
+        d.close()
+
+
 def find(dev, name, role=None):
     o = dev.observe()
     return next(e for e in o.elements if e.name == name and (role is None or e.role == role))
@@ -63,7 +76,7 @@ def do(dev, action, name=None, role=None, **kw):
 
 
 @windows_only
-def test_it_works_behind_other_windows_and_leaves_yours_in_front(book):
+def test_it_works_behind_other_windows_and_leaves_yours_in_front(book, opened):
     from pynput.mouse import Controller
     cover = subprocess.Popen(["powershell", "-NoProfile", "-Command",
                               "Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form -Property "
@@ -77,7 +90,7 @@ def test_it_works_behind_other_windows_and_leaves_yours_in_front(book):
         time.sleep(1)
         u, _ = native._win()
         front, mouse = u.GetForegroundWindow(), Controller().position
-        dev = native.WindowDevice(book, "TestBook")
+        dev = opened()
         assert do(dev, "type", "Name", text="Asha Rao").ok and find(dev, "Name").value == "Asha Rao"
         assert do(dev, "click", "Add").ok
         time.sleep(0.4)
@@ -97,8 +110,8 @@ def test_it_works_behind_other_windows_and_leaves_yours_in_front(book):
 
 
 @windows_only
-def test_scrolling_dialogs_and_what_does_not_work(book):
-    dev = native.WindowDevice(book, "TestBook")
+def test_scrolling_dialogs_and_what_does_not_work(book, opened):
+    dev = opened()
     first = next(e.name for e in dev.observe().elements if e.role == "list_item")
     assert dev.perform({"action": "scroll", "direction": "down", "amount": 5}, {}).ok
     assert next(e.name for e in dev.observe().elements if e.role == "list_item") != first
@@ -119,17 +132,17 @@ def test_scrolling_dialogs_and_what_does_not_work(book):
 
 
 @windows_only
-def test_a_minimised_program_opens_behind_the_others(book):
+def test_a_minimised_program_opens_behind_the_others(book, opened):
     u, _ = native._win()
     u.ShowWindow(book, 7)
     time.sleep(0.4)
     front = u.GetForegroundWindow()
-    dev = native.WindowDevice(book, "TestBook")
+    dev = opened()
     assert find(dev, "Add") and u.GetForegroundWindow() == front
 
 
 @windows_only
-def test_a_whole_background_task(book, monkeypatch):
+def test_a_whole_background_task(book, opened, monkeypatch):
     import json
 
     from jester_core.config import load
@@ -137,7 +150,7 @@ def test_a_whole_background_task(book, monkeypatch):
     from jester_core.providers.fake import FakeProvider
     from jester_core.providers.router import Router
     cfg = load(None, {"roles": {"planner": ["fake:m"]}})
-    dev = native.WindowDevice(book, "TestBook")
+    dev = opened()
     name, add = find(dev, "Name").id, find(dev, "Add").id
     script = [json.dumps({"actions": [{"action": "type", "target": {"element": name}, "text": "Meera", "clear": True, "reason": "Name"},
                                       {"action": "click", "target": {"element": add}, "reason": "Adding"}]}),
@@ -145,3 +158,34 @@ def test_a_whole_background_task(book, monkeypatch):
     a = Agent(cfg, dev, router=Router(cfg, providers={"fake": FakeProvider(script=script)}), settle_s=0.5)
     res = a.run("add Meera to my friends")
     assert res.success and res.verified is True, res
+
+
+@windows_only
+def test_in_a_thread_of_its_own_beside_the_windows_of_jester(book):
+    """As in the app: the task has its thread, Qt runs in another, and Python tidies up in either."""
+    import gc
+    import threading
+
+    from jester_desktop.app import ensure_qapp
+    qapp, seen, wrong = ensure_qapp(), [], []
+
+    def task():
+        try:
+            for i in range(4):
+                dev = native.WindowDevice(book, "TestBook")
+                for _ in range(4):
+                    seen.append(len(dev.observe().elements))
+                do(dev, "type", "Name", text=f"Person {i}", clear=True)
+                dev.close()
+        except Exception as e:  # noqa: BLE001
+            wrong.append(e)
+    t = threading.Thread(target=task)
+    t.start()
+    while t.is_alive():
+        qapp.processEvents()
+        gc.collect()
+        time.sleep(0.01)
+    for _ in range(20):
+        qapp.processEvents()
+        gc.collect()
+    assert not wrong and len(seen) == 16 and min(seen) > 5

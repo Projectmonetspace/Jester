@@ -54,7 +54,15 @@ jobs:
       - name: Tests
         shell: bash
         # On Linux, a virtual X server so the input-guard tests run instead of skipping.
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run pytest -q -rs --durations=12
+        run: >-
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run pytest -q -rs --durations=12
+          --ignore=desktop/tests/test_native.py --ignore=desktop/tests/test_real_windows.py
+
+      # They move the real mouse and need the real screen: apart from the others, and said one by one.
+      - name: Whole tasks in real programs (Windows)
+        if: always()
+        shell: bash
+        run: uv run pytest -v -rA --durations=12 desktop/tests/test_native.py desktop/tests/test_real_windows.py
 
       - name: Benchmark harness (offline, scripted model; every task must pass)
         run: uv run jester bench --dry-run
