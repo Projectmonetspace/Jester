@@ -1,7 +1,7 @@
 """The floating command bar: type a task, pick "Do it" or "Show me", press Enter.
 
 It is the only Jester window that takes keyboard focus, and only while it is open. It is
-painted with the HUD's own glass (hud.view.paint_glass) so the two read as one product.
+painted on the HUD's own surface (hud.view.paint_surface) so the two read as one product.
 
 Keys: Enter runs · Tab switches Do it / Show me · ↑/↓ recent tasks · Esc closes.
 The mic button (or holding the talk hotkey) dictates into the field.
@@ -17,15 +17,16 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication
 from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
 
 from .hud import platform as plat
+from .hud import theme as th
 from .hud.spring import Spring
-from .hud.theme import BALLS, STATE_COLORS, theme
-from .hud.view import _c, font, paint_glass
+from .hud.view import _c, font, paint_surface
+from .look import draw_icon
 
 W, H = 660, 118
 BAR = QRectF(18, 14, W - 36, 58)
 RADIUS = 29
-MIC_D = 38
-SEG_W = (64, 84)          # "Do it", "Show me"
+MIC_D = 40
+SEG_W = (76, 100)         # "Do it", "Show me"
 HISTORY_MAX = 50
 MODES = ("do", "point")
 HINT = "Enter to run · Tab: Do it / Show me · ↑ recent · Esc to close"
@@ -41,13 +42,8 @@ class CommandBar(QWidget):
     def __init__(self, dark: bool | None = None, reduce_motion: bool | None = None, talk_hint: str = "") -> None:
         flags = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
                  | Qt.WindowType.NoDropShadowWindowHint)
-        super().__init__(None, flags)
+        super().__init__(None, flags)      # dark is there for older callers: Jester has one look
         self.app = QApplication.instance()
-        self._theme_auto = dark is None
-        if dark is None:
-            dark = plat.system_dark(self.app)
-            dark = True if dark is None else dark
-        self.theme = theme(dark)
         self.reduce_motion = plat.reduce_motion() if reduce_motion is None else reduce_motion
         self.mode = "do"
         self.listening = False
@@ -217,7 +213,7 @@ class CommandBar(QWidget):
         b = BAR
         mic = QRectF(b.right() - 10 - MIC_D, b.center().y() - MIC_D / 2, MIC_D, MIC_D)
         seg_w = SEG_W[0] + SEG_W[1]
-        seg = QRectF(mic.left() - 10 - seg_w, b.center().y() - 15, seg_w, 30)
+        seg = QRectF(mic.left() - 10 - seg_w, b.center().y() - 20, seg_w, 40)
         return {
             "bar": b, "mark": QRectF(b.left() + 14, b.center().y() - 14, 28, 28),
             "edit": QRectF(b.left() + 52, b.top() + 9, seg.left() - b.left() - 60, b.height() - 18),
@@ -268,20 +264,13 @@ class CommandBar(QWidget):
         self.t += dt
         for s in (self.appear, self.seg, self.level):
             s.tick(dt)
-        if self._theme_auto:
-            dark = plat.system_dark(self.app)
-            if dark is not None and dark != self.theme.dark:
-                self.theme = theme(dark)
-                self._style()
         self.update()
         if all(s.settled for s in (self.appear, self.seg, self.level)) and not self.listening:
             self._timer.stop()
 
     def _style(self) -> None:
-        th = self.theme
-        sel = "rgba(34,211,238,0.35)"
-        self.editor.setStyleSheet(
-            f"QLineEdit {{ background: transparent; color: {th.text}; border: none; selection-background-color: {sel}; }}")
+        self.editor.setStyleSheet(f"QLineEdit {{ background: transparent; color: {th.TEXT}; border: none;"
+                                  f" selection-background-color: {th.NAV}; selection-color: {th.BG}; }}")
         self.editor.setFont(font(17))
 
     def paintEvent(self, _e: Any) -> None:  # noqa: N802
@@ -290,7 +279,6 @@ class CommandBar(QWidget):
         p.end()
 
     def _paint(self, p: QPainter) -> None:
-        th = self.theme
         r = self._rects()
         a = max(0.0, min(1.0, self.appear.value))
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -299,24 +287,24 @@ class CommandBar(QWidget):
         p.translate(W / 2, BAR.center().y())
         p.scale(s, s)
         p.translate(-W / 2, -BAR.center().y())
-        paint_glass(p, r["bar"], RADIUS, th)
+        paint_surface(p, r["bar"], RADIUS)
         self._paint_mark(p, r["mark"])
         self._paint_segments(p, r)
         self._paint_mic(p, r["mic"])
         # hint chip under the bar
-        fm = QFontMetricsF(font(12))
+        fm = QFontMetricsF(font(13))
         hw = min(r["hint"].width(), fm.horizontalAdvance(self.hint) + 28)
         chip = QRectF(W / 2 - hw / 2, r["hint"].top(), hw, r["hint"].height())
-        paint_glass(p, chip, chip.height() / 2, th)
-        p.setFont(font(12))
-        p.setPen(QColor(th.text_dim))
+        paint_surface(p, chip, chip.height() / 2)
+        p.setFont(font(13))
+        p.setPen(QColor(th.SUPPORT))
         p.drawText(chip, Qt.AlignmentFlag.AlignCenter, fm.elidedText(self.hint, Qt.TextElideMode.ElideRight, hw - 20))
 
     def _paint_mark(self, p: QPainter, rect: QRectF) -> None:
         """Three juggled balls: Jester's mark, gently orbiting while dictating."""
         c = rect.center()
         spin = self.t * 2.4 if self.listening and not self.reduce_motion else 0.0
-        for i, col in enumerate(BALLS):
+        for i, col in enumerate(th.BALLS):
             ang = spin + i * (2 * math.pi / 3) - math.pi / 2
             pt = QPointF(c.x() + 7.5 * math.cos(ang), c.y() + 7.5 * math.sin(ang))
             p.setPen(Qt.PenStyle.NoPen)
@@ -325,61 +313,42 @@ class CommandBar(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
 
     def _paint_segments(self, p: QPainter, r: dict[str, QRectF]) -> None:
-        th = self.theme
         seg = r["seg"]
         track = QPainterPath()
         track.addRoundedRect(seg, seg.height() / 2, seg.height() / 2)
-        p.fillPath(track, _c(th.field))
+        p.fillPath(track, QColor(th.BG))
         k = max(0.0, min(1.0, self.seg.value))
         do_r, pt_r = r["do"], r["point"]
-        thumb = QRectF(do_r.left() + (pt_r.left() - do_r.left()) * k, seg.top() + 2,
-                       do_r.width() + (pt_r.width() - do_r.width()) * k, seg.height() - 4)
-        tp = QPainterPath()
-        tp.addRoundedRect(thumb, thumb.height() / 2, thumb.height() / 2)
-        p.fillPath(tp, _c(th.chip_hover))
-        p.setFont(font(13, QFont.Weight.DemiBold))
-        for name, label, col in (("do", "Do it", STATE_COLORS["acting"]), ("point", "Show me", STATE_COLORS["pointing"])):
+        thumb = QRectF(do_r.left() + (pt_r.left() - do_r.left()) * k, seg.top(),
+                       do_r.width() + (pt_r.width() - do_r.width()) * k, seg.height()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(QColor(th.WHITE), 1))
+        p.setBrush(QColor(th.SELECTED))
+        p.drawRoundedRect(thumb, thumb.height() / 2, thumb.height() / 2)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        f = font(13, QFont.Weight.Medium)
+        p.setFont(f)
+        for name, label in (("do", "Do it"), ("point", "Show me")):
             rect = r[name]
             on = self.mode == name
             if on:
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(col))
-                fm = QFontMetricsF(p.font())
-                tw = fm.horizontalAdvance(label)
-                p.drawEllipse(QPointF(rect.center().x() - tw / 2 - 7, rect.center().y()), 3, 3)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QColor(th.text if on or self._hover == name else th.text_dim))
-            p.drawText(rect.adjusted(8 if on else 0, 0, 0, 0), Qt.AlignmentFlag.AlignCenter, label)
+                tw = QFontMetricsF(f).horizontalAdvance(label)
+                draw_icon(p, "check", QRectF(rect.center().x() - tw / 2 - 10, rect.center().y() - 7, 14, 14), th.TEXT)
+            p.setFont(f)
+            p.setPen(QColor(th.TEXT if on or self._hover == name else th.NAV))
+            p.drawText(rect.adjusted(18 if on else 0, 0, 0, 0), Qt.AlignmentFlag.AlignCenter, label)
 
     def _paint_mic(self, p: QPainter, rect: QRectF) -> None:
-        th = self.theme
+        """White with a ring that grows with your voice while it listens."""
         c = rect.center()
-        cyan = QColor(STATE_COLORS["listening"])
+        p.setPen(Qt.PenStyle.NoPen)
         if self.listening:
             lv = self.level.value
-            ring = QColor(cyan)
-            ring.setAlphaF(0.25 + 0.35 * lv)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(ring)
+            p.setBrush(_c(th.WHITE, 0.2 + 0.3 * lv))
             p.drawEllipse(c, rect.width() / 2 + 1.5 + 4 * lv, rect.height() / 2 + 1.5 + 4 * lv)
-            p.setBrush(cyan)
-            p.drawEllipse(c, rect.width() / 2, rect.height() / 2)
-            ink = QColor("#0B1220")
-        else:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_c(th.chip_hover if self._hover == "mic" else th.chip))
-            p.drawEllipse(c, rect.width() / 2, rect.height() / 2)
-            ink = QColor(th.text)
+        p.setBrush(QColor(th.WHITE if self.listening else th.HOVER if self._hover == "mic" else th.CHIP))
+        p.drawEllipse(c, rect.width() / 2, rect.height() / 2)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        pen = QPen(ink, 1.8)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        body = QRectF(c.x() - 3.6, c.y() - 9, 7.2, 12)
-        p.setBrush(ink)
-        p.drawRoundedRect(body, 3.6, 3.6)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawArc(QRectF(c.x() - 7, c.y() - 6, 14, 13), 200 * 16, 140 * 16)
-        p.drawLine(QPointF(c.x(), c.y() + 7), QPointF(c.x(), c.y() + 10))
+        draw_icon(p, "mic", QRectF(c.x() - 10, c.y() - 10, 20, 20), th.BG if self.listening else th.TEXT)
 
 
 def _settings() -> QSettings:

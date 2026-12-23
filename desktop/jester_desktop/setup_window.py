@@ -16,72 +16,19 @@ from jester_core.secrets import get_secret
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QDialog,
-    QHBoxLayout,
     QLabel,
     QPushButton,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .hud.theme import BALLS, STATE_COLORS
+from . import look
+from .hud import theme as th
+from .shell import Shell
+from .widgets import scrolled
 
-STYLE = """
-QDialog { background: #12121A; }
-QLabel { color: #E8E8EE; font-size: 13px; }
-QLabel#title { font-size: 20px; font-weight: 600; }
-QLabel#dim { color: #A3A3B2; font-size: 12px; }
-QLabel#status { color: #E8E8EE; font-size: 13px; padding: 8px 10px; background: rgba(255,255,255,0.05);
-                border-radius: 10px; }
-QLineEdit { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-            border-radius: 10px; padding: 8px 10px; font-size: 13px; selection-background-color: #A78BFA; }
-QLineEdit:focus { border-color: #A78BFA; }
-QListWidget { background: rgba(255,255,255,0.04); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.10);
-              border-radius: 12px; padding: 4px; font-size: 13px; outline: 0; }
-QListWidget::item { padding: 9px 10px; border-radius: 8px; margin: 2px; }
-QListWidget::item:selected { background: rgba(167,139,250,0.28); color: #FFFFFF; }
-QListWidget::item:hover:!selected { background: rgba(255,255,255,0.06); }
-QPushButton { background: rgba(255,255,255,0.09); color: #F4F4F6; border: 0; border-radius: 10px;
-              padding: 8px 14px; font-size: 13px; }
-QPushButton:hover { background: rgba(255,255,255,0.16); }
-QPushButton:disabled { color: #6B6B78; }
-QPushButton#primary { background: #7C5CF0; color: white; font-weight: 600; }
-QPushButton#primary:hover { background: #8D70F5; }
-QPushButton#primary:disabled { background: rgba(124,92,240,0.35); }
-QCheckBox { color: #A3A3B2; font-size: 12px; }
-QComboBox { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-            border-radius: 10px; padding: 7px 10px; font-size: 13px; }
-QComboBox:focus { border-color: #A78BFA; }
-QComboBox::drop-down { border: 0; width: 24px; }
-QComboBox QAbstractItemView { background: #1C1C26; color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-                              selection-background-color: rgba(167,139,250,0.35); outline: 0; padding: 4px; }
-QPushButton:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid #C4B5FD; }
-QSpinBox, QDoubleSpinBox { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-            border-radius: 10px; padding: 6px 8px; font-size: 13px; }
-QLabel#warn { color: #FBBF24; font-size: 13px; }
-QWidget#pane { background: transparent; }
-QScrollArea { background: transparent; }
-QFrame#card, QFrame#picked { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; }
-QFrame#picked { border-color: #C4B5FD; }
-QFrame#details { background: rgba(255,255,255,0.05); border-radius: 10px; }
-QPushButton#pick { text-align: left; padding: 8px 10px; font-size: 12px; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; }
-QPushButton#pick:focus { border-color: #C4B5FD; }
-QPushButton#tab { background: transparent; border-radius: 0; border-bottom: 2px solid transparent; color: #A3A3B2; padding: 7px 10px; }
-QPushButton#tab:checked { color: #FFFFFF; border-bottom: 2px solid #A78BFA; }
-QPushButton#tab:focus { border: 1px solid #C4B5FD; }
-QPushButton#chip { border: 1px solid rgba(255,255,255,0.16); border-radius: 14px; padding: 5px 12px; background: transparent; }
-QPushButton#chip:checked { background: rgba(167,139,250,0.30); border-color: #C4B5FD; }
-QPushButton#chip:focus { border: 1px solid #FFFFFF; }
-QPushButton#link { background: transparent; color: #C4B5FD; padding: 5px 6px; }
-QListView#models { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; outline: 0; font-size: 13px; }
-QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
-QScrollBar::handle:vertical { background: rgba(255,255,255,0.22); border-radius: 4px; min-height: 30px; }
-QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: transparent; height: 0; width: 0; }
-QScrollBar:horizontal { background: transparent; height: 8px; }
-QScrollBar::handle:horizontal { background: rgba(255,255,255,0.22); border-radius: 4px; min-width: 30px; }
-"""
+STYLE = look.STYLE
 
 
 class SetupWindow(QDialog):
@@ -89,36 +36,22 @@ class SetupWindow(QDialog):
                  on_mic: Callable[[bool], None] = lambda on: None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         from .models_page import ModelsPage            # these use STYLE's names; imported late, tools_window reads STYLE
+        from .about_page import AboutPage
         from .providers_page import ProvidersPage
         from .voice_page import VoicePage
 
         self.setWindowTitle("Jester setup")
         self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
         self.setSizeGripEnabled(True)
-        self.setStyleSheet(STYLE)
+        look.dress(self)
         self.setMinimumSize(520, 480)
-        self.resize(1040, 900)
+        self.resize(1240, 900)
         self.cfg = cfg or jconfig.load()
         self.on_saved = on_saved
 
-        dots = "".join(f'<span style="color:{c}">●</span>' for c in BALLS)
-        title = QLabel(f"{dots}&nbsp; Set up Jester")
-        title.setObjectName("title")
-        head = QHBoxLayout()
-        head.addWidget(title)
-        head.addStretch(1)
-        self.page_btns: list[QPushButton] = []
-        group = QButtonGroup(self)
-        for i, name in enumerate(("Models", "Providers", "Voice")):
-            b = QPushButton(name)
-            b.setObjectName("tab")
-            b.setCheckable(True)
-            b.setAutoDefault(False)
-            b.clicked.connect(lambda _=False, i=i: self.show_page(i))
-            group.addButton(b)
-            head.addWidget(b)
-            self.page_btns.append(b)
-
+        self.shell = Shell("Set up Jester", "Jester sees your screen and does what you ask, with the AI model you choose",
+                           look.monet_mark(56),
+                           "Jester sends screen text, and screenshots when the model can see them, to the models you choose.")
         self.line = QLabel()
         self.line.setObjectName("dim")
         self.line.setWordWrap(True)
@@ -131,31 +64,30 @@ class SetupWindow(QDialog):
 
         self.models = ModelsPage(lambda: self.cfg, self._saved, self.say)
         self.providers = ProvidersPage(lambda: self.cfg, self._saved, self.say, self._key_added)
-        self.pages = QStackedWidget()
-        self.pages.addWidget(self.models)
-        self.pages.addWidget(self.providers)
         self.voice = VoicePage(lambda: self.cfg, self._saved, self.say, on_mic)
-        self.pages.addWidget(self.voice)
+        for name, icon, page in (("Models", "brain", self.models), ("Providers", "key-round", self.providers),
+                                 ("Voice", "mic", scrolled(self.voice))):
+            self.shell.add_page(name, icon, page)
+        self.shell.add_page("About Jester", "info", scrolled(AboutPage()), low=True)
+        self.shell.on_page = self.show_page
+        self.pages, self.page_btns = self.shell.pages, self.shell.rows
         self._ask_voice = onboard.needs_setup(self.cfg)     # a first setup also asks how you want to talk
 
         done = QPushButton("Done")
         done.setAutoDefault(False)
         done.clicked.connect(self._done)
-        note = QLabel("Jester sends screen text, and screenshots when the model can see them, to the models you choose.")
-        note.setObjectName("dim")
-        note.setWordWrap(True)
-        foot = QHBoxLayout()
-        foot.addWidget(note, 1)
-        foot.addWidget(done)
-
+        # What just happened stays in sight, next to Done, wherever the page is scrolled.
+        said = QWidget()
+        text = QVBoxLayout(said)
+        text.setContentsMargins(0, 0, 0, 0)
+        text.setSpacing(4)
+        text.addWidget(self.status)
+        text.addWidget(self.line)
+        self.shell.add_to_bar(said, 1)
+        self.shell.add_to_bar(done)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 14)
-        lay.setSpacing(8)
-        lay.addLayout(head)
-        lay.addWidget(self.line)
-        lay.addWidget(self.status)
-        lay.addWidget(self.pages, 1)
-        lay.addLayout(foot)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.shell)
         self._started = False
         self._fill_line()
         if slots.now(self.cfg, "planner").ref:
@@ -182,8 +114,7 @@ class SetupWindow(QDialog):
             self.accept()
 
     def show_page(self, i: int) -> None:
-        self.pages.setCurrentIndex(i)
-        self.page_btns[i].setChecked(True)
+        self.shell.show_page(i)
         if i == 2:
             self._ask_voice = False
             self.status.hide()
@@ -191,13 +122,17 @@ class SetupWindow(QDialog):
         self.line.setVisible(i == 1)              # the Models page shows the same with a Change button each
 
     def say(self, text: str, tone: str = "info") -> None:
-        color, mark = {"ok": (STATE_COLORS["done"], "✓"), "warn": (STATE_COLORS["approval"], "!"),
-                       "error": (STATE_COLORS["error"], "✕")}.get(tone, (STATE_COLORS["thinking"], "●"))
-        self.status.setText(f'<span style="color:{color}">{mark}</span>&nbsp; {text}')
+        color, mark = {"ok": (th.OK, "✓"), "warn": (th.WARN, "!"), "error": (th.BAD, "✕")}.get(tone, (th.NAV, "●"))
+        self.status.setText(f'<span style="color:{color}">{mark}</span>&nbsp; {look.rich(text)}')
         self.status.show()
 
     def _fill_line(self) -> None:
         self.line.setText(html.escape(slots.line(self.cfg)))
+        planner = slots.now(self.cfg, "planner")
+        self.page_btns[0].set_sub(planner.name if planner.ref else "Not chosen yet")
+        saved = list({r.key_env: r.name for rows in keys.rows(self.cfg)[::-1] for r in rows if r.source}.values())
+        self.page_btns[1].set_sub(saved[0] if len(saved) == 1 else f"{len(saved)} keys" if saved else "No key yet")
+        self.page_btns[2].set_sub("Hands-free" if self.voice.on() else "Hold a key to talk")
 
     def _saved(self, path: Any = None) -> None:
         """Something changed: read the config again, show it, and tell the running app."""
@@ -225,7 +160,7 @@ class SetupWindow(QDialog):
                         if not slots.accepts(self.cfg, "grounder", free):
                             self._saved(slots.choose(self.cfg, "grounder", free.ref))
                 self.say("This account has no credits, so Jester uses free models for now (they have a daily limit). "
-                         f'{html.escape(slots.line(self.cfg))}. <a style="color:#C4B5FD" '
+                         f'{html.escape(slots.line(self.cfg))}. <a style="color:{th.TEXT}" '
                          'href="https://openrouter.ai/credits">Add credits</a> to use the others.'
                          + self.providers.session_note(), "warn")
         elif pid == "gemini" and not slots.now(self.cfg, "planner").ref.startswith("openrouter:"):

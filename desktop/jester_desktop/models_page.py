@@ -18,14 +18,16 @@ from jester_core import onboard
 from jester_core.catalogue import Model, View
 from jester_core.providers.router import TEMPERATURE
 from jester_core.secrets import redact
-from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QRect, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QButtonGroup,
     QComboBox,
     QDoubleSpinBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -42,13 +44,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .widgets import FlowLayout, Later, button, clear, label
+from . import look as looks
+from .hud import theme as th
+from .widgets import Elided, FlowLayout, Later, button, clear, label
 
 SHOWN_SLOTS = ("clicker", "planner", "stt", "grounder", "tts")
-WIDE = 760                       # px: from here on the figures get their own columns
+WIDE = 700                       # px: from here on the figures get their own columns, under a header
+HEAD_H = 40
 SPEECH_CHIPS = ("cheapest", "free", "new")
 SPEECH_SORTS = ("cost", "newest", "name")
 SPEECH_TABS = ("all", "favourites", "open", "local")
+DOES = {"clicker": "Picks each click", "stt": "Speech into text", "grounder": "Finds unlabelled spots",
+        "tts": "Reads replies aloud"}
 THINKING = (("off", "Off (fastest)"), ("low", "Low"), ("high", "High"), ("default", "The model's own setting"))
 HOSTS = (("auto", "Jester's choice"), ("price", "Cheapest"), ("latency", "First to answer"), ("throughput", "Fastest writer"))
 
@@ -139,110 +146,94 @@ class Rows(QAbstractListModel):
 class RowPainter(QStyledItemDelegate):
     """Draws a row. Only the visible ones are ever drawn, so 500 models scroll smoothly."""
 
-    STAR = 40
+    COLS, SPEECH_COLS, STAR = (150, 110, 140), (0, 0, 290), 48        # speed, intelligence, cost; the star
 
     def __init__(self, page: ModelsPage) -> None:
         super().__init__(page)
         self.page = page
 
-    def _fonts(self, option: Any) -> tuple[QFont, QFont]:
-        big, small = QFont(option.font), QFont(option.font)
-        px = max(12, QFontMetrics(option.font).height() - 3)
-        big.setPixelSize(px)
-        big.setWeight(QFont.Weight.DemiBold)
-        small.setPixelSize(px - 2)
-        return big, small
+    @property
+    def cols(self) -> tuple[int, int, int]:
+        return self.SPEECH_COLS if self.page.speech else self.COLS
 
     def sizeHint(self, option: Any, index: QModelIndex) -> QSize:  # noqa: N802
         if index.data(Qt.ItemDataRole.UserRole) is None:
             return QSize(100, self.page.detail_height)
-        big, small = self._fonts(option)
-        lines = 2 if self.page.view.viewport().width() >= WIDE else 3
-        return QSize(100, QFontMetrics(big).height() + (lines - 1) * (QFontMetrics(small).height() + 4) + 20)
+        return QSize(100, 64 if self.page.view.viewport().width() >= WIDE else 86)
 
     def paint(self, p: QPainter, option: Any, index: QModelIndex) -> None:
         m: Model | None = index.data(Qt.ItemDataRole.UserRole)
         if m is None:
             return
         page = self.page
-        r: QRect = option.rect.adjusted(2, 1, -2, -1)
+        r: QRect = option.rect
         picked = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(QRect(r.x(), r.bottom(), r.width(), 1), QColor(*th.LINE))
         if picked or hover:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(167, 139, 250, 60) if picked else QColor(255, 255, 255, 14))
-            p.drawRoundedRect(r, 8, 8)
-        if picked and page.view.hasFocus():
-            p.setPen(QPen(QColor("#C4B5FD"), 1.5))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 8, 8)
-        big, small = self._fonts(option)
+            p.setPen(QPen(QColor(th.WHITE), 2 if page.view.hasFocus() else 1) if picked else Qt.PenStyle.NoPen)
+            p.setBrush(QColor(th.SELECTED))
+            p.drawRoundedRect(QRectF(r).adjusted(2, 2, -2, -2), 10, 10)
+        big, small = looks.font(15, QFont.Weight.Medium), looks.font(13)
         fb, fs = QFontMetrics(big), QFontMetrics(small)
         wide = page.view.viewport().width() >= WIDE
         right = r.right() - self.STAR
-        cols = (page.speech and (0, 0, 290)) or (195, 100, 165)       # speed, cost, intelligence
-        text_right = right - (sum(cols) + 12 if wide else 0)
-        x, y = r.x() + 12, r.y() + 9
+        text_right = right - (sum(self.cols) + 12 if wide else 0)
+        x, y = r.x() + 16, r.y() + 11
 
         def draw(x: int, y: int, w: int, text: str, font: QFont, fm: QFontMetrics, color: str) -> int:
             p.setFont(font)
             p.setPen(QColor(color))
             t = fm.elidedText(text, Qt.TextElideMode.ElideRight, max(0, w))
-            p.drawText(QRect(x, y, max(0, w), fm.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, t)
+            p.drawText(QRect(x, y, max(0, w), 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, t)
             return fm.horizontalAdvance(t)
 
-        used = draw(x, y, text_right - x, m.name or m.id, big, fb, "#F4F4F6")
-        extra = " · ".join(t for t in (m.maker, page.jobs(m.ref)) if t)
-        if extra and x + used + 10 < text_right:
-            draw(x + used + 10, y + (fb.height() - fs.height()), text_right - x - used - 10, extra, small, fs,
-                 "#C4B5FD" if page.jobs(m.ref) else "#A3A3B2")
-        y2 = y + fb.height() + 4
-        self._badges(p, x, y2, text_right, page.badges(m), small, fs)
-        cost, brains, speed = page.figures(m)
+        used = draw(x, y, text_right - x, m.name or m.id, big, fb, th.TEXT)
+        if (jobs := page.jobs(m.ref)) and x + used + 50 < text_right:
+            looks.draw_icon(p, "check", QRectF(x + used + 12, y + 3, 14, 14), th.TEXT)
+            draw(x + used + 32, y, text_right - x - used - 32, jobs[2:], small, fs, th.TEXT)
+        draw(x, y + 22, text_right - x, " · ".join(filter(None, (m.maker, *page.badges(m)))), small, fs, th.SUPPORT)
         if wide:
-            mid = r.y() + (r.height() - fs.height()) // 2
-            cx = right - sum(cols)
-            for w, text in zip(cols, (speed, brains, cost), strict=True):
+            cx = right - sum(self.cols)
+            for w, text in zip(self.cols, page.columns(m), strict=True):
                 if w and text:
-                    self._figure(p, QRect(cx, r.y(), w - 10, r.height()), text, small, fs, mid)
+                    figure = text[:1] in "$#" or text[:1].isdigit()
+                    p.setFont(looks.font(14, QFont.Weight.Medium) if figure else small)
+                    p.setPen(QColor(th.TEXT if figure else th.SUPPORT))
+                    p.drawText(QRect(cx, r.y(), w - 14, r.height()), Qt.AlignmentFlag.AlignVCenter
+                               | Qt.AlignmentFlag.AlignRight | Qt.TextFlag.TextWordWrap, text)
                 cx += w
         else:
-            draw(x, y2 + fs.height() + 4, text_right - x, " · ".join(t for t in (cost, brains, speed) if t), small, fs,
-                 "#D4D4DE")
-        p.setFont(big)
+            draw(x, y + 42, text_right - x, " · ".join(t for t in page.figures(m) if t), small, fs, th.NAV)
         on = m.ref in page.favourites
-        p.setPen(QColor("#FBBF24" if on else "#8A8A9A"))
-        p.drawText(QRect(right, r.y(), self.STAR, r.height()), Qt.AlignmentFlag.AlignCenter, "★" if on else "☆")
+        looks.draw_icon(p, "star", QRectF(right + (self.STAR - 18) / 2, r.center().y() - 9, 18, 18),
+                        th.WHITE if on else th.NAV, filled=on)
         p.restore()
 
-    @staticmethod
-    def _figure(p: QPainter, box: QRect, text: str, font: QFont, fm: QFontMetrics, mid: int) -> None:
-        """One column: the figure, and what it is under it when it doesn't fit on one line."""
-        p.setFont(font)
-        p.setPen(QColor("#D4D4DE"))
-        if fm.horizontalAdvance(text) <= box.width():
-            p.drawText(QRect(box.x(), mid, box.width(), fm.height()), Qt.AlignmentFlag.AlignVCenter, text)
-            return
-        p.drawText(box.adjusted(0, 6, 0, -4), Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, text)
 
-    @staticmethod
-    def _badges(p: QPainter, x: int, y: int, right: int, names: list[str], font: QFont, fm: QFontMetrics) -> None:
-        for b in names:
-            w = fm.horizontalAdvance(b) + 14
-            if x + w > right:
-                w = right - x
-                if w < 40:
-                    return
-            box = QRect(x, y - 1, w, fm.height() + 3)
-            p.setPen(QPen(QColor(255, 255, 255, 40), 1))
-            p.setBrush(QColor(255, 255, 255, 14))
-            p.drawRoundedRect(box, 6, 6)
-            p.setFont(font)
-            p.setPen(QColor("#BDBDCB"))
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, fm.elidedText(b, Qt.TextElideMode.ElideRight, w - 10))
-            x += w + 6
+class Header(QWidget):
+    """The names of the columns, above the list."""
+
+    def __init__(self, view: ModelList) -> None:
+        super().__init__(view)
+        self.view = view
+
+    def paintEvent(self, _e: Any) -> None:  # noqa: N802
+        d = self.view.itemDelegate()
+        if not isinstance(d, RowPainter):
+            return
+        p = QPainter(self)
+        p.fillRect(QRect(0, self.height() - 1, self.width(), 1), QColor(*th.LINE))
+        p.setFont(looks.font(13))
+        p.setPen(QColor(th.SUPPORT))
+        p.drawText(QRect(16, 0, 200, self.height()), Qt.AlignmentFlag.AlignVCenter, "Model")
+        x = self.view.viewport().width() - 1 - d.STAR - sum(d.cols)
+        for w, text in zip(d.cols, ("", "", "Price") if d.page.speech else ("Speed", "Intelligence", "20-step task"), strict=True):
+            p.drawText(QRect(x, 0, w - 14, self.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, text)
+            x += w
+        p.end()
 
 
 class ModelList(QListView):
@@ -261,6 +252,9 @@ class ModelList(QListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self.setAccessibleName("Models")
+        self.setProperty("ownFocus", True)         # the row the keyboard is on has a border of its own
+        self.head = Header(self)
+        self.head.hide()
 
     def current(self) -> Model | None:
         return self.currentIndex().data(Qt.ItemDataRole.UserRole)
@@ -286,7 +280,95 @@ class ModelList(QListView):
 
     def resizeEvent(self, e: Any) -> None:  # noqa: N802
         super().resizeEvent(e)
+        wide = self.viewport().width() >= WIDE
+        if wide == self.head.isHidden():
+            self.head.setVisible(wide)
+            self.setViewportMargins(0, HEAD_H if wide else 0, 0, 0)
+        self.head.setGeometry(1, 1, self.width() - 2, HEAD_H)
         self.resized.emit()
+
+
+class Pick(QPushButton):
+    """One Top pick: what it is best at, its name, cost and speed. The one in use has the white border and a tick."""
+
+    def __init__(self, title: str, name: str, cost: str, speed: str, used: str) -> None:
+        super().__init__()
+        self.setAutoDefault(False)
+        self.lines, self.used = (title, name, cost, speed), used
+        self.setText("\n".join(filter(None, (*self.lines, used))))
+        self.setAccessibleName(self.text().replace("\n", ", "))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setStyleSheet("QPushButton { max-height: 200px; min-height: 0; border: 0; }")
+
+    @staticmethod
+    def fonts() -> tuple[QFont, ...]:
+        return looks.font(13), looks.font(15, QFont.Weight.Medium), looks.font(13), looks.font(13)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        w = max(QFontMetrics(f).horizontalAdvance(t) + (24 if i == 0 and self.used else 0)
+                for i, (f, t) in enumerate(zip(self.fonts(), self.lines, strict=True)))
+        return QSize(w + 36, 124)
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _e: Any) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on = bool(self.used)
+        p.setPen(QPen(QColor(th.WHITE) if on else QColor(*th.LINE), 1))
+        p.setBrush(QColor(th.SELECTED if on or self.underMouse() else th.SURFACE))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 14, 14)
+        y = 15
+        for f, text, h, color in zip(self.fonts(), self.lines, (22, 30, 20, 20),
+                                     (th.SUPPORT, th.TEXT, th.SUPPORT, th.SUPPORT), strict=True):
+            p.setFont(f)
+            p.setPen(QColor(color))
+            p.drawText(QRect(16, y, self.width() - 32, 20), Qt.AlignmentFlag.AlignVCenter, text)
+            y += h
+        if on:
+            looks.draw_icon(p, "check", QRectF(self.width() - 32, 17, 16, 16), th.TEXT)
+        p.end()
+
+
+class Roles(QWidget):
+    """Who does what: the planner large, the others beside it, or under it when there is no room."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(12)
+        self.big: QWidget | None = None
+        self.small: list[QWidget] = []
+        self._cols = 0
+
+    def fill(self, big: QWidget, small: list[QWidget]) -> None:
+        clear(self.grid)
+        self.big, self.small, self._cols = big, small, 0
+        self._place()
+
+    def resizeEvent(self, e: Any) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._place()
+
+    def _place(self) -> None:
+        cols = 3 if self.width() >= 820 else 2 if self.width() >= 520 else 1
+        if cols == self._cols or self.big is None:
+            return
+        self._cols = cols
+        g = self.grid
+        for w in (self.big, *self.small):
+            g.removeWidget(w)
+        for c in range(3):
+            g.setColumnStretch(c, (0, 0, 0)[c] if c >= cols else (6 if cols == 3 and c == 0 else 5))
+        g.addWidget(self.big, 0, 0, 2 if cols == 3 else 1, 1 if cols == 3 else cols)
+        for i, w in enumerate(self.small):
+            if cols == 3:
+                g.addWidget(w, i // 2, 1 + i % 2)
+            else:
+                g.addWidget(w, 1 + i // cols, i % cols)
+        self.updateGeometry()
 
 
 class ModelsPage(QWidget):
@@ -322,26 +404,31 @@ class ModelsPage(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         inside = QWidget()
         inside.setObjectName("pane")
         self.scroll.setWidget(inside)
         outer.addWidget(self.scroll)
         lay = QVBoxLayout(inside)
-        lay.setContentsMargins(0, 8, 0, 0)
-        lay.setSpacing(8)
+        lay.setContentsMargins(4, 4, 10, 16)
+        lay.setSpacing(12)
+        head = QVBoxLayout()
+        head.setSpacing(4)
+        head.addWidget(label("Models", "title"))
+        head.addWidget(label("Which model does each job. A preset fills them all; you can change any one.", "dim"))
+        lay.addLayout(head)
 
         # who does what, each with a Change button
-        self.roles = QWidget()
-        self.roles_flow = FlowLayout(self.roles, 8)
-        lay.addWidget(self.roles)
+        self.roles = Roles()
         self.preset = QComboBox()
         self.preset.setAccessibleName("Preset")
         self.preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.preset.setMinimumContentsLength(24)
         self.preset.activated.connect(lambda _: self._use_preset())
         self.preset_row = QWidget()
-        row = QHBoxLayout(self.preset_row)
+        row = self._preset_lay = QHBoxLayout(self.preset_row)
         row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
         row.addWidget(label("Preset", "dim", False))
         row.addWidget(self.preset, 1)
         self.keep_btn = button("Save this mix…", self._save_preset)
@@ -349,28 +436,30 @@ class ModelsPage(QWidget):
         row.addWidget(self.keep_btn)
         row.addWidget(self.drop_btn)
         lay.addWidget(self.preset_row)
+        lay.addWidget(self.roles)
 
         # one job: its order of models and its settings
         self.slot_box = QFrame()
         self.slot_box.setObjectName("card")
         self.slot_lay = QVBoxLayout(self.slot_box)
-        self.slot_lay.setContentsMargins(12, 10, 12, 10)
+        self.slot_lay.setContentsMargins(16, 14, 16, 14)
+        self.slot_lay.setSpacing(10)
         self.slot_box.hide()
         lay.addWidget(self.slot_box)
 
         # Top picks
         self.top = QWidget()
         t = QVBoxLayout(self.top)
-        t.setContentsMargins(0, 0, 0, 0)
-        t.setSpacing(4)
+        t.setContentsMargins(0, 12, 0, 8)
+        t.setSpacing(10)
         head = QHBoxLayout()
-        head.addWidget(label("Top picks", "dim", False))
+        head.addWidget(label("Top picks", "title", False))
         head.addStretch(1)
         self.measure_btn = button("Measure speed", self.measure)
         head.addWidget(self.measure_btn)
         t.addLayout(head)
         self.cards = QHBoxLayout()
-        self.cards.setSpacing(8)
+        self.cards.setSpacing(12)
         inner = QWidget()
         inner.setObjectName("pane")
         inner.setLayout(self.cards)
@@ -384,8 +473,12 @@ class ModelsPage(QWidget):
         lay.addWidget(self.top)
 
         # search and sort
-        row = QHBoxLayout()
+        self.list_title = label("All models", "title")
+        lay.addWidget(self.list_title)
+        row = self._search_lay = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        row.setSpacing(8)
         self.search = QLineEdit()
+        self.search.addAction(looks.icon("search", 18, th.NAV), QLineEdit.ActionPosition.LeadingPosition)
         self.search.setPlaceholderText("Search by name, maker or id")
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName("Search models")
@@ -395,15 +488,21 @@ class ModelsPage(QWidget):
         self._wait.timeout.connect(self._view_changed)
         self.sort = QComboBox()
         self.sort.setAccessibleName("Sort by")
+        self.sort.setToolTip("Sort by")
         self.sort.currentIndexChanged.connect(lambda _: self._view_changed())
         self.order_btn = QPushButton()
         self.order_btn.setAutoDefault(False)
         self.order_btn.setCheckable(True)
         self.order_btn.toggled.connect(lambda _: self._view_changed())
         self.refresh_btn = button("Refresh list", self.refresh)
-        for w, stretch in ((self.search, 1), (label("Sort", "dim", False), 0), (self.sort, 0), (self.order_btn, 0),
-                           (self.refresh_btn, 0)):
-            row.addWidget(w, stretch)
+        looks.put_icon(self.refresh_btn, "refresh-cw")
+        row.addWidget(self.search, 1)
+        rest = QHBoxLayout()
+        rest.setSpacing(8)
+        for w in (self.sort, self.order_btn, self.refresh_btn):
+            rest.addWidget(w)
+        rest.addStretch(0)
+        row.addLayout(rest)
         lay.addLayout(row)
 
         # tabs and chips
@@ -411,7 +510,7 @@ class ModelsPage(QWidget):
         group = QButtonGroup(self)
         group.setExclusive(True)
         tabs = QWidget()
-        flow = FlowLayout(tabs, 2)
+        flow = FlowLayout(tabs, 0)
         for k in catalogue.TABS:
             b = QPushButton()
             b.setObjectName("tab")
@@ -424,12 +523,13 @@ class ModelsPage(QWidget):
         lay.addWidget(tabs)
         self.chip_btns: dict[str, QPushButton] = {}
         chips = QWidget()
-        flow = FlowLayout(chips, 6)
+        flow = FlowLayout(chips, 8)
         for k, n in catalogue.CHIP_NAMES.items():
             b = QPushButton(n)
             b.setObjectName("chip")
             b.setCheckable(True)
             b.setAutoDefault(False)
+            b.toggled.connect(lambda on, b=b: looks.put_icon(b, "check" if on else ""))
             b.toggled.connect(lambda _: self._view_changed())
             flow.addWidget(b)
             self.chip_btns[k] = b
@@ -461,7 +561,7 @@ class ModelsPage(QWidget):
 
         # the list
         self.view = ModelList(self)
-        self.view.setMinimumHeight(220)
+        self.view.setMinimumHeight(320)
         self.rows = Rows(self)
         self.view.setModel(self.rows)
         self.painter = RowPainter(self)
@@ -511,6 +611,11 @@ class ModelsPage(QWidget):
             return True
         return super().eventFilter(obj, e)
 
+    def resizeEvent(self, e: Any) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        d = QBoxLayout.Direction
+        self._search_lay.setDirection(d.LeftToRight if self.width() >= 640 else d.TopToBottom)
+
     # ------------------------------------------------------------ what a row says
 
     def badges(self, m: Model) -> list[str]:
@@ -523,6 +628,20 @@ class ModelsPage(QWidget):
         brains = catalogue.intelligence_text(m)
         return (catalogue.cost_text(m), brains if m.intelligence is None else f"Intelligence {brains}",
                 catalogue.speed_text(m, self.measured))
+
+    def columns(self, m: Model) -> tuple[str, str, str]:
+        """(speed, intelligence, cost), short enough for a column with its name above it."""
+        if m.kind in ("stt", "tts"):
+            return "", "", catalogue.cost_text(m)
+        cost, brains, _ = self.figures(m)
+        got, rank = self.measured.get(m.ref), m.ranks.get("speed")
+        if got:
+            speed = f"No answer, {catalogue.day(got['at'])}" if got.get("s") is None else f"{got['s']:.2f} s, {catalogue.day(got['at'])}"
+        else:
+            speed = f"#{rank} on OpenRouter" if rank else "Unknown"
+        if m.price_in is not None or m.varies or m.local or m.free:
+            cost = cost.replace(" per 20-step task", "").replace("free (daily limit)", "Free, daily limit")
+        return speed, brains.replace("Intelligence ", "").capitalize(), cost[:1].upper() + cost[1:]
 
     def jobs(self, ref: str) -> str:
         """"✓ Clicker, Planner" for a model that is in use now."""
@@ -545,28 +664,66 @@ class ModelsPage(QWidget):
         self._fill_list()
 
     def _fill_roles(self) -> None:
-        clear(self.roles_flow)
         cfg = self.cfg()
-        for s in SHOWN_SLOTS:
-            now = slots.now(cfg, s)
-            card = QFrame()
-            card.setObjectName("picked" if s == self.slot else "card")
-            row = QHBoxLayout(card)
-            row.setContentsMargins(12, 5, 4, 5)
-            row.setSpacing(4)
-            col = QVBoxLayout()
-            col.setSpacing(0)
-            col.addWidget(label(slots.TITLES[s], "dim", False))
-            name = label("", "", False)
-            name.setText(QFontMetrics(name.font()).elidedText(now.name, Qt.TextElideMode.ElideRight, 210))
-            name.setToolTip(now.ref or now.name)
-            col.addWidget(name)
-            row.addLayout(col)
-            b = button("Change", lambda s=s: self.choose_for(s), "link")
-            b.setAccessibleName(f"Change the {slots.TITLES[s].lower()}, now {now.name}")
-            row.addWidget(b)
-            card.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
-            self.roles_flow.addWidget(card)
+        self.roles.fill(self._planner_card(slots.now(cfg, "planner")),
+                        [self._role_card(s, slots.now(cfg, s)) for s in ("clicker", "stt", "grounder", "tts")])
+
+    def _change(self, slot: str, now: slots.Slot, style: str = "") -> QPushButton:
+        b = button("Change", lambda: self.choose_for(slot), style)
+        b.setAccessibleName(f"Change the {slots.TITLES[slot].lower()}, now {now.name}")
+        b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        return b
+
+    def _planner_card(self, now: slots.Slot) -> QFrame:
+        card = QFrame()
+        card.setObjectName("picked" if self.slot == "planner" else "planner")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(4)
+        lay.addWidget(label(slots.TITLES["planner"], "dim", False))
+        name = Elided(now.name, "model")
+        name.setToolTip(now.ref or now.name)
+        lay.addWidget(name)
+        lay.addWidget(label("Plans, types, and takes the steps the clicker isn't sure of", "dim"))
+        lay.addStretch(1)
+        lay.addSpacing(8)
+        rule = QFrame()
+        rule.setObjectName("rule")
+        lay.addWidget(rule)
+        lay.addSpacing(8)
+        row = QHBoxLayout()
+        row.setSpacing(20)
+        m = self.cat.get(now.ref) if now.ref else None
+        if m is not None:
+            cost, _, what = catalogue.cost_text(m).partition(" per ")
+            for figure, words in ((cost[:1].upper() + cost[1:], f"per {what}" if what else "to use"),
+                                  (f"{m.intelligence:g}" if m.intelligence is not None else "", "intelligence")):
+                if figure:
+                    col = QVBoxLayout()
+                    col.setSpacing(0)
+                    col.addWidget(label(figure, "figure", False))
+                    col.addWidget(label(words, "small", False))
+                    row.addLayout(col)
+        row.addStretch(1)
+        row.addWidget(self._change("planner", now, "primary"))
+        lay.addLayout(row)
+        return card
+
+    def _role_card(self, slot: str, now: slots.Slot) -> QFrame:
+        card = QFrame()
+        card.setObjectName("picked" if self.slot == slot else "card")
+        row = QHBoxLayout(card)
+        row.setContentsMargins(16, 13, 14, 13)
+        row.setSpacing(10)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        name = Elided(now.name, "name")
+        name.setToolTip(now.ref or now.name)
+        for w in (label(slots.TITLES[slot], "small", False), name, Elided(DOES[slot], "small")):
+            col.addWidget(w)
+        row.addLayout(col, 1)
+        row.addWidget(self._change(slot, now))
+        return card
 
     def _fill_presets(self) -> None:
         cfg = self.cfg()
@@ -587,22 +744,12 @@ class ModelsPage(QWidget):
         self.picks = catalogue.top_picks(self.cat.models, self.measured, self.has_credits)
         clear(self.cards)
         for names, m in self.picks:
-            b = QPushButton()
-            b.setObjectName("pick")
-            b.setAutoDefault(False)
-            title = " · ".join(n.capitalize() for n in names)
             cost, _, speed = self.figures(m)
-            used = self.jobs(m.ref)
-            text = f"{title}\n{m.name}\n{cost}\n{speed}\n{used}"
-            b.setText(text)
+            b = Pick(" · ".join(n.capitalize() for n in names), m.name, cost, speed, self.jobs(m.ref))
             b.setToolTip(m.id)
-            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             self.cards.addWidget(b)
-            b.ensurePolished()                        # its font comes from the style sheet
-            fm = QFontMetrics(b.font())
-            b.setMinimumWidth(max(fm.horizontalAdvance(t) for t in text.split("\n")) + 24)
             b.clicked.connect(lambda _=False, r=m.ref: self.reveal(r))
-            self.card_scroll.setFixedHeight(5 * fm.lineSpacing() + 32)
+        self.card_scroll.setFixedHeight(140)              # the cards, and room for a scroll bar under them
         self.top.setVisible(bool(self.picks) and not self.slot)
         models = [m for _, m in self.picks]
         self.measure_btn.setText(f"Measure speed ({len(models)} models, {speedtest.estimate_text(models)})")
@@ -683,7 +830,7 @@ class ModelsPage(QWidget):
                  "value": ("High to low", "Low to high")}.get(self.look.sort, ("Best first", "Worst first"))
         self.order_btn.setText(("↓ " if not self.look.reverse else "↑ ") + first[self.look.reverse])
         n = self.shown.hidden_blind
-        self.hidden.setText(f'{n} hidden: can\'t see the screen. <a style="color:#C4B5FD" href="show">Show all</a>')
+        self.hidden.setText(f'{n} hidden: can\'t see the screen. {looks.link("Show all", "show")}')
         self.hidden.setVisible(n > 0)
         self.note.setText(self.shown.note)
         self.note.setVisible(bool(self.shown.note))
@@ -780,7 +927,7 @@ class ModelsPage(QWidget):
         box = QFrame()
         box.setObjectName("details")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(14, 8, 14, 12)
+        lay.setContentsMargins(16, 14, 16, 16)
         lay.setSpacing(8)
         text = " ".join(m.description.split())
         if len(text) > 420:
@@ -963,6 +1110,7 @@ class ModelsPage(QWidget):
     def _fill_slot(self) -> None:
         clear(self.slot_lay)
         self.slot_box.setVisible(bool(self.slot))
+        self.list_title.setText(f"Models for the {slots.TITLES[self.slot].lower()}" if self.slot else "All models")
         self.preset_row.setVisible(not self.slot)
         if not self.slot:
             return
@@ -985,7 +1133,7 @@ class ModelsPage(QWidget):
                 self.order.addItem(f"{i + 1}. {slots.display(r)}{state}")
             self.order.setCurrentRow(0)
             fm = QFontMetrics(self.order.font())
-            self.order.setFixedHeight(min(4, len(refs)) * (fm.height() + 22) + 14)
+            self.order.setFixedHeight(min(4, len(refs)) * (fm.height() + 26) + 16)
             row.addWidget(self.order, 1)
             col = QVBoxLayout()
             for text, step in (("Up", -1), ("Down", 1), ("Remove", 0)):

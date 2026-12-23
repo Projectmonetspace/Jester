@@ -5,7 +5,10 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtWidgets import QLabel, QLayout, QPushButton, QWidget
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QFrame, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy, QWidget
+
+from .look import rich
 
 
 class FlowLayout(QLayout):
@@ -78,11 +81,30 @@ class Later(QObject):
 
 
 def label(text: str = "", name: str = "", wrap: bool = True) -> QLabel:
-    w = QLabel(text)
+    w = QLabel(rich(text))
     w.setWordWrap(wrap)
     if name:
         w.setObjectName(name)
     return w
+
+
+class Elided(QLabel):
+    """One line that ends in … when there is no room for all of it."""
+
+    def __init__(self, text: str, name: str = "") -> None:
+        super().__init__(text)
+        self.setObjectName(name)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(40, super().minimumSizeHint().height())
+
+    def paintEvent(self, _e: Any) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width()))
+        p.end()
 
 
 def button(text: str, fn: Callable[[], Any], name: str = "") -> QPushButton:
@@ -92,6 +114,25 @@ def button(text: str, fn: Callable[[], Any], name: str = "") -> QPushButton:
         b.setObjectName(name)
     b.clicked.connect(lambda _=False: fn())
     return b
+
+
+def scrolled(page: QWidget) -> QScrollArea:
+    """The page, with a scroll bar when the window is too small for it."""
+    s = QScrollArea()
+    s.setWidgetResizable(True)
+    s.setFrameShape(QFrame.Shape.NoFrame)
+    s.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    s.setWidget(page)
+    s.viewport().setAutoFillBackground(False)
+    return s
+
+
+def renamed(w: QWidget, name: str) -> None:
+    """Another name for the style sheet, applied at once."""
+    if w.objectName() != name:
+        w.setObjectName(name)
+        w.style().unpolish(w)
+        w.style().polish(w)
 
 
 def clear(layout: QLayout) -> None:

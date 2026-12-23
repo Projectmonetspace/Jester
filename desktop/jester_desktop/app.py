@@ -24,14 +24,14 @@ from jester_core.loop import TaskResult
 from jester_core.tools.kit import Kit
 from jester_core.voice import clouds, engine_for, listening_text
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .commandbar import CommandBar, hotkey_label
 from .guard import DEFAULT_HOTKEYS
-from .hud.theme import BALLS
 from .hud.window import HudWindow
 from .listen import HandsFree
+from .look import app_icon, load_font
 from .page import prepare
 from .peer import Peers
 from .ptt import PushToTalk
@@ -80,12 +80,8 @@ def ensure_qapp() -> QApplication:
         app = QApplication(sys.argv[:1])
         app.setApplicationName("Jester")
         app.setQuitOnLastWindowClosed(False)
+    load_font()
     return app  # type: ignore[return-value]
-
-
-def _theme_choice(cfg: Config, override: str | None) -> bool | None:
-    choice = override if override and override != "auto" else (cfg.desktop or {}).get("theme", "auto")
-    return {"dark": True, "light": False}.get(str(choice))
 
 
 def _motion_choice(cfg: Config, override: bool | None) -> bool | None:
@@ -101,9 +97,9 @@ class DesktopApp:
         self.cfg = cfg
         self.resident = resident
         self.qapp = ensure_qapp()
-        dark, rm = _theme_choice(cfg, theme), _motion_choice(cfg, reduce_motion)
+        rm = _motion_choice(cfg, reduce_motion)      # theme: still accepted, but Jester has one look now
         self.bridge = Bridge()
-        self.hud = HudWindow(dark, rm)
+        self.hud = HudWindow(reduce_motion=rm)
         stay = str((cfg.desktop or {}).get("stay_open", True)).lower() not in ("false", "0", "no", "off")
         # One task and out waits for the connections to be ready; the resident app starts them ahead of time.
         self.kit = Kit(cfg, wait_s=2.0 if resident else 30.0)
@@ -117,7 +113,7 @@ class DesktopApp:
             self.session.ui.post = lambda d: (tee(d), post(d))  # type: ignore[method-assign]
         hk = {**DEFAULT_HOTKEYS, **dict((cfg.desktop or {}).get("hotkeys") or {})}
         self.hotkeys = hk
-        self.bar = CommandBar(dark, rm, talk_hint=hotkey_label(hk["talk"]))
+        self.bar = CommandBar(reduce_motion=rm, talk_hint=hotkey_label(hk["talk"]))
         self.bar.submitted.connect(self._typed)
         self.bar.micToggled.connect(self._mic_button)
         self.session.on_command_bar = self.bridge.openBar.emit
@@ -720,19 +716,9 @@ class DesktopApp:
         return self.qapp.exec()
 
 
-def jester_icon(size: int = 64) -> QIcon:
-    """The tray icon: Jester's three juggled balls."""
-    pm = QPixmap(size, size)
-    pm.fill(QColor(0, 0, 0, 0))
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    r = size * 0.2
-    for (x, y), col in zip(((0.5, 0.3), (0.28, 0.68), (0.72, 0.68)), BALLS, strict=True):
-        p.setBrush(QColor(col))
-        p.drawEllipse(int(x * size - r), int(y * size - r), int(2 * r), int(2 * r))
-    p.end()
-    return QIcon(pm)
+def jester_icon() -> QIcon:
+    """Jester's three juggled balls: the tray's and the windows' icon."""
+    return app_icon()
 
 
 # --------------------------------------------------------------------------- entry points

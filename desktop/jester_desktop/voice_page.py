@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QButtonGroup, QLabel, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFrame, QLabel, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 from jester_core import config as jconfig
 from jester_core import onboard, wake
@@ -15,20 +15,8 @@ from jester_core.voice import clouds, engine_for
 
 from .commandbar import hotkey_label
 from .guard import DEFAULT_HOTKEYS
+from .widgets import renamed
 
-STYLE = """
-QRadioButton { color: #F4F4F6; font-size: 14px; font-weight: 600; spacing: 10px; padding: 6px 2px; }
-QRadioButton:focus { border: 1px solid #FFFFFF; border-radius: 8px; }
-QRadioButton:disabled { color: #A3A3B2; }
-QRadioButton::indicator { width: 12px; height: 12px; border: 2px solid #A3A3B2; border-radius: 8px; background: transparent; }
-QRadioButton::indicator:checked { width: 6px; height: 6px; border: 5px solid #FFFFFF; background: #12121A; }
-QRadioButton::indicator:disabled { border-color: #55555F; }
-QCheckBox { color: #F4F4F6; font-size: 14px; font-weight: 600; spacing: 10px; padding: 6px 2px; }
-QCheckBox:focus { border: 1px solid #FFFFFF; border-radius: 8px; }
-QCheckBox:disabled { color: #A3A3B2; }
-QProgressBar { background: rgba(255,255,255,0.10); border: 0; border-radius: 4px; max-height: 8px; }
-QProgressBar::chunk { background: #C4B5FD; border-radius: 4px; }
-"""
 log = logging.getLogger(__name__)
 
 HINDI_WHY = ("Jester then hears “ruko”, “ruk jao” and “band karo” better when you stop it by voice. In our test with real "
@@ -49,6 +37,32 @@ def names(services: list[str]) -> str:
     return " or ".join(filter(None, (", ".join(services[:-1]), services[-1]))) if services else ""
 
 
+def card(radio: QRadioButton, note: QLabel | None = None) -> QFrame:
+    """One choice: brighter with a white border and a tick when it is chosen. A click anywhere on it chooses it."""
+    box = Card()
+    box.radio = radio
+    lay = QVBoxLayout(box)
+    lay.setContentsMargins(16, 6, 16, 6 if note is None else 16)
+    lay.setSpacing(0)
+    lay.addWidget(radio)
+    if note is not None:
+        lay.addWidget(note)
+    radio.toggled.connect(lambda on: renamed(box, "picked" if on else "card"))
+    return box
+
+
+class Card(QFrame):
+    radio: QRadioButton
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("card")
+
+    def mouseReleaseEvent(self, e: Any) -> None:  # noqa: N802
+        if self.rect().contains(e.position().toPoint()):
+            self.radio.click()
+
+
 class VoicePage(QWidget):
     _progress = Signal(float)
     _fetched = Signal(str, str)     # which files ("en", "hi"), and "" when they are here, else what went wrong
@@ -57,13 +71,12 @@ class VoicePage(QWidget):
                  say: Callable[[str, str], None], on_mic: Callable[[bool], None] = lambda on: None) -> None:
         super().__init__()
         self.setObjectName("pane")
-        self.setStyleSheet(STYLE)
         self.get_cfg, self.saved, self.say = get_cfg, saved, say
         self.on_mic = on_mic                              # the voice test needs the microphone for itself
         self._busy = self._want_hindi = False
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(4, 8, 4, 8)
-        lay.setSpacing(4)
+        lay.setContentsMargins(4, 4, 4, 20)
+        lay.setSpacing(8)
         head = QLabel("How do you want to talk to Jester?")
         head.setObjectName("title")
         lay.addWidget(head)
@@ -71,22 +84,24 @@ class VoicePage(QWidget):
         group = QButtonGroup(self)
         self.hold, self.hands = QRadioButton("Hold a key to talk"), QRadioButton("Hands-free")
         self.hold_note, self.hands_note = QLabel(), QLabel()
+        self.cards = []
         for radio, note in ((self.hold, self.hold_note), (self.hands, self.hands_note)):
             group.addButton(radio)
             note.setObjectName("dim")
             note.setWordWrap(True)
             note.setTextFormat(Qt.TextFormat.PlainText)
-            note.setContentsMargins(28, 0, 0, 12)
+            note.setContentsMargins(30, 0, 0, 0)
             note.setBuddy(radio)
-            lay.addWidget(radio)
-            lay.addWidget(note)
+            self.cards.append(card(radio, note))
+            lay.addWidget(self.cards[-1])
+        lay.addSpacing(8)
         self.get = QPushButton("Try the download again")
         self.get.setAutoDefault(False)
         self.get.clicked.connect(lambda: self.choose(True))
         self.hindi = QWidget()                            # a question of its own: a tick box was easy to miss
         ask = QVBoxLayout(self.hindi)
         ask.setContentsMargins(0, 8, 0, 12)
-        ask.setSpacing(4)
+        ask.setSpacing(8)
         q = QLabel("Do you also speak Hindi?")
         q.setObjectName("title")
         self.hindi_note = QLabel(HINDI_WHY)
@@ -94,8 +109,12 @@ class VoicePage(QWidget):
         self.hindi_note.setWordWrap(True)
         self.hindi_yes, self.hindi_no = QRadioButton(), QRadioButton("No, only English")
         self._hindi_group = QButtonGroup(self)
-        for w in (q, self.hindi_note, self.hindi_yes, self.hindi_no):
-            ask.addWidget(w)
+        ask.addWidget(q)
+        ask.addWidget(self.hindi_note)
+        ask.addSpacing(8)
+        for radio in (self.hindi_yes, self.hindi_no):
+            self.cards.append(card(radio))
+            ask.addWidget(self.cards[-1])
         for radio in (self.hindi_yes, self.hindi_no):
             self._hindi_group.addButton(radio)
             radio.setAccessibleDescription(HINDI_WHY)
@@ -157,6 +176,8 @@ class VoicePage(QWidget):
         self.hindi_yes.setChecked(yes)
         self.hindi_no.setChecked(not yes and answered(cfg, "hindi"))
         self._hindi_group.setExclusive(True)
+        for c in self.cards:
+            renamed(c, "picked" if c.radio.isChecked() else "card")
         self.test.setVisible(here)
         self.test_note.setVisible(here)
         ready = here and not wake.problem()
@@ -175,6 +196,10 @@ class VoicePage(QWidget):
                 self._download("en")
             return
         self._save(on)
+
+    def on(self) -> bool:
+        """Hands-free is on."""
+        return is_on(self.get_cfg())
 
     def hindi_open(self) -> bool:
         """Hands-free is chosen, and you haven't said yet whether you speak Hindi."""

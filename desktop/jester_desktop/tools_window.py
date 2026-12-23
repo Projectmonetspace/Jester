@@ -26,36 +26,20 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from . import autostart, peer
-from .hud.theme import BALLS
+from . import autostart, look, peer
 from .page import install_extension
-from .setup_window import STYLE
+from .shell import Shell
 from .together import Together
+from .widgets import scrolled
 
 log = logging.getLogger(__name__)
 
-EXTRA = """
-QTabWidget::pane { border: 0; border-top: 1px solid rgba(255,255,255,0.10); }
-QTabBar::tab { background: transparent; color: #A3A3B2; padding: 9px 16px; font-size: 13px; border: 0;
-               border-bottom: 2px solid transparent; }
-QTabBar::tab:selected { color: #FFFFFF; border-bottom: 2px solid #A78BFA; }
-QTabBar::tab:focus { color: #FFFFFF; }
-QLabel#code { font-size: 30px; font-weight: 600; letter-spacing: 6px; color: #FBBF24; }
-QLabel#error { color: #FCA5A5; font-size: 12px; }
-QPlainTextEdit { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-                 border-radius: 10px; padding: 6px 8px; font-size: 13px; }
-QPlainTextEdit:focus { border-color: #A78BFA; }
-QTabWidget QWidget#pane { background: #12121A; }
-"""
-
-
 def _label(text: str = "", name: str = "") -> QLabel:
-    w = QLabel(text)
+    w = QLabel(look.rich(text))
     w.setWordWrap(True)
     if name:
         w.setObjectName(name)
@@ -99,32 +83,30 @@ class ToolsWindow(QDialog):
         self._shown: Any = None
         self.on_schedules: Callable[[], None] = lambda: None    # they changed: the running app looks at once
         self.setWindowTitle("Jester tools")
-        self.setStyleSheet(STYLE + EXTRA)
-        self.setMinimumSize(600, 540)
-        self.resize(640, 580)
+        look.dress(self)
+        self.setMinimumSize(520, 480)
+        self.resize(980, 760)
 
-        dots = "".join(f'<span style="color:{c}">●</span>' for c in BALLS)
-        title = _label(f"{dots}&nbsp; Tools", "title")
-        intro = _label("What Jester may use besides your screen. Anything that sends, deletes or replaces something "
-                       "still asks you first.", "dim")
-        self.tabs = QTabWidget()
-        for name, build in (("Browser", self._browser_tab), ("Folders", self._folders_tab),
-                            ("Connections", self._mcp_tab), ("Skills", self._skills_tab),
-                            ("Schedule", self._schedule_tab), ("Phone", self._phone_tab)):
+        self.shell = Shell("Tools", "What Jester may use besides your screen. Anything that sends, deletes or replaces "
+                           "something still asks you first.", look.balls_pixmap(36))
+        for name, icon, build in (("Browser", "globe", self._browser_tab), ("Folders", "folder", self._folders_tab),
+                                  ("Connections", "plug", self._mcp_tab), ("Skills", "wand-sparkles", self._skills_tab),
+                                  ("Schedule", "calendar-clock", self._schedule_tab), ("Phone", "smartphone", self._phone_tab)):
             page = QWidget()
             page.setObjectName("pane")
             lay = QVBoxLayout(page)
-            lay.setContentsMargins(16, 16, 16, 14)
-            lay.setSpacing(10)
+            lay.setContentsMargins(4, 4, 4, 20)
+            lay.setSpacing(12)
+            lay.addWidget(_label(name, "title"))
             build(lay)
-            self.tabs.addTab(page, name)
+            self.shell.add_page(name, icon, scrolled(page))
+        self.shell.add_to_bar(QWidget(), 1)
+        done = _button("Done", self.accept)
+        done.setAutoDefault(False)
+        self.shell.add_to_bar(done)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 16)
-        lay.setSpacing(10)
-        lay.addWidget(title)
-        lay.addWidget(intro)
-        lay.addWidget(self.tabs, 1)
-        lay.addLayout(_row(None, _button("Done", self.accept)))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.shell)
         self.refresh()
         self._timer = QTimer(self)  # browsers and servers come and go by themselves
         self._timer.timeout.connect(lambda: self.isVisible() and self.refresh())

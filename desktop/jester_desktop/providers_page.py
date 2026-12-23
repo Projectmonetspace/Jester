@@ -28,6 +28,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .hud import theme as th
+from .look import link as look_link
+from .look import put_icon
 from .widgets import FlowLayout, Later, button, clear, label
 
 GET_KEY = {"openrouter": "https://openrouter.ai/keys", "gemini": "https://aistudio.google.com/apikey",
@@ -92,7 +95,9 @@ class ProvidersPage(QWidget):
         self._ask: tuple[str, str] | None = None      # (typed for, probably belongs to)
         self._later = Later(self)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 10, 0, 0)
+        outer.setContentsMargins(4, 4, 4, 0)
+        outer.setSpacing(6)
+        outer.addWidget(label("Providers", "title"))
         intro = label("Each provider has its own key. Keys stay in this computer's keychain, never appear in logs, and "
                       "each is sent only to its own provider.", "dim")
         outer.addWidget(intro)
@@ -102,8 +107,8 @@ class ProvidersPage(QWidget):
         inner = QWidget()
         inner.setObjectName("pane")
         self.lay = QVBoxLayout(inner)
-        self.lay.setContentsMargins(0, 0, 6, 0)
-        self.lay.setSpacing(6)
+        self.lay.setContentsMargins(0, 6, 10, 16)
+        self.lay.setSpacing(0)
         scroll.setWidget(inner)
         outer.addWidget(scroll, 1)
         self.reload()
@@ -119,6 +124,7 @@ class ProvidersPage(QWidget):
             self.lay.addWidget(self._row(r))
         self.lay.addWidget(self._custom())
         b = button("Hide other providers" if self.more else f"Show {len(more)} other providers", self._toggle_more, "link")
+        put_icon(b, "chevron-up" if self.more else "chevron-down", th.NAV)
         self.lay.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
         for r in more:
             if self.more or r.source or self.editing == r.id:
@@ -133,16 +139,18 @@ class ProvidersPage(QWidget):
 
     def _row(self, r: keys.Row) -> QWidget:
         box = QFrame()
-        box.setObjectName("card")
+        box.setObjectName("row")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(14, 8, 10, 8)
+        lay.setContentsMargins(0, 13, 0, 13)
+        lay.setSpacing(10)
         top = QHBoxLayout()
+        top.setSpacing(8)
         text = QVBoxLayout()
-        text.setSpacing(1)
-        text.addWidget(label(f"<b>{html.escape(r.name)}</b>", "", False))
-        mark = "✓ " if r.source or not r.key_env else ""
+        text.setSpacing(3)
+        text.addWidget(label(html.escape(r.name), "name", False))
+        mark = f'<span style="color:{th.OK}">✓</span>&nbsp; ' if r.source or not r.key_env else ""
         uses = ", ".join(slots.TITLES[s] for s, refs in r.uses.items() if slots.now(self.cfg(), s).ref in refs)
-        status = label(mark + r.status + (f" · used for: {uses}" if uses else "") + (f" · {r.note}" if r.note else ""), "dim")
+        status = label(mark + r.status[:1].upper() + r.status[1:] + (f" · used for: {uses}" if uses else "") + (f" · {r.note}" if r.note else ""), "dim")
         text.addWidget(status)
         top.addLayout(text, 1)
         free = not self.busy
@@ -164,10 +172,13 @@ class ProvidersPage(QWidget):
         return box
 
     def _key_field(self, r: keys.Row) -> QWidget:
-        box = QWidget()
+        box = QFrame()
+        box.setObjectName("card")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(0, 4, 0, 2)
+        lay.setContentsMargins(16, 16, 16, 14)
+        lay.setSpacing(10)
         row = QHBoxLayout()
+        row.setSpacing(8)
         f = self.field = QLineEdit()
         f.setEchoMode(QLineEdit.EchoMode.Password)
         f.setPlaceholderText(f"Paste your {r.name} key")
@@ -192,20 +203,21 @@ class ProvidersPage(QWidget):
             flow.addWidget(button(f"It's for {r.name}", lambda: self._confirmed(r.id)))
             lay.addWidget(choice)
         elif r.id in GET_KEY:
-            link = QLabel(f'<a style="color:#C4B5FD" href="{GET_KEY[r.id]}">Get a {r.name} key</a>')
+            link = QLabel(look_link(f"Get a {r.name} key", GET_KEY[r.id]))
             link.setOpenExternalLinks(True)
             lay.addWidget(link)
         return box
 
     def _custom(self) -> QWidget:
         box = QFrame()
-        box.setObjectName("card")
+        box.setObjectName("row")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(14, 8, 10, 8)
+        lay.setContentsMargins(0, 13, 0, 13)
+        lay.setSpacing(10)
         head = QHBoxLayout()
         text = QVBoxLayout()
-        text.setSpacing(1)
-        text.addWidget(label("<b>Your own provider</b>", "", False))
+        text.setSpacing(3)
+        text.addWidget(label("Your own provider", "name", False))
         text.addWidget(label("Any service or server with an OpenAI-compatible API.", "dim"))
         head.addLayout(text, 1)
         head.addWidget(button("Cancel" if self.editing == "+" else "Add", lambda: self.edit("" if self.editing == "+" else "+")))
@@ -283,7 +295,7 @@ class ProvidersPage(QWidget):
 
     def session_note(self) -> str:
         return ('' if self.pending is None else
-                ' <a style="color:#C4B5FD" href="jester:save-file">Save it in a private file</a> to keep it.')
+                f' {look_link("Save it in a private file", "jester:save-file")} to keep it.')
 
     def save_file(self) -> None:
         """The key that is only in memory, kept in a private file because you asked for it."""
