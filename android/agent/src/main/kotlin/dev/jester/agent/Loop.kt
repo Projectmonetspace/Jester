@@ -396,7 +396,7 @@ class Agent(
         if (pv != null && prev != null) {
             val (vstep, actedAt) = pv
             val t1 = nowMs()
-            val moved = changed(prev, obs, frames.threshold)
+            val moved = changed(prev, obs, frames.threshold) || hasTheKeyboard(st.lastAction, prev, obs)
             st.noChange = null
             if (moved) st.failures = 0
             else {
@@ -850,6 +850,13 @@ class Agent(
             st.history[typed] = Step(action, "ok", st.history[typed].label)
         } else if (st.history.size == size) st.history[typed].outcome = "ok, Enter not pressed"
         return if (out === Next || enter is Finish) enter else End  // you were asked about the text: look again
+    }
+
+    /** A tap into a field that had the keyboard already changes nothing you can see, and has worked all the same. */
+    private fun hasTheKeyboard(action: Map<String, Any?>, before: Observation, now: Observation): Boolean {
+        if (action["action"] != "click" && action["action"] != "tap") return false
+        val el = RiskGate.targetElement(before, action["target"].asMap())?.takeIf { it.editable } ?: return false
+        return rematch(el.id, before, now)?.let { now.element(it) }?.focused == true
     }
 
     /** What the box shows, if it changed and hasn't got what was typed into it; else "". Only letters and digits count, so a box

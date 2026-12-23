@@ -406,9 +406,5 @@ class WindowDevice:
         _win()[0].SetForegroundWindow(self.hwnd)
 
     def close(self) -> None:
-        """Let go of the program's controls, in the thread that asked for them: Windows wants that, and Python alone would do it
-        whenever and wherever it tidies up."""
-        import gc
-
+        """Let go of the program's controls, in the thread that asked for them: Windows wants that."""
         self._els, self._live, self._uia = {}, {}, None
-        gc.collect()

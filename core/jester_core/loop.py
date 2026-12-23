@@ -608,6 +608,15 @@ class Agent:
             return self._send_back(st, action, f"not finished: “{evidence[:60]}” is not on the screen now")
         return False
 
+    @staticmethod
+    def _has_the_keyboard(action: dict[str, Any], before: Observation, now: Observation) -> bool:
+        """A click into a field that had the keyboard already changes nothing you can see, and has worked all the same."""
+        if action.get("action") not in ("click", "tap"):
+            return False
+        el = target_element(before, action.get("target"))
+        there = now.element(rematch(el.id, before, now) or -1) if el is not None and el.editable else None
+        return there is not None and there.focused
+
     def _still_nothing(self, st: _State) -> bool:
         """Slow apps show it only now: look once more before asking the model."""
         try:
@@ -661,7 +670,7 @@ class Agent:
         if st.pending_verify and st.prev_obs is not None:
             vstep, _vaction, acted_at = st.pending_verify
             t1 = time.monotonic()
-            moved = _changed(st.prev_obs, obs, self.frames.threshold)
+            moved = _changed(st.prev_obs, obs, self.frames.threshold) or self._has_the_keyboard(_vaction, st.prev_obs, obs)
             st.no_change = None
             if moved:
                 st.failures = 0  # a step that visibly worked ends the failure streak

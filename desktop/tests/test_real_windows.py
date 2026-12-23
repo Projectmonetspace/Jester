@@ -6,7 +6,6 @@ import json
 import re
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -64,7 +63,7 @@ class You(NullInteraction):
         return self.yes
 
 
-def run(task, turns, you=None, control=None, **attrs):
+def run(task, turns, you=None, control=None, hook=None, **attrs):
     """turns: per reply a list of actions; "@Name" as a target is looked up in the prompt."""
     left = list(turns)
 
@@ -89,6 +88,8 @@ def run(task, turns, you=None, control=None, **attrs):
     for k, v in attrs.items():
         setattr(a, k, v)
     dev.input.cancelled = lambda: a.control.stopped
+    if hook is not None:
+        hook(a, dev)
     dev.begin_task()
     try:
         return a.run(task), a, dev
@@ -126,12 +127,15 @@ def test_a_dropped_connection_in_the_middle(book):
 
 
 def test_stop_ends_a_long_text(book):
-    control, long = AgentControl(), "all work and no play " * 200
-    threading.Timer(2.5, control.stop).start()
+    control, long, pieces = AgentControl(), "all work and no play " * 500, []
+
+    def stop_soon(a, dev):
+        real = dev.input._type
+        dev.input._type = lambda text: (pieces.append(text), len(pieces) == 20 and control.stop(), real(text))[2]
     t = time.monotonic()
     res, _, dev = run("write the long text into the note", [
-        [{"action": "type", "target": "@Note", "text": long, "clear": True, "reason": "Writing"}], [DONE]], control=control)
-    assert res.status == "stopped" and time.monotonic() - t < 15
+        [{"action": "type", "target": "@Note", "text": long, "clear": True, "reason": "Writing"}], [DONE]], control=control, hook=stop_soon)
+    assert res.status == "stopped" and len(pieces) == 20 and time.monotonic() - t < 15
     note = next(e.value for e in dev.observe().elements if e.name == "Note")
     time.sleep(1)
     assert next(e.value for e in dev.observe().elements if e.name == "Note") == note      # nothing goes on typing afterwards

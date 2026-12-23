@@ -103,4 +103,15 @@ class ReliabilityTest {
             assertTrue(r.status == "error" && f.requests.size == calls, "$err ${f.requests.size}")
         }
     }
+
+    @Test fun `a tap into the field that has the keyboard worked`() {
+        val dev = Mail(sends = { ActionResult(true) })
+        val tap = act("action" to "tap", "target" to mapOf("element" to 2L), "reason" to "Subject")
+        val quiet = object : Device by dev { override fun perform(action: Map<String, Any?>, points: Map<String, Point>) =
+            if (action["action"] == "tap") ActionResult(true) else dev.perform(action, points) }
+        val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("fake:demo"))))
+        val fake = FakeProvider("fake", listOf(act("actions" to listOf(tap, typing() - "submit")), done()))
+        Agent(cfg, quiet, Asked(), Router(cfg, providers = mapOf("fake" to fake)), settleS = 0.0).run("write the subject invoices for may")
+        assertEquals("Invoices for May", dev.box); assertEquals(2, fake.requests.size)
+    }
 }

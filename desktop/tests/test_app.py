@@ -131,3 +131,30 @@ def test_measure_says_how_fast_it_is_and_leaves_your_files_alone(capsys, tmp_pat
     got = json.loads((tmp_path / "m.txt").read_text(encoding="utf-8").strip().splitlines()[-1])
     assert got["idle_mb"] > 20 and got["idle_cpu"] < 60 and got["bar_ms"] < 2000 and (sys.platform == "darwin" or got["ready_s"] > 0)
     assert "from the click to the pill" in capsys.readouterr().out or sys.platform == "darwin"
+
+
+def test_python_tidies_up_only_in_the_thread_of_the_windows():
+    import gc
+    import threading
+
+    qapp = appmod.ensure_qapp()
+    assert not gc.isenabled()                                # no thread does it by chance
+    seen = []
+
+    class Loop:
+        def __init__(self):
+            self.me = self
+
+        def __del__(self):
+            seen.append(threading.current_thread() is threading.main_thread())
+
+    def busy():
+        for _ in range(5000):
+            Loop()
+    t = threading.Thread(target=busy)
+    t.start()
+    t.join()
+    assert seen == []
+    appmod.tidy()
+    qapp.processEvents()
+    assert len(seen) >= 4000 and all(seen)

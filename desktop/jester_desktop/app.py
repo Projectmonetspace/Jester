@@ -10,6 +10,7 @@ Qt signal on the Bridge.
 """
 from __future__ import annotations
 
+import gc
 import logging
 import signal
 import sys
@@ -76,13 +77,40 @@ def _on(value: Any) -> bool:
     return str(value).lower() not in ("false", "0", "no", "off", "")
 
 
+class Tidy(QObject):
+    """Python looks for things nobody needs any more whenever a thread happens to make enough new ones. If that is a background
+    thread, windows it finds are destroyed in the middle of whatever Qt is doing, a drawing perhaps, and Jester dies. So it
+    only happens here: in the windows' own thread, between two events."""
+
+    def __init__(self, qapp: QApplication) -> None:
+        super().__init__(qapp)
+        gc.disable()
+        self.startTimer(2000)
+
+    def timerEvent(self, _event: Any) -> None:
+        tidy()
+
+
+def tidy() -> None:
+    """As Python would do it itself, with its own limits."""
+    for age, (n, most) in reversed(list(enumerate(zip(gc.get_count(), gc.get_threshold())))):
+        if n > most:
+            gc.collect(age)
+            return
+
+
+_tidy: Tidy | None = None
+
+
 def ensure_qapp() -> QApplication:
+    global _tidy
     app = QApplication.instance()
     if app is None:
         QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
         app = QApplication(sys.argv[:1])
         app.setApplicationName("Jester")
         app.setQuitOnLastWindowClosed(False)
+        _tidy = Tidy(app)
     load_font()
     return app  # type: ignore[return-value]
 

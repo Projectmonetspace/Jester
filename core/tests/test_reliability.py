@@ -165,3 +165,12 @@ def test_a_send_that_changed_nothing_is_looked_at_again():
     dev.observe = (lambda real: lambda: (lambda o: (o.elements.pop(), o)[1])(real()))(dev.observe)       # the note is not readable
     _, fake, _, res = run([SEND, DONE, DONE], dev)
     assert "nothing on the screen changed" in str(fake.requests[-1].messages) and dev.sent == 1 and res.verified is False
+
+
+def test_a_click_into_the_field_that_has_the_keyboard_worked():
+    dev = Mail()
+    click = {"action": "click", "target": {"element": 2}, "reason": "Subject"}
+    real = dev.perform
+    dev.perform = lambda a, p: ActionResult(ok=True) if a["action"] == "click" else real(a, p)
+    _, fake, _, _ = run([{"actions": [click, typing()]}, DONE], dev, task="write the subject invoices for may")
+    assert dev.box == "Invoices for May" and len(fake.requests) == 2            # one reply did both: no look in between
