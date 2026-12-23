@@ -411,7 +411,9 @@ object Together {
         fun settled() {
             val q = open?.first ?: return
             open = null
-            if (peer?.dropKept { it.str("q") == q } == 0) send(mapOf("t" to "asked", "id" to id, "q" to q), 600)
+            // Never sent: never mind. Sent, but the computer's "got it" isn't here yet: it still has to hear that this is over.
+            val p = peer ?: return
+            if (p.dropKept { it.str("q") == q } == 0 || p.connected) send(mapOf("t" to "asked", "id" to id, "q" to q), 600)
         }
 
         fun answer(msg: Map<String, Any?>) {

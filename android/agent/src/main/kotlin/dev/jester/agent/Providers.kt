@@ -142,12 +142,18 @@ abstract class Provider(val id: String, baseUrl: String = "", val apiKey: String
     protected abstract fun doComplete(req: ModelRequest): ModelResponse
 }
 
+/** One pool of connections for the whole app: speech, the models of a task and the next task use the same one. A new connection
+ *  costs DNS, TCP and TLS, three or four trips to the server. */
+object Net {
+    private val base: OkHttpClient by lazy { OkHttpClient() }
+    fun client(timeoutS: Double): OkHttpClient = base.newBuilder().callTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+}
+
 /** Shared OkHttp plumbing for the HTTP providers. */
 abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, headers: Map<String, String>, timeoutS: Double,
                             client: OkHttpClient?) : Provider(id, baseUrl, apiKey, headers, timeoutS) {
-    protected val http: OkHttpClient = client ?: OkHttpClient.Builder()
-        .callTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS)
-        .readTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+    protected val http: OkHttpClient = client ?: Net.client(timeoutS)
     private val calls = ConcurrentHashMap.newKeySet<Call>()
 
     protected abstract fun requestHeaders(): Map<String, String>

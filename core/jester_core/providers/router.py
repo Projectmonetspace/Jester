@@ -19,7 +19,7 @@ from ..usage import UsageTracker
 from .anthropic import AnthropicProvider
 from .base import AllProvidersFailed  # noqa: F401  (re-exported: callers import it from here)
 from .base import (AuthError, BadRequest, Decision, Image, Message, Provider, ProviderError, RateLimited, Request,
-                   Response)
+                   Response, warm)
 from .fake import FakeProvider
 from .gemini import GeminiProvider
 from .openai_compat import OpenAICompatProvider
@@ -77,6 +77,17 @@ def build_provider(cfg: Config, provider_id: str) -> Provider:
         raise AuthError(f"{provider_id}: no key (set {p['key_env']})", provider_id)
     return cls(provider_id, base_url=expand_url(p.get("base_url", "")), api_key=key,
                headers=p.get("headers"), timeout_s=float(p.get("timeout_s") or cfg.limits.get("model_timeout_s") or 60))
+
+
+def warm_models(cfg: Config) -> None:
+    """You opened the command bar or said the wake word: the connection to the models of your task is ready when you have finished
+    the sentence. In the background; only to providers you chose and gave a key, never to a local one."""
+    def go() -> None:
+        for pid in {cfg.chain(role)[0][0] for role in ("chooser", "planner") if cfg.chain(role)}:
+            p = cfg.providers.get(pid) or {}
+            if p.get("base_url") and p.get("key_env") and not p.get("local") and get_secret(p["key_env"]):
+                warm(expand_url(p["base_url"]))
+    threading.Thread(target=go, name="jester-warm", daemon=True).start()
 
 
 class Router:

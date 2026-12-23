@@ -35,6 +35,9 @@ def _own_vault(monkeypatch):
 
 def _offline_model_list(monkeypatch):
     """Tests never fetch OpenRouter's model list; reasoning settings fall back to the generic ones."""
+    from jester_core.providers import base, router
+    monkeypatch.setattr(base, "_shared", None)                               # a client made with another test's fake network
+    monkeypatch.setattr(router, "warm", lambda url: None)                    # nor opens a connection ahead of time
     import jester_core.reasoning as r
 
     def offline():

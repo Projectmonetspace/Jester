@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Generator, Literal
@@ -176,12 +177,64 @@ def parse_retry_after(value: str | None) -> float | None:
         return None
 
 
-def http_client(timeout_s: float) -> Any:
-    """A client that keeps its connection for a minute between requests. httpx drops it after 5 s, so each slower step
-    would wait for a new one (DNS, TCP and TLS: three or four trips to the server)."""
-    import httpx
+_shared: Any = None
+_shared_lock = threading.Lock()
 
-    return httpx.Client(timeout=timeout_s, limits=httpx.Limits(keepalive_expiry=60.0))
+
+def _one_client() -> Any:
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            from http.cookiejar import CookieJar, DefaultCookiePolicy
+
+            import httpx
+
+            _shared = httpx.Client(limits=httpx.Limits(keepalive_expiry=60.0),
+                                   cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))     # no cookies from anybody
+        return _shared
+
+
+class _Client:
+    """The process's one client with a time limit of its own. Speech, the models of a task and the next task then use the same
+    connection: a new one costs DNS, TCP and TLS (three or four trips to the server) and, on a slow computer, a tenth of a
+    second of work. It is kept for a minute; httpx alone drops it after 5 s."""
+
+    def __init__(self, timeout_s: float) -> None:
+        self.timeout_s = timeout_s
+
+    def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        kwargs.setdefault("timeout", self.timeout_s)
+        return getattr(_one_client(), name)(*args, **kwargs)
+
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("get", *args, **kwargs)
+
+    def head(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("head", *args, **kwargs)
+
+    def post(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("post", *args, **kwargs)
+
+    def stream(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("stream", *args, **kwargs)
+
+
+def http_client(timeout_s: float) -> Any:
+    return _Client(timeout_s)
+
+
+_warmed: dict[str, float] = {}
+
+
+def warm(base_url: str) -> None:
+    """Get the connection ready. Nothing but an empty request is sent, at most every 45 s."""
+    if time.monotonic() - _warmed.get(base_url, -1e9) < 45:
+        return
+    _warmed[base_url] = time.monotonic()
+    try:
+        http_client(4).head(base_url)
+    except Exception:  # noqa: BLE001 - the real request will say what is wrong
+        pass
 
 
 def raise_for_status(status: int, body: str, provider: str, retry_after: str | None = None) -> None:

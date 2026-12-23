@@ -44,7 +44,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -623,6 +623,36 @@ def _setup_text(cfg: jconfig.Config, measure: bool = False) -> int:
     print(f"{slots.line(jconfig.load(path))}\n(saved in {path}). Try:  jester \"open the downloads folder\"")
     if not (cfg.voice or {}).get("hands_free"):
         print("Hands-free is off. To talk without a key: jester app, then tray icon → Hands-free listening.")
+    return 0
+
+
+def cmd_measure(args: argparse.Namespace) -> int:
+    """How fast Jester starts here and what it uses while it waits. No model is called."""
+    import tempfile
+
+    from . import measure
+
+    cfg = _load(args)
+    lines: list[str] = []
+
+    def say(text: str) -> None:
+        lines.append(text)
+        if sys.stdout is not None:
+            print(text, flush=True)
+    before = os.environ.get("JESTER_HOME")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:      # your memory and tasks are left alone
+        os.environ["JESTER_HOME"] = d
+        cfg.browser["port"] = 0
+        try:
+            got = measure.run(cfg, args.idle, say)
+        finally:
+            os.environ.pop("JESTER_HOME") if before is None else os.environ.update(JESTER_HOME=before)
+    if args.hear and (ears := measure.hear(args.hear)) is not None:
+        got["hear_cpu"] = round(ears, 2)
+        say(f"listening    {ears:.1f}% of one core while somebody speaks")
+    say(json.dumps(got))
+    if args.out:
+        Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 0
 
 
@@ -1369,6 +1399,12 @@ def build_parser() -> argparse.ArgumentParser:
     stp.add_argument("--measure", action="store_true",
                      help="with --text: time the top picks with one tiny paid request each (at most five)")
     stp.set_defaults(func=cmd_setup)
+
+    mea = sub.add_parser("measure", help="how fast Jester starts on this computer and what it uses while it waits", parents=[common])
+    mea.add_argument("--idle", type=float, default=15.0, metavar="SECONDS", help="how long to watch it doing nothing (default 15)")
+    mea.add_argument("--hear", nargs="*", default=[], metavar="WAV", help="recordings to measure the wake word with")
+    mea.add_argument("--out", help="also write the result to this file")
+    mea.set_defaults(func=cmd_measure)
 
     slf = sub.add_parser("selftest", parents=[common])  # hidden: checks a packaged build
     slf.add_argument("--out", help="also write the report here")

@@ -31,6 +31,7 @@ from typing import Any
 from jester_core import conductor
 from jester_core.config import Config
 from jester_core.providers.base import ProviderError
+from jester_core.providers.router import warm_models
 from jester_core.voice import (
     SAMPLE_RATE,
     Transcriber,
@@ -421,6 +422,7 @@ class HandsFree:
             threading.Thread(target=self._warm, daemon=True).start()
 
     def _warm(self) -> None:
+        warm_models(self.cfg)                    # the model that will read the words
         try:
             warm = getattr(self.transcriber(), "warm", None)
             if warm is not None:

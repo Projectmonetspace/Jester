@@ -1,4 +1,6 @@
 """The whole app, started the way you start it. Only the microphone and the global keys are left out."""
+import json
+import sys
 import time
 
 import pytest
@@ -121,3 +123,11 @@ def test_stop_ends_a_long_text_half_way():
     with pytest.raises(RuntimeError, match="interrupted after 64 of 500"):
         d.type_text("x" * 500)
     assert len(typed) == 2
+
+
+def test_measure_says_how_fast_it_is_and_leaves_your_files_alone(capsys, tmp_path):
+    from jester_desktop import cli
+    assert cli.main(["measure", "--idle", "0.5", "--out", str(tmp_path / "m.txt")]) == 0
+    got = json.loads((tmp_path / "m.txt").read_text(encoding="utf-8").strip().splitlines()[-1])
+    assert got["idle_mb"] > 20 and got["idle_cpu"] < 60 and got["bar_ms"] < 2000 and (sys.platform == "darwin" or got["ready_s"] > 0)
+    assert "from the click to the pill" in capsys.readouterr().out or sys.platform == "darwin"

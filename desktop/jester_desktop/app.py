@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from jester_core import schedule, vault, wake
+from jester_core.providers.router import warm_models
 from jester_core.config import Config
 from jester_core.loop import TaskResult
 from jester_core.tools.kit import Kit
@@ -213,6 +214,7 @@ class DesktopApp:
             self.bar.close_bar()
             return
         self.bar.open()
+        warm_models(self.cfg)
 
     def start_schedules(self) -> None:
         if self.session.schedules is not None and self.scheduler is None:

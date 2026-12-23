@@ -1,0 +1,129 @@
+"""`jester measure`: how fast Jester starts on this computer, what it uses while it waits, and how long one look at the screen
+takes. Nothing is sent anywhere and no model is called. The builds run it too, so a slower version is noticed."""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from typing import Any
+
+
+def since_start() -> float | None:
+    """Seconds since the system started this program, so unpacking and Python itself count. None where it can't be told."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = wintypes.HANDLE
+            made, *rest = (wintypes.FILETIME() for _ in range(4))
+            if not k.GetProcessTimes(wintypes.HANDLE(k.GetCurrentProcess()), *(ctypes.byref(x) for x in (made, *rest))):
+                return None
+            t = ((made.dwHighDateTime << 32) | made.dwLowDateTime) / 1e7 - 11644473600
+            return max(0.0, time.time() - t)
+        if sys.platform.startswith("linux"):
+            with open("/proc/self/stat", encoding="ascii", errors="replace") as f:
+                ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+            with open("/proc/uptime", encoding="ascii") as f:
+                return max(0.0, float(f.read().split()[0]) - ticks / os.sysconf("SC_CLK_TCK"))
+    except Exception:  # noqa: BLE001 - a number less, not an error
+        pass
+    return None
+
+
+def memory_mb() -> float | None:
+    """What only this program uses: "Memory" in the Windows task manager, the private part elsewhere."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class Counters(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD),
+                            *((n, ctypes.c_size_t) for n in ("peak", "working", "a", "b", "c", "d", "pagefile", "peakpagefile", "private"))]
+            c = Counters()
+            c.cb = ctypes.sizeof(c)
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = wintypes.HANDLE
+            ok = k.K32GetProcessMemoryInfo(wintypes.HANDLE(k.GetCurrentProcess()), ctypes.byref(c), c.cb)
+            return c.private / 1048576 if ok else None
+        if sys.platform.startswith("linux"):
+            with open("/proc/self/smaps_rollup", encoding="ascii") as f:
+                return sum(int(ln.split()[1]) for ln in f if ln.startswith("Private_")) / 1024
+        import resource
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _median(xs: list[float]) -> float:
+    return sorted(xs)[len(xs) // 2]
+
+
+def run(cfg: Any, idle_s: float = 15.0, say: Any = print) -> dict[str, float]:
+    """The app as you would start it, without the microphone, hotkeys and connections (they would act on your computer)."""
+    from .app import DesktopApp
+
+    out: dict[str, float] = {}
+
+    def show(name: str, value: float | None, text: str) -> None:
+        if value is not None:
+            out[name] = round(value, 3)
+            say(text)
+    app = DesktopApp(cfg, resident=True)
+    try:
+        app.add_tray()
+        app.session.show_ready()
+        for _ in range(5):
+            app.qapp.processEvents()
+        ready = since_start()
+        show("ready_s", ready, f"start        {ready or 0:.2f} s from the click to the pill")
+        t = time.perf_counter()
+        app.bar.open()
+        app.qapp.processEvents()
+        bar = (time.perf_counter() - t) * 1000
+        app.bar.close()
+        show("bar_ms", bar, f"command bar  {bar:.0f} ms to open")
+        looks = []
+        try:
+            for _ in range(5):
+                t = time.perf_counter()
+                obs = app.session.device.observe()
+                looks.append((time.perf_counter() - t) * 1000)
+            show("look_ms", _median(looks), f"one look     {_median(looks):.0f} ms for the picture and {len(obs.elements)} parts of the screen")
+        except Exception as e:  # noqa: BLE001 - no screen here
+            say(f"one look     not possible here ({type(e).__name__})")
+        cpu: dict[str, float] = {}
+        app.later(3000, lambda: cpu.update(t=time.process_time(), at=time.monotonic()))
+        app.later(int(3000 + idle_s * 1000), lambda: (cpu.update(used=(time.process_time() - cpu["t"]) / (time.monotonic() - cpu["at"]) * 100),
+                                                     app.qapp.quit()))
+        app.qapp.exec()
+        show("idle_cpu", cpu.get("used"), f"waiting      {cpu.get('used', 0):.2f}% of one processor core")
+        mb = memory_mb()
+        show("idle_mb", mb, f"memory       {mb or 0:.0f} MB")
+    finally:
+        app.quit()
+    return out
+
+
+def hear(paths: list[str]) -> float | None:
+    """How much of one core the listening for "Jester" takes, from recordings. None without the detector's files."""
+    import wave
+
+    from jester_core import wake
+    try:
+        ears = wake.LocalEars()
+    except Exception:  # noqa: BLE001 - not downloaded
+        return None
+    used = length = 0.0
+    for p in paths:
+        with wave.open(p) as w:
+            pcm = w.readframes(w.getnframes())
+            length += w.getnframes() / w.getframerate()
+        t = time.process_time()
+        ears.hear(pcm)
+        used += time.process_time() - t
+    ears.close()
+    return used / length * 100 if length else None

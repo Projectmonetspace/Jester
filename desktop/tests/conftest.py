@@ -11,6 +11,9 @@ def offline_model_list(monkeypatch, tmp_path):
         raise RuntimeError("no keychain in tests")
     for name, value in (("_keychain_get", none), ("_keychain_set", none), ("_key", None), ("_asked", False), ("_on", False), ("_off", False)):
         monkeypatch.setattr(vault, name, value)
+    from jester_core.providers import base, router
+    monkeypatch.setattr(base, "_shared", None)                               # a client made with another test's fake network
+    monkeypatch.setattr(router, "warm", lambda url: None)                    # nor opens a connection ahead of time
     import jester_core.reasoning as r
 
     def offline():

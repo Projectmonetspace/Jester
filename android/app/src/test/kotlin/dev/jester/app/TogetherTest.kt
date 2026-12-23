@@ -216,7 +216,7 @@ class TogetherTest {
         assertNotNull(Together.startTapped("other"))
         model()
         assertNull(Together.startTapped("t1"))
-        assertEquals("All done", hears("state") { it.str("state") == "ended" }.str("text"))
+        assertTrue(hears("state") { it.str("state") == "ended" }.str("text").startsWith("All done"))    // nothing opened here, so it adds that it couldn't confirm it
         tell("t" to "task", "id" to "t2", "text" to "remind me in 20 minutes to stretch")
         assertTrue("remind" in hears("state") { it.str("id") == "t2" }.str("text"))
         assertEquals(1, Scheduled.schedules.items.size)
