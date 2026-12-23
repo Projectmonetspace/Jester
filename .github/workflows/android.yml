@@ -119,8 +119,5 @@ jobs:
       - name: Attach to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          # The desktop workflow may create the release at the same moment: create it or reuse it.
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Jester $GITHUB_REF_NAME" \
-            --notes-file packaging/RELEASE_NOTES.md || gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --clobber
+          GH_REPO: ${{ github.repository }}
+        run: python3 packaging/release_notes.py "$GITHUB_REF_NAME" dist

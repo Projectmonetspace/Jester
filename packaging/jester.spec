@@ -1,4 +1,4 @@
-# PyInstaller recipe for the desktop downloads (built by .github/workflows/desktop.yml on each OS).
+# PyInstaller recipe for the desktop downloads (built by .github/workflows/desktop-build.yml on each OS).
 # Output: dist/Jester/ (Windows, Linux) or dist/Jester.app (macOS), each with two programs:
 #   Jester      the app: double-click it (no console window on Windows/macOS)
 #   jester-cli  the same `jester` command for a terminal

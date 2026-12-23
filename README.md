@@ -15,7 +15,7 @@ Android phone from your computer over ADB.
 | File | Open it |
 |---|---|
 | `jester-<version>-windows-x64-setup.exe` | run it; no administrator password needed. The `.zip` is the same without installing |
-| `jester-<version>-macos-arm64.dmg` | open it, drag Jester to Applications (Apple silicon) |
+| `jester-<version>-macos-arm64.dmg` | open it, drag Jester to Applications (Apple silicon). A release without this file has no Mac build |
 | `jester_<version>_amd64.deb` | `sudo apt install ./jester_<version>_amd64.deb` (Ubuntu 22.04+, X11). Other systems: the `.tar.gz` |
 | `jester-<version>.apk` | install on an Android 11+ phone; if Play Protect blocks it, install over USB ([how](docs/SETUP.md#6-android-phone)) |
 

@@ -224,6 +224,7 @@ these tools with a live model.
 
 ## Downloads
 
+<!-- files:downloads -->
 | File | For |
 |---|---|
 | `jester-<version>.apk` | Android 11 or later. Open it on the phone; if Play Protect blocks it, run `adb install jester-<version>.apk` from a computer |
@@ -233,6 +234,7 @@ these tools with a live model.
 | `jester_<version>_amd64.deb` | Ubuntu 22.04 or later, Debian 12, Mint 21, with X11: `sudo apt install ./jester_<version>_amd64.deb` |
 | `jester-<version>-linux-x64.tar.gz` | other Linux with X11. Unpack, then run `Jester/Jester` |
 | `jester-*.whl`, `jester_core-*.whl` | Python 3.11+: `pip install jester_core-*.whl jester-*.whl`, then `jester setup` |
+<!-- /files:downloads -->
 
 ## First run
 
@@ -247,14 +249,16 @@ same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
 
 ## These builds are not signed yet
 
-- **Windows:** SmartScreen may warn. Choose *More info* → *Run anyway*.
+<!-- files:first_run -->
+- **Windows:** SmartScreen may warn. Choose *More info* → *Run anyway*. <!-- needs: jester-<version>-windows-x64.zip -->
 - **macOS:** the first open is blocked. Open System Settings → Privacy & Security → *Open Anyway*, or run
   `xattr -dr com.apple.quarantine /Applications/Jester.app`. Then allow Jester under *Accessibility*,
-  *Screen Recording* and *Input Monitoring*.
+  *Screen Recording* and *Input Monitoring*. <!-- needs: jester-<version>-macos-arm64.dmg -->
 - **Linux:** if Qt reports a missing `xcb` plugin, install `libxcb-cursor0`; for voice, `libportaudio2`. Wayland sessions are limited;
-  use an X11 session.
+  use an X11 session. <!-- needs: jester-<version>-linux-x64.tar.gz -->
 - **Android:** if it says *App not installed*, the Jester on your phone was signed with another key (every version up to
-  0.5.0 was signed with a throwaway one). Uninstall it first; that also deletes its saved key and settings. Not on Google Play by design (it restricts Accessibility apps).
+  0.5.0 was signed with a throwaway one). Uninstall it first; that also deletes its saved key and settings. Not on Google Play by design (it restricts Accessibility apps). <!-- needs: jester-<version>.apk -->
+<!-- /files:first_run -->
 
 Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
 to turn it into text. To keep audio on your computer, install from Python with local speech-to-text

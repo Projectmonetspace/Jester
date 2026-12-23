@@ -1,5 +1,5 @@
 # Python core and desktop: the unit and conformance tests (mocked models, simulated screens, fake adb),
-# plus the benchmark harness with a scripted model. No API keys are used.
+# plus the benchmark harness with a scripted model. No API keys are used. The same tests on a Mac are in mac.yml.
 name: python
 
 on:
@@ -21,7 +21,6 @@ jobs:
           - {os: ubuntu-latest, python: "3.11"}
           - {os: ubuntu-latest, python: "3.13"}
           - {os: windows-latest, python: "3.13"}
-          - {os: macos-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
