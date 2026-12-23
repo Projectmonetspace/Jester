@@ -1,5 +1,26 @@
 Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
+## What's new in 0.7.0
+
+Hands-free that keeps your voice to yourself.
+
+- **Your device listens for "Jester" itself.** Up to 0.6.2, hands-free on the desktop sent every sentence to your speech model to look for the
+  name. Now a small detector on your computer does that, and no sound leaves it before "Jester". The pill, the tray and the
+  notification say when sound can go out and to whom. On Android the same detector is a download you can choose (55 MB).
+- **Hands-free is your choice.** A new install starts with a key to hold, and setup asks. If you used Jester before, it stays on.
+- **Setup asks whether you also speak Hindi.** With *Yes* (44 MB, once), "ruko" and "ruk jao" are heard better.
+- **To stop, say "ruko" or "stop", or press Esc twice.** "bas" works too, but about one in five is missed.
+- **Test my voice** (setup → *Voice*) counts how many of your own "Jester" and stop words are heard. Nothing is sent or saved.
+- **Long links that delete or buy ask first**, in all seven languages.
+- **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.
+
+How well it hears you, and what goes where: [docs/PRIVACY.md](https://github.com/Projectmonetspace/Jester/blob/main/docs/PRIVACY.md).
+
+### Known limits of hands-free
+
+- In recordings of real voices "Jester" was heard about 19 times in 20. Voices with an Indian accent were not in them: please use *Test my voice*.
+- Ordinary talk woke it about twice an hour. That one sentence is then sent, and ignored.
+
 ## What's new in 0.6.2
 
 A safety update, for the desktop and for Android. Please install it: earlier versions could send a message, or press a delete

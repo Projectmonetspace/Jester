@@ -98,7 +98,7 @@ class VoiceTest(QDialog):
         self.grid.setColumnStretch(1, 1)
         lay.addLayout(self.grid)
         privacy = QLabel("This computer listens by itself. Nothing is sent and nothing is saved."
-                         + ("" if hindi else " For Hindi stop words, “I also speak Hindi” on the Voice page hears more of them."))
+                         + ("" if hindi else " For Hindi stop words, say Yes to “Do you also speak Hindi?” on the Voice page."))
         privacy.setObjectName("dim")
         privacy.setWordWrap(True)
         lay.addWidget(privacy)

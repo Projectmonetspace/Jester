@@ -36,7 +36,8 @@ class HindiQuestionTest {
         until("the answer is kept") { !hindiOpen() && app.prefs.hindiAnswered && !app.prefs.hindi }
         until("the reminder goes") { screen.texts().none { "One more question" in it } }
         for (f in ((Spec.loadJson("wake.json")["models"] as Map<*, *>)["hi"] as Map<*, *>)["files"].let { (it as Map<*, *>).keys })
-            File(app.noBackupFilesDir, "wake/wake-model-hi/$f").apply { parentFile!!.mkdirs(); writeText("x") }
+            File(app.noBackupFilesDir, "wake/wake-model-hindi/$f").apply { parentFile!!.mkdirs(); writeText("x") }
+        assertTrue(app.wakeFiles.here(true))
         screen.tap("Yes, I also speak Hindi")
         until("Hindi is on") { app.prefs.hindi }
         assertEquals(null, WakeDownload.state.value.progress)       // its files were there: nothing is fetched
