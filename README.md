@@ -134,14 +134,16 @@ After typing, Jester checks the field really changed and tells the model if keyb
 - **It checks for itself:** text is read back from the field before Enter, "done" needs something new on the screen, and after a send,
   purchase or deletion you are told if nobody could confirm it. An approved step is written down before it is done, so a crash can't
   make it happen twice unseen.
-- **Limits:** 40 steps, $0.05 and 15 minutes per task by default (`[limits]` in the config), with a warning
-  at $0.03, and $1.00 a day across everything (tasks, speech, routing). Each model call is checked against
+- **Limits:** 40 steps, $0.05 and 15 minutes per task by default (`[limits]` in the config). Near the end the model is told to save and
+  finish. You are warned at $0.03. All together (tasks, speech, routing): $1.00 a day. Each model call is checked against
   both caps *before* it is sent, at its worst-case cost; a model with an unknown price is charged at a high
   assumed rate, so it can't slip past. That money is set aside first, so several tasks at once can't pass a limit together.
 - **Privacy:** screenshots are not saved unless you turn on `[log] screenshots = true` (password fields are
   then blacked out), and task logs are deleted after 7 days (`keep_days`).
 - **Log:** every step (the model's reply, each action and its result, approvals, hand-offs) is one JSON
   line in a per-task log, with its screenshot. Keys and secrets never appear in it.
+
+What this holds back, what it doesn't, and how to report a problem: [SECURITY.md](SECURITY.md).
 
 ## Privacy
 
