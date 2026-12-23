@@ -52,6 +52,11 @@
    }
   }
  },
+ "early": {
+  "$comment": "Early commands (\"Jester, open Chrome and …\"): the English model whole, with the language graph that free dictation needs. The same archive as models.en; optional. Every other file is the one of models.en.",
+  "folder": "wake-model-early",
+  "graph": "023c8b7e30704a9e37765c635c252e608a02f361235bf94abdcf2a5225d85b20"
+ },
  "android_library": {
   "name": "vosk-android 0.3.75",
   "licence": "Apache-2.0",

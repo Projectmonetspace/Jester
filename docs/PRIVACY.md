@@ -24,6 +24,7 @@ For the computer and for the phone with Jester's own detector. A test counts the
 |---|---|---|
 | **Before the wake word** | It stays in memory on your device while the detector listens, and is then dropped. | 0 |
 | **While you say "Jester, …"** | The detector also looks at the first one or two seconds. If it hears the name, "Listening…" shows and the connection to your speech model is made ready, so it answers sooner. No sound goes with that: the detector's answer about the whole sentence decides. | 0 with sound |
+| **While you go on: "… open Chrome and …"** | With early commands on, a second recogniser on your computer writes down the start of the sentence, only to see whether it opens an app. It listens after the name, for at most 6 seconds, and what it wrote is dropped. Your speech model gets the sentence when you have finished it, as before. | 0 |
 | **After a false wake** (something sounded like "Jester") | That one sentence is sent, from the name on. The text shows it wasn't for Jester: it is ignored, and what follows stays on your device again. | 1 for that sentence, 0 after it |
 | **During the follow-up time** (20 s after you speak to Jester, 30 s after a task, or while it asks you something) | Each sentence is sent without the wake word. The pill, the tray and the notification say who gets it. A "stop" is heard on the device and not sent. | 1 for each sentence; 0 once the time is over |
 | **While a task runs** | "Stop" is heard on the device. Other talk stays there too, unless you say "Jester, …" or the follow-up time is still open. | 0, or 1 for each "Jester, …" |
@@ -31,6 +32,9 @@ For the computer and for the phone with Jester's own detector. A test counts the
 
 "1" is one try at your speech model. If that model hears nothing, Jester asks the second one you chose, which makes 2.
 Sound is never written to disk. *Test my voice* uses only the detector: nothing is sent or saved.
+
+On the phone, early commands use the unfinished texts that the phone's own recogniser gives anyway. Nothing more is recorded or sent
+for them. With Jester's own detector or an online model on the phone there are no early commands.
 
 With the phone's own recogniser, Android decides what is sent; Jester can't see or count that. Choose Jester's own detector
 if nothing may leave before "Jester".
@@ -65,6 +69,7 @@ is deleted and never loaded.
 |---|---|---|
 | Windows, Linux and Mac downloads | the engine (Vosk) and the English model | the Hindi model for "Do you also speak Hindi?": 44 MB |
 | Python (`pip install 'jester[handsfree]'`) | – (pip fetches the engine) | the English model: 41 MB; Hindi: 44 MB |
+| Early commands on a computer (*Voice* page, *Get the files*) | – | a fuller English model: 41 MB |
 | Android | nothing | the engine and the English model: 55 MB; Hindi: 44 MB |
 
 ## Text in a terminal (Linux)

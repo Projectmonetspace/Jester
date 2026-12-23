@@ -268,3 +268,60 @@ def test_a_choice_already_made_is_not_touched(home):
         (home / "config.toml").write_text(text, encoding="utf-8")
         assert onboard.settle_hands_free() is None
         assert (home / "config.toml").read_text(encoding="utf-8") == text
+
+
+# --------------------------------------------------------------------------- early commands
+
+class _Live(_Engine):
+    """Hears "jester" and then `parts`: what each piece of sound adds, and whether a pause ends that part."""
+
+    def __init__(self, *parts):
+        super().__init__()
+        self.parts, self.freed = list(parts), []
+
+    def timed(self, rec, pcm):
+        return [("hey", 0.1, 0.3), ("jester", 0.3, 0.8), ("[unk]", 0.8, 1.2)]
+
+    def words(self, rec, pcm):
+        return [(w, a) for w, a, _ in self.timed(rec, pcm)]
+
+    def dictation(self):
+        return "dictation"
+
+    def more(self, rec, pcm):
+        return self.parts.pop(0)
+
+    def free(self, rec):
+        self.freed.append(rec)
+
+
+def test_the_text_so_far_goes_on_over_a_pause():
+    ears = wake.LocalEars(engine=_Live(("open", False), ("open chrome", True), ("", False), ("and", False)), early=True)
+    grammar, words = ears.streams(["open chrome"])
+    assert [words.feed(b"") for _ in range(4)] == ["open", "open chrome", "open chrome", "open chrome and"]
+    assert "open chrome" in ears.engine.phrases and "jester" not in ears.engine.phrases
+    words.close()
+    words.close()
+    assert ears.engine.freed == ["dictation"]
+    ears.close()
+    assert ears.streams(["open chrome"]) is None and ears.name_ends(b"") is None
+
+
+def test_where_the_name_ends():
+    ears = wake.LocalEars(engine=_Live())
+    assert ears.name_ends(b"") == 0.8
+    assert ears.streams(["open chrome"]) is None                 # without its files there is no dictation
+    ears.engine.timed = lambda rec, pcm: [("what", 0.1, 0.3)]
+    assert ears.name_ends(b"") is None
+
+
+def test_the_files_for_early_commands_are_the_same_model_with_its_graph(small, monkeypatch):
+    pack, body, client = small
+    monkeypatch.setitem(wake.SPEC["early"], "graph", hashlib.sha256(_fst([b"<eps>", b"jester", b"stop"])).hexdigest())
+    d = wake.fetch_model(lang="early", client=client)
+    assert d.name == "wake-model-early" and wake.checked_model("early") == d and wake.model_dir("en") is None
+    assert sorted(p.name for p in (d / "graph").iterdir()) == ["Gr.fst", "HCLr.fst"]
+    monkeypatch.setattr(wake, "lib_path", lambda: Path("lib"))
+    (d / "graph" / "Gr.fst").write_bytes(b"something else")
+    with pytest.raises(wake.WakeUnavailable, match="changed or damaged"):
+        wake.LocalEars(early=True)

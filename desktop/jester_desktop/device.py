@@ -68,6 +68,18 @@ class DesktopDevice:
             except Exception:
                 log.debug("couldn't put the pointer back", exc_info=True)
 
+    # ---------------------------------------------------------------- while you are still speaking
+
+    def front(self) -> Observation | None:
+        """Which app is in front, without looking at the screen. None: this system doesn't say."""
+        now = launcher.in_front()
+        return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
+
+    def open_early(self, name: str) -> ActionResult:
+        """Open an installed app. No keys are pressed for it: you may be typing."""
+        ok, msg = launcher.open_app(name)
+        return ActionResult(ok, "" if ok else msg, data={"window": "isn't there yet" not in msg})
+
     # ---------------------------------------------------------------- observe
 
     def observe(self) -> Observation:

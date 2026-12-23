@@ -24,6 +24,11 @@ HINDI_WHY = ("Jester then hears “ruko”, “ruk jao” and “band karo” be
              "is sent. It takes about 100 MB more memory while Jester listens.")
 
 
+EARLY_WHY = ("Say “Jester, open Chrome and …” and Chrome opens while you are still speaking. Only opening an app may begin early, never "
+             "a click or typing. It runs on this computer: no extra sound is sent, and none sooner. It takes about 50 MB more memory "
+             "while Jester listens. English commands only.")
+
+
 def answered(cfg: jconfig.Config, key: str) -> bool:
     """You said yes or no to this. Until then, Setup asks."""
     return (cfg.voice or {}).get(key) is not None
@@ -65,7 +70,7 @@ class Card(QFrame):
 
 class VoicePage(QWidget):
     _progress = Signal(float)
-    _fetched = Signal(str, str)     # which files ("en", "hi"), and "" when they are here, else what went wrong
+    _fetched = Signal(str, str)     # which files ("en", "hi", "early"), and "" when they are here, else what went wrong
 
     def __init__(self, get_cfg: Callable[[], jconfig.Config], saved: Callable[[Any], None],
                  say: Callable[[str, str], None], on_mic: Callable[[bool], None] = lambda on: None) -> None:
@@ -121,6 +126,23 @@ class VoicePage(QWidget):
         lay.addWidget(self.hindi)
         self.hindi_yes.clicked.connect(lambda: self.choose_hindi(True))
         self.hindi_no.clicked.connect(lambda: self.choose_hindi(False))
+        self.early = QWidget()
+        sooner = QVBoxLayout(self.early)
+        sooner.setContentsMargins(0, 0, 0, 12)
+        sooner.setSpacing(8)
+        q = QLabel("Open apps while you are still speaking")
+        q.setObjectName("title")
+        self.early_note = QLabel(EARLY_WHY)
+        self.early_note.setObjectName("dim")
+        self.early_note.setWordWrap(True)
+        self.early_get = QPushButton()
+        self.early_get.setAutoDefault(False)
+        self.early_get.setAccessibleDescription(EARLY_WHY)
+        self.early_get.clicked.connect(self.choose_early)
+        for part in (q, self.early_note):
+            sooner.addWidget(part)
+        sooner.addWidget(self.early_get, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.early)
         self.test = QPushButton("Test my voice")
         self.test.setAutoDefault(False)
         self.test.clicked.connect(self.run_test)
@@ -171,6 +193,11 @@ class VoicePage(QWidget):
         self.hindi.setVisible(here and self.hands.isChecked())
         self.hindi_yes.setText("Yes, I also speak Hindi" + ("" if wake.model_dir("hi") else
                                                             f" (downloads {wake.megabytes('hi')} MB once, from alphacephei.com)"))
+        early = wake.model_dir("early") is not None
+        self.early.setVisible(here and self.hands.isChecked() and not wake.problem())
+        self.early_get.setText(("Turn it off" if is_on(cfg, "early") else "Turn it on") if early else
+                               f"Get the files ({wake.megabytes('early')} MB once, from alphacephei.com)")
+        self.early_get.setEnabled(not self._busy)
         yes = self._want_hindi or is_on(cfg, "hindi")
         self._hindi_group.setExclusive(False)             # until you answer, neither is chosen
         self.hindi_yes.setChecked(yes)
@@ -220,6 +247,16 @@ class VoicePage(QWidget):
         self.saved(onboard.save_values("voice", {"hindi": on}, self.get_cfg().source or None))
         self.say("Hindi stop words are on." if on else "Hindi stop words are off.", "ok")
 
+    def choose_early(self) -> None:
+        if wake.model_dir("early") is None:
+            self._download("early")
+        else:
+            self._save_early(not is_on(self.get_cfg(), "early"))
+
+    def _save_early(self, on: bool) -> None:
+        self.saved(onboard.save_values("voice", {"early": on}, self.get_cfg().source or None))
+        self.say("Apps now open while you are still speaking." if on else "Jester waits for the end of your sentence again.", "ok")
+
     def run_test(self) -> None:
         from .voice_test import VoiceTest
 
@@ -256,7 +293,9 @@ class VoicePage(QWidget):
         self.bar.setValue(0)
         self.bar.show()
         self.get.hide()
-        self.say("Getting the Hindi stop word files…" if lang == "hi" else "Getting the wake word files…", "info")
+        self.early_get.setEnabled(False)
+        self.say({"hi": "Getting the Hindi stop word files…", "early": "Getting the files for early commands…"}
+                 .get(lang, "Getting the wake word files…"), "info")
 
         def work() -> None:
             try:
@@ -276,6 +315,8 @@ class VoicePage(QWidget):
         elif lang == "hi":
             wanted, self._want_hindi = self._want_hindi, False
             self._save_hindi(True) if wanted else self.reload()
+        elif lang == "early":
+            self._save_early(True)
         elif self.hands.isChecked():
             self._save(True)
         else:

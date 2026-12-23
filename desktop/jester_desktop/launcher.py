@@ -458,6 +458,12 @@ def _to_front(w: Window) -> None:
         _x_windows(front=w.id)
 
 
+def in_front() -> Window | None:
+    """The window in front, without Jester's own. One without a name if none is open, None if they can't be listed."""
+    now = _list()
+    return None if now is None else now[0] if now else Window(0, "", "")
+
+
 def windows(go_to: str | None = None) -> list[str]:
     """Titles of the open windows, front first, minimised ones too. With `go_to` (a title or an app, or part of one) the
     first that fits comes to the front, and only its title is returned."""

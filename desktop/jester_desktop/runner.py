@@ -11,14 +11,16 @@ import queue
 import re
 import threading
 import time
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from jester_core import conductor, memory
+from jester_core import clauses, conductor, memory
 from jester_core.config import Config
-from jester_core.loop import Agent, AgentControl, TaskResult
+from jester_core.datatypes import ActionResult, Observation
+from jester_core.loop import Agent, AgentControl, Begun, TaskResult
 from jester_core.memory import Memory
+from jester_core.safety.gate import RiskGate
 from jester_core.schedule import Schedules, parse
 from jester_core.secrets import hide_secrets
 from jester_core.skills import Skills
@@ -39,6 +41,7 @@ from .together import RemoteAsk, Together, also
 log = logging.getLogger(__name__)
 documents.make_pdf = pdf.write
 
+EARLY_WAIT_S = 20.0       # after the longest sentence: until its text must be there
 WATCH_STATES = {"thinking", "acting"}  # strict: any input of yours while Jester works pauses it
 SHARE_WATCH_STATES = {"acting"}        # share (default): only while it is using the mouse or keyboard
 READY_AFTER_S = 1.6                    # the done tick shows this long before the pill waits for the next task
@@ -149,6 +152,17 @@ def _pointer() -> tuple[float, float] | None:
     return pointer_position()
 
 
+@dataclass
+class _Early:
+    """An app that opens while you are still speaking (begin_early). Its sentence may still turn out to be another one."""
+
+    app: Said                       # its name, with the number of the sentence and when things happened
+    have: Sequence[str]             # the apps there were to choose from
+    thread: threading.Thread | None = None
+    ok: bool | None = None          # None: still opening
+    over: threading.Event = field(default_factory=threading.Event)     # nobody waits for its sentence any more
+
+
 class Session:
     """One desktop session: HUD + device + guard, running one task at a time.
 
@@ -208,6 +222,8 @@ class Session:
         self.schedules = Schedules() if resident and cfg.schedules.get("enabled", True) else None
         self.typing: Callable[[], bool] = lambda: False   # you are writing or saying something (set by the app)
         self.scheduler: Any = None
+        self._early: _Early | None = None
+        self._last_id = 0           # the last sentence that arrived whole, or began early
         self.together: Together | None = None   # your phone, once the app has set it up
         self._left: dict[str, Any] | None = None   # the last task if it wasn't finished: "continue this on my phone"
         self._handed = False
@@ -245,6 +261,9 @@ class Session:
         text = same(text, " ".join(text.split()))
         if not text:
             return ""
+        if isinstance(text, Said):
+            with self._lock:
+                self._last_id = max(self._last_id, text.id)
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
@@ -273,6 +292,85 @@ class Session:
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
         return "routing"
+
+    def begin_early(self, app: Said, have: Sequence[str]) -> bool:
+        """You are still speaking, and began with "open <app> and …" (jester_core.clauses): open it now. Any thread; returns at
+        once. The rest of the sentence follows in submit(), or never.
+
+        Only when nothing else is going on, and only what the safety rules allow without asking you."""
+        opener, front = getattr(self.device, "open_early", None), getattr(self.device, "front", None)
+        if opener is None or front is None or self.cfg.mode != "act" or not str(app):
+            return False
+        gate = RiskGate(self.cfg.safety.get("extra_risk_words") or None, self.cfg.safety)
+        gate.set_task(f"open {app}")
+        now = front() if gate.blocked_apps else Observation("desktop", 0, 0)
+        if now is None:
+            return False          # a blocked app might be in front, and this system doesn't say
+        for obs in (now, Observation("desktop", 0, 0, app=str(app))):         # the app you are in, and the one that opens
+            if (d := gate.evaluate({"action": "open_app", "name": str(app)}, obs)).decision != "allow":
+                log.info("early: not opening %s: %s", app, d.reason)
+                return False
+        with self._lock:
+            if app.id <= self._last_id or not self._idle_now():
+                return False
+            self._last_id = app.id
+            self._early = early = _Early(app, have)
+            if self.store is not None:
+                self.store.begin(f"Open {app}", None, [])
+                self.store.intent(1, f"Opening {app}", "")
+        self.hud.post({"_keep": True, "note": {"text": f"Opening {app}", "ttl_ms": TOAST_MS}})
+
+        def work() -> None:
+            app.moments.mark("act")
+            try:
+                got = opener(str(app))
+            except Exception as e:  # noqa: BLE001 - the whole sentence is still to come
+                log.exception("opening an app early failed")
+                got = ActionResult(False, str(e)[:200])
+            if got.ok and got.data.get("window"):
+                app.moments.mark("window")
+            with self._lock:
+                early.ok = got.ok
+                if early is self._early and self.store is not None and got.ok:
+                    self.store.checkpoint(1, f"Opening {app}")
+
+        early.thread = threading.Thread(target=work, name="jester-early-open", daemon=True)
+        early.thread.start()
+        threading.Thread(target=self._forget_early, args=(early,), name="jester-early-wait", daemon=True).start()
+        return True
+
+    def _idle_now(self) -> bool:
+        return not (self.running or self.queue or self._early is not None or self._asking or self.background.asking)
+
+    def _forget_early(self, early: _Early) -> None:
+        """Its sentence didn't come: it wasn't meant for Jester, or couldn't be understood."""
+        early.over.wait(float((self.cfg.voice or {}).get("max_sentence_s") or 15) + EARLY_WAIT_S)
+        with self._lock:
+            if self._early is early:
+                self._drop_early()
+
+    def _drop_early(self) -> None:
+        early, self._early = self._early, None
+        if early is not None:
+            early.over.set()
+            if self.store is not None and not self.running:
+                self.store.end()
+
+    def _take_early(self, task: str) -> tuple[_Early, Begun] | None:
+        """The app that was opened for the first part of this sentence, and the rest of it."""
+        early, self._early = self._early, None
+        if early is None:
+            return None
+        early.over.set()
+        if not isinstance(task, Said) or task.id != early.app.id:
+            return None
+        left = clauses.rest(task, str(early.app), early.have)
+        if left is None:
+            self._toast(f"I opened {early.app}, but that isn't what you said. It stays open")
+            return None
+        if left.changed:
+            self._toast(f"{early.app} stays open")
+        return early, Begun(str(early.app), left.text, left.changed)
 
     def aside(self, text: str) -> str | None:
         """What a task from the phone may ask for that needs no screen: "remind me at 6 …", "what is scheduled"."""
@@ -315,7 +413,7 @@ class Session:
 
     def free(self) -> bool:
         """Nothing is going on: no task, nothing waiting, no question on the pill, and you aren't talking to Jester."""
-        return (not self.running and not self.queue and not self.typing()
+        return (not self.running and not self.queue and not self.typing() and self._early is None
                 and self.hud.view.model.state in ("hidden", "ready", "done", "error"))
 
     def show_card(self, title: str, text: str, buttons: list[str]) -> None:
@@ -543,6 +641,8 @@ class Session:
         """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
         something you approved was done. done: the steps of an earlier run that `task` tells about."""
         words = task.partition(MARK)[0]
+        with self._lock:
+            begun = self._take_early(task)
         self.ready_open = False
         if on_end is not None:
             self.conversation_over()     # a schedule or your phone started this one
@@ -574,7 +674,11 @@ class Session:
         if store is not None:
             with self._lock:
                 waiting = list(self.queue)
-            store.begin(words, mode, waiting, done)
+            with self._lock:
+                opening = f"Opening {begun[0].app}" if begun else ""
+                store.begin(words, mode, waiting, [*(done or []), {"step": 1, "did": opening}] if begun and begun[0].ok else done)
+                if begun and begun[0].ok is None:
+                    store.intent(1, opening, "")
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:
             if approved_as:
@@ -594,6 +698,13 @@ class Session:
         def work() -> None:
             res = None
             try:
+                if begun is not None:
+                    begun[0].thread.join()                  # until its window is there; at most launcher.WINDOW_S
+                    if begun[0].ok:
+                        agent.begun = begun[1]
+                        for k in ("act", "window"):
+                            if k in begun[0].app.moments.at and agent.moments is not None:
+                                agent.moments.mark(k, begun[0].app.moments.at[k])
                 self.device.begin_task()
                 res = agent.run(task, mode=mode)
                 if res.status == "done" and res.success and res.steps:
@@ -694,6 +805,7 @@ class Session:
         with self._lock:
             self.queue.clear()
             self._gen += 1
+            self._drop_early()
         self._persist()
         self._soft_stop = False
         if self.control is not None:

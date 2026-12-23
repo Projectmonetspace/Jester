@@ -11,6 +11,8 @@ What leaves the computer, when speech is turned into text by an online service:
 - Follow-ups, after you have spoken to Jester: for a few seconds after what you said, while the
   pill waits for your next task, or when Jester asks you something. These need no wake word.
 - A short "stop" while a task runs is heard here too, with or without the wake word.
+- With early commands on, this computer also takes dictation itself after "Jester", to open an app while you are still
+  speaking (early.py). Nothing more is sent for that, and nothing sooner.
 A speech model on this computer (faster-whisper) hears every sentence: nothing leaves it.
 "Thanks" or "that's all" puts the pill away; "stop listening" turns the microphone off.
 
@@ -25,7 +27,7 @@ import queue
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,8 +48,9 @@ from jester_core.voice import (
     strip_wake,
     suspicious,
 )
-from jester_core.wake import Heard, LocalEars, WakeUnavailable
+from jester_core.wake import Heard, LocalEars, WakeUnavailable, model_dir
 
+from .early import EarlyListener
 from .ptt import INSTALL_HINT, VoiceUnavailable, find_device, rms_level
 
 log = logging.getLogger(__name__)
@@ -252,19 +255,28 @@ class _Spotter:
         """A sentence begins (or, with None, it ends or needs no wake word)."""
         self._ears, self._next = ears if hasattr(ears, "spot") else None, 0
 
-    def heard(self, seg: Segmenter) -> bool:
-        """One more block of the sentence. True once, when it began with the wake word."""
+    @property
+    def looks(self) -> int:
+        """How often it has looked in this sentence."""
+        return self._next
+
+    def heard(self, seg: Segmenter) -> float | None:
+        """One more block of the sentence. Once, when it began with the wake word: where that ended, in seconds (0: not known)."""
         if self._ears is None or seg.size < self.LOOKS[self._next]:
-            return False
+            return None
+        at: float | None = None
         try:
-            named = bool(self._ears.spot(seg.so_far()))
+            if getattr(self._ears, "early", False):
+                at = self._ears.name_ends(seg.so_far())
+            elif self._ears.spot(seg.so_far()):
+                at = 0.0
         except Exception:  # noqa: BLE001 - the whole sentence is still checked at its end
             log.debug("the early look for the wake word failed", exc_info=True)
-            named, self._next = False, len(self.LOOKS)
+            self._next = len(self.LOOKS)
         self._next += 1
-        if named or self._next >= len(self.LOOKS):
+        if at is not None or self._next >= len(self.LOOKS):
             self._ears = None
-        return named
+        return at
 
 
 class HandsFree:
@@ -274,6 +286,8 @@ class HandsFree:
     then no wake word is needed. busy() says whether a task is running (a bare "stop" stops it).
     on_called() is called while you are still speaking, when your sentence seems to begin with the wake word: show it, no more.
     on_sending() is called when a sentence with the wake word is about to go to the speech model.
+    on_early(app) is called, also while you are still speaking, when your sentence begins with opening one of `apps`: a Said
+    with the number of the sentence, whose whole text follows as a command, or not at all.
     """
 
     def __init__(self, cfg: Config, *, on_command: Callable[[str], None],
@@ -287,6 +301,7 @@ class HandsFree:
                  on_hold: Callable[[bool], None] = lambda on: None,
                  on_barge: Callable[[], None] = lambda: None,
                  on_sending: Callable[[], None] = lambda: None, on_called: Callable[[], None] = lambda: None,
+                 on_early: Callable[[Said], None] | None = None, apps: Callable[[], Sequence[str]] = list,
                  echo: Callable[[str], bool] = lambda text: False,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
                  mic: Any = None, transcriber: Transcriber | None = None, ears: Any = None,
@@ -300,6 +315,7 @@ class HandsFree:
         self.ears = ears
         self._own_ears = ears is None
         self.hindi = _yes(v.get("hindi") or False)
+        self.early = EarlyListener(apps, on_early) if on_early is not None and _yes(v.get("early") or False) else None
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
         self.spellings = [str(w) for w in v.get("wake_spellings") or []]
         self.stop_words = [str(w) for w in v.get("stop_words") or []]
@@ -361,15 +377,24 @@ class HandsFree:
         return True
 
     def _open_ears(self) -> LocalEars:
-        """The on-device detector, with the Hindi stop words if you speak Hindi and their files are here."""
-        if self.hindi:
-            try:
-                return LocalEars(self.wake_word, hindi=True, stops=self.stop_words)
-            except WakeUnavailable as e:
-                ears = LocalEars(self.wake_word, stops=self.stop_words)        # its own files may be the problem: then this raises
-                self.on_error(f"Hindi stop words are off for now: {e}")
-                return ears
-        return LocalEars(self.wake_word, stops=self.stop_words)
+        """The on-device detector, with the Hindi stop words if you speak Hindi and early commands if you want them, as far as
+        their files are here."""
+        want = [k for k, on in (("hindi", self.hindi), ("early", self.early is not None and model_dir("early") is not None)) if on]
+        problem: WakeUnavailable | None = None
+        for use in (want, *([k] for k in want if len(want) > 1)):
+            if use:
+                try:
+                    ears = LocalEars(self.wake_word, stops=self.stop_words, **dict.fromkeys(use, True))
+                except WakeUnavailable as e:
+                    problem = problem or e
+                    continue
+                break
+        else:
+            use, ears = [], LocalEars(self.wake_word, stops=self.stop_words)   # its own files may be the problem: then this raises
+        for k in want:
+            if k not in use:
+                self.on_error(f"{'Hindi stop words' if k == 'hindi' else 'Early commands'} are off for now: {problem}")
+        return ears
 
     def _ears_failed(self) -> bool:
         """The detector broke. Nothing was sent. Start it afresh once; if it breaks again, turn listening off and say so."""
@@ -450,6 +475,7 @@ class HandsFree:
 
     def _listen(self, gen: int) -> None:
         was = free = False
+        ahead: EarlyListener | None = None       # for commands that begin while you speak
         call, began = 0, 0.0          # the call that let this sentence go without the wake word, if one did
         spot = _Spotter()             # listens for the wake word while you are still speaking
         while self.active and gen == self._gen:
@@ -474,15 +500,28 @@ class HandsFree:
                     call = self._calls if self._called and not self.engaged() else 0
                 if speaking and free:
                     self._warm_soon()
-                spot.begin(self.ears if speaking and not free else None)
+                ahead = self.early if self.early is not None and getattr(self.ears, "early", False) and not self.busy() else None
+                spot.begin(self.ears if speaking and (not free or ahead is not None) else None)
+                if self.early is not None and not speaking:
+                    self.early.end()
                 if speaking and self.busy() and not self._holding and self.clock() >= self._no_hold_until:
                     self._holding = True   # you may be saying "stop": no clicks until we know
                     self.on_hold(True)
                 self.on_speech(speaking)
             if speaking:
-                if spot.heard(self.segmenter):
+                if self.early is not None and self.early.listening:
+                    self.early.feed(block)
+                looks = spot.looks
+                named = spot.heard(self.segmenter)
+                if named is not None and not free:
                     self._warm_soon()
                     self.on_called()
+                if ahead is not None and (named is not None or (free and looks == 0 and spot.looks == 1)):
+                    # In the follow-up time there may be no "Jester": after the first look for it, the sentence is taken to
+                    # begin with the command, unless a later look still finds it.
+                    ahead.begin(self.ears, self._id, self.segmenter.so_far()[int((named or 0.0) * SAMPLE_RATE) * 2:])
+                    if named is not None:
+                        ahead = None
                 self.on_level(self.segmenter.level)
             if sentence:
                 now = self.clock()

@@ -464,6 +464,10 @@
           "type": "boolean",
           "description": "Jester writes this once it has asked how you want to talk to it, so a new install with a key already saved is asked too."
         },
+        "early": {
+          "type": "boolean",
+          "description": "Open an app while you are still speaking (“Jester, open Chrome and …”). Works once its files are here: Setup downloads them if you ask (41 MB)."
+        },
         "hindi": {
           "type": "boolean",
           "description": "Not set: Setup asks. I also speak Hindi: hands-free also listens for Hindi stop words (ruko, bas, band karo) with a Hindi model on this computer. Setup downloads it once (44 MB)."

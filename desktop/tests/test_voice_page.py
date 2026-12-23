@@ -111,7 +111,7 @@ def test_a_first_setup_asks_how_you_want_to_talk(window, monkeypatch):
 
 
 def test_a_first_setup_asks_whether_you_speak_hindi(window, cloud, monkeypatch):
-    need, files, got = [True], {"en": False, "hi": False}, []
+    need, files, got = [True], {"en": False, "hi": False, "early": False}, []
     monkeypatch.setattr(onboard, "needs_setup", lambda cfg=None: need[0])
     monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files[lang] else None)
     monkeypatch.setattr(wake, "problem", lambda word="jester": "" if files["en"] else "no files yet")
@@ -140,6 +140,27 @@ def test_a_first_setup_asks_whether_you_speak_hindi(window, cloud, monkeypatch):
     assert got == ["en", "hi"] and saved() == {"hands_free": True, "hindi": True} and p.hindi_yes.isChecked()
     w._done()
     assert not w.isVisible()
+
+
+def test_early_commands_are_a_download_you_ask_for(window, monkeypatch):
+    files, got = {"en": True, "hi": False, "early": False}, []
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files[lang] else None)
+
+    def fetch(progress=None, lang="en", **kw):
+        got.append(lang)
+        files[lang] = True
+    monkeypatch.setattr(wake, "fetch_model", fetch)
+    app, w = appmod.ensure_qapp(), window()
+    p = w.voice
+    w.show_page(2)
+    assert p.early.isHidden()                      # with a key to hold there is no sentence to listen ahead in
+    p.hands.click()
+    assert not p.early.isHidden() and "41 MB" in p.early_get.text() and "no extra sound is sent" in p.early_note.text() and got == []
+    p.early_get.click()
+    wait(app, lambda: saved().get("early") is True)
+    assert got == ["early"] and p.early_get.text() == "Turn it off" and "while you are still speaking" in w.status.text()
+    p.early_get.click()
+    assert saved()["early"] is False and p.early_get.text() == "Turn it on"
 
 
 def test_no_to_hindi_is_an_answer_too(window):

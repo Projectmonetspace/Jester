@@ -125,6 +125,17 @@ and while it works, start with the wake word: "Jester, open my email", "Hey Jest
 or "open YouTube, Jester" (say the name first if you use an online speech model). "Jester" on its own makes it listen ("Yes? I'm listening"). For a few seconds
 after you speak to it, follow-ups need no wake word ("and search for flights to Goa").
 
+**Apps open while you still speak.** Say "Jester, open Chrome and search for flights to Goa": Chrome opens at about the "and", and the
+search follows when you have finished. Only opening or switching to one app, called by its whole name, may start early. Typing, clicking and
+sending never do, and the blocked apps stay blocked. It waits when you start with "don't", "if" or "how do I". If you change your mind after
+the "and", the app stays open and Jester says so. On a computer this needs one more download (41 MB, and about 46 MB more
+memory): *Voice* page, **Get the files**. It understands English commands there, and when it isn't sure of the app's name it waits for the
+whole sentence: in our tests with computer voices it opened early in about 2 of 3 sentences, and never the wrong app in 940 trick
+sentences. On the phone it works with the phone's own speech recognition, also for "Chrome kholo aur …". To turn it off:
+**Open apps while you are still speaking**, or `early = false` under `[voice]`.
+
+"Open Chrome and search for …" needs no model at all when the browser shows its address bar.
+
 **Interrupting.** The moment you start talking while Jester works, it holds its next click until it knows
 what you said. "Stop", "wait", "no no", "ruko" or "band karo" anywhere in a short sentence ("Jester, that's
 wrong, stop") stops it, wake word or not. **Esc Esc** always works too. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;

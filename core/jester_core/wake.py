@@ -3,7 +3,11 @@
 The engine is Vosk (Apache-2.0) with a slimmed copy of its small US English model (Apache-2.0), and of its small Hindi one
 if you choose "I also speak Hindi" (Hindi stop words). It is not used to write down what you say: it only looks for the
 wake word and the stop words among everyday words, one sentence at a time, and nothing it hears is kept. The models leave
-out Vosk's language graph, which is only needed for free dictation: that saves a third of the download and of the memory.
+out Vosk's language graph, which is only needed for free dictation: that saves a third of the memory.
+
+Early commands ("Jester, open Chrome and …", see clauses.py) are the one thing that needs dictation. They are optional: the
+same model with its graph, in a folder of its own, which then does both jobs. Dictation runs only after the wake word, or in
+the follow-up time, and only until it is clear that the sentence doesn't begin with opening an app.
 
 What is downloaded, its fingerprints and the words are in spec/wake.json, shared with the phone. Every file is checked
 again each time before it is loaded. The library is called directly (ctypes), so the Vosk package's other needs (requests,
@@ -40,6 +44,15 @@ SAMPLE_RATE = 16_000
 INSTALL_HINT = "Hands-free needs the on-device wake word: pip install 'jester[handsfree]'"
 SPEC = spec.load_json("wake.json")
 MODELS: dict[str, dict[str, Any]] = SPEC["models"]
+_FILES = {"en": "on-device wake word", "hi": "Hindi stop word", "early": "early command"}
+
+
+def _model(lang: str) -> dict[str, Any]:
+    if lang != "early":
+        return MODELS[lang]
+    en = MODELS["en"]
+    return {**en, "folder": SPEC["early"]["folder"], "files": {**{k: v for k, v in en["files"].items() if k != "graph/words.txt"},
+                                                               "graph/Gr.fst": SPEC["early"]["graph"]}}
 
 _EN = SPEC["english"]
 _NEAR: dict[str, list[str]] = _EN["near"]           # how the English model hears "Jester" when it opens a sentence
@@ -95,7 +108,7 @@ def _complete(d: Path | None, files: Iterable[str]) -> bool:
 
 def model_dir(lang: str = "en") -> Path | None:
     """The slimmed model: inside the downloads, or fetched once into Jester's data folder."""
-    m = MODELS[lang]
+    m = _model(lang)
     return next((d for d in (_bundled(m["folder"]), data_dir() / m["folder"]) if _complete(d, m["files"])), None)
 
 
@@ -103,11 +116,11 @@ def checked_model(lang: str = "en") -> Path:
     """The model's folder, after checking every file in it. Changed files are never loaded; a downloaded copy is thrown away."""
     d = model_dir(lang)
     if d is None:
-        raise WakeUnavailable(f"Hands-free needs its {'Hindi stop word' if lang == 'hi' else 'on-device wake word'} files "
+        raise WakeUnavailable(f"Hands-free needs its {_FILES[lang]} files "
                               f"({megabytes(lang)} MB, once).")
-    if intact(d, MODELS[lang]["files"]):
+    if intact(d, _model(lang)["files"]):
         return d
-    if d == data_dir() / MODELS[lang]["folder"]:
+    if d == data_dir() / _model(lang)["folder"]:
         shutil.rmtree(d, ignore_errors=True)
         raise WakeUnavailable("The wake word files on this computer were changed or damaged, so Jester deleted them. "
                               "Get them again in Setup → Voice.")
@@ -115,7 +128,7 @@ def checked_model(lang: str = "en") -> Path:
 
 
 def megabytes(lang: str = "en") -> int:
-    return round(MODELS[lang]["bytes"] / 1_000_000)
+    return round(_model(lang)["bytes"] / 1_000_000)
 
 
 def problem(word: str = "jester") -> str:
@@ -130,7 +143,7 @@ def problem(word: str = "jester") -> str:
 def fetch_model(on_progress: Callable[[float], None] = lambda part: None, dest: Path | None = None, lang: str = "en",
                 client: Any = None) -> Path:
     """Download one of Vosk's small models, check it, and keep the parts the wake word needs."""
-    m = MODELS[lang]
+    m = _model(lang)
     dest = dest or data_dir() / m["folder"]
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix="wake-") as tmp:
@@ -139,12 +152,21 @@ def fetch_model(on_progress: Callable[[float], None] = lambda part: None, dest: 
                       client=client)
         except BadDownload as e:
             raise WakeUnavailable(str(e)) from e
-        ready = slim(z, Path(tmp) / "ready", m["name"])
+        ready = (whole if lang == "early" else slim)(z, Path(tmp) / "ready", m["name"])
         if not intact(ready, m["files"]):
             raise WakeUnavailable("The wake word files didn't unpack as expected, so Jester didn't use them. Try again.")
         if dest.exists():
             shutil.rmtree(dest)
         shutil.move(str(ready), str(dest))
+    return dest
+
+
+def whole(archive: Path, dest: Path, name: str) -> Path:
+    """Unpack Vosk's model as it is."""
+    with tempfile.TemporaryDirectory(dir=dest.parent, prefix="wake-") as tmp:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(tmp)
+        shutil.move(str(Path(tmp) / name), str(dest))
     return dest
 
 
@@ -210,6 +232,8 @@ class _Vosk:
         for name, res, args in (("vosk_set_log_level", None, [i]), ("vosk_model_new", p, [s]),
                                 ("vosk_model_find_word", i, [p, s]),
                                 ("vosk_recognizer_new_grm", p, [p, ctypes.c_float, s]),
+                                ("vosk_recognizer_new", p, [p, ctypes.c_float]),
+                                ("vosk_recognizer_result", s, [p]), ("vosk_recognizer_partial_result", s, [p]),
                                 ("vosk_recognizer_set_words", None, [p, i]),
                                 ("vosk_recognizer_set_max_alternatives", None, [p, i]),
                                 ("vosk_recognizer_accept_waveform", i, [p, s, i]),
@@ -246,8 +270,22 @@ class _Vosk:
     def words(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
         """The words and when each began, in seconds from the start of this sound. (The library's own clock runs on over
         a reset: from the second sentence on, its times count from the first.)"""
+        return [(w, at) for w, at, _ in self.timed(rec, pcm16)]
+
+    def timed(self, rec: Any, pcm16: bytes) -> list[tuple[str, float, float]]:
+        """The same, and when each ended."""
         got = self._final(rec, pcm16).get("result", [])
-        return [(w["word"], max(0.0, float(w["start"]) - self.before[rec])) for w in got]
+        return [(w["word"], *(max(0.0, float(w[k]) - self.before[rec]) for k in ("start", "end"))) for w in got]
+
+    def dictation(self) -> Any:
+        """A recogniser that can hear anything. It needs the model with its language graph (the "early" files)."""
+        return self.c.vosk_recognizer_new(self.model, SAMPLE_RATE)
+
+    def more(self, rec: Any, pcm16: bytes) -> tuple[str, bool]:
+        """One more piece of a sentence that is still being said, each piece once: (the text so far, is that part over?)."""
+        if self.c.vosk_recognizer_accept_waveform(rec, pcm16, len(pcm16)):     # a pause: what comes next starts afresh
+            return str(json.loads(self.c.vosk_recognizer_result(rec)).get("text", "")), True
+        return str(json.loads(self.c.vosk_recognizer_partial_result(rec)).get("partial", "")), False
 
     def guesses(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
         """What it may have been, best first, with a score each."""
@@ -285,18 +323,39 @@ NAMED_WORDS, NAMED_LEAD = 3, 1.5       # "Jester, stop" heard as "Jester, talk":
 EN_LEAD, HI_LEAD = 2.0, 3.0                          # how far behind the first guess a second one may be
 
 
+class Stream:
+    """A sentence while it is spoken, heard by one recogniser. It is made for one sentence and closed after it."""
+
+    def __init__(self, engine: Any, rec: Any) -> None:
+        self.engine, self._rec, self._done = engine, rec, ""
+
+    def feed(self, pcm16: bytes) -> str:
+        """One more piece of sound, each piece once. Returns all the words so far."""
+        text, over = self.engine.more(self._rec, pcm16)
+        so_far = f"{self._done} {text}".strip()
+        if over:
+            self._done = so_far
+        return so_far
+
+    def close(self) -> None:
+        rec, self._rec = self._rec, None
+        if rec:
+            self.engine.free(rec)
+
+
 class LocalEars:
     """Listens for the wake word and stop words in one sentence of 16 kHz mono audio. Nothing leaves the computer.
 
-    hindi: also listen for stop words with the Hindi model ("I also speak Hindi")."""
+    hindi: also listen for stop words with the Hindi model ("I also speak Hindi"). early: use the model that can also take
+    dictation, for commands that begin while you speak."""
 
     def __init__(self, word: str = "jester", *, hindi: bool = False, engine: Any = None, hindi_engine: Any = None,
-                 stops: Iterable[str] = ()) -> None:
+                 stops: Iterable[str] = (), early: bool = False) -> None:
         self.word = " ".join(re.findall(r"[a-z']+", word.lower())) or "jester"
         self._lock = threading.Lock()
         self._recs: list[tuple[Any, Any]] = []         # (engine, recogniser), to close
-        engine = engine or _load("en")
-        self.engine = engine
+        engine = engine or _load("early" if early else "en")
+        self.engine, self.early = engine, early
         missing = [w for w in self.word.split() if not engine.knows(w)]
         if missing or not re.fullmatch(r"[a-z' ]+", word.strip().lower()):
             engine.close(None)
@@ -347,6 +406,22 @@ class LocalEars:
         Only for showing at once that Jester heard you: what may be sent is decided by hear(), on the whole sentence."""
         with self._spot_lock:
             return bool(self._recs) and begins([w for w, _ in self.engine.words(self._spot_rec, pcm16)], self.word, self.near)
+
+    def name_ends(self, pcm16: bytes) -> float | None:
+        """spot(), and where in this sound the wake word ended, in seconds; None if it didn't begin with it."""
+        with self._spot_lock:
+            got = self.engine.timed(self._spot_rec, pcm16) if self._recs else []
+        n = named_at([w for w, _, _ in got], self.word, self.near)
+        return None if n is None else got[n - 1][2]
+
+    def streams(self, commands: Iterable[str]) -> tuple[Stream, Stream] | None:
+        """(the small grammar with these commands, free dictation), for one sentence. None once closed."""
+        with self._spot_lock:
+            if not self._recs or not self.early:
+                return None
+            own = set(self.word.split())
+            grammar = self.engine.recognizer(dict.fromkeys([*commands, *(w for w in _EVERYDAY if w not in own)]))
+            return Stream(self.engine, grammar), Stream(self.engine, self.engine.dictation())
 
     def _named_stop(self, pcm16: bytes) -> bool:
         """"Jester, stop", heard as "Jester, talk": is a stop word right behind the first guess?"""
@@ -437,9 +512,18 @@ def _leads(texts: list[str], i: int, whole: bool) -> bool:
 
 def begins(texts: list[str], word: str = "jester", near: Iterable[str] = ()) -> bool:
     """The wake word is at the start of these words."""
+    return named_at(texts, word, near) is not None
+
+
+def named_at(texts: list[str], word: str = "jester", near: Iterable[str] = ()) -> int | None:
+    """How many of these words the wake word at their start takes up, with a "hey" before it; None if it isn't there."""
     first, names = word.split(), set(near)
-    return any((whole := texts[i:i + len(first)] == first) and _leads(texts, i, whole) or
-               (texts[i] in names and _leads(texts, i, False)) for i in range(min(2, len(texts))))
+    for i in range(min(2, len(texts))):
+        if texts[i:i + len(first)] == first and _leads(texts, i, True):
+            return i + len(first)
+        if texts[i] in names and _leads(texts, i, False):
+            return i + 1
+    return None
 
 
 def _unnamed(texts: list[str], word: str, names: Iterable[str]) -> list[str]:

@@ -24,6 +24,7 @@ from jester_core.providers.router import warm_models
 from jester_core.config import Config
 from jester_core.loop import TaskResult
 from jester_core.tools.kit import Kit
+from jester_core.stats import Said
 from jester_core.voice import clouds, engine_for, listening_text
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
@@ -71,6 +72,10 @@ class Bridge(QObject):
     hfCalled = Signal()
     notice = Signal(str, str)
     update = Signal(str, str)
+
+
+def _app_names() -> list[str]:
+    return [a.name for a in launcher.installed_apps()]
 
 
 def _on(value: Any) -> bool:
@@ -370,6 +375,7 @@ class DesktopApp:
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
                          on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
                          on_sending=b.hfSending.emit, on_called=b.hfCalled.emit,
+                         on_early=self._hf_early, apps=_app_names,
                          on_barge=self.speaker.stop, echo=self.speaker.is_echo,
                          engaged=self._hf_engaged, busy=lambda: self.session.running)
 
@@ -379,6 +385,11 @@ class DesktopApp:
         if mode in ("never", "false", "off", "0") or (mode == "auto" and not self.handsfree.active):
             return
         self.speaker.say(text)
+
+    def _hf_early(self, app: Said) -> None:
+        """You are still speaking, and it began with "open <app> and …". Any thread; not the window's, which may be busy."""
+        if not self.speaker.is_echo(f"open {app}"):
+            self.session.begin_early(app, _app_names())
 
     def _hf_hold(self, on: bool) -> None:
         """You started talking while Jester works: it waits (up to 6 s) before its next click. Any thread."""

@@ -1,0 +1,373 @@
+"""An app opens while you are still speaking: when it may, that nothing is done twice, and that nothing is sent sooner."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from jester_core import wake
+from jester_core.config import load
+from jester_core.datatypes import ActionResult, Element, Observation
+from jester_core.providers.fake import FakeProvider
+from jester_core.providers.router import Router
+from jester_core.stats import Moments, Said
+from jester_core.taskstore import TaskStore
+from jester_desktop import runner
+from jester_desktop.early import EarlyListener
+from jester_desktop.input import InjectionLog
+from test_background import Hud, until
+from test_listen import _blocks, _FakeMic, _sentence_blocks
+
+APPS = ["Google Chrome", "Firefox", "Spotify"]
+
+
+class Computer:
+    platform = "desktop"
+    link = None
+
+    def __init__(self) -> None:
+        self.injected, self.input = InjectionLog(), SimpleNamespace(release_all=lambda: None, cancelled=None)
+        self.app, self.did, self.takes, self.works = "Desktop", [], 0.0, True
+
+    def front(self):
+        return Observation("desktop", 0, 0, app=self.app)
+
+    def open_early(self, name):
+        self.did.append(("early", name))
+        time.sleep(self.takes)
+        if self.works:
+            self.app = name
+        return ActionResult(self.works, "" if self.works else "no", data={"window": True})
+
+    def observe(self):
+        return Observation("desktop", 800, 600, [Element(1, "text_field", (0, 0, 100, 20), name="Search", editable=True)], app=self.app,
+                           window_title=self.app)
+
+    def perform(self, action, points):
+        self.did.append((action["action"], action.get("name") or action.get("text")))
+        if action["action"] == "open_app":
+            self.app = action["name"]
+        return ActionResult(True)
+
+    def begin_task(self):
+        pass
+
+    end_task = begin_task
+
+
+@pytest.fixture
+def pc(monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))
+    cfg = load(None)
+    cfg.roles = {"planner": ["fake:m"]}
+    cfg.planner.update(chooser=False, settle_s=0)
+    cfg.providers["fake"] = {"kind": "fake"}
+    asked = []
+
+    def model(req):
+        asked.append(str(req.messages))
+        return json.dumps({"thought": "", "plan": "", "actions": [{"action": "done", "summary": "Searched", "success": True}]})
+    dev, hud = Computer(), Hud()
+    s = runner.Session(cfg, hud, router=Router(cfg, providers={"fake": FakeProvider("fake", responder=model)}), device=dev,
+                       resident=True, store=TaskStore(tmp_path / "t.json"))
+    s.dev, s.asked, s.notes = dev, asked, lambda: [d["note"]["text"] for d in hud.docs if d.get("note")]
+    yield s
+    s.stop()
+
+
+def early(n=1, app="Google Chrome"):
+    return Said(app, n, Moments(heard=time.monotonic(), text=time.monotonic()))
+
+
+def said(text, n=1):
+    now = time.monotonic()
+    return Said(text, n, Moments(spoken=now, heard=now, text=now))
+
+
+def ended(s):
+    until(lambda: s.result is not None and not s.running)
+    return s.result
+
+
+def test_the_app_opens_once_and_only_the_rest_is_done(pc):
+    assert pc.begin_early(early(), APPS)
+    until(lambda: pc.dev.did)
+    pc.submit(said("Open Chrome and search about transformers"))
+    r = ended(pc)
+    assert r.status == "done" and pc.dev.did == [("early", "Google Chrome")]
+    assert "search about transformers" in pc.asked[0] and "Open Chrome and" not in pc.asked[0] and "open_app" in pc.asked[0]
+    assert r.history[0].action == {"action": "open_app", "name": "Google Chrome"}
+    assert r.moments.ms()["act"] < 0 and r.moments.ms()["window"] < 0          # before you had finished speaking
+    assert pc.store.current() is None
+
+
+def test_nothing_is_left_to_do(pc):
+    assert pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and"))
+    r = ended(pc)
+    assert r.summary == "Opened Google Chrome" and pc.asked == [] and pc.dev.did == [("early", "Google Chrome")]
+
+
+def test_the_sentence_waits_for_a_slow_app_instead_of_opening_it_again(pc):
+    pc.dev.takes = 0.5
+    assert pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and scroll down"))
+    ended(pc)
+    assert pc.dev.did == [("early", "Google Chrome"), ("scroll", None)] and pc.asked == []
+
+
+def test_you_change_your_mind_and_the_app_stays_open(pc):
+    pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and, never mind"))
+    r = ended(pc)
+    assert "changed your mind" in r.summary and "stays open" in r.summary and pc.asked == []
+    assert pc.dev.did == [("early", "Google Chrome")]
+
+
+def test_you_change_your_mind_and_say_something_else(pc):
+    pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and, no wait, open Firefox"))
+    ended(pc)
+    assert pc.dev.did == [("early", "Google Chrome"), ("open_app", "Firefox")]
+    assert any("Google Chrome stays open" in n for n in pc.notes())
+
+
+def test_it_was_another_sentence_after_all(pc):
+    """The speech model heard something else than this computer did: all of that counts, and you are told about the app."""
+    pc.begin_early(early(), APPS)
+    pc.submit(said("Open Firefox"))
+    ended(pc)
+    assert pc.dev.did == [("early", "Google Chrome"), ("open_app", "Firefox")]
+    assert any("isn't what you said" in n for n in pc.notes())
+
+
+def test_an_app_that_did_not_open_is_opened_the_usual_way(pc):
+    pc.dev.works = False
+    pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and search about cats"))
+    ended(pc)
+    assert "Open Chrome and search about cats" in pc.asked[0]
+
+
+def test_another_sentence_never_takes_it_for_its_own(pc):
+    pc.begin_early(early(1), APPS)
+    pc.submit(said("Open Chrome and search about cats", 2))
+    ended(pc)
+    assert "Open Chrome and search about cats" in pc.asked[0]
+
+
+def test_never_twice_for_one_sentence_and_never_after_it(pc):
+    assert pc.begin_early(early(1), APPS)
+    assert not pc.begin_early(early(1), APPS)
+    pc.submit(said("Open Chrome and"))
+    ended(pc)
+    assert not pc.begin_early(early(1), APPS) and pc.dev.did == [("early", "Google Chrome")]
+
+
+def test_not_while_something_else_goes_on(pc, monkeypatch):
+    pc.queue.append(("wash the car", None))
+    assert not pc.begin_early(early(1), APPS)
+    pc.queue.clear()
+    monkeypatch.setattr(pc, "thread", SimpleNamespace(is_alive=lambda: True))
+    assert not pc.begin_early(early(2), APPS)
+    monkeypatch.setattr(pc, "thread", None)
+    pc.ui.asking = True
+    assert not pc.begin_early(early(3), APPS)
+    pc.ui.asking = False
+    pc.cfg.mode = "point"                 # "show me": Jester never acts
+    assert not pc.begin_early(early(4), APPS) and pc.dev.did == []
+
+
+@pytest.mark.parametrize("front", ["Desktop", "MyBank - Firefox"])
+def test_blocked_apps_count_for_the_app_and_for_where_you_are(pc, front):
+    pc.cfg.safety["blocked_apps"] = ["mybank"]
+    pc.dev.app = front
+    assert not pc.begin_early(early(1, "MyBank"), ["MyBank"])
+    assert pc.begin_early(early(2, "Spotify"), APPS) is (front == "Desktop")
+    pc.dev.front = lambda: None           # this system doesn't say what is in front
+    pc._drop_early()
+    assert not pc.begin_early(early(3, "Spotify"), APPS)
+
+
+def test_it_is_written_down_before_and_after(pc):
+    pc.dev.takes = 0.3
+    pc.begin_early(early(), APPS)
+    assert pc.store.current()["doing"]["did"] == "Opening Google Chrome"
+    until(lambda: pc.store.current()["done"])
+    assert [d["did"] for d in pc.store.current()["done"]] == ["Opening Google Chrome"]
+
+
+def test_a_sentence_that_never_comes_is_forgotten(pc, monkeypatch):
+    monkeypatch.setattr(runner, "EARLY_WAIT_S", 0.1)
+    pc.cfg.voice["max_sentence_s"] = 0.1
+    pc.begin_early(early(), APPS)
+    assert not pc.free()                  # a scheduled task waits for the end of your sentence
+    until(lambda: pc._early is None)
+    assert pc.store.current() is None and pc.free()
+
+
+def test_stop_drops_it(pc):
+    pc.begin_early(early(), APPS)
+    pc.stop()
+    assert pc._early is None and pc.store.current() is None
+
+
+# ------------------------------------------------------------------ from the microphone
+
+class Ears:
+    """The detector with the files for early commands. Its streams say one word for each 0.24 s of sound."""
+
+    early = True
+
+    def __init__(self, words="open chrome and search about cats", name_ends: float | None = 0.5) -> None:
+        self.words, self.ends, self.fed, self.open = words.split(), name_ends, [], 0
+
+    def spot(self, pcm):
+        raise AssertionError("name_ends says more")
+
+    def name_ends(self, pcm):
+        return self.ends
+
+    def hear(self, pcm):
+        return wake.Heard("wake", 0.0, True) if self.ends is not None else wake.Heard("")
+
+    def streams(self, commands):
+        assert "open chrome" in commands
+        self.open += 2
+        return self._stream(True), self._stream(False)
+
+    def _stream(self, first):
+        got = bytearray()
+
+        def feed(pcm):
+            got.extend(pcm)
+            if first:
+                self.fed.append(len(pcm))
+            return " ".join(self.words[:int(len(got) / 32000 / 0.24)])
+
+        def close():
+            self.open -= 1
+        return SimpleNamespace(feed=feed, close=close)
+
+
+class Cloud:
+    def __init__(self):
+        self.sent = []
+
+    def transcribe(self, pcm, partial=None):
+        self.sent.append(time.monotonic())
+        return SimpleNamespace(text="Jester, open Chrome and search about cats")
+
+    def warm(self):
+        pass
+
+
+@pytest.fixture
+def mic(monkeypatch):
+    from jester_desktop.listen import HandsFree
+    monkeypatch.setattr("jester_desktop.listen.clouds", lambda cfg: ["OpenRouter"])
+    made = []
+
+    def go(ears, *, blocks=None, on=True, busy=False, engaged=False):
+        cfg = load(None)
+        cfg.voice = {**cfg.voice, "early": on}
+        cloud, got, heard = Cloud(), [], []
+        hf = HandsFree(cfg, on_command=heard.append, on_early=lambda a: got.append((a, time.monotonic())), apps=lambda: APPS, ears=ears,
+                       transcriber=cloud, busy=lambda: busy, engaged=lambda: engaged,
+                       mic=_FakeMic(blocks or [*_blocks(0.3, 0), *_blocks(2.6, 3000), *_blocks(1.2, 0)]))
+        made.append(hf)
+        assert hf.start()
+        return hf, cloud, got, heard
+    yield go
+    for hf in made:
+        hf.stop()
+
+
+def test_the_app_is_named_before_the_sentence_is_over_and_nothing_is_sent_for_it(mic):
+    ears = Ears()
+    hf, cloud, got, heard = mic(ears, blocks=[*_blocks(0.3, 0), *_blocks(2.6, 3000)])          # you are still speaking
+    until(lambda: got)
+    assert got[0][0] == "Google Chrome" and got[0][0].id == 1 and cloud.sent == [] and heard == []
+    for b in _blocks(1.2, 0):
+        hf.mic.q.put(b)
+    until(lambda: heard)
+    assert heard == ["open Chrome and search about cats"] and heard[0].id == got[0][0].id and len(got) == 1
+    until(lambda: ears.open == 0)
+
+
+@pytest.mark.parametrize("how", [{"on": False}, {"busy": True}])
+def test_turned_off_or_while_a_task_runs_nothing_listens_ahead(mic, how):
+    ears = Ears()
+    ears.spot = lambda pcm: True
+    _, _, got, heard = mic(ears, **how)
+    until(lambda: heard)
+    assert got == [] and ears.fed == []
+
+
+def test_without_jester_there_is_no_dictation(mic):
+    ears = Ears(name_ends=None)
+    hf, cloud, got, heard = mic(ears)
+    time.sleep(0.5)
+    assert got == [] and ears.fed == [] and cloud.sent == []
+
+
+def test_in_the_follow_up_time_no_name_is_needed(mic):
+    ears = Ears(name_ends=None)
+    _, _, got, heard = mic(ears, engaged=True)
+    until(lambda: got and heard)
+    assert got[0][0] == "Google Chrome" and len(got) == 1
+
+
+def test_a_name_that_is_heard_late_in_the_follow_up_time_starts_the_command_again(mic):
+    ears = Ears()
+    looks = iter([None, 0.4])
+    ears.name_ends = lambda pcm: next(looks)
+    _, _, got, _ = mic(ears, engaged=True, blocks=[*_blocks(0.3, 0), *_blocks(4, 3000), *_blocks(1.2, 0)])
+    until(lambda: got)
+    time.sleep(0.2)
+    assert {a.id for a, _ in got} == {1} and ears.open == 0
+
+
+def test_listening_ahead_that_breaks_costs_nothing(mic):
+    ears = Ears()
+    ears.streams = lambda commands: 1 / 0
+    _, _, got, heard = mic(ears)
+    until(lambda: heard)
+    assert got == [] and heard == ["open Chrome and search about cats"]
+
+
+def test_a_question_is_never_an_order():
+    got = []
+    e = EarlyListener(lambda: APPS, got.append)
+    e.begin(Ears("what happens if I open chrome and close it"), 1, b"\1\0" * 16000 * 4)
+    until(lambda: not e.listening)
+    assert got == []
+
+
+def test_missing_or_broken_files_turn_only_early_commands_off(monkeypatch):
+    from jester_desktop import listen
+    monkeypatch.setattr(listen, "clouds", lambda cfg: ["OpenRouter"])
+    cfg = load(None)
+    cfg.voice = {**cfg.voice, "hindi": True}
+    said, tried, broken = [], [], {"early"}
+
+    def ears(word, stops=(), **more):
+        tried.append(sorted(more))
+        if broken & set(more):
+            raise wake.WakeUnavailable("damaged")
+        return more
+    monkeypatch.setattr(listen, "LocalEars", ears)
+    hf = listen.HandsFree(cfg, on_command=print, on_early=print, on_error=said.append, mic=_FakeMic([]))
+    monkeypatch.setattr(listen, "model_dir", lambda lang="en": None)
+    assert hf._open_ears() == {"hindi": True} and said == []             # you never asked for them: nothing to report
+    monkeypatch.setattr(listen, "model_dir", lambda lang="en": "there")
+    assert hf._open_ears() == {"hindi": True} and said == ["Early commands are off for now: damaged"]
+    said.clear()
+    broken.clear()
+    broken.add("hindi")
+    assert hf._open_ears() == {"early": True} and said == ["Hindi stop words are off for now: damaged"]
+    broken.add("early")
+    assert hf._open_ears() == {} and len(said) == 3

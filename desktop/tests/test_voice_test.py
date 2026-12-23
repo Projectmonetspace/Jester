@@ -107,7 +107,7 @@ def test_the_page_opens_the_test_and_gives_the_microphone_back(window, monkeypat
 
 def test_i_also_speak_hindi_fetches_its_files_once(window, monkeypatch):  # noqa: F811
     have, got = {"en": True, "hi": False}, []
-    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if have[lang] else None)
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if have.get(lang) else None)
 
     def fetch(progress=None, *, lang="en", **kw):
         got.append(lang)
