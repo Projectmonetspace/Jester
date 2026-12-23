@@ -30,7 +30,9 @@ class ModelRequest(
 )
 
 /** [reasoning]: hidden thinking, billed as output (part of [tokensOut]). */
-class TokenUsage(val tokensIn: Long = 0, val tokensOut: Long = 0, val costUsd: Double? = null, val reasoning: Long = 0)
+/** [cacheRead], [cacheWrite]: parts of [tokensIn] with a price of their own (Anthropic): 0.1 and 1.25 of the usual one. */
+class TokenUsage(val tokensIn: Long = 0, val tokensOut: Long = 0, val costUsd: Double? = null, val reasoning: Long = 0,
+                 val cacheRead: Long = 0, val cacheWrite: Long = 0)
 
 class ModelResponse(
     val text: String,
@@ -161,9 +163,9 @@ abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, header
                 block(r)
             }
         } catch (e: InterruptedIOException) {
-            throw ProviderError("$id: timed out", id)
+            throw ProviderError("$id: timed out", id).also { it.initCause(e) }
         } catch (e: IOException) {
-            throw ProviderError("$id: connection failed (${e.javaClass.simpleName})", id)
+            throw ProviderError("$id: connection failed (${e.javaClass.simpleName})", id).also { it.initCause(e) }
         } finally {
             calls -= call
         }
@@ -410,7 +412,11 @@ class AnthropicProvider(id: String, baseUrl: String, apiKey: String? = null, hea
             val text = data.list("content").mapNotNull { p -> p.asMap()?.takeIf { it["type"] == "text" }?.get("text") as? String }.joinToString("")
             val u = data.map("usage")
             ModelResponse(text, id, data.str("model").ifEmpty { req.model },
-                TokenUsage((u.num("input_tokens") ?: 0.0).toLong(), (u.num("output_tokens") ?: 0.0).toLong()))
+                (u.num("cache_read_input_tokens") ?: 0.0).toLong().let { read ->
+                    val wrote = (u.num("cache_creation_input_tokens") ?: 0.0).toLong()
+                    TokenUsage((u.num("input_tokens") ?: 0.0).toLong() + read + wrote, (u.num("output_tokens") ?: 0.0).toLong(),
+                        cacheRead = read, cacheWrite = wrote)
+                })
         }
     }
 }

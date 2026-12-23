@@ -27,7 +27,7 @@ import time
 from typing import Any
 
 from jester_core import catalogue, speech, voice
-from jester_core.budget import Budget, BudgetExceeded
+from jester_core.budget import Budget, BudgetExceeded, Hold, maybe_billed
 from jester_core.config import Config, expand_url, split_ref
 from jester_core.providers.base import ProviderError, raise_for_status
 from jester_core.secrets import get_secret, redact
@@ -155,8 +155,9 @@ class CloudVoice:
         if self._voice():
             body["voice"] = self._voice()
         p = self.cfg.providers["openrouter"]
+        hold = Hold()
         try:
-            self.budget.check(est, 0.0, "reading a reply aloud")
+            hold = self.budget.reserve(est, 0.0, "reading a reply aloud")
             client = self._client or httpx.Client(timeout=30)
             with client.stream("POST", expand_url(p["base_url"]).rstrip("/") + "/audio/speech", json=body,
                                headers={"Authorization": f"Bearer {get_secret(p['key_env'])}"}) as r:
@@ -168,11 +169,15 @@ class CloudVoice:
                 if "audio/pcm" not in kind:
                     raise ProviderError(f"openrouter: unexpected audio format {kind[:40]!r}", "openrouter")
                 # Billed from here on; the reply carries no cost, so the list price is counted.
-                self.budget.record(est)
+                hold.settle(est)
                 voice.note_use("tts", "openrouter", self.model, {"cost": est} if price is not None else None)
                 self._sound(r.iter_bytes(4800), int(rate.group(1)) if rate else 24000)
         except httpx.HTTPError as e:
+            hold.settle(est if maybe_billed(e) else 0.0)
             raise ProviderError(f"openrouter: connection failed ({type(e).__name__})", "openrouter") from e
+        except ProviderError as e:
+            hold.settle(est if maybe_billed(e) else 0.0)
+            raise
         finally:
             self._done.set()
 

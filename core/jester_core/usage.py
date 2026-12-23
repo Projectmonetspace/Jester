@@ -45,7 +45,7 @@ class UsageTracker:
         u = resp.usage
         cost = u.cost_usd
         if cost is None and price_in is not None and price_out is not None:
-            cost = (u.tokens_in * price_in + u.tokens_out * price_out) / 1_000_000
+            cost = ((u.tokens_in - 0.9 * u.cache_read + 0.25 * u.cache_write) * price_in + u.tokens_out * price_out) / 1_000_000
         self.calls += 1
         self.tokens_in += u.tokens_in
         self.tokens_out += u.tokens_out

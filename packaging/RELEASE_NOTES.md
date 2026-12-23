@@ -36,6 +36,9 @@ Hands-free that keeps your voice to yourself.
   words on the screen that weren't there before; after a send, purchase or deletion it tells you when it couldn't confirm it.
 - **Nothing you approved happens twice by accident.** An approved step is written down before it is done, so after a crash Jester knows
   it may have happened. If the same step comes up again, the card says you already approved it.
+- **Spending limits hold with several tasks at once.** The most a call could cost is set aside before it is sent, for all tasks and
+  programs together, and replaced by the real cost afterwards. Calls you stopped, replies that got lost and replies without a token
+  count are no longer counted as free.
 - **A busy model or a dropped connection** is tried again after 2, 5 and 10 seconds instead of ending the task. Stop, or your own mouse,
   now also ends a long text half-way.
 - **A rare crash** at the start of a task is fixed.

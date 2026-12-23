@@ -361,16 +361,19 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
     fun transcribe(pcm: ByteArray): String {
         // The daily spending cap is asked before the audio leaves the phone; free engines cost nothing.
         val est = if (cfg.providers[engine]?.get("billing") == "free") 0.0 else pcm.size / 2 / 16000.0 * USD_PER_S
-        budget?.check(est, 0.0, "sending speech to transcribe")
-        val audio = normalize(pcm)
-        val text = when (engine) {
-            "openrouter" -> openRouter(audio)
-            "gemini" -> gemini(audio)
-            "groq" -> groq(audio)
-            else -> throw ProviderError("Voice needs an OpenRouter, Gemini or Groq key in Settings")
+        val hold = budget?.reserve(est, 0.0, "sending speech to transcribe")
+        try {
+            val audio = normalize(pcm)
+            return when (engine) {
+                "openrouter" -> openRouter(audio)
+                "gemini" -> gemini(audio)
+                "groq" -> groq(audio)
+                else -> throw ProviderError("Voice needs an OpenRouter, Gemini or Groq key in Settings")
+            }.also { hold?.settle(est) }
+        } catch (e: Exception) {
+            hold?.settle(if (engine != null && maybeBilled(e)) est else 0.0)
+            throw e
         }
-        budget?.record(est)
-        return text
     }
 
     private fun openRouter(pcm: ByteArray): String {

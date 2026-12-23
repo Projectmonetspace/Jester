@@ -24,6 +24,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from .budget import maybe_billed
 from .config import Config, expand_url, split_ref
 from .providers.base import AuthError, ProviderError, http_client, raise_for_status
 from .secrets import get_secret
@@ -48,6 +49,9 @@ _uses_lock = threading.Lock()
 _uses: dict[tuple[str, str], Ran] = {}
 
 
+_paid = threading.local()        # .costs: what the calls of one transcription said they cost
+
+
 def note_use(role: str, provider: str, model: str, usage: Any = None, *, asked: str = "",
              instead_of: dict[str, str] | None = None) -> float | None:
     """Count one speech call (role "stt" or "tts"), for "the models that ran". Returns the cost the reply gave."""
@@ -57,6 +61,8 @@ def note_use(role: str, provider: str, model: str, usage: Any = None, *, asked: 
         return next((int(u[n]) for n in names if isinstance(u.get(n), (int, float))), 0)
 
     cost = float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None
+    if getattr(_paid, "costs", None) is not None:
+        _paid.costs.append(cost)
     with _uses_lock:
         r = _uses.setdefault((role, f"{provider}:{model}"), Ran(role, provider, model, asked or model))
         r.calls += 1
@@ -454,10 +460,19 @@ class BudgetedTranscriber:
 
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
         est = len(pcm16) / 2 / SAMPLE_RATE * self.usd_per_s
-        self.budget.check(est, 0.0, "sending speech to transcribe")
-        out = self.inner.transcribe(pcm16, partial=partial)
-        self.budget.record(est)
-        return out
+        hold = self.budget.reserve(est, 0.0, "sending speech to transcribe")
+        _paid.costs = []
+        try:
+            out = self.inner.transcribe(pcm16, partial=partial)
+        except Exception as e:
+            hold.settle(est if maybe_billed(e) else 0.0)
+            raise
+        else:
+            known = _paid.costs and None not in _paid.costs      # else (or from another thread) nobody said: the estimate stays
+            hold.settle(sum(_paid.costs) if known else est)
+            return out
+        finally:
+            _paid.costs = None
 
 
 class ChainTranscriber:

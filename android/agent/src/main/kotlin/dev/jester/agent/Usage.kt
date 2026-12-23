@@ -20,7 +20,7 @@ class UsageTracker {
             skipped: Map<String, String> = emptyMap()): Double? {
         val u = resp.usage
         var cost = u.costUsd
-        if (cost == null && priceIn != null && priceOut != null) cost = (u.tokensIn * priceIn + u.tokensOut * priceOut) / 1_000_000
+        if (cost == null && priceIn != null && priceOut != null) cost = ((u.tokensIn - 0.9 * u.cacheRead + 0.25 * u.cacheWrite) * priceIn + u.tokensOut * priceOut) / 1_000_000
         calls++
         tokensIn += u.tokensIn
         tokensOut += u.tokensOut

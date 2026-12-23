@@ -93,6 +93,7 @@ class Router:
         # Spending caps, checked before every call. The agent turns the task cap on for its router; a long-lived
         # router (the conductor) has only the daily cap.
         self.budget = jbudget.Budget(cfg.limits, task_limited=False)
+        self._counting = threading.Lock()        # a stream that ends in the background counts too
 
     def provider(self, provider_id: str) -> Provider:
         if provider_id not in self._providers:
@@ -211,22 +212,54 @@ class Router:
             images = 0
         return jbudget.worst_case(jbudget.estimate_tokens(texts, images), max_out, pin, pout, self.budget.unknown)
 
-    def _precheck(self, role: str, ref: str, est: float) -> None:
-        self.budget.check(est, self.usage.cost_usd, f"a {role} call to {ref}")
+    def _reserve(self, role: str, ref: str, est: float) -> jbudget.Hold:
+        return self.budget.reserve(est, self.usage.cost_usd, f"a {role} call to {ref}")
+
+    def _lost(self, e: BaseException, info: ModelInfo, hold: jbudget.Hold) -> None:
+        """The call failed. If it may be on the bill all the same, its estimate is counted."""
+        if hold.usd > 0 and jbudget.maybe_billed(e):
+            self._cost(Response("", info.provider, info.model), info, hold.usd, cut=True, hold=hold)
+        else:
+            hold.settle(0.0)
+
+    def _late(self, fut: cf.Future[Any], info: ModelInfo, hold: jbudget.Hold, role: str) -> None:
+        """You pressed Stop while it was running: its reply is thrown away, but not its cost."""
+        if fut.cancelled():
+            return hold.settle(0.0)
+        e = fut.exception()
+        if e is not None:
+            return self._lost(e, info, hold)
+        r = fut.result()
+        self._cost(Response("", r.provider, r.model, r.usage), info, hold.usd, role=role, hold=hold)
+
+    def _wait(self, fut: cf.Future[Any], cancel: threading.Event, info: ModelInfo, hold: jbudget.Hold, role: str) -> Any:
+        while True:
+            try:
+                return fut.result(timeout=0.1)
+            except cf.TimeoutError:
+                if fut.done():
+                    raise
+                if cancel.is_set():
+                    fut.cancel()
+                    fut.add_done_callback(lambda f: self._late(f, info, hold, role))
+                    raise Cancelled() from None
 
     def _cost(self, resp: Response, info: ModelInfo, est: float = 0.0, cut: bool = False, role: str = "",
-              attempts: list[Attempt] | None = None) -> float | None:
+              attempts: list[Attempt] | None = None, hold: jbudget.Hold | None = None) -> float | None:
         """Record a finished call. When nobody can say what it cost, the worst-case estimate is counted instead,
         so an unknown price can never slip past the caps. cut: the reply was cut off, so its size is unknown too."""
         pin, pout = (None, None) if cut else self._prices(info)
+        if resp.usage.cost_usd is None and not resp.usage.tokens_in and pin != 0.0:
+            pin = pout = None                    # the reply doesn't say how many tokens it used: that isn't none
         skipped = {a.ref: a.outcome for a in attempts or [] if a.outcome != "ok"}
-        cost = self.usage.add(resp, pin, pout, role=role, asked=info.model, skipped=skipped)
-        if cost is None and est > 0:
-            self.usage.cost_usd += est
-            self.usage.estimated_usd += est
-            cost = est
-        if cost:
-            self.budget.record(cost)
+        with self._counting:
+            cost = self.usage.add(resp, pin, pout, role=role, asked=info.model, skipped=skipped)
+            if cost is None and est > 0:
+                self.usage.cost_usd += est
+                self.usage.estimated_usd += est
+                cost = est
+        if hold is not None:                     # after the task's own sum went up: never too little in between
+            hold.settle(cost or 0.0)
         return cost
 
     def _all_failed(self, role: str, attempts: list[Attempt]) -> AllProvidersFailed:
@@ -246,13 +279,15 @@ class Router:
         for ref, info, provider in self._candidates(role, chain, attempts):
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             est = self._estimate(info, texts, images, req.max_tokens)
-            self._precheck(role, ref, est)
+            hold = self._reserve(role, ref, est)
             try:
-                resp = self._call(provider, req, cancel)
+                resp = provider.complete(req) if cancel is None else \
+                    self._wait(self._pool.submit(provider.complete, req), cancel, info, hold, role)
             except ProviderError as e:
+                self._lost(e, info, hold)
                 self._failed(ref, info.provider, e, attempts)
                 continue
-            cost = self._cost(resp, info, est, role=role, attempts=attempts)
+            cost = self._cost(resp, info, est, role=role, attempts=attempts, hold=hold)
             attempts.append(Attempt(ref, "ok"))
             return RoutedResponse(resp, info, cost, attempts, info.vision and any(m.images for m in messages))
         raise self._all_failed(role, attempts)
@@ -269,10 +304,10 @@ class Router:
         for ref, info, provider in self._candidates(role, chain, attempts):
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             est = self._estimate(info, texts, images, req.max_tokens)
-            self._precheck(role, ref, est)
+            hold = self._reserve(role, ref, est)
             st = RoutedStream(self, provider, req, info, attempts, cancel,
                               info.vision and any(m.images for m in messages))
-            st.estimate, st.role = est, role
+            st.estimate, st.role, st.hold = est, role, hold
             try:
                 st.start()
             except ProviderError as e:
@@ -298,27 +333,20 @@ class Router:
             parts = sent if isinstance(sent, list) else [sent]
             est = self._estimate(info, [p for p in parts if isinstance(p, str)] + [json.dumps(questions)],
                                  sum(isinstance(p, dict) for p in parts), 64 if info.decisions else self._room(role, 200))
-            self._precheck(role, ref, est)
+            hold = self._reserve(role, ref, est)
             ask = provider.decide if info.decisions or info.provider == "fake" else self._chat_decide(provider, info, role)
             try:
                 if cancel is None:
                     d = ask(info.model, sent, questions, timeout_s)
                 else:
-                    fut = self._pool.submit(ask, info.model, sent, questions, timeout_s)
-                    while True:
-                        try:
-                            d = fut.result(timeout=0.1)
-                            break
-                        except cf.TimeoutError:
-                            if cancel.is_set():
-                                fut.cancel()
-                                raise Cancelled() from None
+                    d = self._wait(self._pool.submit(ask, info.model, sent, questions, timeout_s), cancel, info, hold, role)
             except ProviderError as e:
+                self._lost(e, info, hold)
                 self._failed(ref, info.provider, e, attempts)
                 continue
             resp = Response(text="", provider=d.provider, model=d.model, usage=d.usage, latency_ms=d.latency_ms,
                             served_by=d.served_by)
-            cost = self._cost(resp, info, est, role=role, attempts=attempts)
+            cost = self._cost(resp, info, est, role=role, attempts=attempts, hold=hold)
             attempts.append(Attempt(ref, "ok"))
             return RoutedDecision(d, info, cost, attempts, has_images and info.vision)
         raise self._all_failed(role, attempts)
@@ -330,18 +358,6 @@ class Router:
             r = provider.complete(req)
             return Decision(read_decision(r.text, questions), r.provider, r.model, r.usage, r.latency_ms, r.served_by, r.raw)
         return ask
-
-    def _call(self, provider: Provider, req: Request, cancel: threading.Event | None) -> Response:
-        if cancel is None:
-            return provider.complete(req)
-        fut = self._pool.submit(provider.complete, req)
-        while True:
-            try:
-                return fut.result(timeout=0.1)
-            except cf.TimeoutError:
-                if cancel.is_set():
-                    fut.cancel()  # if already running, the result is simply discarded
-                    raise Cancelled() from None
 
     def close(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
@@ -359,6 +375,7 @@ class RoutedStream:
         self.response: Response | None = None
         self.cost_usd: float | None = None
         self.role = "planner"
+        self.hold = jbudget.Hold()
         self.estimate = 0.0                # worst-case cost, counted if the provider never says what it cost
         self.ttft_ms: float | None = None
         self._q: queue.Queue[tuple[str, object]] = queue.Queue()
@@ -391,9 +408,10 @@ class RoutedStream:
                     # as one with an unknown price instead of silently dropping it.
                     cut = Response("", self.provider.id, self.req.model)
                     self.cost_usd = self.router._cost(cut, self.info, self.estimate, cut=True, role=self.role,
-                                                      attempts=self.attempts)
+                                                      attempts=self.attempts, hold=self.hold)
                     self.response = cut
         except BaseException as e:  # noqa: BLE001 - handed to the consumer thread
+            self.router._lost(e, self.info, self.hold)
             self._q.put(("error", e))
 
     def _get(self) -> tuple[str, object]:
@@ -446,7 +464,7 @@ class RoutedStream:
         if resp.ttft_ms is None:
             resp.ttft_ms = self.ttft_ms
         self.response = resp
-        self.cost_usd = self.router._cost(resp, self.info, self.estimate, role=self.role, attempts=self.attempts)
+        self.cost_usd = self.router._cost(resp, self.info, self.estimate, role=self.role, attempts=self.attempts, hold=self.hold)
 
     def close(self, abort: bool = False, wait_s: float = 1.0) -> None:
         """The caller has what it needs (e.g. the batch ended early).

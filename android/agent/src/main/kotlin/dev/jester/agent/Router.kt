@@ -114,25 +114,32 @@ class Router(
     }
 
     /** The most this call could cost; refuses it (before anything is sent) if that could pass a limit. */
-    private fun precheck(role: String, ref: String, info: ModelInfo, texts: List<String>, images: Int, maxOut: Int): Double {
+    private fun reserve(role: String, ref: String, info: ModelInfo, texts: List<String>, images: Int, maxOut: Int): Hold {
         val (pin, pout) = prices(info)
         val est = budget.worstCase(Budget.estimateTokens(texts, if (info.vision) images else 0), maxOut, pin, pout)
-        budget.check(est, synchronized(usage) { usage.costUsd }, "a $role call to $ref")
-        return est
+        return budget.reserve(est, synchronized(usage) { usage.costUsd }, "a $role call to $ref")
     }
 
-    private fun precheck(role: String, ref: String, info: ModelInfo, messages: List<Message>, maxOut: Int) =
-        precheck(role, ref, info, messages.map { it.text }, messages.sumOf { it.images.size }, maxOut)
+    /** The call failed. If it may be on the bill all the same, its estimate is counted. */
+    internal fun lost(e: Throwable, info: ModelInfo, hold: Hold) {
+        if (hold.usd > 0 && maybeBilled(e)) cost(ModelResponse("", info.provider, info.model), info, hold.usd, cut = true, hold = hold)
+        else hold.settle(0.0)
+    }
+
+    private fun reserve(role: String, ref: String, info: ModelInfo, messages: List<Message>, maxOut: Int) =
+        reserve(role, ref, info, messages.map { it.text }, messages.sumOf { it.images.size }, maxOut)
 
     /** Record a finished call; [est] (the worst case) is counted when nobody can say what it cost. */
     internal fun cost(resp: ModelResponse, info: ModelInfo, est: Double, cut: Boolean = false, role: String = "",
-                      attempts: List<Attempt> = emptyList()): Double? {
+                      attempts: List<Attempt> = emptyList(), hold: Hold? = null): Double? {
         val skipped = attempts.filter { it.outcome != "ok" }.associate { it.ref to it.outcome }
         val c = synchronized(usage) {
-            val (pin, pout) = if (cut) null to null else prices(info, resp.servedBy)
+            val known = if (cut) null to null else prices(info, resp.servedBy)
+            // A reply that doesn't say how many tokens it used didn't use none.
+            val (pin, pout) = if (resp.usage.costUsd == null && resp.usage.tokensIn == 0L && known.first != 0.0) null to null else known
             usage.add(resp, pin, pout, role, info.model, skipped) ?: if (est > 0) { usage.addEstimate(est); est } else null
         }
-        if (c != null) budget.record(c)
+        hold?.settle(c ?: 0.0)                   // after the task's own sum went up: never too little in between
         return c
     }
 
@@ -146,10 +153,11 @@ class Router(
                  cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedResponse {
         val attempts = mutableListOf<Attempt>()
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
-            val est = precheck(role, ref, info, messages, maxTokens)
+            val hold = reserve(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
-            val resp = try { call(provider, req, cancel) } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
-            val c = cost(resp, info, est, role = role, attempts = attempts)
+            val resp = try { wait(provider, cancel, { late(it, info, hold, role) }) { provider.complete(req) } }
+                catch (e: ProviderError) { lost(e, info, hold); failed(ref, info.provider, e, attempts); continue }
+            val c = cost(resp, info, hold.usd, role = role, attempts = attempts, hold = hold)
             attempts += Attempt(ref, "ok")
             return RoutedResponse(resp, info, c, attempts, info.vision && messages.any { it.images.isNotEmpty() })
         }
@@ -161,9 +169,9 @@ class Router(
                cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedStream {
         val attempts = mutableListOf<Attempt>()
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
-            val est = precheck(role, ref, info, messages, maxTokens)
+            val hold = reserve(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
-            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, est, role)
+            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, hold, role)
             try { st.start() } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
             attempts += Attempt(ref, "ok")
             return st
@@ -180,38 +188,34 @@ class Router(
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             val sent: Any = if (hasImages && !info.vision) (state as List<*>).filterIsInstance<String>().joinToString("\n") else state
             val parts = sent as? List<*> ?: listOf(sent)
-            val est = precheck(role, ref, info, parts.filterIsInstance<String>() + Json.write(questions), parts.count { it is Map<*, *> }, 64)
+            val hold = reserve(role, ref, info, parts.filterIsInstance<String>() + Json.write(questions), parts.count { it is Map<*, *> }, 64)
             val d = try {
-                if (cancel == null) provider.decide(info.model, sent, questions, timeoutS)
-                else {
-                    val fut = pool.submit<Decision> { provider.decide(info.model, sent, questions, timeoutS) }
-                    var out: Decision? = null
-                    while (out == null) {
-                        try { out = fut.get(100, TimeUnit.MILLISECONDS) } catch (e: TimeoutException) {
-                            if (cancel()) { provider.cancel(); fut.cancel(true); throw Cancelled() }
-                        } catch (e: ExecutionException) {
-                            val c = e.cause
-                            throw c as? ProviderError ?: ProviderError("${provider.id}: ${c?.javaClass?.simpleName}: ${c?.message}", provider.id)
-                        }
-                    }
-                    out
-                }
-            } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
-            val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info, est, role = role, attempts = attempts)
+                wait(provider, cancel, { it.let { d -> late(ModelResponse("", d.provider, d.model, d.usage), info, hold, role) } }) {
+                    provider.decide(info.model, sent, questions, timeoutS) }
+            } catch (e: ProviderError) { lost(e, info, hold); failed(ref, info.provider, e, attempts); continue }
+            val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info, hold.usd, role = role, attempts = attempts, hold = hold)
             attempts += Attempt(ref, "ok")
             return RoutedDecision(d, info, c, attempts, hasImages && info.vision)
         }
         throw allFailed(role, attempts)
     }
 
-    private fun call(provider: Provider, req: ModelRequest, cancel: (() -> Boolean)?): ModelResponse {
-        if (cancel == null) return provider.complete(req)
-        val fut = pool.submit<ModelResponse> { provider.complete(req) }
+    /** You pressed Stop while it was running: its reply is thrown away, but not its cost. */
+    private fun late(r: ModelResponse, info: ModelInfo, hold: Hold, role: String) {
+        cost(ModelResponse("", r.provider, r.model, r.usage), info, hold.usd, role = role, hold = hold)
+    }
+
+    /** Run a call so that Stop ends the waiting at once. One that was cut off keeps what was set aside for it, unless its reply
+     *  still arrives and tells the real cost. */
+    private fun <T : Any> wait(provider: Provider, cancel: (() -> Boolean)?, late: (T) -> Unit, body: () -> T): T {
+        if (cancel == null) return body()
+        val left = java.util.concurrent.atomic.AtomicBoolean()
+        val fut = pool.submit<T> { body().also { if (left.get()) late(it) } }
         while (true) {
             try {
                 return fut.get(100, TimeUnit.MILLISECONDS)
             } catch (e: TimeoutException) {
-                if (cancel()) { provider.cancel(); fut.cancel(true); throw Cancelled() }
+                if (cancel()) { left.set(true); provider.cancel(); throw Cancelled() }
             } catch (e: ExecutionException) {
                 val c = e.cause
                 if (c is ProviderError) throw c
@@ -236,7 +240,7 @@ class Router(
 class RoutedStream internal constructor(
     private val router: Router, val provider: Provider, val req: ModelRequest, val info: ModelInfo,
     val attempts: MutableList<Attempt>, private val cancel: (() -> Boolean)?, val sentImages: Boolean,
-    private val estimate: Double = 0.0, private val role: String = "",
+    private val hold: Hold = Hold(), private val role: String = "",
 ) : Iterable<String> {
     @Volatile var response: ModelResponse? = null; private set
     var costUsd: Double? = null; private set
@@ -263,11 +267,12 @@ class RoutedStream internal constructor(
                 if (response == null) {
                     // Cut off mid-reply: tokens may still be billed, so count the worst case instead of dropping it.
                     val r = ModelResponse("", provider.id, req.model)
-                    costUsd = router.cost(r, info, estimate, cut = true, role = role, attempts = attempts)
+                    costUsd = router.cost(r, info, hold.usd, cut = true, role = role, attempts = attempts, hold = hold)
                     response = r
                 }
             }
         } catch (e: Throwable) {
+            router.lost(e, info, hold)
             q.put("error" to e)
         } finally {
             done.countDown()
@@ -312,7 +317,7 @@ class RoutedStream internal constructor(
         if (resp.latencyMs == 0.0) resp.latencyMs = (System.nanoTime() - t0) / 1e6
         if (resp.ttftMs == null) resp.ttftMs = ttftMs
         response = resp
-        costUsd = router.cost(resp, info, estimate, role = role, attempts = attempts)
+        costUsd = router.cost(resp, info, hold.usd, role = role, attempts = attempts, hold = hold)
     }
 
     /**
