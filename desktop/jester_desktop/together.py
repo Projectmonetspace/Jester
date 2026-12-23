@@ -161,7 +161,9 @@ class RemoteAsk:
         q, self._q, self._put = self._q, "", None
         if q:
             self.tog.asks.pop(q, None)
-            if not self.tog.peers.drop_kept(self.who, lambda m: m.get("q") == q):   # not delivered yet: never mind
+            waited = self.tog.peers.drop_kept(self.who, lambda m: m.get("q") == q)
+            # Never sent: never mind. Sent, but the phone's "got it" isn't here yet: it still has to hear that this is over.
+            if not waited or self.tog.peers.connected(self.who):
                 self.tog.peers.send(self.who, {"t": "asked", "id": self.id, "q": q}, keep_s=600)
 
     def answer(self, who: str, msg: dict[str, Any]) -> None:

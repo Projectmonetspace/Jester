@@ -1,5 +1,6 @@
 """A phone for the tests: speaks the link's language over a real TLS connection."""
 import queue
+import select
 import socket
 import ssl
 import threading
@@ -13,6 +14,7 @@ class Phone:
         self.port, self.name = port, name
         self.id = self.token = self.print = ""
         self.sock = None
+        self.out = queue.SimpleQueue()       # what the connection's thread still has to send
         self.inbox = queue.Queue()
         self.files = {}
 
@@ -60,12 +62,14 @@ class Phone:
         if got["t"] != "welcome":
             s.close()
             return got.get("why")
-        self.sock = s
-        threading.Thread(target=self._read, args=(s, self.early), daemon=True).start()
+        self.sock, self.out = s, queue.SimpleQueue()
+        self.wake, waker = socket.socketpair()
+        self.thread = threading.Thread(target=self._talk, args=(s, self.early, self.out, waker), daemon=True)
+        self.thread.start()
         return ""
 
-    def _read(self, s, early):
-        s.settimeout(0.2)
+    def _talk(self, s, early, out, waker):
+        """Everything on this connection, in one thread: two threads on one TLS connection now and then lose a message."""
         try:
             while True:
                 for m in early:
@@ -76,11 +80,19 @@ class Phone:
                         self.say({"t": "ack", "m": m["m"]})
                     if m["t"] not in ("pong", "ack"):
                         self.inbox.put(m)
-                try:
-                    data = s.recv(65536)
-                except TimeoutError:
-                    early = []
-                    continue
+                early = []
+                if not s.pending():
+                    ready = select.select([s, waker], [], [])[0]
+                    if waker in ready:
+                        waker.recv(4096)
+                        while not out.empty():
+                            if (data := out.get()) is None:
+                                s.close()
+                                raise ConnectionError("closed")
+                            s.sendall(data)
+                    if s not in ready:
+                        continue
+                data = s.recv(65536)
                 if not data:
                     break
                 early = self.frames.feed(data)
@@ -89,7 +101,9 @@ class Phone:
         self.inbox.put({"t": "closed"})
 
     def say(self, msg):
-        self.sock.sendall(devices.frame(msg))
+        """A message, or a piece of a file as it is."""
+        self.out.put(msg if isinstance(msg, bytes) else devices.frame(msg))
+        self.wake.send(b"x")
 
     def get(self, kind, timeout=8, where=lambda m: True):
         """The next message of this kind (others are skipped)."""
@@ -108,4 +122,9 @@ class Phone:
 
     def close(self):
         if self.sock is not None:
-            self.sock.close()
+            self.out.put(None)
+            try:
+                self.wake.send(b"x")
+            except OSError:
+                pass                             # the computer hung up first
+            self.thread.join(2)

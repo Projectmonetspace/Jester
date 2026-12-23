@@ -167,6 +167,18 @@ def test_sending_can_be_approved_on_the_phone(pair):
     assert s.ui.answers.empty()
 
 
+def test_answered_here_before_the_phone_says_it_got_the_question(pair, monkeypatch):
+    s = pair
+    on_screen(s)
+    say = s.phone.say
+    monkeypatch.setattr(s.phone, "say", lambda m: None if m["t"] == "ack" else say(m))
+    s.script += [reply(SEND), reply(DONE)]
+    s.phone.say({"t": "task", "id": "t1", "text": "send the draft"})
+    q = s.phone.get("ask")["q"]
+    s.on_button("cancel", False)
+    assert s.phone.get("asked")["q"] == q                  # else the old question stays on the phone
+
+
 def test_approving_from_the_phone_can_be_turned_off(pair):
     s = pair
     on_screen(s)
@@ -300,12 +312,12 @@ def test_a_file_from_the_phone(pair, tmp_path):
     fid = "0123456789abcdef"
     for name in ("../../evil.sh", "photo.jpg", "photo.jpg"):
         s.phone.say({"t": "file", "id": fid, "name": name, "size": 5})
-        s.phone.sock.sendall(devices.chunk(fid, b"hello"))
+        s.phone.say(devices.chunk(fid, b"hello"))
         s.phone.say({"t": "file_end", "id": fid, "ok": True})
         assert s.phone.get("file_got")["ok"] is True
     assert sorted(p.name for p in (tmp_path / "in").iterdir()) == ["_.._evil.sh", "photo (2).jpg", "photo.jpg"]
     s.phone.say({"t": "file", "id": fid, "name": "big", "size": 3})
-    s.phone.sock.sendall(devices.chunk(fid, b"hello"))
+    s.phone.say(devices.chunk(fid, b"hello"))
     s.phone.say({"t": "file_end", "id": fid, "ok": True})
     assert s.phone.get("file_got")["ok"] is False
     s.phone.say({"t": "file", "id": fid, "name": "huge", "size": 10**13})
