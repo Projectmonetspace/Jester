@@ -176,3 +176,60 @@ def test_the_port_is_taken(pc, tmp_path):
     pc.open_pairing()
     other = Peers(port=pc.port, folder=tmp_path / "b")
     assert other.open_pairing() == "" and "taken" in other.error
+
+
+# ---------------------------------------------------------------- away from home
+
+def test_where_the_phone_finds_it_when_away(monkeypatch):
+    from jester_desktop import peer
+    monkeypatch.setattr(peer, "vpn_address", lambda: "100.101.2.3")
+    assert peer.away_addresses("", 47832) == ["100.101.2.3:47832"]
+    assert peer.away_addresses("home.example.org, 203.0.113.9:5000", 47832) == ["home.example.org:47832", "203.0.113.9:5000"]
+    assert peer.away_addresses("http://x/ ;bad:99999", 47832) == []           # nothing is guessed from a mistake
+    monkeypatch.setattr(peer, "vpn_address", lambda: "")
+    assert peer.away_addresses("", 47832) == []
+    assert [peer._far(a) for a in ("192.168.1.4", "10.0.0.2", "100.101.2.3", "127.0.0.1", "8.8.8.8", "odd")] == [False] * 4 + [True] * 2
+
+
+def test_the_internet_is_let_in_only_if_you_say_so(pc, phone, monkeypatch):
+    from jester_desktop import peer
+    assert pc.away is False                                                    # as it comes
+    phone.close()
+    until(lambda: not pc.connected())
+    monkeypatch.setattr(peer, "_far", lambda addr: True)                       # as if every connection came from the internet
+    with pytest.raises((OSError, AssertionError)):
+        phone.connect()
+    pc.away, pc.away_at = True, "home.example.org"
+    s, _ = phone.open()
+    got = phone.ask(s, {"t": "hello", "id": phone.id, "token": phone.token, "name": "P"})
+    assert got["t"] == "welcome" and got["away"] == [f"home.example.org:{pc.port}"]
+    s.close()
+    new = Phone(pc.port)
+    assert new.pair(pc.open_pairing()) == "far"                                # but no new phone from there
+
+
+def test_guessing_from_the_internet_ends_soon(pc, phone, monkeypatch):
+    from jester_desktop import peer
+    phone.close()
+    until(lambda: not pc.connected())
+    now = [1000.0]
+    pc._clock = lambda: now[0]
+    monkeypatch.setattr(peer, "_far", lambda addr: True)
+    pc.away = True
+    bad = Phone(pc.port)
+    bad.id, bad.token, bad.print = phone.id, "guess", phone.print
+    for _ in range(peer.FAR_TRIES):
+        assert bad.connect() == "unknown"
+        n = len(pc._wrong)
+        until(lambda n=n: n >= 0 and pc._strangers == 0)
+    with pytest.raises((OSError, AssertionError)):
+        phone.connect()                                                        # that address isn't answered now, whoever it is
+    now[0] += peer.FAR_S + 1
+    assert phone.connect() == ""
+
+
+def test_turning_it_on_tells_a_connected_phone(pc, phone):
+    pc.away, pc.away_at = True, "home.example.org"
+    pc.renew()
+    until(lambda: not pc.connected())
+    assert phone.connect() == ""

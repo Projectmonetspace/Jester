@@ -17,6 +17,7 @@ from typing import Any
 from jester_core.datatypes import ActionResult, Element, Observation
 
 from . import a11y
+from .a11y.uia import SLOW_MS
 from .capture import Monitor, ScreenMap
 
 log = logging.getLogger(__name__)
@@ -24,7 +25,6 @@ log = logging.getLogger(__name__)
 BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "librewolf", "iexplore"}      # these have tabs
 INVOKE, VALUE, SCROLL, EXPAND, ITEM, TOGGLE, LEGACY = 10000, 10002, 10004, 10005, 10010, 10015, 10018
 RUNTIME_ID = 30000
-SLOW_MS = 6000           # a program that doesn't answer in this time (it may show a question) isn't waited for
 UNSURE = "it didn't answer in time, so it isn't known whether this worked. Look before you try again"
 
 
@@ -69,7 +69,7 @@ def _win() -> Any:
     H = ctypes.c_void_p
     for f, res, args in (
             (u.GetWindowDC, H, [H]), (u.ReleaseDC, ctypes.c_int, [H, H]), (u.PrintWindow, w.BOOL, [H, H, w.UINT]),
-            (u.GetWindowRect, w.BOOL, [H, ctypes.POINTER(w.RECT)]), (u.IsWindow, w.BOOL, [H]), (u.IsIconic, w.BOOL, [H]),
+            (u.GetWindowRect, w.BOOL, [H, ctypes.POINTER(w.RECT)]), (u.IsWindow, w.BOOL, [H]), (u.IsWindowEnabled, w.BOOL, [H]), (u.IsIconic, w.BOOL, [H]),
             (u.IsWindowVisible, w.BOOL, [H]), (u.ShowWindow, w.BOOL, [H, ctypes.c_int]), (u.GetForegroundWindow, H, []),
             (u.SetForegroundWindow, w.BOOL, [H]), (u.GetWindow, H, [H, w.UINT]), (u.GetClassNameW, ctypes.c_int, [H, w.LPWSTR, ctypes.c_int]),
             (u.SetWindowPos, w.BOOL, [H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]),
@@ -179,14 +179,9 @@ class WindowDevice:
         if self._uia is None:
             from .a11y.uia import UiaBackend
 
-            self._uia = UiaBackend()
-            client = self._uia._client()
+            self._uia = UiaBackend(patient=False)
+            self._uia._client()
             self._uia._cache.AddProperty(RUNTIME_ID)
-            try:
-                two = client.QueryInterface(self._uia._mod.IUIAutomation2)
-                two.TransactionTimeout = two.ConnectionTimeout = SLOW_MS
-            except Exception:  # noqa: BLE001 - Windows 7: its own limit is 20 s
-                log.debug("no time limit for UI Automation", exc_info=True)
         return self._uia
 
     def _windows(self) -> list[int]:
@@ -199,6 +194,9 @@ class WindowDevice:
             owner = u.GetWindow(h, 4)
             if _class(h) == "#32768" or (owner and int(owner) == self.hwnd) or (owner and int(owner) in extra):
                 extra.append(h)
+        if extra and not u.IsWindowEnabled(self.hwnd):   # a dialog that must be answered first: the rest doesn't even answer
+            extra = [h for h in extra if u.IsWindowEnabled(h)][:1] or extra[:1]
+            return extra
         return [self.hwnd, *reversed(extra)]             # the front one last
 
     def observe(self) -> Observation:
@@ -280,7 +278,7 @@ class WindowDevice:
         if e is not None and el is None:
             return ActionResult(False, "that isn't in the window now; look again")
         u, _ = _win()
-        front = u.GetForegroundWindow()
+        front, wins = u.GetForegroundWindow(), self._windows()
         t0 = time.monotonic()
         try:
             if name == "click":
@@ -294,7 +292,9 @@ class WindowDevice:
         except Exception as x:  # noqa: BLE001 - COM errors have many faces
             log.debug("%s failed", name, exc_info=True)
             slow = time.monotonic() - t0 > SLOW_MS / 1000 * 0.8
-            r = ActionResult(False, UNSURE if slow else f"{self.name} refused it ({type(x).__name__})")
+            # A button that opens a question often answers only once the question is closed. It was pressed all the same.
+            r = ActionResult(True) if self._windows() != wins else \
+                ActionResult(False, UNSURE if slow else f"{self.name} refused it ({type(x).__name__})")
         now = u.GetForegroundWindow()
         if front and now and now != front and _pid(now) == self.pid:
             u.SetForegroundWindow(front)                 # it pushed itself to the front: that place is yours

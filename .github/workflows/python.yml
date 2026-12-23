@@ -54,7 +54,7 @@ jobs:
       - name: Tests
         shell: bash
         # On Linux, a virtual X server so the input-guard tests run instead of skipping.
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run pytest -q -rs
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run pytest -q -rs --durations=12
 
       - name: Benchmark harness (offline, scripted model; every task must pass)
         run: uv run jester bench --dry-run

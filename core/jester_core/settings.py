@@ -178,7 +178,7 @@ def check(key: str, v: Any) -> Any:
     text = _clean(str(v or "")).strip()
     if len(text) > s.get("max", 1000):
         raise SettingError(f"{s['label']}: {s['max']} letters at most (this is {len(text)}).")
-    if t == "text" and ("\n" in text or not text):
+    if t == "text" and ("\n" in text or not (text or s.get("empty"))):
         raise SettingError(f"{s['label']}: one line, not empty.")
     return text
 

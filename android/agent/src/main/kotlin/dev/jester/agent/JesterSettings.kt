@@ -79,7 +79,7 @@ object JesterSettings {
                 val text = clean(v?.toString() ?: "").trim()
                 val most = (s.num("max") ?: 1000.0).toInt()
                 if (text.length > most) no("$most letters at most (this is ${text.length}).")
-                if (type == "text" && ("\n" in text || text.isEmpty())) no("one line, not empty.")
+                if (type == "text" && ("\n" in text || (text.isEmpty() && s["empty"] != true))) no("one line, not empty.")
                 text
             }
         }

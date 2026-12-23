@@ -153,12 +153,13 @@ object Together {
     }
 
     private fun save(c: Computer) = app.keys.set(KEY, Json.write(mapOf("id" to c.id, "token" to c.token, "print" to c.print,
-        "name" to c.name, "host" to c.host, "port" to c.port.toLong())))
+        "name" to c.name, "host" to c.host, "port" to c.port.toLong(), "away" to c.away)))
 
     private fun saved(): Computer? {
         val d = Json.parseOrNull(app.keys.get(KEY) ?: return null).asMap() ?: return null
         Redact.remember(d.str("token"))
-        return Computer(d.str("id"), d.str("token"), d.str("print"), d.str("name"), d.str("host"), d.num("port")?.toInt() ?: return null)
+        return Computer(d.str("id"), d.str("token"), d.str("print"), d.str("name"), d.str("host"), d.num("port")?.toInt() ?: return null,
+            d.list("away").map { it.toString() })
     }
 
     private fun myName(): String = Devices.cleanName(

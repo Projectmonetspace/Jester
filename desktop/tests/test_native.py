@@ -102,9 +102,15 @@ def test_scrolling_dialogs_and_what_does_not_work(book):
     first = next(e.name for e in dev.observe().elements if e.role == "list_item")
     assert dev.perform({"action": "scroll", "direction": "down", "amount": 5}, {}).ok
     assert next(e.name for e in dev.observe().elements if e.role == "list_item") != first
-    do(dev, "click", "About")                                                       # opens a dialog that waits for you
+    t = time.monotonic()
+    assert do(dev, "click", "About").ok                                             # opens a dialog that waits for you
+    clicked = time.monotonic() - t
     time.sleep(0.8)
+    t = time.monotonic()
     assert find(dev, "TestBook 1.0")
+    looked = time.monotonic() - t
+    print(f"click {clicked:.1f} s, look {looked:.1f} s")
+    assert clicked < 9 and looked < 3, (clicked, looked)                            # the window behind it doesn't answer now
     assert do(dev, "click", "OK", "button").ok
     time.sleep(0.4)
     assert not any(e.name == "TestBook 1.0" for e in dev.observe().elements)

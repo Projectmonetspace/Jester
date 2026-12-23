@@ -99,7 +99,9 @@ object Devices {
 }
 
 /** A paired computer. [token] is the secret that lets this phone in; [print] is the certificate it must show. */
-data class Computer(val id: String, val token: String, val print: String, val name: String, val host: String, val port: Int)
+data class Computer(val id: String, val token: String, val print: String, val name: String, val host: String, val port: Int,
+                    /** Where it is when this phone isn't at home ("host:port"), if you turned that on there. */
+                    val away: List<String> = emptyList())
 
 /** Why it didn't work, in words for you. */
 class PeerError(message: String, val why: String = "") : Exception(message)
@@ -194,14 +196,25 @@ class Peer(@Volatile var computer: Computer, private val myName: String, private
         }
     }
 
+    /** The address away from home that worked last; null at home. */
+    @Volatile private var via: String? = null
+
+    private fun connectAway(at: String, c: Computer): SSLSocket = connect(at.substringBeforeLast(':'), at.substringAfterLast(':').toInt(), c.print).first
+
+    private fun away(c: Computer): SSLSocket? = c.away.firstNotNullOfOrNull { try { connectAway(it, c).also { _ -> via = it } } catch (_: Exception) { null } }
+
     private fun open(): Conn {
         val at = computer
-        val socket = try {
+        // Where it was last, first: away from home the home address only costs time.
+        val socket = via?.let { try { connectAway(it, at) } catch (_: Exception) { via = null; null } } ?: try {
             connect(at.host, at.port, at.print).first
         } catch (e: Exception) {
-            val (host, port) = find(at) ?: throw e
-            if (host == at.host && port == at.port) throw e
-            connect(host, port, at.print).first.also { computer = at.copy(host = host, port = port); listener.onComputer(computer) }
+            val found = find(at)
+            if (found != null && found != at.host to at.port) try {
+                connect(found.first, found.second, at.print).first.also {
+                    computer = at.copy(host = found.first, port = found.second); listener.onComputer(computer) }
+            } catch (_: Exception) { away(at) ?: throw e }
+            else away(at) ?: throw e
         }
         try {
             write(socket, mapOf("t" to "hello", "v" to Devices.rules()["version"], "id" to at.id, "token" to at.token, "name" to myName))
@@ -209,7 +222,9 @@ class Peer(@Volatile var computer: Computer, private val myName: String, private
             val msg = read(input) as? Map<*, *>
             if (msg?.get("t") != "welcome") throw PeerError("The computer didn't let this phone in", (msg?.get("why") as? String).orEmpty())
             val name = Devices.cleanName(msg["name"] as? String ?: "", at.name)
-            if (name != computer.name) { computer = computer.copy(name = name); listener.onComputer(computer) }
+            val away = (msg["away"] as? List<*>)?.mapNotNull { it as? String }?.filter { it.length < 300 && ':' in it }?.take(4) ?: computer.away
+            if (name != computer.name || away != computer.away) { computer = computer.copy(name = name, away = away); listener.onComputer(computer) }
+            if (away.isEmpty()) via = null
             return Conn(socket, input)
         } catch (e: Exception) {
             socket.close()

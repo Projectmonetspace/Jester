@@ -713,6 +713,15 @@
         "notify_phone": {
           "type": "boolean",
           "description": "Reminders and results go to the phone too when you aren't at the computer."
+        },
+        "away": {
+          "type": "boolean",
+          "description": "Your paired phone may reach this computer from outside your own network."
+        },
+        "away_address": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Where it finds this computer then: a name or address, :port if it differs. Empty: this computer's VPN address."
         }
       }
     },

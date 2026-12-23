@@ -177,6 +177,7 @@ class DesktopApp:
         self.together: Together | None = None
         if resident and cfg.devices.get("enabled", True):
             self.together = self.session.together = Together(self.session, Peers(int(cfg.devices.get("port", 47832))))
+            self._away(cfg)
             self.kit.extra = self.together.tools
         self.session.typing = lambda: self.ptt.active or self.bar.isVisible()
         self.scheduler: Scheduler | None = None
@@ -208,6 +209,14 @@ class DesktopApp:
     def _not_talking(self) -> None:
         """The conversation is over: the wake word is needed again before anything is sent. Any thread."""
         self._spoken_to = False
+
+    def _away(self, cfg: Config) -> None:
+        """May your phone reach this computer from other networks, and where? It is told when it connects."""
+        if self.together is not None:
+            p, now = self.together.peers, (bool(cfg.devices.get("away")), str(cfg.devices.get("away_address") or ""))
+            if (p.away, p.away_at) != now:
+                p.away, p.away_at = now
+                p.renew()
 
     def open_bar(self) -> None:
         if self.bar.isVisible():
@@ -707,6 +716,7 @@ class DesktopApp:
     def _apply(self, cfg: Config) -> None:
         """What can change while Jester runs: the look, the shortcuts, what "morning" means."""
         vault.use(bool(cfg.log.get("encrypt", True)))
+        self._away(cfg)
         self.hud.style(cfg.appearance)
         rm = _motion_choice(cfg, None)
         self.hud.set_reduce_motion(plat.reduce_motion() if rm is None else rm)

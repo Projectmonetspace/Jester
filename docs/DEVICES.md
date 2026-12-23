@@ -6,14 +6,29 @@ There is no account and no Jester server.
 
 ## Connect them
 
-You need Jester open on the computer, the Jester app on the phone, and both on the same Wi-Fi (or the same VPN, such as
-Tailscale, when you are away from home).
+You need Jester open on the computer, the Jester app on the phone, and both on the same Wi-Fi.
 
 1. **Computer:** tray icon → **Tools… → Phone → Connect a phone**. It shows a code that is good for five minutes. If
    the system's firewall asks, allow Jester on *private* networks.
 2. **Phone:** open Jester → **Your computer → Connect**. Pick your computer, or type the address it shows. Type the code.
 
-They find each other by themselves from then on. **Forget**, on either side, ends it.
+They find each other by themselves from then on.
+
+## Away from home
+
+Off unless you turn it on: **Settings → Behaviour → Use it when you are not at home** on the computer. The phone is told where to
+find it the next time the two are connected, so do this at home. There is no Jester server for it; you need one of these:
+
+- **A private network (easiest, free for personal use):** install Tailscale, or a similar VPN, on both. Leave *Address when away*
+  empty: Jester finds the computer's Tailscale address (100.…) itself. Nothing is open to the internet.
+- **Your own address:** type it under *Address when away*, such as `home.example.org` or `203.0.113.9:47832`, and forward that port
+  to the computer in your router. Now the port can be reached from the internet. Strangers get no answer they can use: the
+  connection is TLS 1.3, the phone accepts only this computer's certificate, the computer only a paired phone's secret, five wrong
+  tries close it to that address for 15 minutes, and a new phone can't be connected from there. A private network is still safer.
+
+The computer must be on, awake and signed in. Approvals work as at home. Turning it off closes it at once.
+
+
 
 ## What you can do
 
@@ -76,4 +91,5 @@ The phone has *Share what I ask Jester to remember* and *I can approve this phon
 
 The real phone app, on a simulated phone, connected to the real desktop code on the same machine: pairing, tasks both
 ways, approvals, handing over, memory, files and reconnecting. **Not yet** a real phone over a real Wi-Fi, and not with a
-live AI model.
+live AI model. Use away from home is tested between the two programs on one machine, not over a real
+Tailscale network or a forwarded port.

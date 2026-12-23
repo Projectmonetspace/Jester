@@ -99,7 +99,9 @@ def run(cfg: Any, idle_s: float = 15.0, say: Any = print) -> dict[str, float]:
         app.later(3000, lambda: cpu.update(t=time.process_time(), at=time.monotonic()))
         app.later(int(3000 + idle_s * 1000), lambda: (cpu.update(used=(time.process_time() - cpu["t"]) / (time.monotonic() - cpu["at"]) * 100),
                                                      app.qapp.quit()))
-        app.qapp.exec()
+        end = time.monotonic() + idle_s + 20
+        while "used" not in cpu and time.monotonic() < end:
+            app.qapp.exec()                      # again, if something else ended it early
         show("idle_cpu", cpu.get("used"), f"waiting      {cpu.get('used', 0):.2f}% of one processor core")
         mb = memory_mb()
         show("idle_mb", mb, f"memory       {mb or 0:.0f} MB")

@@ -145,6 +145,27 @@ class LinkTest {
         assertNull(Peer.find(c.copy(token = "stolen"), 600, here))
     }
 
+    @Test fun `away from home it is reached at the address the computer told, and only there`() {
+        val c = pair()
+        assertEquals(emptyList<String>(), c.away)
+        val first = connect(c)
+        tell("away 127.0.0.1:${c.port}")                                      // you turned it on: the phone connects again and is told
+        assertEquals(false, states.poll(10, TimeUnit.SECONDS)); assertEquals(true, states.poll(10, TimeUnit.SECONDS))
+        assertEquals(listOf("127.0.0.1:${c.port}"), first.computer.away)
+        first.close()
+        while (states.poll(500, TimeUnit.MILLISECONDS) != null) { }
+        connect(first.computer.copy(port = 9)).close()                        // another network: nobody answers at the home address
+        while (states.poll(500, TimeUnit.MILLISECONDS) != null) { }
+        // Somebody else at that address: another certificate, so not even the phone's secret is sent.
+        val fooled = Peer(first.computer.copy(port = 9, print = "00".repeat(32)), "Pixel 8", object : Peer.Listener {
+            override fun onMessage(msg: Map<String, Any?>) {}
+            override fun onChunk(fileId: String, data: ByteArray) {}
+            override fun onState(connected: Boolean) { states += connected }
+        }).also { it.start() }
+        assertNull(states.poll(4, TimeUnit.SECONDS))
+        fooled.close()
+    }
+
     @Test fun `forgetting ends it on both sides`() {
         connect(pair())
         tell("forget")

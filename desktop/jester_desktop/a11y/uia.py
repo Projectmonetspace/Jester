@@ -52,10 +52,14 @@ def _window_info(hwnd: int) -> tuple[str, str]:
     return app, buf.value
 
 
+SLOW_MS = 6000           # with patient=False, a program that doesn't answer in this time isn't waited for
+
+
 class UiaBackend:
     name = "uia"
 
-    def __init__(self) -> None:
+    def __init__(self, patient: bool = True) -> None:
+        self._patient = patient
         import comtypes.client  # noqa: F401
         self._uia: Any = None
         self._mod: Any = None
@@ -66,8 +70,16 @@ class UiaBackend:
             import comtypes.client
             comtypes.CoInitialize()
             self._mod = comtypes.client.GetModule("UIAutomationCore.dll")
-            self._uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}",
-                                                     interface=self._mod.IUIAutomation)
+            if not self._patient:
+                try:                              # CUIAutomation8 (Windows 8 and later) has a time limit you can set
+                    two = comtypes.client.CreateObject("{e22ad333-b25f-460c-83d0-0581107395c9}", interface=self._mod.IUIAutomation2)
+                    two.ConnectionTimeout = two.TransactionTimeout = SLOW_MS
+                    self._uia = two
+                except Exception:  # noqa: BLE001 - then its own limit holds, 20 s
+                    log.debug("no time limit for UI Automation", exc_info=True)
+            if self._uia is None:
+                self._uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}",
+                                                         interface=self._mod.IUIAutomation)
             self._cache = self._uia.CreateCacheRequest()
             for p in PROPS:
                 self._cache.AddProperty(p)

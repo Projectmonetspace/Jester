@@ -49,7 +49,8 @@ DEFAULTS: dict[str, Any] = {
     "schedules": {"enabled": True, "countdown_s": 10, "morning": "09:00", "afternoon": "14:00", "evening": "18:00",
                   "night": "21:00"},
     # Your phone, once you have paired it (Tools → Phone). Nothing listens before that. It is a direct, encrypted link.
-    "devices": {"enabled": True, "port": 47832, "share_memory": True, "approve_from_phone": True, "notify_phone": True},
+    "devices": {"enabled": True, "port": 47832, "share_memory": True, "approve_from_phone": True, "notify_phone": True,
+                "away": False, "away_address": ""},
     # The model picker. frontier_top: closed models this high in the intelligence ranking are on the Frontier tab.
     # uncensored: models you added to the Uncensored tab yourself.
     "picker": {"frontier_top": 30, "uncensored": []},

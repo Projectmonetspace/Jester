@@ -39,6 +39,8 @@ Hands-free that keeps your voice to yourself.
 - **Spending limits hold with several tasks at once.** The most a call could cost is set aside before it is sent, for all tasks and
   programs together, and replaced by the real cost afterwards. Calls you stopped, replies that got lost and replies without a token
   count are no longer counted as free.
+- **Your phone reaches your computer away from home**, if you turn it on (*Settings → Behaviour*). It goes through your own private
+  network, such as Tailscale, or your own address; there is no Jester server ([how](../docs/DEVICES.md#away-from-home)).
 - **Word, Excel, PowerPoint and PDF files:** Jester makes them, reads them and changes them inside the folders you allow. It asks
   before it changes a file, and the old one stays in its bin for 30 days. Workbooks with charts, pivot tables, macros or pictures are
   read but not changed, because those would be lost; the words of an existing PDF can't be changed.
