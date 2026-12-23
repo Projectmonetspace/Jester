@@ -8,14 +8,16 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,14 +26,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -59,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -82,10 +86,10 @@ import okhttp3.OkHttpClient
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))      // light signs on the bars: Jester is always dark
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) startTapped(intent)
-        setContent { JesterTheme(isSystemInDarkTheme()) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() } } }
+        setContent { JesterTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() } } }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); startTapped(intent) }
@@ -158,7 +162,7 @@ private fun Onboarding(onDone: () -> Unit) {
     val connected by JesterService.connected.collectAsState()
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { step++ }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-        Mark(56)
+        if (step == 0) Image(painterResource(R.drawable.project_monet_mark_white), "Project Monet", Modifier.size(56.dp)) else Mark(56)
         Spacer(Modifier.height(20.dp))
         when (step) {
             0 -> {
@@ -243,13 +247,12 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
     val last by TaskRunner.lastResult.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(prefs.history) }
-    val dark = isSystemInDarkTheme()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Mark(36)
             Spacer(Modifier.width(12.dp))
-            Text("Jester", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Jester", fontSize = 26.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onSettings) { Text("Settings") }
         }
@@ -272,14 +275,14 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
         // A task running on the pretend phone (or seen from here) shows its HUD inline; the buttons work here too.
         if (TaskRunner.isRunning || hud.str("state") !in setOf("hidden", "")) {
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HudPill(hud, pending, dark) }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HudPill(hud, pending) }
         }
 
         last?.let { r ->
             Spacer(Modifier.height(16.dp))
             Card {
                 Text(when (r.status) { "done" -> "Done"; "stopped" -> "Stopped"; "cancelled" -> "Cancelled"; "limit" -> "Hit a limit"; else -> "Didn't finish" },
-                    fontWeight = FontWeight.SemiBold, color = if (r.success) JColors.stateColor("done") else MaterialTheme.colorScheme.onSurface)
+                    fontWeight = FontWeight.SemiBold, color = if (r.success) JColors.ok else MaterialTheme.colorScheme.onSurface)
                 if (r.summary.isNotEmpty()) Text(r.summary, fontSize = 14.sp)
                 Text("${r.steps} steps · ${r.usage.summary()}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 r.models.forEach { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -296,7 +299,7 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
             Text("Recent", fontWeight = FontWeight.SemiBold)
             history.take(8).forEach { h ->
                 Text(h, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { error = activity.run(h, if (prefs.showMode) "point" else "act") }
-                    .padding(vertical = 10.dp, horizontal = 4.dp), fontSize = 15.sp)
+                    .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 4.dp), fontSize = 15.sp)
             }
         }
     }
@@ -417,7 +420,7 @@ private fun HandsFreeCard() {
             TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide what Jester heard" else "What Jester heard") }
             if (showLog) Column {
                 if (ListenService.lastSentence != null)
-                    TextButton(onClick = { ListenService.playLast() }) { Text("▶ Play the last sentence Jester sent") }
+                    TextButton(onClick = { ListenService.playLast() }) { Text("Play the last sentence Jester sent") }
                 log.take(12).forEach { Text(it, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -439,7 +442,7 @@ internal fun SettingsScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Back") }
-            Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         }
 
         Section("Model")
@@ -571,6 +574,10 @@ internal fun SettingsScreen(onBack: () -> Unit) {
         SchedulesList()
 
         Section("About")
+        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.project_monet_mark_white), null, Modifier.size(40.dp))
+            Text("Project Monet", fontWeight = FontWeight.Medium)
+        }
         Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
         UpdateCheck()
         Spacer(Modifier.height(40.dp))
@@ -615,7 +622,7 @@ internal fun SchedulesList() {
 
 // ---------------------------------------------------------------------------------------------- bits
 
-@Composable private fun Title(t: String) { Text(t, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp); Spacer(Modifier.height(12.dp)) }
+@Composable private fun Title(t: String) { Text(t, fontSize = 26.sp, fontWeight = FontWeight.Medium, lineHeight = 32.sp); Spacer(Modifier.height(12.dp)) }
 @Composable private fun Body(t: String) { Text(t, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(bottom = 10.dp)) }
 @Composable internal fun Note(t: String) { Text(t, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
 /** Asks GitHub when you tap it. Jester never looks, downloads or installs by itself. */
@@ -649,14 +656,15 @@ private fun Next(label: String, onClick: () -> Unit) {
 
 @Composable
 internal fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JColors.surface)
+        .border(1.dp, JColors.line, RoundedCornerShape(16.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
 }
 
 @Composable
 internal fun StatusLine(ok: Boolean, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(if (ok) JColors.stateColor("done") else JColors.stateColor("approval"), CircleShape))
+        Sign(if (ok) Icons.check else Icons.alert, if (ok) JColors.ok else JColors.warn, 18.dp)
         Spacer(Modifier.width(8.dp))
         Text(text, fontSize = 14.sp)
     }

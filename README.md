@@ -159,25 +159,26 @@ for the trivial ones.
 
 ![HUD states, dark](docs/hud/hud-states-dark.png)
 
-A small orb and a frosted pill sit at the top centre of the screen. The pill shows what Jester is doing
+A small silver orb in a dark pill sits at the top centre of the screen. The pill shows what Jester is doing
 in at most 40 characters, plus a Stop button. Anything longer is written on the screen instead: Jester's
 answer hangs under the pill, wrapped, until the next task; notes it writes while working sit next to the
 thing they're about, with a hand-drawn circle, arrow, box or underline; short confirmations ("Next up: …")
 fade by themselves. Click the pill to open the step panel: the task, the
 last 5 steps, the model and the host that served it, tokens and cost against the limit, and a box for
-steering Jester mid-task. Drag the pill to move it. The orb has one colour and glyph per state:
+steering Jester mid-task. Drag the pill to move it. The orb is silver while Jester works.
+Each state has its own sign, motion and words, so none depends on colour; amber, green and red only ever mean a status:
 
 | State | Look |
 |---|---|
-| listening | cyan, level bars and the live transcript ("Listening: open chrome and…") |
-| thinking | violet, three juggling balls (Jester's mark) |
-| acting | blue, a sweep around the orb; the ghost cursor shows each click with a ripple and each typing target with a box |
-| pointing | rose, a marker with a label on the thing you asked about (point mode) |
-| approval | amber, Approve / Cancel and a 5-second ring; silence means Cancel |
-| paused | grey, Resume / Stop (shown when you take over or a step is yours, like card details) |
+| listening | silver, level bars and the live transcript ("Listening: open chrome and…") |
+| thinking | silver, three balls going round (Jester juggles) |
+| acting | silver, a pointer, and a ring that runs around the orb; the ghost cursor shows each click with a ripple and each typing target with a box |
+| pointing | silver, cross-hairs and a slow pulse; a marker with a label on the thing you asked about (point mode) |
+| approval | amber, a question mark, Approve / Cancel and a 5-second ring; silence means Cancel |
+| paused | grey, two bars, Resume / Stop (shown when you take over or a step is yours, like card details) |
 | done | green check; the reply appears under the pill |
-| ready | cyan, the three balls at rest, Hide; click it to type the next task (a gold number counts queued tasks) |
-| error | red, Retry |
+| ready | silver, one dot at rest, Hide; click it to type the next task (a small number counts queued tasks) |
+| error | red, an exclamation mark, Retry |
 
 The HUD never takes focus (except while you type in the steering box). Clicks pass through everywhere
 except the pill and the panel. It always has the same dark look and appears on the monitor you're
@@ -201,7 +202,7 @@ Accessibility (on Android 13+ first allow *restricted settings* in App info), al
 | Do this | To |
 |---|---|
 | turn on **Hands-free voice**, then just talk ("Jester, …") | no taps: the mic stays open (Jester says when the phone's speech recogniser may use the internet, and has its own on-device detector to download) and each sentence becomes a task, a correction or "stop"; after a task, just say the next one |
-| type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a glass pill at the top shows each step |
+| type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a dark pill at the top shows each step |
 | **Show me** | markers on screen instead of taps |
 | "every day at 9 …", "remind me in 20 minutes to …" | schedules and reminders, set by the phone's own alarm; on a locked phone a task waits for your tap ([more](docs/BACKGROUND.md)) |
 | "on my computer, find the invoice" | your computer does it, and you can answer what it asks from the phone ([more](docs/DEVICES.md)) |

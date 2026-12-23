@@ -31,7 +31,7 @@ internal class Screen(content: @Composable () -> Unit) {
     private val activity = Robolectric.buildActivity(MainActivity::class.java).create()
 
     init {
-        activity.get().setContent { JesterTheme(false) { Surface { Column(Modifier.padding(24.dp)) { content() } } } }
+        activity.get().setContent { JesterTheme { Surface { Column(Modifier.padding(24.dp)) { content() } } } }
         activity.start().resume().visible()
         shadowOf(Looper.getMainLooper()).idle()
     }

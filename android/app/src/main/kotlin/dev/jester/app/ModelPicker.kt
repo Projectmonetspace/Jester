@@ -1,6 +1,7 @@
 package dev.jester.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,12 +44,12 @@ import dev.jester.agent.Spec
 import dev.jester.agent.asMap
 import dev.jester.agent.map
 import dev.jester.agent.str
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 private val http: OkHttpClient by lazy { OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build() }
 
@@ -158,7 +159,7 @@ fun Providers(onChange: () -> Unit) {
                         TextButton(onClick = { removing = pid }) { Text("Remove") }
                     }
                 }
-                results[pid]?.let { Text(it.text, fontSize = 13.sp, color = if (it.ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error) }
+                results[pid]?.let { Text(it.text, fontSize = 13.sp, color = if (it.ok) JColors.ok else MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -239,8 +240,9 @@ fun ModelPicker(keyVersion: Int = 0, onChange: () -> Unit = {}) {
     Text(status, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     suggestions.forEach { s ->
         val selected = s.id == inUse
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (selected) JColors.selected else JColors.surface)
+            .border(1.dp, if (selected) JColors.white else JColors.line, RoundedCornerShape(14.dp))
             .clickable { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Planner: ${s.name}."; onChange() }
             .padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected, { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Planner: ${s.name}."; onChange() })

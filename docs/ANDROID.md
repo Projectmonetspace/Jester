@@ -129,7 +129,7 @@ go to the model as usual.
 | Screen reading: the tree of every app and system window, ids in reading order | `A11yTree.kt` |
 | Screenshots: `takeScreenshot()`, downscaled to a 1280-px long edge; the HUD is painted over before the model sees it | `JesterService.kt`, `BitmapImage.kt` |
 | Acting: `dispatchGesture` (tap, long-press, swipe, drag), `ACTION_SET_TEXT` + `ACTION_IME_ENTER`, global Back/Home/Recents, launching apps by name | `JesterService.kt` |
-| Overlay: Compose in `TYPE_ACCESSIBILITY_OVERLAY` windows (no "draw over apps" permission). The glass is a RenderEffect blur of the brand colours under a tinted surface (Android 12+; flat tint on 11). A separate untouchable layer draws tap ripples and *Show me* markers | `Overlay.kt`, `HudUi.kt` |
+| Overlay: Compose in `TYPE_ACCESSIBILITY_OVERLAY` windows (no "draw over apps" permission). The pill is flat and near-black, with the same orb as the desktop (`Orb.kt`). A separate untouchable layer draws tap ripples and *Show me* markers | `Overlay.kt`, `HudUi.kt` |
 | Takeover: a 1-pixel overlay with `FLAG_WATCH_OUTSIDE_TOUCH` sees every touch; touches during Jester's own gestures are ignored | `Overlay.kt` |
 | Stops: overlay button, notification action, volume-down twice (`onKeyEvent`) | `HudUi.kt`, `TaskRunner.kt`, `JesterService.kt` |
 | Schedules: one exact alarm for the next one due, set again after a restart, an update or a time change | `Schedules.kt` (shared phrases), `Scheduled.kt` |

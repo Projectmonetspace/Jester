@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,18 +48,18 @@ import androidx.core.content.IntentCompat
 import dev.jester.agent.Devices
 import dev.jester.agent.Peer
 import dev.jester.agent.PeerError
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.concurrent.thread
 
 /** On the home screen: the paired computer, and what it asks you. */
 @Composable
 internal fun ComputerCard(onOpen: () -> Unit) {
     val v by Together.view.collectAsState()
     Card {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(v.computer ?: "Your computer", fontWeight = FontWeight.SemiBold)
                 Text(when {
@@ -105,7 +106,7 @@ internal fun ComputerScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Back") }
-            Text("Your computer", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Your computer", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(8.dp))
         if (v.computer == null) Connect() else Connected(v)
@@ -140,8 +141,10 @@ private fun Connect() {
         "(or the same VPN, such as Tailscale).", fontSize = 15.sp, lineHeight = 21.sp)
     Section("1. The computer")
     found.forEach { (name, at, _) ->
-        Row(Modifier.fillMaxWidth().clickable { host = at }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            StatusLine(host.substringBefore(":") == at, "$name  ·  $at")
+        Row(Modifier.fillMaxWidth().clickable { host = at }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(host.substringBefore(":") == at, null)
+            Spacer(Modifier.width(12.dp))
+            Text("$name  ·  $at", fontSize = 14.sp)
         }
     }
     if (found.isEmpty()) Note("Looking for a computer that shows a code… You can also type the address it shows.")
@@ -206,7 +209,7 @@ class ShareActivity : ComponentActivity() {
             return finish()
         }
         setContent {
-            JesterTheme(isSystemInDarkTheme()) {
+            JesterTheme {
                 Box(Modifier.fillMaxSize().navigationBarsPadding().padding(20.dp), contentAlignment = Alignment.BottomCenter) {
                     Card { Text("Sending to $computer…", fontSize = 16.sp) }
                 }

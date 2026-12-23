@@ -435,9 +435,9 @@ def shots(out_dir: str, dark: bool, reduce_motion: bool = False, scale: float = 
         if crop == "full":
             rect = QRectF(0, 0, STAGE_W, STAGE_H)
         elif crop == "panel":
-            rect = QRectF(ox + 40, 0, 500, 430)
+            rect = QRectF(ox - 20, 0, 620, 430)
         else:
-            rect = QRectF(ox + 40, 0, 500, 120 if name != "cost-warning" else 140)
+            rect = QRectF(ox - 20, 0, 620, 120 if name != "cost-warning" else 140)
         sub = img.copy(QRect(int(rect.x() * scale), int(rect.y() * scale), int(rect.width() * scale),
                              int(rect.height() * scale)))
         sub.setDevicePixelRatio(1.0)

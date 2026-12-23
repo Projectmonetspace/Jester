@@ -1,7 +1,6 @@
 package dev.jester.app
 
 import android.annotation.SuppressLint
-import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Handler
@@ -43,7 +42,6 @@ class Overlay(private val service: JesterService) {
     private var watcher: View? = null
     @Volatile private var control: AgentControl? = null
 
-    private fun dark() = (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     private fun compose(content: @androidx.compose.runtime.Composable () -> Unit) = ComposeView(service).apply {
         setViewTreeLifecycleOwner(owner)
@@ -57,7 +55,7 @@ class Overlay(private val service: JesterService) {
             hud = compose {
                 val state by TaskRunner.hud.collectAsState()
                 val pending by TaskRunner.pending.collectAsState()
-                JesterTheme(dark()) { HudPill(state, pending, dark()) }
+                JesterTheme { HudPill(state, pending) }
             }.also { wm.addView(it, params(LP.WRAP_CONTENT, LP.WRAP_CONTENT, touchable = true).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 y = (service.resources.displayMetrics.density * 8).toInt()

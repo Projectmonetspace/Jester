@@ -177,7 +177,7 @@ off.
 
 **Sharing the mouse.** While Jester is thinking you can keep using your computer. When it needs to click or
 type, it waits until you've let go of the mouse and keyboard for half a second ("Waiting for you to let go
-of the mouse"), acts, and puts your pointer back where you left it. Its own violet cursor on the screen shows
+of the mouse"), acts, and puts your pointer back where you left it. Its own dark cursor with a white edge on the screen shows
 where it is working. If you move the mouse, click or type *while* it is acting, it pauses; press **Resume**
 on the HUD to carry on. To make any input pause it, even while it thinks, put this in the config:
 

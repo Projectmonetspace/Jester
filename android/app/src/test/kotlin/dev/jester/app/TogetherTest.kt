@@ -286,7 +286,7 @@ class TogetherTest {
     @Test fun pictures() {
         fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
             val c = Robolectric.buildActivity(MainActivity::class.java).create()
-            c.get().setContent { JesterTheme(name.endsWith("dark")) { Surface { content() } } }
+            c.get().setContent { JesterTheme { Surface { content() } } }
             c.start().resume().visible()
             repeat(5) { pass(300) }
             val dir = System.getenv("JESTER_PICTURES") ?: return
