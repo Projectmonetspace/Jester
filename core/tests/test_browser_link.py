@@ -100,6 +100,19 @@ def test_only_the_paired_extension_gets_in(link):
     assert "access-control-allow-origin" not in e.raw("/next", {}).headers
 
 
+def test_a_refusal_arrives_whole(link):
+    # Closing with unread bytes resets the connection, and Windows then loses the answer.
+    body = b"x" * 40_000
+    with socket.create_connection(("127.0.0.1", link.port), timeout=5) as s:
+        s.sendall(b"POST /next HTTP/1.1\r\nHost: evil.example\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        got = b""
+        while part := s.recv(4096):
+            got += part
+        time.sleep(0.2)
+        assert s.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0  # no reset came
+    assert got.startswith(b"HTTP/1.1 403 ") and got.endswith(b"}")
+
+
 def test_the_code_cannot_be_guessed(link):
     e = Ext(link, code="nope")
     assert e.r.status_code == 403                                   # no code is out at all
