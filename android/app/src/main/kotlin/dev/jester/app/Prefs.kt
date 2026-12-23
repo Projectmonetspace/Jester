@@ -20,6 +20,17 @@ class Prefs(context: Context) {
         get() = p.getString("profile", AgentConfig.DEFAULT_PROFILE)!!
         set(v) = p.edit().putString("profile", v).apply()
 
+    /** A preset that is a whole set-up of its own ("Jester 0.5.0"), not a base for your own planner. */
+    private fun clean(name: String) = AgentConfig.profiles()[name].asMap()?.get("clean") == true
+
+    /** That preset, with nothing of yours over it. */
+    val asItWas get() = clean(profile) && plannerChain.isEmpty() && grounderChain.isEmpty()
+
+    fun useProfile(name: String) {
+        profile = name
+        if (clean(name)) { plannerChain = ""; grounderChain = "" }
+    }
+
     /** Comma-separated provider:model refs that replace the profile's planner chain; empty = use the profile. */
     var plannerChain: String
         get() = p.getString("planner_chain", "")!!

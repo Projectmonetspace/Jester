@@ -367,7 +367,9 @@ reasoning_effort = "low"   # off (default), low, high, or default (let the model
 **Profiles.** The default, **instant**, lets a small decision model (Liquid d1.3 on OpenRouter, a few
 hundredths of a cent per step) pick most clicks, and asks the planner only for planning, typing
 and anything unusual. It uses the same OpenRouter key. `profile = "fast-cheap"` in the config (or
-`jester --profile fast-cheap`; on Android, *Settings → Profile*) has the planner do every step. `instant-free` uses free models
+`jester --profile fast-cheap`; on Android, *Settings → Profile*) has the planner do every step.
+**Jester 0.5.0 (fast)** (*Models → Preset*, `jester models --preset jester-0.5`, or *Settings → Profile* on Android) goes back to
+exactly the models version 0.5.0 used, and clears thinking, host and length settings you changed. `instant-free` uses free models
 for trying it out; they are rate-limited. `jester models --refresh` checks each profile model's price and
 whether it can see images against OpenRouter's live list.
 

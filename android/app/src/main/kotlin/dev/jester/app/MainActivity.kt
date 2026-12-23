@@ -451,9 +451,10 @@ internal fun SettingsScreen(onBack: () -> Unit) {
 
         Section("Profile")
         AgentConfig.profiles().forEach { (name, p) ->
-            Row(Modifier.fillMaxWidth().clickable { profile = name; prefs.profile = name }.padding(vertical = 4.dp)) {
-                RadioButton(selected = profile == name, onClick = { profile = name; prefs.profile = name })
-                Column { Text(name, fontWeight = FontWeight.Medium); Text(p.asMap()?.str("description") ?: "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            val use = { prefs.useProfile(name); profile = name; refresh++; Unit }
+            Row(Modifier.fillMaxWidth().clickable(onClick = use).padding(vertical = 4.dp)) {
+                RadioButton(selected = profile == name, onClick = use)
+                Column { Text(p.asMap()?.str("title").orEmpty().ifEmpty { name }, fontWeight = FontWeight.Medium); Text(p.asMap()?.str("description") ?: "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
 

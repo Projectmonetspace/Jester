@@ -495,6 +495,37 @@
         ]
       }
     },
+    "jester-0.5": {
+      "title": "Jester 0.5.0 (fast)",
+      "description": "The models Jester 0.5.0 used, voice included. They stay the same when Instant changes. Choosing it also clears your own choices for these models: thinking off, automatic host.",
+      "clean": true,
+      "roles": {
+        "chooser": [
+          "openrouter:liquid/d1.3",
+          "openrouter:typesafe/jev-1.14"
+        ],
+        "chooser_vision": [
+          "openrouter:liquid/d1.3-ultra",
+          "openrouter:typesafe/jev-1.14"
+        ],
+        "planner": [
+          "openrouter:deepseek/deepseek-v4.1-flash-1214",
+          "openrouter:qwen/qwen4-35b-a3b",
+          "gemini:@free-flash"
+        ],
+        "grounder": [
+          "openrouter:qwen/qwen4-35b-a3b",
+          "ollama:qwen4:35b-a3b"
+        ]
+      },
+      "speech": [
+        "openrouter:google/gemini-2.5-flash-lite",
+        "openrouter:google/gemini-3.1-flash-lite",
+        "openrouter:mistralai/voxtral-small-24b-2507",
+        "gemini:@free-flash",
+        "groq:whisper-large-v3-turbo"
+      ]
+    },
     "instant-free": {
       "description": "$0 test profile: free decision models pick clicks, a free tier plans. Rate-limited; for trying the instant setup, not daily use.",
       "roles": {

@@ -198,7 +198,7 @@ fun ModelPicker(keyVersion: Int = 0, onChange: () -> Unit = {}) {
     var measuring by remember { mutableStateOf(false) }
     var hasCredits by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf("Loading models…") }
-    var inUse by remember { mutableStateOf(modelInUse(prefs)) }
+    var inUse by remember(prefs.plannerChain, prefs.profile) { mutableStateOf(modelInUse(prefs)) }
     val scope = rememberCoroutineScope()
 
     fun known() = speeds.mapValues { it.value.first }.ifEmpty { null }
@@ -225,7 +225,7 @@ fun ModelPicker(keyVersion: Int = 0, onChange: () -> Unit = {}) {
             models = list
             suggestions = Picks.suggest(list, latency = known())
             val current = if (prefs.plannerChain.isEmpty()) null else modelInUse(prefs)  // null: never chosen
-            val keep = current != null && current in suggestions.map { it.id } && (hasCredits || current.endsWith(":free"))
+            val keep = prefs.asItWas && hasCredits || current != null && current in suggestions.map { it.id } && (hasCredits || current.endsWith(":free"))
             if (!keep) Picks.defaultChoice(suggestions, hasCredits)?.let { applyModel(prefs, it, hasCredits) }
             inUse = modelInUse(prefs)
             status = if (!hasCredits) "This OpenRouter account has no credits, so Jester chose a free model (daily request limit). Add credits at openrouter.ai/credits for the others."

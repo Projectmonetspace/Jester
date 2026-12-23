@@ -200,6 +200,10 @@ def test_the_window_says_what_the_config_says(net):
     m.preset.setCurrentIndex(m.preset.findData("max-quality"))
     m._use_preset()
     assert slots.current_preset(w.cfg) == "max-quality" and slots.now(w.cfg, "planner").model == "google/gemini-3.8-flash"
+    m.preset.setCurrentIndex(m.preset.findData("jester-0.5"))
+    assert m.preset.currentText().startswith("Jester 0.5.0 (fast)")
+    m._use_preset()
+    assert slots.current_preset(w.cfg) == "jester-0.5" and slots.now(w.cfg, "planner").model.startswith("deepseek/deepseek-v4.1-flash")
 
 
 def test_a_decision_model_can_only_click(net):

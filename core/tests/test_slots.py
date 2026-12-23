@@ -329,3 +329,31 @@ def test_what_takes_over_when_a_provider_goes(key, monkeypatch):
     assert slots.replacements(cfg, "planner", "openrouter", cat) == [("groq:g1", "G1 (Groq)")]
     assert slots.replacements(cfg, "clicker", "openrouter", cat)[0] == ("", "No clicker: the planner picks")
     assert slots.replacements(cfg, "tts", "openrouter", cat)[0][0] == ""       # the system's voice was in use anyway
+
+
+V050 = {"chooser": ["openrouter:liquid/d1.3", "openrouter:typesafe/jev-1.14"],
+        "chooser_vision": ["openrouter:liquid/d1.3-ultra", "openrouter:typesafe/jev-1.14"],
+        "planner": ["openrouter:deepseek/deepseek-v4.1-flash-1214", "openrouter:qwen/qwen4-35b-a3b", "gemini:@free-flash"],
+        "grounder": ["openrouter:qwen/qwen4-35b-a3b", "ollama:qwen4:35b-a3b"]}   # its catalogue at 206a879
+
+
+def test_the_0_5_0_preset_is_what_0_5_0_used_with_nothing_of_yours_over_it(key):
+    from jester_core import onboard, voice
+    cfg = config.load(slots.choose(config.load(), "stt", "openrouter:slow/stt"))
+    cfg = config.load(slots.choose(cfg, "planner", "openrouter:slow/planner"))
+    onboard.save_values("slots.planner", {"thinking": "high", "host": "price", "max_tokens": 9000})
+    onboard.save_values("slots.stt", {"host": "price"})
+    onboard.save_values("slots.tts", {"voice": "Mine"})
+    onboard.save_values("planner", {"reasoning_effort": "high", "max_batch": 3})
+    onboard.save_values("limits", {"max_cost_usd": 0.07})
+    cfg = config.load(slots.use_preset(config.load(), "jester-0.5"))
+    assert {r: cfg.roles[r] for r in slots.PRESET_ROLES} == V050 and slots.current_preset(cfg) == "jester-0.5"
+    assert slots.now(cfg, "stt").ref == "openrouter:google/gemini-2.5-flash-lite" and voice.engine_for(cfg) == "openrouter"
+    assert not any(cfg.slots.get(s) for s in slots.CLEAN_SLOTS) and cfg.planner.get("reasoning_effort", "off") == "off"
+    assert cfg.slots["tts"] == {"voice": "Mine"} and cfg.planner["max_batch"] == 3 and cfg.limits["max_cost_usd"] == 0.07
+    assert slots.preset_label("jester-0.5").startswith(config.profiles()["jester-0.5"]["title"])
+    onboard.save_values("slots.planner", {"thinking": "low"})                 # changed again: your own mix, so it can be chosen again
+    assert slots.current_preset(config.load()) == "Custom"
+    cfg = config.load(slots.use_preset(config.load(), "jester-0.5"))
+    assert slots.current_preset(cfg) == "jester-0.5"
+    assert slots.current_preset(config.load(slots.use_preset(cfg, "instant"))) == "instant"

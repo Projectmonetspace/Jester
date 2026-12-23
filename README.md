@@ -225,6 +225,7 @@ ASCII only. Guide: [docs/ADB.md](docs/ADB.md).
 | Profile | Planner (plans, picks numbered elements) | Grounder (pixels, only when the tree has no target) | Cost |
 |---|---|---|---|
 | **instant** (default) | Chooser: OpenRouter decision model `liquid/d1.3` picks the next click (`liquid/d1.3-ultra` when a screenshot is sent, then `typesafe/jev-1.14`); planner: `deepseek/deepseek-v4.1-flash-1214`, then `qwen/qwen4-35b-a3b`, thinking off | as fast-cheap | less than fast-cheap (not yet measured) |
+| **jester-0.5** | The models Jester 0.5.0 used, as they were: today the same as instant, but they stay put when instant changes. Choosing it on the Models page also sets 0.5.0's speech models and clears your own thinking, host and length settings for them | as instant | as instant |
 | **instant-free** | Chooser: `perplexity/pplx-decider-v1.3:free`, `antdigital/lingdt-decision-fast-1.0:free`; planner: newest free Gemini Flash | free Gemini Flash | $0, rate-limited |
 | **fast-cheap** | OpenRouter `deepseek/deepseek-v4.1-flash-1214` (hosts: Sail Research → Morph → Perplexity → River → Cohere), then `…-1017`, `qwen/qwen4-35b-a3b`, newest free Gemini Flash | `qwen/qwen4-35b-a3b`, then Ollama `qwen4:35b-a3b` | ~$0.006–0.009 per 20-step task |
 | **local-free** | Ollama `qwen4:35b-a3b` (37 GB) | the same | $0 |

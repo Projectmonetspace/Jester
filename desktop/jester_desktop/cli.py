@@ -7,7 +7,7 @@
   jester --android "open the clock"       drive a phone over ADB (USB debugging on, nothing installed on it)
   jester run --sim "email Sam"            run against the simulated screens with your configured model
   jester run --dry-run --stats "email Sam" fully offline (scripted fake model); --stats shows where time went
-  jester --profile local-free run ...     pick a model profile: instant (default), fast-cheap, instant-free, local-free, max-quality
+  jester --profile local-free run ...     pick a model profile: instant (default), jester-0.5, fast-cheap, instant-free, local-free, max-quality
   jester doctor [--profile P] [--all]     test every key and model (never prints keys)
   jester bench [--configs instant,fast-cheap]  benchmark: 20 simulated tasks, success, time per step, cost
   jester models [--refresh] [--vision] [--free] [--provider openrouter]
@@ -823,8 +823,15 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 def cmd_models(args: argparse.Namespace) -> int:
     cfg = _load(args)
-    if args.slots:
-        from jester_core import slots
+    from jester_core import slots
+    if args.preset:
+        from jester_core import config as jconf
+        known = [*jconf.profiles(), *slots.saved_presets()]
+        if args.preset not in known:
+            print(f"Unknown preset {args.preset!r}. Choose one of: {', '.join(known)}", file=sys.stderr)
+            return 2
+        cfg = jconf.load(slots.use_preset(cfg, args.preset))
+    if args.slots or args.preset:
         print(f"Preset: {slots.current_preset(cfg)}")
         for name in slots.SLOTS:
             s = slots.now(cfg, name)
@@ -1201,7 +1208,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jester", description="Jester: sees your screen and does what you ask.")
     ap.add_argument("--version", action="version", version="jester 0.6.2")
     ap.add_argument("--config", help="path to config.toml")
-    ap.add_argument("--profile", help="model profile: instant (default), fast-cheap, instant-free, local-free, max-quality")
+    ap.add_argument("--profile", help="model profile: instant (default), jester-0.5, fast-cheap, instant-free, local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")
     demo = ap.add_argument_group("HUD demo")
     demo.add_argument("--demo-hud", action="store_true",
@@ -1295,6 +1302,7 @@ def build_parser() -> argparse.ArgumentParser:
     mod.add_argument("--free", action="store_true")
     mod.add_argument("--json", action="store_true")
     mod.add_argument("--slots", action="store_true", help="which model does each job, and what ran last")
+    mod.add_argument("--preset", help="switch to a preset, e.g. jester-0.5: the models version 0.5.0 used")
     mod.set_defaults(func=cmd_models)
 
     keys = sub.add_parser("keys", help="manage API keys", parents=[common])

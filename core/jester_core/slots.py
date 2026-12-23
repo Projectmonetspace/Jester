@@ -43,12 +43,14 @@ OF_ROLE = {"chooser": "clicker", "chooser_vision": "clicker", "planner": "planne
 SYSTEM_VOICE = "system:default"
 LOCAL_STT_MB = {"tiny": 75, "base": 145, "small": 480}
 MAX_CHAIN = 5
-PRESET_NAMES = {"instant": "Instant", "fast-cheap": "Fast-cheap", "instant-free": "Instant free",
+PRESET_NAMES = {"instant": "Instant", "jester-0.5": "Jester 0.5.0 (fast)", "fast-cheap": "Fast-cheap", "instant-free": "Instant free",
                 "max-quality": "Max quality", "local-free": "Local free"}
 PRESET_WHAT = {"instant": "the clicker picks each click, the planner does the rest: fastest and cheapest",
+               "jester-0.5": "the models version 0.5.0 used, voice included",
                "fast-cheap": "the planner does every step", "instant-free": "free models only, with daily limits",
                "max-quality": "a stronger, dearer planner", "local-free": "Ollama on this computer only, $0"}
 PRESET_ROLES = ("chooser", "chooser_vision", "planner", "grounder")   # voice is yours: a preset leaves it alone
+CLEAN_SLOTS = ("clicker", "planner", "grounder", "stt")   # a preset marked "clean" sets the speech model and clears these
 
 
 @dataclass
@@ -274,11 +276,19 @@ def _mine(cfg: Config) -> dict[str, list[str]]:
     return {r: list(cfg.roles.get(r) or []) for r in PRESET_ROLES}
 
 
+def _clean(cfg: Config) -> bool:
+    """A "clean" preset is the whole set-up: changing its speech model or a slot's settings makes it your own mix."""
+    prof = jconfig.profiles()[cfg.profile]
+    return not prof.get("clean") or (list(cfg.roles.get("stt") or []) == list(prof["speech"])
+                                     and not any(cfg.slots.get(s) for s in CLEAN_SLOTS)
+                                     and cfg.planner.get("reasoning_effort", "off") == "off")
+
+
 def current_preset(cfg: Config) -> str:
     """"instant", the name of a mix you saved, or "Custom" when the slots match neither."""
     mine = _mine(cfg)
     if mine == {r: _default_chain(cfg, r) for r in PRESET_ROLES}:
-        return cfg.profile
+        return cfg.profile if _clean(cfg) else "Custom"
     for name, p in saved_presets().items():
         if {r: list(p["roles"].get(r) or []) for r in PRESET_ROLES} == mine:
             return name
@@ -313,11 +323,19 @@ def _write_presets(doc: dict[str, Any]) -> None:
 
 
 def use_preset(cfg: Config, name: str, path: str | Path | None = None) -> Path:
-    """Fill the slots from a preset. The voice slots stay as they are."""
+    """Fill the slots from a preset. The voice slots stay as they are, unless the preset is a "clean" one."""
     path = path or cfg.source or None
     if name in jconfig.profiles():
+        prof = jconfig.profiles()[name]
         p = onboard.save_profile(name, path)
-        return onboard.save_roles({r: None for r in PRESET_ROLES}, p)
+        if not prof.get("clean"):
+            return onboard.save_roles({r: None for r in PRESET_ROLES}, p)
+        for s in CLEAN_SLOTS:
+            if cfg.slots.get(s):
+                onboard.save_values(f"slots.{s}", {k: None for k in cfg.slots[s]}, p)
+        if cfg.planner.get("reasoning_effort", "off") != "off":
+            onboard.save_values("planner", {"reasoning_effort": None}, p)
+        return onboard.save_roles({**{r: None for r in PRESET_ROLES}, "stt": list(prof["speech"])}, p)
     mix = saved_presets().get(name)
     if mix is None:
         raise ValueError(f"unknown preset {name!r}")
