@@ -90,6 +90,7 @@ class WakeFiles(private val dir: File, private val abis: List<String>, client: O
 
     /** Check every file, then start the detector. A changed file is never loaded: the download is thrown away. */
     @Throws(WakeUnavailable::class)
+    @JvmOverloads
     fun open(word: String, hindi: Boolean, engine: (File, File) -> WakeEngine = ::Vosk): LocalEars {
         if (!here()) throw WakeUnavailable("The on-device wake word needs its files (${megabytes(false)} MB, once).")
         val want = abi ?: throw WakeUnavailable("The detector doesn't run on this phone's processor.")

@@ -34,6 +34,26 @@ Sound is never written to disk. *Test my voice* uses only the detector: nothing 
 With the phone's own recogniser, Android decides what is sent; Jester can't see or count that. Choose Jester's own detector
 if nothing may leave before "Jester".
 
+## How well the detector hears "Jester"
+
+Measured with the detector as it ships. The calls are the word "Jester" cut out of sentences that
+people read aloud (LibriVox and Common Voice), because no public recordings of people calling Jester exist. None of those readers
+is known to have an Indian accent, so that is not measured: *Test my voice* shows how well it hears you.
+
+| | First detector | Now |
+|---|---|---|
+| "Jester, …" at the start of a sentence, real voices (192 calls, 90 people) | 174 heard (91%) | 183 (95%) |
+| "Jester" alone, real voices (221, 100 people) | 200 (90%) | 210 (95%) |
+| "…, Jester" at the end, real voices (198, 90 people) | 169 (85%) | 171 (86%) |
+| "Jester, …" / "Hey Jester, …", computer voices (128 each) | 90 / 126 | 123 / 127 |
+| Woken by other talk: 6,083 sentences by 2,917 people, 9.3 hours, 3.6 of them with South Asian accents | 16 times, 1.7 an hour | 18 times, 1.9 an hour |
+
+- "Hey Jester" is a little safer than "Jester" if it misses you often. Both work everywhere.
+- Talk about a jester can wake it, mostly when the sentence starts or ends with the word. "The court jester was funny" did so in 2 of
+  32 computer-made recordings. That one sentence is then sent.
+- "Jester, stop" is a stop, also when it sounds like "yes to stop": 405 of 442 heard (92%; the first detector heard 337), made by joining a real
+  "Jester" and a real "stop" of two people.
+
 ## The detector's files
 
 Every file has a fixed version and a known SHA-256, written in [spec/wake.json](../spec/wake.json). Downloads use https only, also

@@ -42,7 +42,8 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
             throw WakeUnavailable("This phone can't listen for “$word”: it isn't in the on-device word list.")
         }
         val used = this.word.split(" ").toSet()
-        val phrases = listOf(this.word) + listOf("hey", "okay", "hello").map { "$it ${this.word}" } + near + STOP +
+        val phrases = listOf(this.word) + (listOf("hey", "okay", "hello") + BEFORE).map { "$it ${this.word}" } +
+            AFTER.map { "${this.word} $it" } + near + STOP +
             EVERYDAY.filter { it !in used } + PHRASES
         rec = engine.recognizer(phrases.distinct())
         stopRec = engine.recognizer((phrases + SOUNDS).distinct(), GUESSES)
@@ -51,8 +52,17 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
 
     @Synchronized override fun hear(pcm: ByteArray): Heard {
         if (!open) return Heard("")
-        val heard = decide(engine.words(rec, pcm), word, near)
-        return if (heard.kind.isEmpty() && shortStop(pcm)) Heard("stop") else heard
+        val words = engine.words(rec, pcm)
+        val heard = decide(words, word, near)
+        if (heard.kind.isEmpty()) return if (shortStop(pcm)) Heard("stop") else heard
+        return if (heard.kind == "wake" && words.size <= NAMED_WORDS && namedStop(pcm)) Heard("stop", 0.0, true) else heard
+    }
+
+    /** "Jester, stop", heard as "Jester, talk": is a stop word right behind the first guess? */
+    private fun namedStop(pcm: ByteArray): Boolean {
+        if (pcm.size / 2 / RATE > GUESS_S) return false
+        val got = engine.guesses(stopRec, louder(pcm))
+        return got.any { (t, c) -> got[0].second - c <= NAMED_LEAD && namedStop(split(t), word, near) }
     }
 
     /** A stop word the first look missed, most of all the Hindi ones. */
@@ -86,11 +96,21 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
         /** How far behind the first guess a second one may be. */
         const val EN_LEAD = 2.0
         const val HI_LEAD = 3.0
+        /** "Jester, stop" heard as "Jester, talk": this few words, this close to the first guess. */
+        const val NAMED_WORDS = 3
+        const val NAMED_LEAD = 1.5
         private const val GUESSES = 10
 
         private val en get() = Spec.loadJson("wake.json").map("english")
         private val hi get() = Spec.loadJson("wake.json").map("hindi")
         private val NEAR: Map<String, List<String>> by lazy { en.map("near").mapValues { (_, v) -> v.asList().orEmpty().map { "$it" } } }
+        /** The same, but too common in ordinary speech: only before "stop". */
+        private val MISHEARD: Map<String, List<String>> by lazy { en.map("misheard").mapValues { (_, v) -> v.asList().orEmpty().map { "$it" } } }
+        /** "Jester open …", "please Jester": the engine expects the wake word there. */
+        private val AFTER by lazy { en.strings("after") }
+        private val BEFORE by lazy { en.strings("before") }
+        /** "The jester was funny" talks about one. */
+        private val MENTIONS by lazy { en.strings("mentions").toSet() }
         private val GREET by lazy { en.strings("greet").toSet() }
         private val FILL by lazy { en.strings("fill").toSet() }
         private val ECHOES by lazy { en.strings("echoes").toSet() }
@@ -134,11 +154,11 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
                 val whole = texts.drop(i).take(first.size) == first
                 if (!whole && texts[i] !in names) continue
                 val greeted = i > 0 && texts[i - 1] in GREET
-                val lead = i <= 1 && texts.take(i).all { it in FILL || it in GREET }
+                val lead = i == 0 || (i == 1 && (texts[0] in GREET || (whole && texts[0] in FILL && texts[0] !in MENTIONS)))
                 val ends = whole && i > 0 && i + first.size == texts.size
                 if (lead || greeted || ends) { at = i; break }
             }
-            val stop = isStop(texts.filter { it !in names && it !in first })
+            val stop = isStop(unnamed(texts, word, names))
             if (at < 0) return if (stop) Heard("stop") else Heard("")
             if (stop) return Heard("stop", 0.0, true)
             if (at + first.size == texts.size && at > 1 && texts[at - 1] !in GREET)
@@ -146,6 +166,18 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
             val begin = if (at > 0 && texts[at - 1] in GREET) at - 1 else at
             return Heard("wake", if (begin <= 1) 0.0 else maxOf(0.0, words[begin].second - 0.25), true)   // leave the talk before it out
         }
+
+        /** The sentence without the wake word, also where that was heard as something else ("yes to stop"). */
+        private fun unnamed(texts: List<String>, word: String, names: Collection<String>): List<String> {
+            val wrong = MISHEARD[word].orEmpty().map { split(it) }.sortedByDescending { it.size }
+                .firstOrNull { texts.size == it.size + 1 && texts.take(it.size) == it }
+            return texts.drop(wrong?.size ?: 0).filter { it !in names && it !in word.split(" ") }
+        }
+
+        /** The wake word and then nothing but a stop. */
+        fun namedStop(texts: List<String>, word: String = "jester", near: Collection<String> = NEAR[word] ?: emptyList()): Boolean =
+            texts.isNotEmpty() && (texts[0] in near || texts.take(word.split(" ").size) == word.split(" ")) &&
+                soundsLikeStop(unnamed(texts, word, near))
 
         private fun strike(texts: List<String>, phrases: Collection<String>): Pair<Boolean, List<String>> {
             var t = " ${texts.joinToString(" ")} "

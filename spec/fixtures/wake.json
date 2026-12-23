@@ -1,5 +1,5 @@
 {
- "$comment": "What the on-device detector makes of what the engine heard (words 0.5 s apart), in Python and Kotlin alike. short_stop: the engine's guesses, best first, with their scores.",
+ "$comment": "What the on-device detector makes of what the engine heard (words 0.5 s apart), in Python and Kotlin alike. short_stop: the engine's guesses, best first, with their scores. named_stop: the first look heard the wake word and little else.",
  "heard": [
   {
    "said": "jester",
@@ -45,8 +45,8 @@
   },
   {
    "said": "the jester open mail",
-   "kind": "wake",
-   "named": true,
+   "kind": "",
+   "named": false,
    "start": 0.0
   },
   {
@@ -210,6 +210,130 @@
    "kind": "wake",
    "named": true,
    "start": 2.25
+  },
+  {
+   "said": "it jester open mail",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "[unk] jester play music",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "the jester told a joke",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "a jester came in",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "that jester is tall",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "the nestor spell by the",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "a gesture of the hand",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "hello gesture open mail",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "thought jester one found it",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to wait",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to her stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "adjust stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "chest to her stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to open the settings",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to that",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to stop it now please okay the bus",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "just a stop sign",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yesterday stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "jester stop",
+   "kind": "stop",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "for jester lester",
+   "kind": ""
   }
  ],
  "short_stop": [
@@ -553,6 +677,120 @@
     ]
    ],
    "stop": false
+  }
+ ],
+ "named_stop": [
+  {
+   "name": "a stop right behind the first guess",
+   "seconds": 1.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester talk",
+     90.0
+    ],
+    [
+     "jester stop",
+     89.2
+    ]
+   ],
+   "kind": "stop"
+  },
+  {
+   "name": "a stop far behind the first guess",
+   "seconds": 1.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester talk",
+     90.0
+    ],
+    [
+     "jester stop",
+     88.0
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "the first guess is the stop",
+   "seconds": 1.4,
+   "said": "jester thought",
+   "en": [
+    [
+     "jester stop",
+     90.0
+    ]
+   ],
+   "kind": "stop"
+  },
+  {
+   "name": "ruko after the name",
+   "seconds": 1.4,
+   "said": "jester the",
+   "en": [
+    [
+     "jester rook oh",
+     90.0
+    ]
+   ],
+   "kind": "stop"
+  },
+  {
+   "name": "a stop without the name does not count here",
+   "seconds": 1.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester talk",
+     90.0
+    ],
+    [
+     "stop",
+     89.9
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "too long for a stop",
+   "seconds": 2.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester stop",
+     90.0
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "too many words for a stop",
+   "seconds": 1.9,
+   "said": "jester talk to him",
+   "en": [
+    [
+     "jester stop",
+     90.0
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "another command",
+   "seconds": 1.4,
+   "said": "jester play",
+   "en": [
+    [
+     "jester play",
+     90.0
+    ],
+    [
+     "jester spell",
+     89.9
+    ]
+   ],
+   "kind": "wake"
   }
  ]
 }

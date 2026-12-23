@@ -34,8 +34,8 @@ def test_what_a_sentence_was(c):
 class Guesses:
     """An engine that heard nothing at the first look, and then guesses."""
 
-    def __init__(self, *said):
-        self.said, self.rec = list(said), 0
+    def __init__(self, *said, heard=""):
+        self.said, self.rec, self.heard = list(said), 0, [(w, i * 0.5) for i, w in enumerate(heard.split())]
 
     def knows(self, word):
         return True
@@ -45,7 +45,7 @@ class Guesses:
         return self.rec
 
     def words(self, rec, pcm):
-        return []
+        return self.heard
 
     def guesses(self, rec, pcm):
         return [tuple(g) for g in (self.said.pop(0) if self.said else [])]
@@ -61,6 +61,12 @@ class Guesses:
 def test_a_short_stop(c):
     ears = wake.LocalEars(engine=Guesses(c["en"]), hindi_engine=Guesses(c["hi"], c["twice"]) if c["hindi"] else None)
     assert (ears.hear(b"\1\0" * int(c["seconds"] * 16000)).kind == "stop") is c["stop"]
+
+
+@pytest.mark.parametrize("c", CASES["named_stop"], ids=lambda c: c["name"])
+def test_jester_stop(c):
+    heard = wake.LocalEars(engine=Guesses(c["en"], heard=c["said"])).hear(b"\1\0" * int(c["seconds"] * 16000))
+    assert (heard.kind, heard.named) == (c["kind"], True)
 
 
 def test_louder_leaves_silence_and_loud_speech_alone():

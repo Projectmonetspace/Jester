@@ -136,7 +136,7 @@ while the conversation goes on: for `follow_s` (20 s) after you speak to it, whi
 pill waits for your next task (30 s). Whenever sound can go out, the pill and the tray menu say *What you say goes to
 OpenRouter* (or whoever it is). A task you type, or one from a schedule, doesn't open that window. "Stop" is also heard on
 your computer, without the name and without sending anything. If another sentence sounds like "Jester", it is sent once,
-found not to be for Jester, and ignored; in our tests that was about 1 in 250 ordinary sentences. **To stop
+found not to be for Jester, and ignored; in our tests that was about 1 in 300 ordinary sentences, or twice in an hour of people talking. **To stop
 Jester, say "ruko" or "stop", or press Esc twice.** "bas" works too, but about one in five is missed, and more without the Hindi files. Setup asks
 **Do you also speak Hindi?** (also on the *Voice* page): with *Yes* (a download of 44 MB, once, and about 100 MB more memory) Hindi
 stop words are heard better, "ruko" inside a sentence 9 times in 10 instead of 3 in 4. **Test my voice** on the same page shows how many of your own "Jester" and

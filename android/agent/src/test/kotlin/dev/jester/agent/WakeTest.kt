@@ -58,6 +58,14 @@ class WakeTest {
         }
     }
 
+    @TestFactory fun jesterStop() = cases.list("named_stop").map { it.asMap()!! }.map { c ->
+        DynamicTest.dynamicTest(c.str("name")) {
+            val said = c.str("said").split(" ").mapIndexed { i, w -> w to i * 0.5 }
+            val heard = LocalEars(engine = Guesses(c.list("en"), heard = said)).hear(Segmenter.tone(c.num("seconds")!!, 1))
+            assertEquals(c.str("kind") to true, heard.kind to heard.named)
+        }
+    }
+
     @Test fun aWordTheEngineDoesNotKnowIsRefused() {
         assertThrows<WakeUnavailable> { LocalEars("Sahayak", Guesses()) }
     }

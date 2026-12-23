@@ -43,6 +43,10 @@ MODELS: dict[str, dict[str, Any]] = SPEC["models"]
 
 _EN = SPEC["english"]
 _NEAR: dict[str, list[str]] = _EN["near"]           # how the English model hears "Jester" when it opens a sentence
+_MISHEARD: dict[str, list[str]] = _EN["misheard"]    # the same, but too common in ordinary speech: only before "stop"
+_AFTER: list[str] = _EN["after"]                    # "Jester open …", "please Jester": the engine expects the wake word there
+_BEFORE: list[str] = _EN["before"]
+_MENTIONS = set(_EN["mentions"])                    # "the jester was funny" talks about one
 _GREET = set(_EN["greet"])                          # "he", "air": a short "hey"
 _FILL = set(_EN["fill"])
 _ECHOES = set(_EN["echoes"])                        # the rest of a repeated "ruko ruko"
@@ -268,6 +272,7 @@ def _native_path(p: Path) -> bytes:
 # A stop is short. Longer than STOP_S (the pause around it included) isn't one, and only in a GUESS_S one do the
 # engine's second guesses count: for a word as short as "bas" its first guess is often "nothing".
 STOP_S, GUESS_S = 4.0, 2.0
+NAMED_WORDS, NAMED_LEAD = 3, 1.5       # "Jester, stop" heard as "Jester, talk": this few words, this close to the first guess
 EN_LEAD, HI_LEAD = 2.0, 3.0                          # how far behind the first guess a second one may be
 
 
@@ -289,7 +294,8 @@ class LocalEars:
                                   "Choose an English word or name, such as “Jester”.")
         self.near = [w for w in _NEAR.get(self.word, []) if engine.knows(w)]
         used = set(self.word.split())
-        phrases = [self.word, *(f"{g} {self.word}" for g in ("hey", "okay", "hello")), *self.near, *_STOP,
+        phrases = [self.word, *(f"{g} {self.word}" for g in ("hey", "okay", "hello", *_BEFORE)),
+                   *(f"{self.word} {a}" for a in _AFTER), *self.near, *_STOP,
                    *(w for w in _EVERYDAY if w not in used), *_PHRASES]
         self._rec = self._open(engine, phrases)
         self._stop_rec = self._open(engine, [*phrases, *_SOUNDS], guesses=10)
@@ -311,8 +317,20 @@ class LocalEars:
         with self._lock:
             if not self._recs:
                 return Heard("")
-            heard = decide(self.engine.words(self._rec, pcm16), self.word, self.near)
-            return Heard("stop") if not heard.kind and self._short_stop(pcm16) else heard
+            words = self.engine.words(self._rec, pcm16)
+            heard = decide(words, self.word, self.near)
+            if not heard.kind:
+                return Heard("stop") if self._short_stop(pcm16) else heard
+            if heard.kind == "wake" and len(words) <= NAMED_WORDS and self._named_stop(pcm16):
+                return Heard("stop", 0.0, True)
+            return heard
+
+    def _named_stop(self, pcm16: bytes) -> bool:
+        """"Jester, stop", heard as "Jester, talk": is a stop word right behind the first guess?"""
+        if len(pcm16) / 2 / SAMPLE_RATE > GUESS_S:
+            return False
+        got = self.engine.guesses(self._stop_rec, louder(pcm16))
+        return bool(got) and any(got[0][1] - c <= NAMED_LEAD and named_stop(t.split(), self.word, self.near) for t, c in got)
 
     def _short_stop(self, pcm16: bytes) -> bool:
         """A stop word the first look missed, most of all the Hindi ones."""
@@ -373,12 +391,12 @@ def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[
         if not whole and texts[i] not in names:
             continue
         greeted = i > 0 and texts[i - 1] in _GREET
-        lead = all(t in _FILL or t in _GREET for t in texts[:i]) and i <= 1
+        lead = i == 0 or (i == 1 and (texts[0] in _GREET or (whole and texts[0] in _FILL - _MENTIONS)))
         ends = whole and i > 0 and i + len(first) == len(texts)
         if lead or greeted or ends:
             at = i
             break
-    stop = _is_stop([t for i, t in enumerate(texts) if t not in names and not (t in first)])
+    stop = _is_stop(_unnamed(texts, word, names))
     if at is None:
         return Heard("stop") if stop else Heard("")
     if stop:
@@ -387,6 +405,22 @@ def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[
         return Heard("wake", 0.0, True)                   # "open the settings, Jester": what came before is the task
     begin = at - 1 if at > 0 and texts[at - 1] in _GREET else at
     return Heard("wake", 0.0 if begin <= 1 else max(0.0, words[begin][1] - 0.25), True)   # leave the talk before it out
+
+
+def _unnamed(texts: list[str], word: str, names: Iterable[str]) -> list[str]:
+    """The sentence without the wake word, also where that was heard as something else ("yes to stop")."""
+    for ph in sorted(_MISHEARD.get(word, []), key=lambda p: -len(p.split())):
+        n = len(ph.split())
+        if len(texts) == n + 1 and " ".join(texts[:n]) == ph:
+            texts = texts[n:]
+            break
+    return [t for t in texts if t not in names and t not in word.split()]
+
+
+def named_stop(texts: list[str], word: str = "jester", near: Iterable[str] = ()) -> bool:
+    """The wake word and then nothing but a stop."""
+    return bool(texts) and (texts[0] in near or texts[:len(word.split())] == word.split()) and \
+        sounds_like_stop(_unnamed(texts, word, set(near)))
 
 
 def _is_stop(texts: list[str], more: Iterable[str] = ()) -> bool:
