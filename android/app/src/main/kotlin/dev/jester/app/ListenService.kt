@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.CloudSpeech
 import dev.jester.agent.Ears
+import dev.jester.agent.EarlyListener
 import dev.jester.agent.HandsFreeRules
 import dev.jester.agent.HearsWhere
 import dev.jester.agent.HearsWhere.Where
@@ -322,6 +323,10 @@ class ListenService : Service() {
             }
         }
         private var paused = false
+        private val early by lazy {               // opens an app at "open Chrome and …"; `rules` is there once it listens
+            if (!JesterApp.instance.prefs.on("voice.early")) null
+            else EarlyListener(rules, { JesterService.instance?.apps().orEmpty().map { it.second } })
+        }
 
         fun open(): Boolean = main.post {
             if (closed || !running) return@post
@@ -341,7 +346,7 @@ class ListenService : Service() {
             try {
                 r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, early != null)
                     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                     .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, (PAUSE_S * 1000).toLong())
@@ -352,6 +357,7 @@ class ListenService : Service() {
         private fun listener(local: Boolean) = object : RecognitionListener {
             override fun onBeginningOfSpeech() {
                 speaking = true
+                early?.begin()
                 if (TaskRunner.isRunning && !holding && System.currentTimeMillis() >= noHoldUntil) { holding = true; TaskRunner.hold(true) }
                 val free = rules.listeningFreely()
                 TaskRunner.onSpeech(true, free)
@@ -360,12 +366,15 @@ class ListenService : Service() {
             override fun onResults(b: Bundle?) {
                 failures = 0
                 val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
-                if (text.isEmpty()) { release(false); if (speaking) TaskRunner.onHeard("ignored", "") }
+                early?.begin()                      // the whole sentence counts now
+                if (text.isEmpty()) { release(false); TaskRunner.forgetEarly(); if (speaking) TaskRunner.onHeard("ignored", "") }
                 else stt.execute { handle(text, 0.0) }   // seconds 0: this recogniser doesn't invent words
                 restart(0)
             }
             override fun onError(error: Int) {
                 if (speaking) { speaking = false; TaskRunner.onSpeech(false) }
+                early?.begin()
+                TaskRunner.forgetEarly()
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                         release(false); restart(0) }                       // nobody spoke, or nothing it knew: listen again
@@ -384,7 +393,14 @@ class ListenService : Service() {
             override fun onReadyForSpeech(p: Bundle?) {}
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}
-            override fun onPartialResults(b: Bundle?) {}
+            /** The sentence so far, from the same recogniser: nothing more is recorded or sent for it. */
+            override fun onPartialResults(b: Bundle?) {
+                val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
+                val found = early?.partial(text) ?: return
+                if (Talker.isEcho(text)) return
+                event("early: opening ${found.app}")
+                TaskRunner.beginEarly(found)
+            }
             override fun onEvent(t: Int, p: Bundle?) {}
         }
 

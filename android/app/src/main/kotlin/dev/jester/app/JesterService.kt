@@ -233,14 +233,24 @@ class JesterService : AccessibilityService(), Device {
 
     private fun global(a: Int) = if (performGlobalAction(a)) ActionResult(true) else ActionResult(false, "the system refused the action")
 
+    private fun launchers() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+
+    /** The apps with an icon: package name and the name you see. */
+    fun apps(): List<Pair<String, String>> = launchers().map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+
+    /** Which app is in front, without a picture. Null: it can't be told. */
+    fun front(): Observation? = tree.read(0).let { if (it.app.isEmpty()) null else Observation("android", 0, 0, app = it.app, windowTitle = it.title) }
+
+    /** Open this one app and nothing else. */
+    fun openEarly(pkg: String): ActionResult = openApp(pkg, "")
+
     private fun openApp(pkg: String, name: String): ActionResult {
         val pm = packageManager
         val intent = when {
             pkg.isNotEmpty() -> pm.getLaunchIntentForPackage(pkg)
             else -> {
                 val q = name.trim().lowercase()
-                val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                    .map { it to it.loadLabel(pm).toString().lowercase() }
+                val apps = launchers().map { it to it.loadLabel(pm).toString().lowercase() }
                 val hit = Apps.choose(name, apps.map { it.second })?.let { apps[it.index] } ?: apps.firstOrNull { it.second.startsWith(q) }
                     ?: apps.firstOrNull { q in it.second } ?: apps.firstOrNull { it.first.activityInfo.packageName.lowercase().endsWith(".$q") }
                 hit?.first?.activityInfo?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(it.packageName, it.name) }

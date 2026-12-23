@@ -11,31 +11,36 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import dev.jester.agent.Agent
-import dev.jester.agent.Budget
-import dev.jester.agent.TaskStore
 import dev.jester.agent.AgentConfig
-import dev.jester.agent.FakeProvider
-import dev.jester.agent.Memory
-import dev.jester.agent.Skills
-import dev.jester.agent.Step
-import dev.jester.agent.Json
 import dev.jester.agent.AgentControl
+import dev.jester.agent.Begun
+import dev.jester.agent.Budget
+import dev.jester.agent.Clauses
+import dev.jester.agent.EarlyListener
+import dev.jester.agent.FakeProvider
 import dev.jester.agent.Interaction
+import dev.jester.agent.Json
+import dev.jester.agent.Memory
+import dev.jester.agent.Moments
+import dev.jester.agent.Observation
 import dev.jester.agent.Point
 import dev.jester.agent.Router
 import dev.jester.agent.SimDevice
+import dev.jester.agent.Skills
+import dev.jester.agent.Step
 import dev.jester.agent.TaskResult
+import dev.jester.agent.TaskStore
 import dev.jester.agent.Wake
 import dev.jester.agent.asMap
 import dev.jester.agent.list
 import dev.jester.agent.num
 import dev.jester.agent.str
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** What the overlay is asking the user right now, if anything. */
 sealed class Pending {
@@ -95,8 +100,41 @@ object TaskRunner {
     private var left: Map<String, Any?>? = null       // the last task, if it wasn't finished
     @Volatile private var handed = false
 
+    /** An app that opens while you are still speaking. Its sentence may still turn out to be another one. */
+    private class Early(val app: String, val have: List<String>, val moments: Moments) {
+        @Volatile var ok = false
+        lateinit var opening: Thread
+    }
+
+    private var early: Early? = null          // main thread
+
+    /**
+     * You are still speaking, and began with "open <app> and …" (EarlyListener): open it now. Main thread; returns at once.
+     * Only when nothing else is going on, and only what the safety rules allow without asking you.
+     */
+    fun beginEarly(found: EarlyListener.Found) {
+        val app = JesterApp.instance
+        val service = JesterService.instance ?: return
+        if (early != null || isRunning || _pending.value != null || Scheduled.counting || ListenService.muted || app.prefs.showMode) return
+        val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { return }
+        val this_ = Early(found.app, found.have, Moments())
+        early = this_
+        this_.opening = Thread({
+            try {
+                val pkg = service.apps().filter { it.second == found.app }.map { it.first }.distinct().singleOrNull() ?: return@Thread
+                val front = service.front() ?: return@Thread
+                if (!EarlyListener.allowed(cfg, found.app, front, Observation("android", 0, 0, app = pkg, windowTitle = found.app))) return@Thread
+                this_.moments.mark("act")
+                this_.ok = service.openEarly(pkg).ok
+            } catch (e: Exception) { /* the whole sentence is still to come */ }
+        }, "jester-early-open").apply { isDaemon = true; start() }
+    }
+
+    /** Its sentence is over and wasn't a task, or couldn't be understood. Main thread. */
+    fun forgetEarly() { early = null }
+
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
-                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null): String? {
+                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null): String? {
         if (!demo && onEnd == null && resumed == null && handleMemory(task) != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
@@ -134,6 +172,14 @@ object TaskRunner {
         thread = Thread({
             var res: TaskResult? = null
             try {
+                if (begun != null) {
+                    begun.opening.join(2000)
+                    val left = if (begun.ok) Clauses.rest(task, begun.app, begun.have) else null
+                    if (left != null) {
+                        agent.begun = Begun(begun.app, left.text, left.changed)
+                        agent.moments = begun.moments
+                    } else if (begun.ok) note("I opened ${begun.app}, but that isn't what you said. It stays open")
+                }
                 res = agent.run(task, mode)
                 if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = agent.said to res.history
             } finally {
@@ -174,7 +220,9 @@ object TaskRunner {
     val keepPill: Boolean get() = readyOpen || shown
 
     /** Something you said or typed: an answer, a stop, a correction for the running task, or a new task. */
-    fun submit(context: Context, text: String): String? {
+    fun submit(context: Context, text: String): String? = submit(context, text, null)
+
+    private fun submit(context: Context, text: String, begun: Early?): String? {
         val t = text.trim()
         if (t.isEmpty()) return null
         if (_pending.value is Pending.Question) { reply(t); return null }
@@ -187,7 +235,7 @@ object TaskRunner {
             if (Wake.isStop(t)) stop() else { steer(t); note("Noted: $t") }
             return null
         }
-        return start(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act")
+        return launch(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act", false, null, begun = begun)
     }
 
     /** What you asked Jester to remember, in filesDir/memory.json. */
@@ -272,10 +320,12 @@ object TaskRunner {
 
     fun onHeard(kind: String, text: String) {
         val app = JesterApp.instance
+        val begun = early
+        early = null
         when (kind) {
             "command" -> {
                 shown = false; readyOpen = false; readySeq++
-                val err = submit(app, text)
+                val err = submit(app, text, begun)
                 if (err != null) message(err) else if (isRunning) MainActivity.current?.moveTaskToBack(true) // let it see your app
             }
             "stop" -> stop()
@@ -333,6 +383,7 @@ object TaskRunner {
     }
 
     fun onListeningStopped() {
+        early = null
         if (keepPill && !isRunning && _hud.value.str("state") != "done") hideReady()
         readyOpen = false
     }
