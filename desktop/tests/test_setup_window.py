@@ -447,3 +447,46 @@ def test_without_a_keychain_you_choose_to_keep_it_in_a_file(net, monkeypatch):
     assert not env.exists() and "jester:save-file" in w.status.text()
     w._link("jester:save-file")
     assert KEY in env.read_text() and "readable only by your account" in w.status.text()
+
+
+@pytest.mark.parametrize("which", ["settings", "tools"])
+def test_nothing_flashes_up_as_a_window_of_its_own_while_it_is_built(which, net):
+    """A part that is shown before it has a parent is a window for a moment. On Windows Settings opened 94 of them."""
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QWidget
+
+    from jester_desktop.app import ensure_qapp
+
+    qapp, seen = ensure_qapp(), []
+
+    class Watch(QObject):
+        def eventFilter(self, o, e):  # noqa: N802
+            if e.type() == QEvent.Type.Show and isinstance(o, QWidget) and o.isWindow():
+                seen.append(f"{type(o).__name__} {o.objectName()}")
+            return False
+
+    watch, kit = Watch(), None
+    qapp.installEventFilter(watch)
+    try:
+        if which == "settings":
+            from jester_desktop.setup_window import SetupWindow
+            w = SetupWindow()
+        else:
+            from jester_core.tools.kit import Kit
+            from jester_desktop.tools_window import ToolsWindow
+            kit = Kit(config.load())
+            w = ToolsWindow(config.load, lambda: kit, lambda: None)
+            w.refresh()
+        w.show()
+        for _ in range(5):
+            qapp.processEvents()
+        if which == "settings":
+            for i in range(w.pages.count() - 1):
+                w.show_page(i)
+                qapp.processEvents()
+    finally:
+        qapp.removeEventFilter(watch)
+        w.close()
+        if kit is not None:
+            kit.close()
+    assert seen == [f"{type(w).__name__} {w.objectName()}"]

@@ -118,7 +118,8 @@ class Shell(QWidget):
             box.setClearButtonEnabled(True)
             box.addAction(look.icon("search", 16, t.NAV), QLineEdit.ActionPosition.LeadingPosition)
             box.textEdited.connect(lambda text: (on_search or (lambda _t: None))(text))
-            box.setVisible(on_search is not None)
+            if on_search is None:
+                box.hide()
         s.addWidget(self.search)
         s.addSpacing(16 if on_search is not None else 0)
         self._nav, self._low = QVBoxLayout(), QVBoxLayout()
