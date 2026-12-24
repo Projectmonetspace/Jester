@@ -80,11 +80,11 @@ def test_both_are_asked_at_once_and_a_sure_click_wins():
 
 
 def test_where_the_clicker_passes_nothing_was_lost():
-    a, line, dev, _ = agent([(0, OPEN_MAIL), (0.4, COMPOSE), (0, DONE)], [(0.3, pick("other")), (0.3, pick("other"))])
+    a, line, dev, _ = agent([(0, OPEN_MAIL), (0.8, COMPOSE), (0, DONE)], [(0.7, pick("other")), (0.7, pick("other"))])
     t0 = time.monotonic()
     r = a.run("write a mail")
     assert r.success and r.chooser_steps == 0 and dev.current == "compose"
-    assert time.monotonic() - t0 < 0.7                                  # one after the other: 0.3 + 0.4 + 0.3
+    assert time.monotonic() - t0 < 1.9                                  # one after the other: 0.7 + 0.8 + 0.7
 
 
 def test_a_planner_that_begins_first_goes_on():

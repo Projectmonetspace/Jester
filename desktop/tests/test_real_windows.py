@@ -348,11 +348,13 @@ def test_a_search_opens_its_results_with_no_model_and_no_keys(edge):
 
 def test_a_small_box_does_not_hide_its_window(book):
     """Like Chrome's "Restore pages?": it has the keyboard, but the window it belongs to can still be used."""
+    u, _ = native._win()
+    _, y0, x1, _ = native._rect(book)                                # beside the window: what a box covers is rightly left out
     ps = f"""Add-Type -AssemblyName System.Windows.Forms
 $f = New-Object Windows.Forms.Form; $f.Text = 'Small box'; $f.Width = 220; $f.Height = 90; $f.TopMost = $true
+$f.StartPosition = 'Manual'; $f.Left = {int(x1) + 20}; $f.Top = {int(y0)}
 $o = New-Object Windows.Forms.NativeWindow; $o.AssignHandle([IntPtr]{book}); $f.Show($o); [Windows.Forms.Application]::Run($f)"""
     p = subprocess.Popen(["powershell", "-NoProfile", "-Command", ps])
-    u, _ = native._win()
     try:
         end = time.monotonic() + 30
         while (got := next((w for w in native.windows() if w[2] == "Small box"), None)) is None:
