@@ -20,3 +20,8 @@ def test_language(case):
 @pytest.mark.parametrize("case", CASES["echo"], ids=[c["heard"] or "empty" for c in CASES["echo"]])
 def test_echo(case):
     assert speech.is_echo(case["heard"], case["spoken"]) is case["echo"]
+
+
+@pytest.mark.parametrize("case", CASES["yours"], ids=[c["heard"] or "empty" for c in CASES["yours"]])
+def test_your_part_of_what_was_heard(case):
+    assert speech.yours(case["heard"], case["spoken"]) == case["out"]

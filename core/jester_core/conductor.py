@@ -84,6 +84,8 @@ def quick(message: str, running: bool, queued: list[str], platform: str = "deskt
         if said in map(_bare, queued) or f"{_bare(current)} ".startswith(f"{said} "):
             return Route("same", task)                 # it took too long, so you said it again
         return Route("queue", task)
+    if (said := _bare(m)) and said in map(_bare, [current, *queued]):
+        return Route("same", m)
     if _STEER_NOW.search(m):
         return Route("steer", m)
     return None

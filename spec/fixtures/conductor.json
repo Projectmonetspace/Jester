@@ -300,6 +300,20 @@
    "message": "इसे खोलो",
    "intent": null,
    "fallback": "steer"
+  },
+  {
+   "message": "open the downloads folder",
+   "current": "Open the Downloads folder.",
+   "intent": "same",
+   "text": "open the downloads folder"
+  },
+  {
+   "message": "email it to Sam",
+   "queued": [
+    "email it to Sam"
+   ],
+   "intent": "same",
+   "text": "email it to Sam"
   }
  ]
 }

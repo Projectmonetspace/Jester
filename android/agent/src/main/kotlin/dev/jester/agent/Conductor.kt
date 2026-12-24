@@ -46,6 +46,8 @@ object Conductor {
             // It took too long, so you said it again.
             return Route(if (queued.any { bare(it) == said } || (bare(current) + " ").startsWith("$said ")) "same" else "queue", task)
         }
+        val said = bare(m)
+        if (said.isNotEmpty() && (listOf(current) + queued).any { bare(it) == said }) return Route("same", m)
         return if (rx("steer_now").containsMatchIn(m)) Route("steer", m) else null
     }
 
