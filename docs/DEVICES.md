@@ -8,8 +8,8 @@ There is no account and no Jester server.
 
 You need Jester open on the computer, the Jester app on the phone, and both on the same Wi-Fi.
 
-1. **Computer:** tray icon → **Tools… → Phone → Connect a phone**. It shows a code that is good for five minutes. If
-   the system's firewall asks, allow Jester on *private* networks.
+1. **Computer:** tray icon → **Tools… → Phone → Connect a phone**. It shows a code that is good for five minutes.
+   If it says that Windows' firewall turns your phone away, press **Let my phone in** and say yes to Windows.
 2. **Phone:** open Jester → **Your computer → Connect**. Pick your computer, or type the address it shows. Type the code.
 
 They find each other by themselves from then on.
@@ -82,14 +82,19 @@ The phone has *Share what I ask Jester to remember* and *I can approve this phon
 
 - Both on the same Wi-Fi? Guest networks, and some routers' "client isolation", keep devices apart. A VPN such as
   Tailscale gets around it.
-- **Windows:** *Settings → Network → your Wi-Fi → Private network*, and allow Jester in *Windows Security → Firewall →
-  Allow an app*.
+- **Windows** asks once whether Jester may be reached. After a *Cancel* there, or on a *Public* network, its firewall drops the phone's
+  request without a word. **Tools… → Phone → Connect a phone** says so and shows **Let my phone in**: Windows asks for an administrator,
+  Jester's old firewall rules go, and one for Jester's port alone is added, for devices on your own network or VPN only (from anywhere
+  when *Use it when you are not at home* is on). The rule belongs to the folder Jester is in: after moving a portable Jester, press it
+  again. To undo it, delete "Jester (your phone)" in *Windows Defender Firewall → Advanced settings → Inbound Rules*. Another security
+  program with a firewall of its own has to be told separately.
 - **macOS:** allow Jester under *Privacy & Security → Local Network*.
 - **Phone:** set *App info → Battery → Unrestricted*. A phone that has been lying idle may still answer some minutes late.
 
 ## What has been tried
 
 The real phone app, on a simulated phone, connected to the real desktop code on the same machine: pairing, tasks both
-ways, approvals, handing over, memory, files and reconnecting. **Not yet** a real phone over a real Wi-Fi, and not with a
+ways, approvals, handing over, memory, files and reconnecting. The firewall rule: on a real Windows, read, blocked and let in
+again, but without a phone behind it. **Not yet** a real phone over a real Wi-Fi, and not with a
 live AI model. Use away from home is tested between the two programs on one machine, not over a real
 Tailscale network or a forwarded port.

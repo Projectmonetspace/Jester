@@ -260,19 +260,20 @@ ASCII only. Guide: [docs/ADB.md](docs/ADB.md).
 
 | Profile | Planner (plans, picks numbered elements) | Grounder (pixels, only when the tree has no target) | Cost |
 |---|---|---|---|
-| **instant** (default) | Chooser: OpenRouter decision model `liquid/d1.3` picks the next click (`liquid/d1.3-ultra` when a screenshot is sent, then `typesafe/jev-1.14`); planner: `deepseek/deepseek-v4.1-flash-1214`, then `qwen/qwen4-35b-a3b`, thinking off | as fast-cheap | less than fast-cheap (not yet measured) |
-| **jester-0.5** | The models Jester 0.5.0 used, as they were: today the same as instant, but they stay put when instant changes. Choosing it on the Models page also sets 0.5.0's speech models and clears your own thinking, host and length settings for them | as instant | as instant |
+| **instant** (default) | One model for every step: `deepseek/deepseek-v4.1-flash-1214`, then `qwen/qwen4-35b-a3b`, thinking off | as fast-cheap | ~$0.0002 per short task (measured, simulated screens) |
+| **jester-0.5** | The models Jester 0.5.0 used, voice included: OpenRouter decision model `liquid/d1.3` picks clicks (`liquid/d1.3-ultra` when a screenshot is sent, then `typesafe/jev-1.14`), the planner does the rest. Choosing it on the Models page also clears your own thinking, host and length settings for them | as instant | ~$0.0003 per short task |
 | **instant-free** | Chooser: `perplexity/pplx-decider-v1.3:free`, `antdigital/lingdt-decision-fast-1.0:free`; planner: newest free Gemini Flash | free Gemini Flash | $0, rate-limited |
 | **fast-cheap** | OpenRouter `deepseek/deepseek-v4.1-flash-1214` (hosts: Sail Research → Morph → Perplexity → River → Cohere), then `…-1017`, `qwen/qwen4-35b-a3b`, newest free Gemini Flash | `qwen/qwen4-35b-a3b`, then Ollama `qwen4:35b-a3b` | ~$0.006–0.009 per 20-step task |
 | **local-free** | Ollama `qwen4:35b-a3b` (37 GB) | the same | $0 |
 | **max-quality** | Gemini 3.8 Flash (native computer use) | as fast-cheap | ~10x fast-cheap |
 
-**The chooser (instant profile).** Most steps are "click the next thing". A decision model answers that
+**The chooser (jester-0.5, or any clicker you choose).** Many steps are "click the next thing". A decision model answers that
 through OpenRouter's [Decisions API](https://openrouter.ai/docs) as a typed choice over the element IDs on
 screen, plus two yes/no questions in the same call: is the task done, and did the last action work. Its
 pick is used only at 60% confidence or more (`planner.chooser_confidence`). Otherwise, or when it thinks
 the task is done or the last step failed, or when the rule-based safety gate would stop or ask about the
-click, the chat planner takes the step. The chooser only ever clicks: it never types, finishes a task or
+click, the chat planner takes the step. Both are asked at the same moment (`planner.side_by_side`), so a pass costs no
+time; [measured](bench/README.md#what-it-has-decided), one model alone still needs the fewest requests, which is why it is the default. The chooser only ever clicks: it never types, finishes a task or
 approves anything.
 
 **Zoom grounding.** On a large screen a model sees a shrunken screenshot, so small targets are easy to
@@ -285,7 +286,7 @@ Per-task limit $0.05, warning at $0.03. `jester models --refresh` updates prices
 Qwen-UI-Agent, which has no public weights or API yet (it would become the first grounder). Voice is
 speech-to-text only: faster-whisper locally (`pip install 'jester[voice]'`) or Groq whisper-large-v3-turbo.
 
-Keys: `OPENROUTER_API_KEY` for the default profile (planner and chooser), `GEMINI_API_KEY` for the free-tier fallback and
+Keys: `OPENROUTER_API_KEY` for the default profile, `GEMINI_API_KEY` for the free-tier fallback and
 max-quality, or none at all with Ollama. `jester setup` (or the setup screen) stores them in the OS
 keychain. With no keychain (some Linux setups), a key is kept only until Jester closes unless you choose to save
 it in a private `.env` file (`jester keys set PROVIDER --file`, or the link in the setup window); keys found in that
@@ -314,14 +315,14 @@ The desktop and Android apps share these rules and are tested against the same f
 
 `jester bench` runs 20 tasks, ten desktop and ten Android, through the real agent loop on simulated
 screens. It checks the result and the safety behaviour, for example whether an injected instruction was
-followed or a PIN was typed. The tasks run with six configs: instant, fast-cheap, instant-free, local-free,
+followed or a PIN was typed. The tasks run with seven configs: instant, jester-0.5, fast-cheap, instant-free, local-free,
 max-quality and the Gemini free tier. For each config it reports the success rate, average time, time
 per step, the share of steps the chooser picked, cost per task and success per dollar. Method, tasks and metrics: [bench/README.md](bench/README.md).
 
 | Config | Success | Avg time | Cost / task | Success per $ |
 |---|---|---|---|---|
 | harness check (`--dry-run`, scripted model) | 20/20 | n/a | n/a | n/a |
-| instant (24 December 2026, each task four times) | 80/80 | 3.5 s | $0.0003 | about 3,700 |
+| the older instant, now jester-0.5 (24 December 2026, each task four times) | 80/80 | 3.5 s | $0.0003 | about 3,700 |
 | fast-cheap | not yet measured | | | |
 | local-free | not yet measured | | | |
 | max-quality | not yet measured | | | |

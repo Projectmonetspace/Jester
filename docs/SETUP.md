@@ -363,8 +363,9 @@ other provider whose key you saved.
 - **Uncensored** models follow the same safety rules as every other model: Jester asks before sending, buying or
   deleting, and never types passwords.
 
-Reading the list is free. Only two buttons ask a model to answer and cost money, a tiny amount shown first:
-**Measure speed** (the Top picks, at most five) and **Test this model** in a model's details. Results are kept for
+Reading the list is free. Only three buttons ask a model to answer and cost money, a tiny amount shown first:
+**Measure speed** (the Top picks, at most five), and in a model's details **Test this model** and, for the pixel finder,
+**Test where it points**. Results are kept for
 seven days. The list itself is kept for a day; **Refresh list** loads it again.
 
 **Presets** (Instant, Fast-cheap, Instant free, Max quality, Local free) fill in the jobs. Change one job and it
@@ -396,10 +397,12 @@ To change it for every task, set this in the config:
 reasoning_effort = "low"   # off (default), low, high, or default (let the model decide)
 ```
 
-**Profiles.** The default, **instant**, lets a small decision model (Liquid d1.3 on OpenRouter, a few
-hundredths of a cent per step) pick most clicks, and asks the planner only for planning, typing
-and anything unusual. It uses the same OpenRouter key. `profile = "fast-cheap"` in the config (or
-`jester --profile fast-cheap`; on Android, *Settings → Models → Presets*) has the planner do every step.
+**Profiles.** The default, **instant**, has one model (DeepSeek V4.1 Flash on OpenRouter, thinking off) do every step: the
+fewest requests, so the fewest waits. Until 24 December 2026 a small decision model was asked first about every click; in most
+steps the planner had to be asked after it anyway. You can still choose a clicker on the Models page: it is then asked at the
+same moment as the planner, not before it. The pixel finder is only asked when an app doesn't list its buttons.
+**Any model that sees can be the pixel finder** after *Test where it points*: models write positions in different ways, and the
+test (three drawn pictures, twice at most, nothing of your screen) finds out which way this one uses.
 **Jester 0.5.0 (fast)** (*Models → Preset*, `jester models --preset jester-0.5`, or *Settings → Models → Presets* on Android) goes back to
 exactly the models version 0.5.0 used, and clears thinking, host and length settings you changed. `instant-free` uses free models
 for trying it out; they are rate-limited. `jester models --refresh` checks each profile model's price and
