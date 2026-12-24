@@ -43,7 +43,8 @@ def net(monkeypatch):
         return real(self, host, port, timeout, local_address, socket_options)
     monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", connect)
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: [
-        (socket.AF_INET6 if ":" in h else socket.AF_INET, socket.SOCK_STREAM, 6, "", (h, port)) for h in hosts])
+        (socket.AF_INET6 if ":" in h else socket.AF_INET, socket.SOCK_STREAM, 6, "", (h, port))
+        for h in (hosts if host == "two.test" else [host])])          # an address is itself: the real connect asks again
     base.drop_connections()
     yield type("Net", (), {"url": f"http://two.test:{server.server_port}/", "tried": tried, "hosts": hosts})
     base.drop_connections()
