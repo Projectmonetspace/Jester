@@ -157,7 +157,7 @@ file move to the keychain as soon as one works. A `.env` file you write yourself
 
 ### How to pick a model
 
-*Models and keys…* lists every OpenRouter model, your Ollama models and those of any other
+*Settings → Models* lists every OpenRouter model, your Ollama models and those of any other
 provider with a saved key, with tabs, filters and sorting. Each job (clicker, planner, pixel finder, voice, spoken
 replies) has its own model and fallbacks. Loading the list is free; only **Measure speed** and **Test this model**
 ask a model to answer. Models known to be uncensored are listed in

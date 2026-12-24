@@ -318,7 +318,7 @@ these tools with a live model.
 Open Jester and paste an **OpenRouter** key (`sk-or-…`, from openrouter.ai/keys) or a **Gemini** key
 (`AIza…`, free tier, from aistudio.google.com/apikey). Jester checks the key, loads the models and picks
 one for you. It shows the recommended, fastest (timed on your key), cheapest, smartest and free models;
-choose another any time. On the desktop: tray icon → *Models and keys…*. On Android: Settings → *Model*.
+choose another any time. On the desktop: tray icon → *Settings…* → *Models*. On Android: Settings → *Models*.
 Without OpenRouter credits, Jester picks a free model (daily request limit).
 
 Desktop: **Ctrl+Alt+J** opens the command bar, **Esc Esc** stops. In a terminal, `jester-cli` (in the
