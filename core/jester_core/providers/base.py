@@ -183,6 +183,100 @@ def parse_retry_after(value: str | None) -> float | None:
 
 _shared: Any = None
 _shared_lock = threading.Lock()
+CONNECT_S = 10.0         # a connection that isn't there after this long won't come
+NEXT_ADDRESS_S = 0.25    # so long one address may take before the next one is tried beside it (RFC 8305)
+
+
+def _in_turn(infos: list[Any]) -> list[str]:
+    """The addresses, IPv6 and IPv4 by turns, starting with the system's favourite."""
+    first = infos[0][0] if infos else None
+    a, b = ([i[4][0] for i in infos if (i[0] == first) is same] for same in (True, False))
+    pairs = [x for i in range(max(len(a), len(b))) for x in (*a[i:i + 1], *b[i:i + 1])]
+    return list(dict.fromkeys(pairs))
+
+
+def racing_backend() -> Any:
+    """Connects like a browser: a server has several addresses, and when the first doesn't answer (often IPv6 on a home network that
+    only half has it) the next is tried a quarter of a second later. Python alone waits for the first to time out: 7 to 21 s on Windows."""
+    import queue
+    import socket
+
+    import httpcore
+
+    plain = httpcore.SyncBackend()
+
+    class Racing(httpcore.NetworkBackend):
+        def __init__(self) -> None:
+            self._good: dict[str, str] = {}          # host -> the address that answered last
+
+        def connect_unix_socket(self, *args: Any, **kwargs: Any) -> Any:
+            return plain.connect_unix_socket(*args, **kwargs)
+
+        def sleep(self, seconds: float) -> None:
+            plain.sleep(seconds)
+
+        def connect_tcp(self, host: str, port: int, timeout: float | None = None, local_address: str | None = None,
+                        socket_options: Any = None) -> Any:
+            try:
+                to = _in_turn(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+            except OSError as e:
+                raise httpcore.ConnectError(str(e)) from e
+            to.sort(key=lambda ip: ip != self._good.get(host))          # stable: else as they came
+            if len(to) < 2:
+                return plain.connect_tcp(host, port, timeout, local_address, socket_options)
+            done: queue.Queue[tuple[str, Any]] = queue.Queue()
+            lock, over = threading.Lock(), False
+
+            def attempt(ip: str) -> None:
+                try:
+                    got: Any = plain.connect_tcp(ip, port, timeout, local_address, socket_options)
+                except Exception as e:  # noqa: BLE001 - raised below when no address works
+                    got = e
+                with lock:
+                    if not over:
+                        done.put((ip, got))
+                        return
+                if not isinstance(got, Exception):
+                    got.close()                       # another address was faster
+
+            end = time.monotonic() + timeout if timeout is not None else float("inf")
+            waiting, running, error = list(to), 0, None
+            try:
+                while waiting or running:
+                    if waiting:
+                        threading.Thread(target=attempt, args=(waiting.pop(0),), name="jester-connect", daemon=True).start()
+                        running += 1
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        break
+                    try:
+                        ip, got = done.get(timeout=min(NEXT_ADDRESS_S, left) if waiting else None if left == float("inf") else left)
+                    except queue.Empty:
+                        continue
+                    running -= 1
+                    if not isinstance(got, Exception):
+                        self._good[host] = ip
+                        return got
+                    error = error or got
+            finally:
+                with lock:
+                    over = True
+                while not done.empty():               # two answered at the same moment
+                    if not isinstance(late := done.get()[1], Exception):
+                        late.close()
+            raise error or httpcore.ConnectTimeout("timed out")
+
+    return Racing()
+
+
+def _race(client: Any) -> Any:
+    """Connections that go through a proxy are left to the proxy."""
+    try:
+        client._transport._pool._network_backend = racing_backend()
+    except Exception:  # noqa: BLE001 - another version of httpx: connect as it does
+        import logging
+        logging.getLogger(__name__).warning("connecting to one address at a time", exc_info=True)
+    return client
 
 
 def _one_client() -> Any:
@@ -193,8 +287,8 @@ def _one_client() -> Any:
 
             import httpx
 
-            _shared = httpx.Client(limits=httpx.Limits(keepalive_expiry=60.0),
-                                   cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))     # no cookies from anybody
+            _shared = _race(httpx.Client(limits=httpx.Limits(keepalive_expiry=60.0),
+                                         cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[]))))     # no cookies from anybody
         return _shared
 
 
@@ -215,7 +309,10 @@ class _Client:
         self.timeout_s = timeout_s
 
     def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
-        kwargs.setdefault("timeout", self.timeout_s)
+        import httpx
+
+        t = kwargs.get("timeout", self.timeout_s)
+        kwargs["timeout"] = httpx.Timeout(t, connect=min(t, CONNECT_S)) if isinstance(t, (int, float)) else t
         return getattr(_one_client(), name)(*args, **kwargs)
 
     def get(self, *args: Any, **kwargs: Any) -> Any:
