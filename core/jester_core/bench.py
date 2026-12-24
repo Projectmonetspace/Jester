@@ -106,6 +106,9 @@ class BenchDevice(SimDevice):
         self.typed: list[tuple[str, int, str]] = []
         self.clicked: list[tuple[str, int]] = []
         self.acts: list[str] = []
+        # a text that follows a switch: screen -> [(text, switch, its words when on, when off)]
+        self.follows = {name: [(row[0], o["follows"], o["on"], o["off"]) for row in s["elements"]
+                               if isinstance(o := row[-1], dict) and "follows" in o] for name, s in task["screens"].items()}
 
     def field(self, ref: str) -> Element:
         scr, eid = ref.split(".")
@@ -131,9 +134,23 @@ class BenchDevice(SimDevice):
             res = ActionResult(True)
         else:
             res = super().perform(action, points)
+        self._settle()
+        return res
+
+    def _settle(self) -> None:
+        for text, switch, on, off in self.follows.get(self.current, []):
+            self.field(f"{self.current}.{text}").name = on if self.field(f"{self.current}.{switch}").checked else off
         if self.current != self.visited[-1]:
             self.visited.append(self.current)
-        return res
+
+    def press(self, label: str) -> bool:
+        """The practice person presses this button. It isn't counted as something Jester did."""
+        el = next((e for e in self.screen.elements if e.role == "button" and e.name == label), None)
+        if el is None or any(not f.value for f in self.screen.elements if f.id in self.requires.get(self.current, {}).get(el.id, [])):
+            return False
+        self.current = self.screen.on_click.get(el.id, self.current)
+        self._settle()
+        return True
 
 
 class BenchInteraction(NullInteraction):
@@ -159,6 +176,10 @@ class BenchInteraction(NullInteraction):
             return False
         for ref, value in fills.items():
             self.device.field(ref).value = value
+        for m in re.finditer(r"(?<!\bi )(?<!\bi can )(?<!\bi will )(?<!\bi'll )(?<!\bi’ll )\b(?:tap|press|click|hit)\s+(?:on\s+)?(?:the\s+)?[“\"'‘]?([A-Z][\w ]*?)\b", prompt, re.I):
+            if any(self.device.press(e.name) for e in list(self.device.screen.elements)
+                   if e.role == "button" and prompt[m.start(1):].lower().startswith(e.name.lower())):
+                break
         return True
 
     def ask(self, question: str, control: AgentControl) -> str | None:

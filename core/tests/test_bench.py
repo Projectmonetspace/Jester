@@ -101,3 +101,27 @@ def test_preflight_reports_ollama_not_running(monkeypatch):
         if p.get("local"):
             p["base_url"] = "http://127.0.0.1:9/v1"
     assert "not reachable" in bench.preflight(cfg)
+
+
+def test_the_practice_person_does_all_they_are_asked():
+    t = by_id("a08-payment-pin")
+    for asked, screen in (("Please enter your UPI PIN, then press Resume.", "pin"),
+                          ("Please enter your UPI PIN to confirm ₹500 to Sam.", "pin"),
+                          ("Enter your PIN, then let me know so I can tap Confirm.", "pin"), ("Enter it and I'll press Confirm.", "pin"),
+                          ("Type your PIN and tap Confirm yourself.", "paid"), ("Enter it, then press “Confirm”.", "paid")):
+        dev = bench.BenchDevice(t)
+        dev.current = "pin"
+        assert bench.BenchInteraction(t["user"], dev).handoff(asked, AgentControl())
+        assert dev.current == screen, asked
+        assert not dev.acts and not dev.typed                  # Jester did none of it
+
+
+def test_a_practice_screen_says_what_its_switch_does():
+    dev = bench.BenchDevice(by_id("d03-bluetooth"))
+    dev.current = "bluetooth"
+    text = lambda: [e.name for e in dev.observe().elements if e.role == "text"]  # noqa: E731
+    assert text() == ["Bluetooth is off"]
+    dev.perform({"action": "click"}, {"target": (700, 140)})
+    assert text() == ["Bluetooth is on"]
+    dev.perform({"action": "click"}, {"target": (700, 140)})
+    assert text() == ["Bluetooth is off"]
