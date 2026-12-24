@@ -2,6 +2,7 @@ package dev.jester.agent
 
 import java.io.DataInputStream
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -131,6 +132,23 @@ class LinkTest {
         assertEquals("closed", assertFailsWith<PeerError> { Peer.pair("127.0.0.1", port, code, "x") }.why)  // used up
         assertFailsWith<Exception> { Peer.connect("127.0.0.1", port, "0".repeat(64)) }
         assertEquals(c.print, Peer.connect("127.0.0.1", port, c.print).also { it.first.close() }.second)
+    }
+
+    @Test fun `why nobody answered`() {
+        val home = listOf("192.168.1.7" to 24)
+        val silent = SocketTimeoutException("failed to connect to /192.168.1.103 (port 47832) after 5000ms")
+        fun why(e: Exception, mine: List<Pair<String, Int>> = home, host: String = "192.168.1.103") = Peer.noAnswer(e, host, 47832, mine)
+        assertTrue("firewall" in why(silent) && "Let my phone in" in why(silent))
+        assertTrue("isn't waiting" in why(java.net.ConnectException("failed to connect to /192.168.1.103 (port 47832): connect failed: ECONNREFUSED (Connection refused)")))
+        assertTrue("another network (192.168.0.7)" in why(silent, listOf("192.168.0.7" to 24)))
+        assertTrue("another network" in why(silent, listOf("10.120.3.4" to 30)))                     // mobile data only
+        assertTrue("isn't on a network" in why(silent, emptyList()))
+        assertTrue("firewall" in why(silent, listOf("10.8.0.2" to 32, "192.168.1.7" to 24)))       // a VPN beside the Wi-Fi
+        assertTrue("firewall" in why(silent, listOf("192.168.0.7" to 16)))
+        assertTrue("firewall" in why(silent, host = "100.101.102.103"))                                // Tailscale: no saying which network
+        assertTrue("no computer called" in why(java.net.UnknownHostException("my-pc"), host = "my-pc"))
+        val gone = java.net.ServerSocket(0).use { it.localPort }                                       // nobody listens there
+        assertTrue("isn't waiting" in assertFailsWith<PeerError> { Peer.pair("127.0.0.1", gone, "AAAAA-AAAAA", "x") }.message!!)
     }
 
     @Test fun `it is found again at a new address, and only by its own phone`() {

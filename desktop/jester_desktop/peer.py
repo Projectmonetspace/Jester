@@ -269,6 +269,7 @@ class Peers:
         self._code = self._salt = self._key = ""
         self._until = 0.0
         self._tries = 0
+        self.reached = False                                 # has anything come in since the code is shown?
         self.away = False                                    # your phone may connect from outside your network (devices.away)
         self.away_at = ""                                    # where it finds this computer then; "" = the VPN's address
         self._wrong: dict[str, list[float]] = {}             # failed tries from the internet, by address
@@ -330,6 +331,7 @@ class Peers:
             self._code, self._salt = devices.new_code(), secrets.token_hex(16)
             self._key = devices.code_key(self._code, self._salt)
             self._until, self._tries = self._clock() + rules()["code_valid_s"], rules()["code_tries"]
+            self.reached = False
             return self._code
 
     def close_pairing(self) -> None:
@@ -482,6 +484,7 @@ class Peers:
                 if self._listener is listener:
                     time.sleep(0.2)
                 continue
+            self.reached = True
             if not self._welcome_from(addr[0]):
                 sock.close()
                 continue
@@ -651,6 +654,7 @@ class Peers:
                 continue
             answer = self.found(data)
             if answer:
+                self.reached = True
                 try:
                     u.sendto(answer, addr)
                 except OSError:

@@ -132,6 +132,60 @@ def test_schedules(win, monkeypatch, tmp_path):
     assert turned == [win.at_login.isChecked()]
 
 
+def test_the_firewall_that_turns_the_phone_away(win, qapp, tmp_path, monkeypatch):
+    """Windows drops the phone's knock without a word: the page says so before you try, and one press lets it in."""
+    import socket
+    import time
+    from types import SimpleNamespace
+
+    from jester_desktop import firewall, peer
+    from jester_desktop.together import Together
+
+    wall, asked = ["closed"], []
+    monkeypatch.setattr(firewall, "state", lambda port: wall[0])
+
+    def allow(port, far=False):
+        asked.append((port, far))
+        if len(asked) == 1:
+            return "you said no to Windows' question"
+        wall[0] = "open"
+        return ""
+
+    monkeypatch.setattr(firewall, "allow", allow)
+    peers = peer.Peers(port=0, folder=tmp_path / "link", name="My PC")
+    win.together = Together(SimpleNamespace(cfg=win.state["cfg"], tell=lambda *a: None, kit=win.state["kit"]), peers)
+    win.together._start_next = win.together._share_memory = lambda: None
+
+    def until(ok):
+        end = time.monotonic() + 5
+        while not ok() and time.monotonic() < end:
+            time.sleep(0.02)
+        win.refresh()
+        assert ok()
+
+    try:
+        win.connect_phone()
+        assert "firewall turns your phone away" in win.phone_note.text() and not win.phone_wall.isHidden()
+        assert asked == []                                              # nothing changes without your click
+        win.phone_wall.click()
+        until(lambda: not win._wall_busy)
+        assert "you said no" in win.phone_note.text() and not win.phone_wall.isHidden()
+        win.phone_wall.click()
+        until(lambda: not win._wall_busy)
+        assert "lets your phone in now" in win.phone_note.text() and win.phone_wall.isHidden()
+        assert asked == [(peers.port, False)] * 2
+        win.connect_phone(), win.connect_phone()                        # a new code
+        assert "firewall" not in win.phone_note.text() and "Nothing from your phone" not in win.phone_note.text()
+        win._shown_at -= 30
+        win.refresh()
+        assert "Nothing from your phone has reached" in win.phone_note.text()
+        socket.create_connection(("127.0.0.1", peers.port), 5).close()
+        until(lambda: peers.reached)
+        assert "Nothing from your phone" not in win.phone_note.text()
+    finally:
+        win.together.close()
+
+
 def test_connecting_a_phone(win, qapp, tmp_path, monkeypatch):
     import time
     from types import SimpleNamespace

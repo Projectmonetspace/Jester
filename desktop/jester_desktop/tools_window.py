@@ -5,6 +5,8 @@ Everything here is off until you turn it on, and applies from the next task.
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -30,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import autostart, look, peer
+from . import autostart, firewall, look, peer
 from .page import install_extension
 from .shell import Shell
 from .together import Together
@@ -410,6 +412,11 @@ class ToolsWindow(QDialog):
         lay.addWidget(self.phone_code)
         self.phone_note = _label("", "dim")
         lay.addWidget(self.phone_note)
+        self.phone_wall = _button("Let my phone in…", self.let_phone_in)
+        self.phone_wall.setAccessibleDescription("Windows asks for an administrator, then lets devices on your own network reach Jester")
+        self.phone_wall.hide()
+        lay.addLayout(_row(self.phone_wall, None))
+        self._wall, self._wall_note, self._wall_busy, self._shown_at = "", "", False, 0.0
         self.phone_boxes: dict[str, QCheckBox] = {}
         for key, text in (("share_memory", "Share what I ask Jester to remember"),
                           ("approve_from_phone", "I can approve steps from the phone"),
@@ -434,9 +441,45 @@ class ToolsWindow(QDialog):
         t.start()
         self._phones_before = set(t.peers.phones)
         code = t.peers.open_pairing()
+        self._wall, self._wall_note = firewall.state(t.peers.port) if code else "", ""
+        self._shown_at = time.monotonic()
         self.phone_code.setText(devices.show_code(code))
         self.phone_note.setText(f"Can't do that: {t.peers.error}." if not code else "")
         self.refresh()
+
+    def let_phone_in(self) -> None:
+        """Your click: Windows itself then asks for an administrator, and only its firewall's rules for Jester change."""
+        t = self.together
+        if t is None or self._wall_busy:
+            return
+        self._wall_busy, self._wall_note = True, "Windows is asking whether Jester may change the firewall…"
+        port, far = t.peers.port, bool(t.peers.away)
+
+        def ask() -> None:                                 # it waits for your answer; the timer shows what came of it
+            try:
+                wrong = firewall.allow(port, far)
+            except OSError as e:
+                wrong = str(e)
+            self._wall_note = f"That didn't work: {wrong}." if wrong else "✓ Windows lets your phone in now. Press Connect on the phone again."
+            self._wall_busy = False
+
+        threading.Thread(target=ask, name="jester-firewall", daemon=True).start()
+        self.refresh()
+
+    def _wall_text(self, reached: bool) -> str:
+        """What stands between the phone and this computer, as far as can be told from here."""
+        if reached:
+            return ""
+        if self._wall_note:
+            return "\n\n" + self._wall_note
+        if self._wall == "closed":
+            return ("\n\nWindows' firewall turns your phone away now, so the phone would say “No answer”. Press Let my phone in: Windows "
+                    "asks for an administrator, and then only devices on your own network can reach Jester.")
+        if time.monotonic() - self._shown_at < 25:
+            return ""
+        more = " Windows' firewall lets it in on some kinds of network only: press Let my phone in." if self._wall == "partly" else ""
+        return ("\n\nNothing from your phone has reached this computer yet." + more + " Is the phone on the same Wi-Fi, not a guest network, "
+                "and without a VPN? Another security program's firewall can block it too.")
 
     def forget_phone(self) -> None:
         item = self.phone_list.currentItem()
@@ -470,13 +513,18 @@ class ToolsWindow(QDialog):
         phones = t.peers.phones
         was, self._pairing = getattr(self, "_pairing", False), bool(left)
         if left:
+            if not t.peers.reached and not self._wall_busy:
+                self._wall = firewall.state(t.peers.port)              # you may have answered Windows' own question by now
             where = " or ".join(peer.addresses()[:2]) or "this computer's address"
             self.phone_note.setText(f"On the phone, open Jester → Your computer → Connect, and type this code. If it doesn't find the "
-                                    f"computer by itself, its address is {where}. The code lasts {int(left // 60)}:{int(left % 60):02d}.")
+                                    f"computer by itself, its address is {where}. The code lasts {int(left // 60)}:{int(left % 60):02d}."
+                                    + self._wall_text(t.peers.reached))
         elif was:
             new = [n for k, n in phones.items() if k not in getattr(self, "_phones_before", set())]
             self.phone_note.setText(f"✓ {new[0]} is connected." if new else "The code is no longer valid.")
         self.phone_code.setVisible(bool(left))
+        self.phone_wall.setVisible(bool(left) and not t.peers.reached and self._wall in ("closed", "partly"))
+        self.phone_wall.setEnabled(not self._wall_busy)
         self.phone_connect.setText("Cancel" if left else "Connect a phone")
         self.phone_forget.setEnabled(bool(phones))
         self.phone_send.setEnabled(bool(phones))
