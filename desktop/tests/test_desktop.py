@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -734,7 +736,20 @@ def test_ptt_reports_missing_voice_extra(monkeypatch):
     p = ptt.PushToTalk(load(None), on_level=lambda lv: None, on_partial=lambda t: None, on_final=lambda t: None,
                        on_error=errors.append)
     assert p.start() is False
-    assert "pip install" in errors[0]
+    assert "--extra voice" in errors[0]
+
+
+def test_nothing_sends_people_to_the_other_jester_on_pypi():
+    """`jester` on PyPI is somebody else's package, so no message or guide may say `pip install jester`."""
+    root = Path(__file__).resolve().parents[2]
+    files = [f for d in ("core/jester_core", "desktop/jester_desktop", "docs", "packaging", "bench", ".github")
+             for f in (root / d).rglob("*") if f.suffix in (".py", ".md", ".yml", ".txt")]
+    files += [*root.glob("*.md"), *root.glob("llms.txt")]
+    wrong = re.compile(r"""pip install\s+(?:-\S+\s+)*['"]?jester(?:\[\w+\])?['"]?(?=[\s`.,;:)]|$)""")
+    allowed = "Never"  # the notes that explain why
+    hits = [f"{f.relative_to(root)}: {line.strip()[:80]}" for f in files
+            for line in f.read_text(encoding="utf-8").splitlines() if wrong.search(line) and allowed not in line]
+    assert len(files) > 40 and hits == []
 
 
 # --------------------------------------------------------------------------- command bar (offscreen Qt)

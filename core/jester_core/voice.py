@@ -1,7 +1,7 @@
 """Speech to text. The planner never receives audio: speech becomes text here, then goes to the planner.
 
 Engines (``[voice] engine``):
-- ``auto`` (default): on this machine if faster-whisper is installed (``pip install 'jester[voice]'``);
+- ``auto`` (default): on this machine if faster-whisper is installed (the ``voice`` extra);
   otherwise in the cloud with a key you already saved: OpenRouter, then Gemini, then Groq.
 - ``local``: push-to-talk → Silero VAD trims silence → faster-whisper (base, int8 on CPU). Audio stays here.
 - ``openrouter``: an audio-in model (Gemini Flash-Lite by default, about $0.0001 for ten seconds).
@@ -28,6 +28,8 @@ from .providers.base import AuthError, ProviderError, raise_for_status
 from .secrets import get_secret
 
 SAMPLE_RATE = 16_000
+# Never "pip install jester": that name on PyPI is another project.
+LOCAL_VOICE = "in a clone of Jester run uv sync --all-packages --extra voice"
 SILENT_RMS = 60.0         # below this everywhere: no one spoke (no request, no cost)
 SPEECH_FLOOR_RMS = 150.0  # the lowest level counted as speech when trimming
 
@@ -88,7 +90,7 @@ def to_wav(pcm16: bytes, rate: int = SAMPLE_RATE) -> bytes:
 
 
 class LocalWhisper:
-    """faster-whisper on the CPU with int8 weights. Install with: pip install 'jester[voice]'."""
+    """faster-whisper on the CPU with int8 weights. Comes with the ``voice`` extra."""
 
     name = "local"
 
@@ -97,7 +99,7 @@ class LocalWhisper:
         try:
             from faster_whisper import WhisperModel  # type: ignore[import-not-found]
         except ImportError as e:
-            raise RuntimeError("local speech-to-text needs faster-whisper: pip install 'jester[voice]'") from e
+            raise RuntimeError(f"local speech-to-text needs faster-whisper: {LOCAL_VOICE}") from e
         self._model = WhisperModel(model, device=device, compute_type=compute_type)
         self.vad = vad == "silero"
         self.language = language or None
@@ -303,7 +305,7 @@ class GeminiAudioTranscriber:
 OPENROUTER_VOICE = ["google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "mistralai/voxtral-small-24b-2507"]
 DEFAULT_MODELS = {"openrouter": OPENROUTER_VOICE, "gemini": ["@free-flash"], "groq": ["whisper-large-v3-turbo"]}
 NO_VOICE = ("Voice needs a model key: open Models and keys and paste an OpenRouter, Gemini or Groq key "
-            "(or install local speech-to-text: pip install 'jester[voice]').")
+            f"(or install local speech-to-text: {LOCAL_VOICE}).")
 
 
 class VoiceSetupError(RuntimeError):

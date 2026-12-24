@@ -5,7 +5,8 @@ With the local engine the HUD gets a live partial transcript about every 0.8 s; 
 engines (Groq, OpenRouter) transcribe once on release, so partials never cost money.
 
 The microphone needs sounddevice (bundled in the downloads; on Linux also the system's PortAudio:
-``sudo apt install libportaudio2``). Speech-to-text runs locally with ``pip install 'jester[voice]'``,
+``sudo apt install libportaudio2``). Speech-to-text runs locally with the ``voice`` extra
+(``uv sync --all-packages --extra voice`` in a clone),
 otherwise in the cloud with a key you saved (see jester_core.voice).
 """
 from __future__ import annotations
@@ -25,7 +26,7 @@ log = logging.getLogger(__name__)
 MAX_SECONDS = 30
 MIN_SECONDS = 0.35   # shorter than this is a tap, not speech
 INSTALL_HINT = ("The microphone library is missing. On Linux: sudo apt install libportaudio2. "
-                "From source: pip install 'jester[voice]'")
+                "From source: uv sync --all-packages --extra voice")
 
 
 class VoiceUnavailable(RuntimeError):

@@ -319,6 +319,11 @@ def _hud_printer(quiet: bool) -> Any:
     return tee
 
 
+# Never "pip install jester": that name on PyPI is another project.
+MISSING_PARTS = ("some parts are missing. In a clone of Jester run: uv sync --all-packages. "
+                 "Other ways to install: https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md")
+
+
 def _gui_args(args: argparse.Namespace) -> dict[str, Any]:
     return {"theme": getattr(args, "theme", None), "reduce_motion": getattr(args, "reduce_motion", None)}
 
@@ -327,7 +332,7 @@ def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
     try:
         from .app import run_once
     except ImportError as e:
-        print(f"Desktop control needs the desktop extras: pip install jester ({e})", file=sys.stderr)
+        print(f"Desktop control can't start: {MISSING_PARTS} ({e})", file=sys.stderr)
         return 1
     mode = args.mode or None
     print(f"Jester │ {task}  (this desktop, profile {cfg.profile}, mode {mode or cfg.mode})")
@@ -421,7 +426,7 @@ def cmd_app(args: argparse.Namespace) -> int:
     try:
         from .app import run_resident
     except ImportError as e:
-        print(f"The desktop app needs PySide6: pip install jester ({e})", file=sys.stderr)
+        print(f"The desktop app can't start: {MISSING_PARTS} ({e})", file=sys.stderr)
         return 1
     cfg = _load(args)
     router = _fake_router(args, cfg)
@@ -1321,7 +1326,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from .hud import demo
         except ImportError as e:
-            print(f"The HUD needs PySide6: pip install 'jester' ({e})", file=sys.stderr)
+            print(f"The HUD can't start: {MISSING_PARTS} ({e})", file=sys.stderr)
             return 1
         return demo.main(args)
     if not getattr(args, "func", None):

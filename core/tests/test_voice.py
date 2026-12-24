@@ -32,7 +32,7 @@ def test_cloud_voice_without_key_says_so():
 def test_local_voice_explains_missing_extra(monkeypatch):
     import sys
     monkeypatch.setitem(sys.modules, "faster_whisper", None)
-    with pytest.raises(RuntimeError, match="jester\\[voice\\]"):
+    with pytest.raises(RuntimeError, match="--extra voice"):
         voice.make_transcriber(config.load(overrides={"voice": {"engine": "local"}}))
 
 
