@@ -541,3 +541,78 @@ def open_app(name: str, driver: Any = None, limit: float = WINDOW_S) -> tuple[bo
     except Exception as e:
         log.debug("open_app failed", exc_info=True)
         return False, str(e)[:200]
+
+
+# ------------------------------------------------------------------ a search, handed to the browser
+
+# What a browser is called -> its program on Windows. There all but Firefox take "? words" as a search with your own search engine.
+_PROGRAMS = {"chrome": "chrome.exe", "chromium": "chromium.exe", "edge": "msedge.exe", "msedge": "msedge.exe", "brave": "brave.exe",
+             "vivaldi": "vivaldi.exe", "firefox": "firefox.exe", "librewolf": "librewolf.exe"}
+
+
+def _search_argv(name: str, open_now: list[Window]) -> tuple[str, list[str]] | None:
+    """(which browser, how to start it), by its name, or "browser": the one that is open, else your default one."""
+    known = [k for k in _PROGRAMS if k in apps.words(name)]
+    if not known and not {"browser", "sbrowser"}.isdisjoint(apps.words(name)):
+        known = [k for w in open_now for k in _PROGRAMS if k in _norm(w.app)][:1] or _default_browser()
+    if len(known) != 1:
+        return None
+    if sys.platform == "win32":
+        exe = _program(_PROGRAMS[known[0]])
+        return (known[0], [exe]) if exe else None
+    if sys.platform == "darwin" or known[0] not in ("firefox", "librewolf"):        # Chrome's "? words" is for Windows alone
+        return None
+    entry = find_desktop_entry(name if known[0] in apps.words(name) else known[0])
+    return (known[0], _own_profile(entry[1])) if entry and known[0] in _norm(entry[0] + entry[1][0]) else None
+
+
+def _program(exe: str) -> str | None:
+    """Where Windows says this program is."""
+    import winreg  # type: ignore[import-not-found,unused-ignore]
+
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):  # type: ignore[attr-defined]
+        try:
+            path = str(winreg.QueryValue(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}")).strip('" ')  # type: ignore[attr-defined]
+        except OSError:
+            continue
+        if path and Path(path).name.lower() == exe and Path(path).is_file():
+            return path
+    return None
+
+
+def _default_browser() -> list[str]:
+    if sys.platform != "win32":
+        return []
+    import winreg  # type: ignore[import-not-found,unused-ignore]
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice") as k:  # type: ignore[attr-defined]
+            which = str(winreg.QueryValueEx(k, "ProgId")[0]).lower()  # type: ignore[attr-defined]
+    except OSError:
+        return []
+    return [k for k in ("chrome", "msedge", "brave", "vivaldi", "firefox", "librewolf") if which.startswith(k)]
+
+
+def search(name: str, query: str, cancelled: Callable[[], bool] = lambda: False, limit: float = WINDOW_S) -> tuple[bool, str] | None:
+    """Open the results for these words in this browser, as if you had typed them into its address bar: it starts if it has to, and
+    nothing in front of the bar is in the way. (is its window in front?, its name). None: not possible here; nothing was done."""
+    query = " ".join(query.split())
+    before = _list()
+    how = _search_argv(name, before or []) if query else None
+    if how is None or before is None:
+        return None
+    which, argv = how
+    # One argument, never read as an option: it begins with "?", or comes right after --search.
+    _popen([*argv, "--search", query] if which in ("firefox", "librewolf") else [*argv, f"? {query}"])
+    end, seen = time.monotonic() + limit, None
+    while time.monotonic() < end and not cancelled():
+        now = _list() or []
+        if now and which in _norm(now[0].app):
+            return True, which
+        mine = next((w for w in now if which in _norm(w.app)), None)
+        if mine is not None:
+            seen = seen or time.monotonic()
+            if time.monotonic() - seen > STRANGER_S:      # it is there, behind another window
+                _to_front(mine)
+        time.sleep(0.03)
+    return False, which

@@ -30,6 +30,13 @@ object Search {
     @Volatile var appWaitS = Spec.loadJson("search.json").num("app_wait_s")!!
     @Volatile var fieldWaitS = Spec.loadJson("search.json").num("field_wait_s")!!
 
+    /** How to hand the words to this app: the link it opens, or "" for Android's own SEARCH request. Null: it takes neither. */
+    fun direct(pkg: String, query: String): String? = s.map("android_direct")[pkg].asMap()?.let {
+        it.str("view").replace("{q}", java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20"))
+    }
+
+    fun summary(w: Wanted) = "Searched ${w.inside.ifEmpty { "the web" }} for “${w.query}”"
+
     fun isBrowser(name: String) = Apps.words(name).any { it in browsers }
 
     private fun first(patterns: List<Regex>, text: String) = patterns.firstNotNullOfOrNull { it.find(text) }
@@ -85,7 +92,7 @@ object Search {
             return listOf(
                 linkedMapOf("action" to "type", "target" to linkedMapOf("element" to field.id.toLong()), "text" to w.query, "clear" to true, "submit" to true,
                     "reason" to "Searching ${w.inside.ifEmpty { "the web" }}".take(60)),
-                linkedMapOf("action" to "done", "summary" to "Searched ${w.inside.ifEmpty { "the web" }} for “${w.query}”", "success" to true, "_local" to true))
+                linkedMapOf("action" to "done", "summary" to summary(w), "success" to true, "_local" to true))
         }
         if (tapped.size >= mostTaps || !(w.inside.isNotEmpty() || touch)) return null
         // "Search apps & games", not the tab "Search".

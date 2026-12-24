@@ -71,6 +71,10 @@ def _is_search(e: Element) -> bool:
     return (len(e.label()) <= _S["longest_name"] and any(_IS.search(t) for t in texts) and not any(_NOT.search(t) for t in texts))
 
 
+def summary(w: Search) -> str:
+    return f"Searched {w.inside or 'the web'} for “{w.query}”"
+
+
 def look(w: Search, obs: Observation, tapped: Collection[str] = ()) -> list[dict[str, Any]] | None:
     """What to do on this screen, with the right app in front: type into its search (and done), or one press on the way there.
     None: there is nothing to search with, yet. tapped: what was pressed already."""
@@ -84,10 +88,9 @@ def look(w: Search, obs: Observation, tapped: Collection[str] = ()) -> list[dict
     if field := next((e for e in fields if e.focused), None) or next(iter(fields), None):
         if touch and not field.focused and field.native_id.rsplit("/", 1)[-1] not in _S["types_at_once"] and field.label() not in tapped:
             return [_press(field, touch)]        # a box that only looks like the field: the real one comes with the keyboard
-        what = f"Searched {w.inside} for “{w.query}”" if w.inside else f"Searched the web for “{w.query}”"
         return [{"action": "type", "target": {"element": field.id}, "text": w.query, "clear": True, "submit": True,
                  "reason": f"Searching {w.inside or 'the web'}"[:60]},
-                {"action": "done", "summary": what, "success": True}]
+                {"action": "done", "summary": summary(w), "success": True}]
     if len(tapped) >= _S["most_taps"] or not (w.inside or touch):
         return None
     ways = [e for e in obs.elements if e.clickable and not e.editable and found(e) and e.label() not in tapped]

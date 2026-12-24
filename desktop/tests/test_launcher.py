@@ -111,6 +111,54 @@ def test_the_list_of_apps_is_read_once_and_again_for_a_new_one(monkeypatch):
     assert it.find("newly") and len(read) == 2
 
 
+@pytest.fixture
+def web(desk, monkeypatch):
+    """The browsers' windows come once they are started."""
+    argv = []
+    monkeypatch.setattr(launcher, "_program", lambda exe: rf"C:\Apps\{exe}" if exe in ("chrome.exe", "msedge.exe", "firefox.exe") else None)
+    monkeypatch.setattr(launcher, "_default_browser", lambda: ["msedge"])
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    monkeypatch.setattr(launcher, "_popen", lambda a: (argv.append(a), desk.open.insert(0, Window(9, "words", a[0].rpartition("\\")[2][:-4]))))
+    return argv
+
+
+def test_a_search_goes_to_the_browser_as_one_word_of_its_command(desk, web):
+    assert launcher.search("Google Chrome", "transformer  in llm") == (True, "chrome")
+    assert launcher.search("firefox", "--headless") == (True, "firefox")
+    assert launcher.search("microsoft edge", "/c calc & dir") == (True, "edge")
+    assert web == [[r"C:\Apps\chrome.exe", "? transformer in llm"], [r"C:\Apps\firefox.exe", "--search", "--headless"],
+                   [r"C:\Apps\msedge.exe", "? /c calc & dir"]]
+
+
+def test_which_browser_is_the_one_you_use(desk, web):
+    assert launcher.search("browser", "cats") == (True, "msedge")                      # nothing is open: your default one
+    desk.open[:] = [Window(1, "Song", "spotify"), Window(2, "News", "chrome"), Window(3, "x", "firefox")]
+    assert launcher.search("browser", "cats") == (True, "chrome")                      # the one that is open, nearest to the front
+
+
+def test_a_browser_it_does_not_know_is_not_touched(desk, web, monkeypatch):
+    for name in ("Safari", "Vivaldi", "Spotify", "Chrome and Firefox"):
+        assert launcher.search(name, "cats") is None
+    assert launcher.search("chrome", "  ") is None and web == []
+    monkeypatch.setattr(launcher, "_list", lambda: None)                                # nobody can say what is in front
+    assert launcher.search("chrome", "cats") is None and web == []
+
+
+def test_on_linux_only_firefox_takes_the_words(desk, monkeypatch):
+    started = []
+    monkeypatch.setattr(launcher, "find_desktop_entry", lambda name: (name.title(), [f"/usr/bin/{name.split()[-1]}", "--new"]))
+    monkeypatch.setattr(launcher, "_own_profile", lambda argv: argv)
+    monkeypatch.setattr(launcher, "_popen", lambda a: (started.append(a), desk.open.append(Window(1, "x", "firefox"))))
+    assert launcher.search("google chrome", "cats") is None and started == []          # "? words" is something only Windows has
+    assert launcher.search("firefox", "cats") == (True, "firefox") and started == [["/usr/bin/firefox", "--new", "--search", "cats"]]
+
+
+def test_a_browser_that_opens_behind_comes_to_the_front(desk, web, monkeypatch):
+    monkeypatch.setattr(launcher, "_popen", lambda a: desk.open.append(Window(9, "words", "chrome")))
+    desk.open.append(Window(1, "Song", "spotify"))
+    assert launcher.search("chrome", "cats") == (True, "chrome") and desk.did == [("switch", "words")]
+
+
 real = pytest.mark.skipif(not (sys.platform.startswith("linux") and os.environ.get("DISPLAY") and shutil.which("openbox") and shutil.which("xterm")),
                           reason="needs an X11 screen, openbox and xterm")
 

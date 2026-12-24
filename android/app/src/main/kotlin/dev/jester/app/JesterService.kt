@@ -2,10 +2,13 @@ package dev.jester.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.SearchManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Display
@@ -19,6 +22,7 @@ import dev.jester.agent.Apps
 import dev.jester.agent.Device
 import dev.jester.agent.Observation
 import dev.jester.agent.Point
+import dev.jester.agent.Search
 import dev.jester.agent.list
 import dev.jester.agent.num
 import dev.jester.agent.str
@@ -255,6 +259,23 @@ class JesterService : AccessibilityService(), Device {
 
     /** Open this one app and nothing else. */
     fun openEarly(pkg: String): ActionResult = openApp(pkg, "")
+
+    /** The results for these words, in this app: its own link or search request, for the apps in spec/search.json. */
+    override fun search(app: String, query: String, inside: String): ActionResult? {
+        val have = known()
+        val pkg = have.firstOrNull { it.first == app }?.first
+            ?: (if (app == "browser") packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")), PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName else Apps.choose(app, have.map { it.second })?.let { have[it.index].first }) ?: return null
+        val link = Search.direct(pkg, query) ?: return null
+        val intent = if (link.isEmpty()) Intent(Intent.ACTION_SEARCH).putExtra(SearchManager.QUERY, query) else Intent(Intent.ACTION_VIEW, Uri.parse(link))
+        try { startActivity(intent.setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { return ActionResult(false, e.javaClass.simpleName) }
+        val end = SystemClock.uptimeMillis() + (Search.appWaitS * 1000).toLong()
+        while (tree.read(0).app != pkg) {
+            if (SystemClock.uptimeMillis() > end) return ActionResult(false, "it didn't come to the front")
+            Thread.sleep(50)
+        }
+        return ActionResult(true)
+    }
 
     private fun openApp(pkg: String, name: String): ActionResult {
         val pm = packageManager

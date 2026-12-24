@@ -83,6 +83,11 @@ class DesktopDevice:
         ok, msg = launcher.open_app(name)
         return ActionResult(ok, "" if ok else msg, data={"window": "isn't there yet" not in msg})
 
+    def search(self, app: str, query: str, inside: str = "") -> ActionResult | None:
+        """The results for these words, in this browser. No keys and no mouse are used for it. None: not possible here."""
+        got = None if inside else launcher.search(app, query, getattr(self.input, "cancelled", None) or (lambda: False))
+        return None if got is None else ActionResult(True, data={"window": got[0]})
+
     # ---------------------------------------------------------------- observe
 
     def observe(self) -> Observation:

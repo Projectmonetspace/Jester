@@ -34,6 +34,9 @@ interface Device {
     fun appNames(): List<String> = emptyList()
     fun appName(app: String): String? = null
 
+    /** Hand the words of a search to this app itself (jester_core: Device.search). Null or not ok: it can't, the screen is used. */
+    fun search(app: String, query: String, inside: String): ActionResult? = null
+
     /** How it can type a line break: "enter", "shift" (Shift+Enter) or "text" (put in without any key). */
     fun lineBreaks(action: Map<String, Any?>): String = "enter"
 }
@@ -346,6 +349,7 @@ class Agent(
             queued = listOf(linkedMapOf("action" to "open_app", "name" to first, "reason" to "Opening $first".take(60)))
         }
         val tapped = mutableListOf<String>()
+        var direct = web != null
         try {
             while (true) {
                 betweenSteps(st)?.let { return finish(it) }
@@ -360,6 +364,10 @@ class Agent(
                 }
                 var (obs, captureMs) = observe(st)
                 val wanted = web
+                if (direct && wanted != null) {
+                    direct = false
+                    if (notes.isEmpty()) searchDirectly(st, wanted, early?.app ?: "", obs)?.let { return finish(it) }
+                }
                 var find: List<Map<String, Any?>>? = null
                 if (wanted != null && queued == null) {
                     if (notes.isEmpty() && DIDNT.none { st.history.lastOrNull()?.outcome?.startsWith(it) == true }) {
@@ -394,6 +402,36 @@ class Agent(
             log.write(st.step, "error", "message" to "${e.javaClass.simpleName}: ${e.message}")
             return finish(Finish("error", "Internal error: ${e.message}", false))
         }
+    }
+
+    /**
+     * Hand the words to the app itself, where the phone can: the results open at once. Null: nothing was done, and the search field on the
+     * screen is used. The safety rules are those for opening the app and for typing the words into it; what they don't simply allow is
+     * left to that way too, which asks you or refuses.
+     */
+    private fun searchDirectly(st: LoopState, w: Search.Wanted, opened: String, obs: Observation): Finish? {
+        val app = w.app.ifEmpty { w.inside }.ifEmpty { opened }.ifEmpty { if (Search.isBrowser(obs.app)) obs.app else "browser" }      // "browser": the one you use
+        if (gate.orders.isNotEmpty() || Privacy.MARK in w.query || (app == "browser" && gate.blocks)) return null
+        val text = "Searching ${w.inside.ifEmpty { "the web" }}".take(60)
+        val opening = linkedMapOf<String, Any?>("action" to "open_app", "name" to app, "search" to w.query, "reason" to text)
+        val there = Observation(platform, 0, 0, app = app)
+        if (listOf(opening to obs, opening to there, mapOf("action" to "type", "text" to w.query, "submit" to true) to there)
+                .any { (a, o) -> gate.evaluate(a, o).decision != "allow" }) return null
+        hudStep(text, "running")
+        hud("acting", text)
+        control.waitHold()
+        if (control.stopped || control.paused || control.disturbed) return null
+        val t0 = nowMs()
+        val result = try { device.search(app, w.query, w.inside) } catch (e: Exception) { null }       // the screen is still there
+        if (result?.ok != true) return null
+        st.step++
+        model = "local fast path"
+        times.mark("act", t0)
+        time(st.step, "action_ms", nowMs() - t0)
+        st.log.write(st.step, "action", "action" to opening, "result" to mapOf("ok" to true), "message" to "fast path")
+        st.history += Step(opening, "ok")
+        try { onCheckpoint?.invoke(st.step, text, "") } catch (e: Exception) { /* a full disk must not stop the task */ }
+        return Finish("done", Search.summary(w), true)
     }
 
     /** The next step to the search field. An app that was just opened gets a moment to load; then the model takes over. */

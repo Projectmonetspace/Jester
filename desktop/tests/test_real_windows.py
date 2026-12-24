@@ -311,6 +311,62 @@ def test_killed_in_the_middle_of_a_send(book, tmp_path):
     assert any("may have happened" in str(s.get("reply")) for s in no.states)
 
 
+@pytest.fixture
+def edge(tmp_path):
+    """Microsoft Edge as somebody who has used it before finds it: without its welcome page."""
+    import winreg
+
+    from jester_desktop import launcher
+    exe = launcher._program("msedge.exe")
+    assert exe, "no Edge here"
+    policies = r"SOFTWARE\Policies\Microsoft\Edge"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, policies) as k:
+        winreg.SetValueEx(k, "HideFirstRunExperience", 0, winreg.REG_DWORD, 1)
+
+    def end():
+        subprocess.run(["taskkill", "/F", "/IM", "msedge.exe"], capture_output=True)
+        time.sleep(1)
+    subprocess.Popen([exe, "--no-first-run", "about:blank"])
+    time.sleep(4)
+    end()
+    yield
+    end()
+
+
+def test_a_search_opens_its_results_with_no_model_and_no_keys(edge):
+    for start in ("closed", "open"):
+        t = time.monotonic()
+        res, _, dev = run("Open Edge and search about transformer in llm", [])            # a model would have nothing to say
+        took = time.monotonic() - t
+        print(f"\nEdge was {start}: {took:.2f} s; {res.where_the_time_went()}")
+        assert res.success and res.summary == "Searched the web for “transformer in llm”", (res, res.history)
+        end = time.monotonic() + 10
+        while "transformer in llm" not in (title := native.windows()[0][2]):
+            assert time.monotonic() < end, title
+            time.sleep(0.1)
+
+
+def test_a_small_box_does_not_hide_its_window(book):
+    """Like Chrome's "Restore pages?": it has the keyboard, but the window it belongs to can still be used."""
+    ps = f"""Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form; $f.Text = 'Small box'; $f.Width = 220; $f.Height = 90; $f.TopMost = $true
+$o = New-Object Windows.Forms.NativeWindow; $o.AssignHandle([IntPtr]{book}); $f.Show($o); [Windows.Forms.Application]::Run($f)"""
+    p = subprocess.Popen(["powershell", "-NoProfile", "-Command", ps])
+    u, _ = native._win()
+    try:
+        end = time.monotonic() + 30
+        while (got := next((w for w in native.windows() if w[2] == "Small box"), None)) is None:
+            assert time.monotonic() < end and p.poll() is None
+            time.sleep(0.2)
+        front(u, got[0])
+        assert u.GetForegroundWindow() == got[0]
+        dev = DesktopDevice(load(None).desktop)
+        obs = dev.observe()
+        assert "TestBook" in obs.window_title and [e for e in obs.elements if e.name.startswith("Name")], (obs.window_title, obs.elements)
+    finally:
+        p.kill()
+
+
 def test_apps_open_at_once_and_the_right_one_comes_forward(book):
     """No typing in the Start menu: the app starts directly, and Jester goes on when its window is there."""
     from jester_desktop import launcher

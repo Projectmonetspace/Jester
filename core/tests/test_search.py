@@ -1,4 +1,6 @@
 """Web searches that need no model. Shared with the phone: fixtures/search.json."""
+import re
+
 import pytest
 
 from jester_core import search, spec
@@ -66,8 +68,9 @@ class Computer:
 
 @pytest.fixture
 def go(quiet_ui=None):
-    def run(task, dev, begun=None, replies=()):
+    def run(task, dev, begun=None, replies=(), blocked=()):
         cfg = load(None)
+        cfg.safety["blocked_apps"] = list(blocked)
         cfg.roles = {"planner": ["fake:m"]}
         cfg.planner.update(chooser=False, settle_s=0)
         cfg.providers["fake"] = {"kind": "fake"}
@@ -112,6 +115,60 @@ def test_search_the_web_with_something_else_in_front_is_for_the_model(go):
     dev = Computer("Spotify")
     _, asked = go("search the web for cats", dev)
     assert dev.did == [] and asked
+
+
+class Direct(Computer):
+    """It can hand the words to the browser itself."""
+
+    def __init__(self, *a, can=True, **k):
+        super().__init__(*a, **k)
+        self.can = can
+
+    def search(self, app, query, inside):
+        self.did.append(("search", app, query, inside))
+        if isinstance(self.can, Exception):
+            raise self.can
+        return ActionResult(True, data={"window": True}) if self.can else None
+
+
+@pytest.mark.parametrize("bar", ["Address and search bar", "Restore pages?"])      # a box in front of the browser hides its address bar
+def test_the_words_go_to_the_browser_itself(go, bar):
+    dev = Direct(bar=bar)
+    r, asked = go("Open Chrome and search about transformer in llm", dev)
+    assert dev.did == [("search", "Chrome", "transformer in llm", "")] and asked == []
+    assert r.success and r.steps == 1 and r.summary == "Searched the web for “transformer in llm”"
+    assert re.fullmatch(r"Task done after \d\.\d s: 0\.0 s waiting for models, .* reading the screen, .* acting, 1 step.*", r.where_the_time_went())
+
+
+def test_directly_after_it_was_opened_while_you_spoke(go):
+    dev = Direct("Google Chrome")
+    r, asked = go("Open Chrome and search about cats", dev, Begun("Google Chrome", "search about cats"))
+    assert dev.did == [("search", "Google Chrome", "cats", "")] and asked == [] and r.success and r.steps == 2
+
+
+def test_search_the_web_uses_the_browser_you_have(go):
+    for front, name in (("Spotify", "browser"), ("msedge", "msedge")):
+        dev = Direct(front)
+        r, asked = go("search the web for cats", dev)
+        assert dev.did == [("search", name, "cats", "")] and asked == [] and r.success
+
+
+@pytest.mark.parametrize("can", [False, RuntimeError("no")])
+def test_where_that_does_not_work_it_types_as_before(go, can):
+    dev = Direct(can=can)
+    r, asked = go("Open Chrome and search about cats", dev)
+    assert dev.did[1:] == [("open_app", "Chrome"), ("type", "cats"), ("type", "")] and asked == [] and r.success
+
+
+@pytest.mark.parametrize("command,front,blocked", [
+    ("Open Chrome and search about cats", "Desktop", "chrome"),              # the app it opens
+    ("Open Chrome and search about cats", "My Bank", "my bank"),             # the app you are in
+    ("search the web for cats", "Desktop", "firefox"),                       # it isn't known which browser that would be
+    ("Open Chrome and search 4111 1111 1111 1111", "Desktop", "")])          # a card number
+def test_the_safety_rules_come_first(go, monkeypatch, command, front, blocked):
+    dev = Direct(front)
+    go(command, dev, blocked=[blocked] if blocked else [])
+    assert not [d for d in dev.did if d[0] == "search"]
 
 
 class Phone:

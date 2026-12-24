@@ -220,6 +220,17 @@ class TaskResult:
     evidence: str = ""       # what the screen showed for it, when verified is True
     models: list[str] = field(default_factory=list)   # what really ran: a line per model, from the replies
     moments: Moments = field(default_factory=Moments)  # from your last word to the first action
+    took_ms: float = 0.0
+    silences: int = 0        # how often a model didn't answer at all
+
+    def where_the_time_went(self) -> str:
+        """For the log, when somebody says it was slow. No names and no words in it."""
+        def total(*keys: str) -> str:
+            return f"{sum(t.get(k, 0.0) for t in self.timings for k in keys) / 1000:.1f} s"
+        since = ", ".join(f"{k} {v / 1000:.1f}" for k, v in self.moments.ms().items())
+        return (f"Task {self.status} after {self.took_ms / 1000:.1f} s: {total('model_ms', 'ground_ms')} waiting for models, "
+                f"{total('capture_ms')} reading the screen, {total('action_ms')} acting, {self.steps} step{'' if self.steps == 1 else 's'}"
+                + (f", {self.silences}x no answer from a model" if self.silences else "") + (f" (s: {since})" if since else ""))
 
 
 # --------------------------------------------------------------------------- helpers
@@ -538,6 +549,7 @@ class Agent:
         # Your words are the scope of what this task may do (a resumed task: the original words only, not the
         # recovery note, which names send/delete to forbid repeating them).
         self.gate.set_task(said)
+        began = time.monotonic()
         logger.write(0, "task_start", message=task,
                      action={"mode": mode, "platform": self.platform, "profile": self.cfg.profile})
         self._hud("thinking", "Starting…")
@@ -549,9 +561,13 @@ class Agent:
             rows = slots.ran(self.usage, voice.take_uses())
             slots.keep_last(rows)
             models = slots.ran_lines(rows) or ["No model was needed for this one."]
+            res = TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage, str(logger.dir) if logger.enabled else "", st.history,
+                             [{"step": s, **t} for s, t in sorted(self._timing.items())], st.chooser_steps, f.verified, f.evidence, models, moments,
+                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0))
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
-                         action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms()})
+                         action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms(),
+                                 "time": res.where_the_time_went()})
             logger.close()
             if f.status == "done" and f.success and f.verified is False:
                 f.summary = (f.summary + " " if f.summary else "") + "(Jester couldn't confirm this on the screen.)"
@@ -563,10 +579,8 @@ class Agent:
             else:
                 self._hud("error", f.summary, buttons=["retry"], models=_short(models),
                           **({"reply": f.summary[:600]} if len(f.summary) > 40 else {}))
-            timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
-            return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
-                              str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps,
-                              f.verified, f.evidence, models, moments)
+            res.summary = f.summary
+            return res
 
         if begun is not None:
             st.step = 1
@@ -587,6 +601,7 @@ class Agent:
         if first:
             queued = [{"action": "open_app", "name": first, "reason": f"Opening {first}"[:60]}]      # then it is looked at again
         tapped: list[str] = []
+        direct = web is not None and hasattr(self.device, "search")
 
         try:
             while True:
@@ -603,6 +618,10 @@ class Agent:
                     else:
                         st.steering.append(n)
                 obs, capture_ms = self._observe(st)
+                if direct and web is not None:
+                    direct = False
+                    if not notes and (out := self._search_directly(st, web, begun.app if begun is not None else "", obs)) is not None:
+                        return finish(out)
                 find = None
                 if web is not None and not queued:
                     if notes or st.history and st.history[-1].outcome.startswith(DIDNT):
@@ -645,6 +664,50 @@ class Agent:
         except Exception:  # noqa: BLE001 - then the model opens it
             log.warning("couldn't list the apps", exc_info=True)
             return []
+
+    def _search_directly(self, st: _State, web: search.Search, opened: str, obs: Observation) -> _Finish | None:
+        """Hand the words to the app itself, where the device can: the results open at once, whatever is in front of its search field.
+        None: nothing was done, and the search field on the screen is used. The safety rules are those for opening the app and for
+        typing the words into it; what they don't simply allow is left to that way too, which asks you or refuses."""
+        app = web.app or web.inside or opened or (obs.app if search.is_browser(obs.app) else "browser")      # "browser": the one you use
+        if self.gate.orders or privacy.mark() in web.query or (app == "browser" and self.gate.blocked_apps):
+            return None
+        opening = {"action": "open_app", "name": app, "search": web.query, "reason": f"Searching {web.inside or 'the web'}"[:60]}
+        there = Observation(self.platform, 0, 0, app=app)
+        if any(self.gate.evaluate(a, o).decision != "allow" for a, o in (
+                (opening, obs), (opening, there), ({"action": "type", "text": web.query, "submit": True}, there))):
+            return None
+        text = opening["reason"]
+        self._hud_step(text, "running")
+        self._hud("acting", text)
+        self.control.wait_hold()
+        if self.control.stopped or self.control.paused or self.control.disturbed:
+            return None
+        self._about_to(st.step + 1, text, "")
+        t0 = time.monotonic()
+        try:
+            result = self.device.search(app, web.query, web.inside)
+        except Exception as e:  # noqa: BLE001 - the screen is still there
+            log.warning("searching directly failed", exc_info=True)
+            result = ActionResult(False, str(e)[:200])
+        if result is None or not result.ok:
+            log.info("no direct search in %s: %s", app, result.error if result is not None else "not possible here")
+            return None
+        st.step += 1
+        self._model = "local fast path"
+        self._moments.mark("act", t0)
+        if result.data.get("window"):
+            self._moments.mark("window")
+        ms = round((time.monotonic() - t0) * 1000, 1)
+        self._time(st.step, "action_ms", ms)
+        st.logger.write(st.step, "action", action=opening, result={"ok": True, "error": ""}, message="fast path", duration_ms=ms)
+        st.history.append(prompts.Step(opening, "ok"))
+        if self.on_checkpoint is not None:
+            try:
+                self.on_checkpoint(st.step, text, "")
+            except Exception:  # a full disk must not stop the task
+                log.debug("checkpoint failed", exc_info=True)
+        return _Finish("done", search.summary(web), True)
 
     def _find_search(self, st: _State, web: search.Search, tapped: list[str], obs: Observation, capture_ms: float, opened: bool
                      ) -> tuple[list[dict[str, Any]] | None, Observation, float]:

@@ -24,6 +24,12 @@
  "longest_name": 60,
  "most_taps": 2,
  "types_at_once": ["url_bar"],
+ "$android_direct": "Apps on a phone that take the words themselves, so nothing has to be found, pressed or typed. view: a link that this app opens; {q}: the words. search: Android's own SEARCH request.",
+ "android_direct": {
+  "com.android.chrome": {"view": "https://www.google.com/search?q={q}"},
+  "com.android.vending": {"view": "market://search?q={q}&c=apps"},
+  "com.google.android.youtube": {"search": true}
+ },
  "$waits": "An app that was just opened may still be loading: how long to wait until it is in front, and then for its search. After that the model takes over.",
  "app_wait_s": 5,
  "field_wait_s": 1.5

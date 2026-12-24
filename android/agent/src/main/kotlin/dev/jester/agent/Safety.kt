@@ -31,6 +31,8 @@ class RiskGate(
 ) {
     private val rules = Spec.riskRules()
     private val blockedApps = blockedApps.map { it.lowercase() }.filter { it.isNotBlank() }
+    /** You blocked some apps. */
+    val blocks get() = blockedApps.isNotEmpty()
     private val taskWords: Map<String, List<String>> = rules.map("task_words")
         .filterKeys { !it.startsWith("$") }.mapValues { (_, v) -> v.asList()!!.map { it.toString() } }
     private val outOfScope: Map<String, String> = rules.map("out_of_scope").filterKeys { !it.startsWith("$") }

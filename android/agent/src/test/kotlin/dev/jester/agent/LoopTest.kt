@@ -57,8 +57,8 @@ class LoopTest {
         }
     }
 
-    private fun browse(task: String, dev: Device, begun: Begun? = null): Pair<TaskResult, FakeProvider> {
-        val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("fake:demo"))))
+    private fun browse(task: String, dev: Device, begun: Begun? = null, blocked: String = ""): Pair<TaskResult, FakeProvider> {
+        val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("fake:demo")), "safety" to mapOf("blocked_apps" to listOf(blocked).filter { it.isNotEmpty() })))
         val fake = FakeProvider("fake", listOf(act("action" to "done", "summary" to "by the model", "success" to true)))
         val a = Agent(cfg, dev, UI(), Router(cfg, providers = mapOf("fake" to fake)), settleS = 0.0, logDir = tmp)
         a.begun = begun
@@ -106,6 +106,52 @@ class LoopTest {
         val (e, none) = browse("Open Play Store and search Minecraft", early, Begun("Play Store", "search Minecraft"))
         assertEquals(listOf("tap", "type Minecraft"), early.did.take(2))
         assertTrue(none.requests.isEmpty() && e.success)
+    }
+
+    /** Takes the words itself, or can't. */
+    private class Direct(private val inner: Browser, private val can: Boolean? = true) : Device by inner {
+        val did get() = inner.did
+        override fun search(app: String, query: String, inside: String): ActionResult? {
+            inner.did += "search $app: $query ($inside)"
+            return can?.let { ActionResult(it) }
+        }
+    }
+
+    @Test fun `the words go to the app itself`() {
+        val dev = Direct(Browser("Home"))
+        val (r, fake) = browse("Open Chrome and search about transformer in llm", dev)
+        assertEquals(listOf("search Chrome: transformer in llm ()"), dev.did)
+        assertTrue(fake.requests.isEmpty() && r.success && r.steps == 1 && r.summary == "Searched the web for “transformer in llm”", r.summary)
+        val early = Direct(Browser("Chrome"))
+        assertTrue(browse("Open Chrome and search about cats", early, Begun("Chrome", "search about cats")).first.success)
+        assertEquals(listOf("search Chrome: cats ()"), early.did)
+        val any = Direct(Browser("Home"))
+        browse("search the web for cats", any)
+        assertEquals(listOf("search browser: cats ()"), any.did)
+    }
+
+    @Test fun `where that does not work it types as before`() {
+        for (can in listOf(null, false)) {
+            val dev = Direct(Browser("Home"), can)
+            val (r, fake) = browse("Open Chrome and search about cats", dev)
+            assertEquals(listOf("open_app Chrome", "type cats"), dev.did.drop(1).take(2))
+            assertTrue(fake.requests.isEmpty() && r.success)
+        }
+    }
+
+    @Test fun `the safety rules come before a direct search`() {
+        fun did(task: String, front: String, blocked: String) = Direct(Browser(front)).also { browse(task, it, blocked = blocked) }.did.filter { it.startsWith("search") }
+        assertEquals(emptyList(), did("Open Chrome and search about cats", "Home", "chrome"))
+        assertEquals(emptyList(), did("Open Chrome and search about cats", "com.mybank", "mybank"))
+        assertEquals(emptyList(), did("search the web for cats", "Home", "firefox"))
+        assertEquals(emptyList(), did("Open Chrome and search 4111 1111 1111 1111", "Home", ""))
+    }
+
+    @Test fun `the links of the apps that take the words themselves`() {
+        assertEquals("https://www.google.com/search?q=cats%20%26%20dogs%3F", Search.direct("com.android.chrome", "cats & dogs?"))
+        assertEquals("market://search?q=Minecraft&c=apps", Search.direct("com.android.vending", "Minecraft"))
+        assertEquals("", Search.direct("com.google.android.youtube", "lofi"))
+        assertEquals(null, Search.direct("org.mozilla.firefox", "cats"))
     }
 
     @Test fun `an app that never shows a search field is for the model`() {
