@@ -40,6 +40,10 @@ class CatList(val models: List<CatModel> = emptyList(), val fetchedAt: Long = 0,
     private val byRef by lazy { models.associateBy { it.ref } }
     operator fun get(ref: String): CatModel? = byRef[ref]
     fun stale(now: Long = System.currentTimeMillis()) = now - fetchedAt >= 24 * 3600_000L
+
+    /** A key or a server was added since: its models aren't in the list yet. */
+    fun lacks(cfg: AgentConfig, localServer: Boolean = false): Boolean =
+        (Catalogue.others(cfg) + if (localServer) listOf("ollama") else emptyList()).any { pid -> pid !in problems && models.none { it.provider == pid } }
 }
 
 /**
@@ -181,16 +185,17 @@ object Catalogue {
         }
     }
 
+    /** Providers besides OpenRouter whose models you can use: the ones with a saved key. */
+    internal fun others(cfg: AgentConfig): List<String> = cfg.providers.filter { (pid, p) -> pid != "openrouter" && pid != "ollama" && pid != "sarvam" &&
+        p.str("key_env").isNotEmpty() && !cfg.keys(p.str("key_env")).isNullOrEmpty() && "$" !in p.str("base_url") }.keys.toList()
+
     /** Load every list again. A source that fails keeps its rows from [old]. [localServer]: you gave the address of one. */
     fun load(cfg: AgentConfig, client: OkHttpClient, old: CatList = CatList(), localServer: Boolean = false, now: Long = System.currentTimeMillis()): CatList {
         val found = mutableListOf<CatModel>()
         val problems = linkedMapOf<String, String>()
         val jobs = linkedMapOf<String, () -> List<CatModel>>("openrouter" to { openRouter(client, cfg.providers["openrouter"]?.str("base_url").orEmpty().ifEmpty { Picks.BASE_URL }.trimEnd('/')) })
         if (localServer) jobs["ollama"] = { local(cfg, client) }
-        for ((pid, p) in cfg.providers) {
-            if (pid in jobs || pid == "sarvam" || p.str("key_env").isEmpty() || cfg.keys(p.str("key_env")).isNullOrEmpty() || "$" in p.str("base_url")) continue
-            jobs[pid] = { provider(cfg, pid, client) }
-        }
+        for (pid in others(cfg)) jobs[pid] = { provider(cfg, pid, client) }
         for ((pid, job) in jobs) try { found += job() } catch (e: Exception) {
             problems[pid] = when { e !is Refused -> "not reachable"; e.code == 401 || e.code == 403 -> "the key was refused"; else -> "error ${e.code}" }
             found += old.models.filter { it.provider == pid }
@@ -232,7 +237,7 @@ object Catalogue {
     }
 
     /** USD for a minute of speech, or null when the list's bare number could mean something else. */
-    private fun speechPrice(m: CatModel): Double? = when {
+    internal fun speechPrice(m: CatModel): Double? = when {
         m.free -> 0.0
         m.varies || m.priceIn == null || m.priceOut != 0.0 || m.priceIn < 1e-6 || m.priceIn > 1e-3 -> null
         else -> m.priceIn * 60

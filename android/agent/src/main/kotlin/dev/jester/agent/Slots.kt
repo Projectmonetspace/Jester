@@ -85,7 +85,8 @@ object Slots {
 
     /** What the lists say about a model you chose, in the words of the model cache, so the agent uses it rightly. */
     fun facts(m: CatModel): Map<String, Any?> = linkedMapOf<String, Any?>("vision" to m.vision, "free" to m.free, "json_mode" to m.json,
-        "decisions" to (m.kind == "decision"), "kind" to m.kind).also {
+        "decisions" to (m.kind == "decision"), "kind" to m.kind, "free_tier" to m.free).also {
+        if (m.kind == "stt") Catalogue.speechPrice(m)?.let { p -> it["price_s"] = p / 60 }
         if (m.kind != "stt" && m.priceIn != null && m.priceOut != null) { it["price_in"] = m.priceIn * 1e6; it["price_out"] = m.priceOut * 1e6 }
     }
 

@@ -379,7 +379,7 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
 
     fun transcribe(pcm: ByteArray): String {
         // The daily spending cap is asked before the audio leaves the phone; free engines cost nothing.
-        val est = if (cfg.providers[engine]?.get("billing") == "free") 0.0 else pcm.size / 2 / 16000.0 * USD_PER_S
+        val est = if (cfg.providers[engine]?.get("billing") == "free") 0.0 else pcm.size / 2 / 16000.0 * maxOf(USD_PER_S, models.maxOfOrNull { cfg.modelCache["$engine:$it"]?.num("price_s") ?: 0.0 } ?: 0.0)
         val hold = budget?.reserve(est, 0.0, "sending speech to transcribe")
         try {
             val audio = normalize(pcm)

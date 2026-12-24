@@ -2,9 +2,11 @@ package dev.jester.app
 
 import android.content.Context
 import dev.jester.agent.AgentConfig
+import dev.jester.agent.CatList
 import dev.jester.agent.JesterSettings
 import dev.jester.agent.Json
 import dev.jester.agent.Schedules
+import dev.jester.agent.Slots
 import dev.jester.agent.asList
 import dev.jester.agent.asMap
 import dev.jester.agent.num
@@ -26,12 +28,45 @@ class Prefs(context: Context) {
     private fun clean(name: String) = AgentConfig.profiles()[name].asMap()?.get("clean") == true
 
     /** That preset, with nothing of yours over it. */
-    val asItWas get() = clean(profile) && plannerChain.isEmpty() && grounderChain.isEmpty()
+    val asItWas get() = clean(profile) && SLOTS.all { chainOf(it).isEmpty() }
 
     fun useProfile(name: String) {
         profile = name
-        if (clean(name)) { plannerChain = ""; grounderChain = "" }
+        if (clean(name)) SLOTS.forEach { setChain(it, emptyList()) }
     }
+
+    /** A preset you chose yourself: it sets every job but the voice, which is yours (a "clean" one sets that too). */
+    fun usePreset(name: String) {
+        useProfile(name)
+        listOf("planner", "clicker", "grounder").forEach { setChain(it, emptyList()) }
+        presetChosen = true
+    }
+
+    /** You chose a preset: Setup doesn't put a planner of its own choice over it. */
+    var presetChosen: Boolean
+        get() = p.getBoolean("preset_chosen", false)
+        set(v) = p.edit().putBoolean("preset_chosen", v).apply()
+
+    /** Your own models for a job, in order; empty: the preset's; [Slots.OFF] alone: nothing does it. */
+    fun chainOf(slot: String): List<String> = p.getString("${slot}_chain", "")!!.split(",").map { it.trim() }.filter { ":" in it || it == Slots.OFF }
+
+    private fun setChain(slot: String, refs: List<String>) = p.edit().putString("${slot}_chain", refs.joinToString(", ")).apply()
+
+    /** Give a job these models. What [list] says about them (can it see, its price) is kept, so tasks don't need the list. */
+    fun choose(slot: String, refs: List<String>, list: CatList) {
+        setChain(slot, if (refs == Slots.preset(profile, slot)) emptyList() else refs)
+        val used = SLOTS.flatMap { chainOf(it) }.toSet()
+        val known = facts + refs.mapNotNull { r -> list[r]?.let { r to Slots.facts(it) } }
+        p.edit().putString("model_facts", Json.write(known.filterKeys { it in used })).apply()
+    }
+
+    private val facts: Map<String, Map<String, Any?>>
+        get() = Json.parseOrNull(p.getString("model_facts", "{}")!!).asMap().orEmpty().mapNotNull { (k, v) -> v.asMap()?.let { k to it } }.toMap()
+
+    /** Models with a star, as provider:model. */
+    var favourites: Set<String>
+        get() = p.getStringSet("favourite_models", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("favourite_models", v).apply()
 
     /** Comma-separated provider:model refs that replace the profile's planner chain; empty = use the profile. */
     var plannerChain: String
@@ -239,13 +274,13 @@ class Prefs(context: Context) {
                 "blocked_apps" to value("safety.blocked_apps"), "out_of_scope" to value("safety.out_of_scope"),
                 "extra_risk_words" to mapOf("other" to value("safety.extra_risk_words.other"))),
         )
-        val chain = plannerChain.split(",").map { it.trim() }.filter { ":" in it }
-        val grounder = grounderChain.split(",").map { it.trim() }.filter { ":" in it }
-        val roles = linkedMapOf<String, Any?>()
-        if (chain.isNotEmpty()) roles["planner"] = chain
-        if (grounder.isNotEmpty()) roles["grounder"] = grounder
+        val facts = facts
+        val plain by lazy { AgentConfig.load(emptyMap(), profile, modelCache = facts) }
+        val roles = Slots.roles(SLOTS.associateWith { chainOf(it) }) { ref -> AgentConfig.splitRef(ref).let { (p, m) -> plain.modelInfo(p, m).vision } }
         if (roles.isNotEmpty()) user["roles"] = roles
         if (localServer.isNotEmpty()) user["providers"] = mapOf("ollama" to mapOf("base_url" to localServer))
-        return AgentConfig.load(user, profile, keys = keys::get)
+        return AgentConfig.load(user, profile, modelCache = facts, keys = keys::get)
     }
+
+    private companion object { val SLOTS = Slots.TITLES.keys.toList() }
 }

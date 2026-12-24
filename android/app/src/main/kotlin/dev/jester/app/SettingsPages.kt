@@ -60,7 +60,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.jester.agent.AgentConfig
 import dev.jester.agent.JesterSettings
 import dev.jester.agent.Prompts
 import dev.jester.agent.SettingError
@@ -79,7 +78,8 @@ import kotlinx.coroutines.delay
 internal fun SettingsScreen(start: String = "", onBack: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(start) }
     var search by rememberSaveable { mutableStateOf("") }
-    BackHandler(page.isNotEmpty()) { page = "" }
+    BackHandler(page.isNotEmpty()) { page = if (page.startsWith("models/")) "models" else "" }
+    if (page.startsWith("models/")) { ModelList(page.substringAfter("/"), voice = { page = "voice" }) { page = "models" }; return }
     val info = JesterSettings.pages.filter { it.str("id") != "shortcuts" } + mapOf("id" to "about", "title" to "About Jester", "line" to "")
     Column(Modifier.fillMaxSize().verticalScroll(key(page) { rememberScrollState() }).padding(20.dp)) {
         val here = info.firstOrNull { it.str("id") == page }
@@ -96,7 +96,7 @@ internal fun SettingsScreen(start: String = "", onBack: () -> Unit) {
         } else {
             here.str("line").takeIf { it.isNotEmpty() && page !in setOf("models", "providers") }?.let { Note(it) }
             when (page) {
-                "models" -> ModelsSettings()
+                "models" -> ModelsSettings { page = "models/$it" }
                 "providers" -> ProvidersSettings()
                 "voice" -> { VoiceSettings(); Rows(page) }
                 "behaviour" -> { Rows(page); SkillsAndSchedules() }
@@ -275,34 +275,6 @@ private fun WordsField(s: Map<String, Any?>, v: Any?, put: (Any?) -> Unit) {
 }
 
 // ---------------------------------------------------------------- the parts of a page that aren't rows
-
-@Composable
-private fun ModelsSettings() {
-    val app = JesterApp.instance
-    val prefs = app.prefs
-    var profile by remember { mutableStateOf(prefs.profile) }
-    var refresh by remember { mutableIntStateOf(0) }
-    val listening by ListenService.active.collectAsState()
-    val roles = remember(refresh, profile, listening, prefs.voiceEngine, prefs.handsFreeEngine) { rolesLine(app) }
-    Text(roles, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    Note("Paste a key and Jester loads OpenRouter's models and picks a planner. Tap another to switch.")
-    KeyAndModels { refresh++ }
-
-    Section("Profile")
-    AgentConfig.profiles().forEach { (name, p) ->
-        val use = { prefs.useProfile(name); profile = name; refresh++; Unit }
-        Row(Modifier.fillMaxWidth().clickable(onClick = use).padding(vertical = 4.dp)) {
-            RadioButton(selected = profile == name, onClick = use)
-            Column { Text(p.asMap()?.str("title").orEmpty().ifEmpty { name }, fontWeight = FontWeight.Medium); Text(p.asMap()?.str("description") ?: "", fontSize = 13.sp, color = JColors.support) }
-        }
-    }
-
-    Section("Custom planner chain")
-    var chain by remember(prefs.plannerChain) { mutableStateOf(prefs.plannerChain) }
-    OutlinedTextField(chain, { chain = it; prefs.plannerChain = it }, modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text("openrouter:deepseek/deepseek-v4.1-flash-1214, gemini:@free-flash") })
-    Note("Optional. provider:model, comma separated, tried in order. Empty uses the profile.")
-}
 
 @Composable
 private fun ProvidersSettings() {

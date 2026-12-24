@@ -125,6 +125,8 @@ class CatalogueTest {
         assertFalse(Catalogue.load(cfg(emptyArray()), OkHttpClient()).models.any { it.provider == "groq" })
         assertTrue(net.seen.none { "/groq" in it.path!! || "/api/tags" in it.path!! })
         val c = cfg(arrayOf("GROQ_API_KEY"))
+        assertTrue(CatList(models).lacks(c) && CatList(models).lacks(cfg(emptyArray()), localServer = true))    // a key added since the list came
+        assertFalse(CatList(models).lacks(cfg(arrayOf("OPENROUTER_API_KEY"))) || Catalogue.load(c, OkHttpClient()).lacks(c))
         val bad = AgentConfig(c.providers, c.roles, keys = { if (it == "GROQ_API_KEY") "wrong" else null })
         assertEquals("the key was refused", Catalogue.load(bad, OkHttpClient()).problems["groq"])
     }

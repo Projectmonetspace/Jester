@@ -65,7 +65,7 @@ fun applyModel(prefs: Prefs, id: String, hasCredits: Boolean) {
 /** The OpenRouter model at the front of the planner chain now (custom chain or the profile's). */
 fun modelInUse(prefs: Prefs): String? {
     val custom = prefs.plannerChain.split(",").map { it.trim() }.firstOrNull { ":" in it }
-    val ref = custom ?: Picks.profileChain().firstOrNull()?.let { "openrouter:$it" }
+    val ref = custom ?: Slots.preset(prefs.profile, "planner").firstOrNull()
     return ref?.takeIf { it.startsWith("openrouter:") }?.substringAfter(":")
 }
 
@@ -217,6 +217,13 @@ fun ModelPicker(keyVersion: Int = 0, onChange: () -> Unit = {}) {
             else "No model answered the speed test. Check your OpenRouter credits."
     }
 
+    fun use(s: Picks.Suggestion) {
+        val ref = "openrouter:${s.id}"
+        if (hasCredits) prefs.choose("planner", Slots.with(ref, prefs.chainOf("planner").ifEmpty { Slots.preset(prefs.profile, "planner") }, Slots.preset(prefs.profile, "planner")), ModelLists.list.value)
+        else applyModel(prefs, s.id, false)
+        inUse = modelInUse(prefs); status = "Planner: ${s.name}."; onChange()
+    }
+
     LaunchedEffect(keyVersion) {
         try {
             val info = withContext(Dispatchers.IO) { Picks.keyInfo(key, http) }
@@ -225,9 +232,11 @@ fun ModelPicker(keyVersion: Int = 0, onChange: () -> Unit = {}) {
             val list = withContext(Dispatchers.IO) { Picks.fetchModels(http) }
             models = list
             suggestions = Picks.suggest(list, latency = known())
-            val current = if (prefs.plannerChain.isEmpty()) null else modelInUse(prefs)  // null: never chosen
-            val keep = prefs.asItWas && hasCredits || current != null && current in suggestions.map { it.id } && (hasCredits || current.endsWith(":free"))
-            if (!keep) Picks.defaultChoice(suggestions, hasCredits)?.let { applyModel(prefs, it, hasCredits) }
+            val mine = prefs.chainOf("planner")
+            // A model or preset you chose stays; only a set-up nobody chose, or one this account can't run, gets Jester's pick.
+            val keep = if (mine.isEmpty()) prefs.asItWas && hasCredits || prefs.presetChosen && (hasCredits || prefs.profile.endsWith("-free"))
+                else Slots.keep(mine, list.map { it.str("id") }.toSet(), hasCredits)
+            if (!keep) Picks.defaultChoice(suggestions, hasCredits)?.let { applyModel(prefs, it, hasCredits); onChange() }
             inUse = modelInUse(prefs)
             status = if (!hasCredits) "This OpenRouter account has no credits, so Jester chose a free model (daily request limit). Add credits at openrouter.ai/credits for the others."
                 else "Tap a model to make it the planner."
@@ -243,9 +252,9 @@ fun ModelPicker(keyVersion: Int = 0, onChange: () -> Unit = {}) {
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp))
             .background(if (selected) JColors.selected else JColors.surface)
             .border(1.dp, if (selected) JColors.white else JColors.line, RoundedCornerShape(14.dp))
-            .clickable { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Planner: ${s.name}."; onChange() }
+            .clickable { use(s) }
             .padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected, { applyModel(prefs, s.id, hasCredits); inUse = modelInUse(prefs); status = "Planner: ${s.name}."; onChange() })
+            RadioButton(selected, { use(s) })
             Column(Modifier.weight(1f)) {
                 Text(s.labels.joinToString(" · ") { it.replaceFirstChar(Char::uppercase) } + if (selected) "  ✓ planner" else "",
                     fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
