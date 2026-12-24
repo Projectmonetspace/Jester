@@ -1,26 +1,14 @@
-import os,sys,time,tempfile,traceback
+import os,sys,time,tempfile,cProfile,pstats
 os.environ["JESTER_HOME"]=tempfile.mkdtemp()
-from PySide6.QtWidgets import QApplication,QWidget
-from PySide6.QtCore import QObject,QEvent
 t0=time.monotonic()
+from PySide6.QtWidgets import QApplication
 app=QApplication([])
-seen={}
-class F(QObject):
-    def eventFilter(s,o,e):
-        if e.type()==QEvent.Type.Show and isinstance(o,QWidget) and o.isWindow():
-            st=[f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in traceback.extract_stack() if 'jester_desktop' in f.filename][-3:]
-            seen.setdefault((type(o).__name__,tuple(st)),[]).append(round(time.monotonic()-T,2))
-        return False
-f=F();app.installEventFilter(f)
-from jester_core import config
-import jester_desktop.setup_window as sw, inspect
-
+import jester_desktop.setup_window as sw
+import jester_desktop.models_page, jester_desktop.providers_page, jester_desktop.voice_page, jester_desktop.settings_page
+print("import",round(time.monotonic()-t0,2))
+p=cProfile.Profile() if len(sys.argv)>1 else None
 T=time.monotonic()
-W=sw.SetupWindow
-print(inspect.signature(W.__init__))
-w=W()
+if p: p.enable()
+w=sw.SetupWindow()
 print("built",round(time.monotonic()-T,2)); w.show(); app.processEvents(); print("shown",round(time.monotonic()-T,2))
-u=time.monotonic()+3
-while time.monotonic()<u: app.processEvents(); time.sleep(.005)
-for i in range(w.stack.count() if hasattr(w,'stack') else 0): pass
-print("flashed",sum(map(len,seen.values())))
+if p: p.disable(); pstats.Stats(p).sort_stats("tottime").print_stats(14); pstats.Stats(p).sort_stats("cumtime").print_stats(30)

@@ -333,7 +333,8 @@ class Row(QFrame):
         self.name.setTextFormat(Qt.TextFormat.RichText)
         self.sign = ""
         self.help = plain(s["help"], "dim")
-        self.help.setVisible(bool(s["help"]))
+        if not s["help"]:                             # never setVisible(True) here: without a parent it is a window of its own
+            self.help.hide()
         self.wrong = plain("", "error")
         self.wrong.hide()
         self.back = QPushButton()
