@@ -29,6 +29,9 @@ object Clauses {
     /** "Open Chrome" and then nothing new for so long: that was all of it, or enough of it. */
     const val STILL_S = 0.5
 
+    /** Letters: a name that nothing else is mistaken for. */
+    const val LONG_NAME = 6
+
     /** "opening" may become "open Excel" in the next steps. */
     const val PATIENCE_S = 0.5
 
@@ -125,6 +128,8 @@ object Clauses {
         private var last: Int? = null
         private var since = 0.0
         private var words: List<String> = emptyList()
+        private var named: Int? = null         // the app whose very name dictation has written, and since when
+        private var namedAt = 0.0
         private var still = 0.0                // since when dictation has heard nothing new
         private var all: Int? = null           // the app, if the words so far are "open <app>" and no more
         private var not: Double? = null        // since when it hasn't been an order to open an app; the next look may correct that
@@ -140,14 +145,20 @@ object Clauses {
             val order = command(words)
             var fits = order != null
             all = null
-            if (order != null && !order.joined && app != null && whole(order.name, have) == app) {
+            val exact = order?.let { whole(it.name, have) }
+            if (exact != named) { named = exact; namedAt = at }
+            val said = exact ?: app?.takeIf { order != null && words.none { w -> w in articles } && alike(order.name, Apps.bare(have[it])) }
+            if (order != null && !order.joined && app != null && said == app) {
                 all = app
                 if (at - maxOf(still, since) >= STILL_S) { over = true; return app }
             }
             if (order != null && order.joined) {
-                val said = whole(order.name, have)
-                    ?: app?.takeIf { words.none { w -> w in articles } && alike(order.name, Apps.bare(have[it])) }
                 if (said != null && said == app && at - since >= STEADY_S) { over = true; return app }
+                // the grammar heard no app, but dictation, which knows every word, wrote its name
+                if (app == null && exact != null && order.name.sumOf { it.length } >= LONG_NAME && at - namedAt >= STEADY_S) {
+                    over = true
+                    return exact
+                }
                 fits = said != null                 // "open the page about Chrome and": no app is called that
             }
             val began = not

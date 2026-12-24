@@ -29,6 +29,7 @@ _ARTICLES = set(_S["articles"])
 _SAID_AS = {tuple(p.split()): name for name, ps in _S["said_as"].items() for p in ps}
 STEADY_S = 0.1             # the app must have been the same for this much more sound: two looks in a row
 STILL_S = 0.5              # "open Chrome" and then nothing new for so long: that was all of it, or enough of it
+LONG_NAME = 6              # letters: a name that nothing else is mistaken for
 PATIENCE_S = 0.5           # "opening" may become "open Excel" in the next steps
 
 
@@ -149,6 +150,8 @@ class Early:
         self._app: int | None = None
         self._since = 0.0
         self._words: list[str] = []
+        self._said: int | None = None          # the app whose very name dictation has written, and since when
+        self._said_at = 0.0
         self._still = 0.0                      # since when dictation has heard nothing new
         self._whole: int | None = None         # the app, if the words so far are "open <app>" and no more
         self._not: float | None = None         # since when it hasn't been an order to open an app; the next look may correct that
@@ -166,18 +169,24 @@ class Early:
             self._words, self._still = words, at
         order = command(words)
         fits, self._whole = order is not None, None
-        if order is not None and not order[1] and app is not None and whole(order[0], self.have) == app:
+        said = whole(order[0], self.have) if order is not None else None
+        if said != self._said:
+            self._said, self._said_at = said, at
+        if (order is not None and said is None and app is not None and _ARTICLES.isdisjoint(words)
+                and alike(order[0], apps.bare(self.have[app]))):
+            said = app
+        if order is not None and not order[1] and app is not None and said == app:
             self._whole = app
             if at - max(self._still, self._since) >= STILL_S:
                 self.over = True
                 return app
         if order is not None and order[1]:
-            said = whole(order[0], self.have)
-            if said is None and app is not None and _ARTICLES.isdisjoint(words) and alike(order[0], apps.bare(self.have[app])):
-                said = app
             if said is not None and said == app and at - self._since >= STEADY_S:
                 self.over = True
                 return app
+            if app is None and self._said is not None and len("".join(order[0])) >= LONG_NAME and at - self._said_at >= STEADY_S:
+                self.over = True                # the grammar heard no app, but dictation, which knows every word, wrote its name
+                return self._said
             fits = said is not None             # "open the page about Chrome and": no app is called that
         if fits:
             self._not = None
@@ -186,7 +195,6 @@ class Early:
         elif at - self._not >= PATIENCE_S:
             self.over = True
         return None
-
 
     def end(self) -> int | None:
         """The sentence is over, and it was "open <app>": the app to open, unless that has happened."""

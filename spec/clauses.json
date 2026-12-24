@@ -7,7 +7,7 @@
  "between": ["the", "my", "app", "ko", "को", "ऐप"],
  "articles": ["a", "an", "the", "this", "that", "my", "your", "his", "her", "our", "their"],
  "said_as": {"whatsapp": ["what s app", "whats app", "what s up", "what app", "watch app", "watts app", "once app", "was app"]},
- "sounds": [["ph", "f"], ["th", "t"], ["ck", "k"], ["ch", "k"], ["sh", "s"], ["wh", "w"], ["kn", "n"], ["wr", "r"], ["x", "ks"], ["q", "k"], ["c", "k"], ["g", "k"], ["d", "t"], ["b", "p"], ["v", "f"], ["z", "s"], ["j", "s"], ["m", "n"]],
+ "sounds": [["mb", "m"], ["ph", "f"], ["th", "t"], ["ck", "k"], ["ch", "k"], ["sh", "s"], ["wh", "w"], ["kn", "n"], ["wr", "r"], ["x", "ks"], ["q", "k"], ["c", "k"], ["g", "k"], ["d", "t"], ["b", "p"], ["v", "f"], ["z", "s"], ["j", "s"], ["m", "n"]],
  "silent": "aeiouyh'",
  "fewest_sounds": 3,
  "most_words": 4,

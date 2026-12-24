@@ -573,18 +573,55 @@
   },
   {
    "dictated": [
-    "open grown",
-    "open grown",
-    "open grown"
+    "open comb",
+    "open comb",
+    "open comb"
    ],
    "suggested": [
     "open chrome",
     "open chrome",
     "open chrome"
    ],
+   "opens": "Google Chrome",
+   "ends": null
+  },
+  {
+   "dictated": [
+    "open comb",
+    "open comb",
+    "open comb"
+   ],
+   "suggested": [
+    "open",
+    "open the",
+    "open the"
+   ],
    "opens": null,
    "over": false,
    "ends": null
+  },
+  {
+   "dictated": [
+    "open spotify and",
+    "open spotify and play"
+   ],
+   "suggested": [
+    "open spotting ant",
+    "open spotting ant lay"
+   ],
+   "opens": "Spotify"
+  },
+  {
+   "dictated": [
+    "open excel and",
+    "open excel and make"
+   ],
+   "suggested": [
+    "open axle ant",
+    "open axle ant make"
+   ],
+   "opens": null,
+   "over": false
   }
  ],
  "rest": [
