@@ -15,7 +15,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** The model picker on the phone: what you tap is what the next task uses. */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w411dp-h1800dp-xhdpi")
+@Config(qualifiers = "w411dp-h1500dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ModelsPageTest {
     companion object { @JvmStatic @org.junit.BeforeClass fun keystore() = FakeKeyStore.install() }
@@ -29,7 +29,7 @@ class ModelsPageTest {
     @Test fun whatYouTapIsWhatTheNextTaskUses() {
         app.keys.set("OPENROUTER_API_KEY", "sk-or-test")
         ModelLists.list.value = list
-        val s = Screen { ModelList("planner") {} }
+        val s = Screen(draws = true) { ModelList("planner") {} }
         s.sees("Big One")
         assertFalse("Picker" in s.texts() || "Ears" in s.texts())
         s.tap("1 hidden: can't see the screen. Show all")
@@ -46,14 +46,16 @@ class ModelsPageTest {
         val cfg = app.prefs.agentConfig(app.keys)
         assertEquals("openrouter:a/big", cfg.roles["planner"]!!.first())
         assertTrue(cfg.modelInfo("openrouter", "a/big").vision)            // known without the list
+        s.tap("Order")
+        s.sees("5. Small One")
         s.tap("Use the preset's")
         until("the preset") { app.prefs.chainOf("planner").isEmpty() }
     }
 
     @Test fun everyJobHasItsList() {
         ModelLists.list.value = list
-        for ((slot, name) in listOf("clicker" to "Picker", "grounder" to "Big One", "stt" to "Ears")) Screen { ModelList(slot) {} }.also { it.sees(name); it.picture("models-$slot"); it.close() }
-        Screen { ModelsSettings {} }.also { s -> Slots.TITLES.values.forEach { s.sees(it) }; s.picture("models") }
+        for ((slot, name) in listOf("clicker" to "Picker", "grounder" to "Big One", "stt" to "Ears")) Screen(draws = true) { ModelList(slot) {} }.also { it.sees(name); it.picture("models-$slot"); it.close() }
+        Screen(draws = true) { ModelsSettings {} }.also { s -> Slots.TITLES.values.forEach { s.sees(it) }; s.picture("models") }
     }
 
     @Test fun aPresetSetsEveryJobButTheVoice() {

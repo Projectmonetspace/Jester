@@ -26,8 +26,9 @@ import java.time.Duration
 /**
  * A part of the app on a pretend phone: read it, tap it. Under Robolectric, Compose redraws only in the first test of a
  * process (later ones get a new main thread), so a test that taps needs a class of its own; build.gradle.kts gives every class a process.
+ * [draws]: draw while waiting too: a long list lays out new rows only when it is drawn.
  */
-internal class Screen(content: @Composable () -> Unit) {
+internal class Screen(private val draws: Boolean = false, content: @Composable () -> Unit) {
     private val activity = Robolectric.buildActivity(MainActivity::class.java).create()
 
     init {
@@ -56,18 +57,19 @@ internal class Screen(content: @Composable () -> Unit) {
 
     fun tap(label: String) {
         fun find() = nodes().lastOrNull { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && label in text(n) }
-        until("“$label”") { find() != null }
+        until("“$label”") { draw(); find() != null }
         find()!!.config[SemanticsActions.OnClick].action!!.invoke()
     }
 
     /** Wait until [text] is on the screen. */
-    fun sees(text: String) = until("“$text” in ${texts()}") { text in texts() }
+    fun sees(text: String) = until("“$text” in ${texts()}") { draw(); text in texts() }
+
+    private fun draw() { if (draws) image() }
+    private fun image(): Bitmap = roots().last().let { v -> Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) } }
 
     fun picture(name: String) {
         val dir = System.getenv("JESTER_PICTURES") ?: return
-        val v = roots().last()
-        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-        v.draw(Canvas(b))
+        val b = image()
         File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

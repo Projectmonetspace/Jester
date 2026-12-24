@@ -100,6 +100,12 @@ internal object ModelLists {
         } finally { loading.value = false }
     }
 
+    /** "" when a model can be asked now, else what is missing. */
+    fun missing(cfg: AgentConfig, ref: String): String = ref.substringBefore(":").let { pid -> when {
+        pid == "ollama" && JesterApp.instance.prefs.localServer.isEmpty() -> "no server of your own is set up"
+        Slots.keySaved(cfg, ref) -> ""
+        else -> "no ${KeyCheck.name(pid)} key" } }
+
     fun name(cfg: AgentConfig, ref: String): String = Slots.resolved(cfg, ref).let { r -> list.value[r]?.name ?: Slots.display(r) }
 }
 
@@ -119,17 +125,17 @@ internal fun ModelsSettings(open: (String) -> Unit) {
     cfg.getOrNull()?.let { c ->
         Slots.TITLES.forEach { (slot, title) ->
             val chain = Slots.chain(c, slot)
-            val ready = chain.filter { Slots.keySaved(c, it) }
+            val ready = chain.filter { ModelLists.missing(c, it).isEmpty() }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JColors.surface).border(1.dp, JColors.line, RoundedCornerShape(16.dp))
                 .clickable(role = Role.Button, onClickLabel = "Change the ${title.lowercase()}") { open(slot) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 13.sp, color = JColors.support)
+                    Text(title, fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
                     Text(if (chain.isEmpty()) "Off: the planner picks" else (ready.firstOrNull() ?: chain.first()).let { ModelLists.name(c, it) }, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    if (ready.isEmpty() && chain.isNotEmpty()) Text("Needs a ${KeyCheck.name(chain.first().substringBefore(":"))} key", fontSize = 13.sp, color = JColors.warn)
-                    else if (ready.size > 1) Text("Then ${ready.drop(1).joinToString(", ") { ModelLists.name(c, it) }}", fontSize = 13.sp, color = JColors.support)
-                    if (slot == "stt" && prefs.handsFreeEngine == "phone") Text("Not used now: Android's own recogniser listens", fontSize = 13.sp, color = JColors.support)
-                    Text(Slots.WHAT.getValue(slot).replaceFirstChar(Char::uppercase), fontSize = 13.sp, color = JColors.support)
+                    if (ready.isEmpty() && chain.isNotEmpty()) Text("Not ready: ${ModelLists.missing(c, chain.first())}", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.warn)
+                    else if (ready.size > 1) Text("Then ${ready.drop(1).joinToString(", ") { ModelLists.name(c, it) }}", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
+                    if (slot == "stt" && prefs.handsFreeEngine == "phone") Text("Not used now: Android's own recogniser listens", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
+                    Text(Slots.WHAT.getValue(slot).replaceFirstChar(Char::uppercase), fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
                 }
                 Sign(Icons.next, JColors.muted, 18.dp)
             }
@@ -148,7 +154,7 @@ internal fun ModelsSettings(open: (String) -> Unit) {
             RadioButton(mine && !mix, null, Modifier.padding(end = 12.dp))
             Column {
                 Text(p.asMap()?.str("title").orEmpty().ifEmpty { name } + if (mine && mix) " (with your own changes)" else "", fontWeight = FontWeight.Medium)
-                Text(p.asMap()?.str("description") ?: "", fontSize = 13.sp, color = JColors.support)
+                Text(p.asMap()?.str("description") ?: "", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
             }
         }
     }
@@ -226,7 +232,7 @@ internal fun ModelList(slot: String, voice: () -> Unit = {}, back: () -> Unit) {
             leadingIcon = { Sign(Icons.search, JColors.nav, 18.dp) })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
             item("order") {
-                Order(slot, chain, { ModelLists.name(cfg, it) }, { if (Slots.keySaved(cfg, it)) "" else "no ${KeyCheck.name(it.substringBefore(":"))} key, so it is skipped" }, prefs.chainOf(slot).isNotEmpty(), voice, ::set)
+                Order(slot, chain, { ModelLists.name(cfg, it) }, { ModelLists.missing(cfg, it) }, prefs.chainOf(slot).isNotEmpty(), voice, ::set)
                 if (told.isNotEmpty()) Text(told, Modifier.padding(top = 6.dp), fontSize = 14.sp, color = JColors.ok)
             }
             item("filters") {
@@ -237,7 +243,7 @@ internal fun ModelList(slot: String, voice: () -> Unit = {}, back: () -> Unit) {
                     if (n > 0 || id == tab || id == "all") Pill("$label $n", tab == id) { tab = id } } }
                 if (slot != "stt") Sideways { Catalogue.CHIPS.forEach { (id, label) -> Pill(label, id in chips, many = true) { chips = if (id in chips) chips - id else chips + id } } }
                 Sideways {
-                    Text("Sort", fontSize = 13.sp, color = JColors.support)
+                    Text("Sort", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
                     Catalogue.SORTS.filterKeys { slot != "stt" || it in setOf("cost", "popularity", "newest", "name") }.forEach { (id, label) ->
                         Pill(label + if (sort == id) (if (reverse) " ↑" else " ↓") else "", sort == id) { if (sort == id) reverse = !reverse else { sort = id; reverse = false } } }
                 }
@@ -250,9 +256,9 @@ internal fun ModelList(slot: String, voice: () -> Unit = {}, back: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(m.name, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                             if (at >= 0) Text(if (at == 0) "✓ ${Slots.TITLES[slot]}" else "✓ Fallback $at", fontSize = 13.sp, color = JColors.ok)
-                            Text((listOf(m.maker.ifEmpty { m.provider } + if (m.provider == "openrouter" || m.local) "" else " (your key)") + Catalogue.badges(m)).joinToString(" · "), fontSize = 12.sp, color = JColors.support)
+                            Text((listOf(m.maker.ifEmpty { m.provider } + if (m.provider == "openrouter" || m.local) "" else " (your key)") + Catalogue.badges(m)).joinToString(" · "), fontSize = 12.sp, lineHeight = 16.sp, color = JColors.support)
                             Text(if (slot == "stt") Catalogue.costText(m) else listOf(Catalogue.costText(m), "intelligence ${Catalogue.intelligenceText(m)}",
-                                Catalogue.speedText(m, speeds[m.ref.removePrefix("openrouter:")])).joinToString(" · "), fontSize = 13.sp, color = JColors.nav)
+                                Catalogue.speedText(m, speeds[m.ref.removePrefix("openrouter:")])).joinToString(" · "), fontSize = 13.sp, lineHeight = 17.sp, color = JColors.nav)
                         }
                         val star = m.ref in stars
                         Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).toggleable(star, role = Role.Checkbox) { on ->
@@ -267,29 +273,42 @@ internal fun ModelList(slot: String, voice: () -> Unit = {}, back: () -> Unit) {
     }
 }
 
-/** The models of a job in the order they are asked. */
+/** The models of a job in the order they are asked: one line, until you want to change them. */
 @Composable
 private fun Order(slot: String, chain: List<String>, name: (String) -> String, skipped: (String) -> String, own: Boolean, voice: () -> Unit, set: (List<String>, String) -> Unit) = Card {
-    Text(Slots.WHAT.getValue(slot).replaceFirstChar(Char::uppercase), fontSize = 13.sp, color = JColors.support)
+    var edit by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(Slots.WHAT.getValue(slot).replaceFirstChar(Char::uppercase), fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
+            if (!edit) {
+                val ready = chain.filter { skipped(it).isEmpty() }
+                Text(if (chain.isEmpty()) "Off: the planner picks" else "Now: " + name((ready.ifEmpty { chain }).first()), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                if (chain.isNotEmpty() && ready.isEmpty()) Text("Not ready: " + skipped(chain[0]), fontSize = 13.sp, lineHeight = 17.sp, color = JColors.warn)
+                if (ready.size > 1) Text("Then " + ready.drop(1).joinToString(", ") { name(it) }, fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
+            }
+        }
+        TextButton(onClick = { edit = !edit }) { Text(if (edit) "Done" else "Order") }
+    }
+    if (!edit) return@Card
     if (chain.isEmpty()) Text("Off: the planner picks", fontSize = 15.sp, fontWeight = FontWeight.Medium)
     chain.forEachIndexed { i, ref ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${i + 1}. ${name(ref)}", fontSize = 15.sp, fontWeight = if (i == 0) FontWeight.Medium else FontWeight.Normal)
-                skipped(ref).let { if (it.isNotEmpty()) Text(it, fontSize = 12.sp, color = JColors.warn) }
+                Text("${i + 1}. ${name(ref)}", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (i == 0) FontWeight.Medium else FontWeight.Normal)
+                skipped(ref).let { if (it.isNotEmpty()) Text("Skipped: $it", fontSize = 12.sp, lineHeight = 16.sp, color = JColors.warn) }
             }
             if (i > 0) TextButton(onClick = { set(chain.toMutableList().apply { add(i - 1, removeAt(i)) }, "") }, Modifier.semantics { contentDescription = "Ask ${name(ref)} earlier" }) { Text("Up") }
             if (chain.size > 1) TextButton(onClick = { set(chain - ref, "") }, Modifier.semantics { contentDescription = "Remove ${name(ref)}" }) { Text("Remove") }
         }
     }
     if (chain.size > 1) Text(if (slot == "stt") "Only the first provider you have a key for hears you. Its next model takes over when one fails."
-        else "The first is asked first. The next takes over when it fails.", fontSize = 12.sp, color = JColors.support)
+        else "The first is asked first. The next takes over when it fails.", fontSize = 12.sp, lineHeight = 16.sp, color = JColors.support)
     Row {
         if (slot == "clicker" && chain.isNotEmpty()) TextButton(onClick = { set(listOf(Slots.OFF), "The planner picks now.") }) { Text("Turn off") }
         if (own) TextButton(onClick = { set(emptyList(), "The preset's models again.") }) { Text("Use the preset's") }
     }
     if (slot == "stt") {
-        Text("These are used when hands-free runs on Jester's own detector or your key. Android's own recogniser needs none of them.", fontSize = 12.sp, color = JColors.support)
+        Text("These are used when hands-free runs on Jester's own detector or your key. Android's own recogniser needs none of them.", fontSize = 12.sp, lineHeight = 16.sp, color = JColors.support)
         TextButton(onClick = voice) { Text("Choose how Jester listens") }
     }
 }
@@ -300,9 +319,9 @@ private fun Counted(s: CatShown, list: CatList, loading: Boolean, drop: (String)
     val n = s.models.size
     Text(when { list.models.isEmpty() -> if (loading) "Loading the models…" else "The list couldn't be loaded. Check your connection, then tap Refresh."
         n == 0 -> "No model matches."
-        else -> "$n model${if (n == 1) "" else "s"} · list of ${Catalogue.day(list.fetchedAt)}" }, Modifier.padding(top = 8.dp), fontSize = 13.sp, color = JColors.support)
-    list.problems.forEach { (pid, why) -> Text("${if (pid == "ollama") "Your own server" else KeyCheck.name(pid)}: $why", fontSize = 13.sp, color = JColors.warn) }
-    if (s.note.isNotEmpty()) Text(s.note, fontSize = 13.sp, color = JColors.support)
+        else -> "$n model${if (n == 1) "" else "s"} · list of ${Catalogue.day(list.fetchedAt)}" }, Modifier.padding(top = 8.dp), fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
+    list.problems.forEach { (pid, why) -> Text("${if (pid == "ollama") "Your own server" else KeyCheck.name(pid)}: $why", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.warn) }
+    if (s.note.isNotEmpty()) Text(s.note, fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
     if (n > 0 && s.hidden > 0) TextButton(onClick = { drop("sees") }) { Text("${s.hidden} hidden: can't see the screen. Show all") }
     else if (n == 0 && s.drop.isNotEmpty()) TextButton(onClick = { drop(s.drop) }) { Text("Turn off “${Catalogue.CHIPS[s.drop]}” to see ${s.dropGives}") }
 }
@@ -312,14 +331,14 @@ private fun Counted(s: CatShown, list: CatList, loading: Boolean, drop: (String)
 private fun Details(slot: String, cfg: AgentConfig, m: CatModel, chain: List<String>, have: Boolean, testing: String, test: (CatModel) -> Unit, set: (List<String>, String) -> Unit) =
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(14.dp)).background(JColors.surface).padding(14.dp), Arrangement.spacedBy(8.dp)) {
         val text = m.description.split(Regex("\\s+")).joinToString(" ").trim()
-        if (text.isNotEmpty()) Text(if (text.length > 420) text.take(420).substringBeforeLast(" ") + "…" else text, fontSize = 14.sp)
+        if (text.isNotEmpty()) Text(if (text.length > 420) text.take(420).substringBeforeLast(" ") + "…" else text, fontSize = 14.sp, lineHeight = 20.sp)
         fun usd(x: Double) = "$" + String.format(Locale.US, "%.2f", x * 1e6)
         val pin = m.priceIn
         SelectionContainer { Text(listOfNotNull("Id: ${m.id}", m.context?.let { "Context: ${String.format(Locale.US, "%,d", it)} tokens" },
             if (m.kind == "stt" || m.free) null else if (m.varies) "Price varies with the model it picks" else if (pin == null) "Price unknown"
                 else "Input ${usd(pin)}, output ${usd(m.priceOut ?: 0.0)} per million tokens" + if (m.priceRequest > 0) ", plus $${m.priceRequest} per request" else "",
-            if (m.expires.isNotEmpty()) "Retires on ${m.expires}" else null).joinToString(" · "), fontSize = 13.sp, color = JColors.support) }
-        if (m.kind == "chat" && !m.vision && slot != "stt") Text("It reads the app's list of buttons and text instead of screenshots. Apps that don't offer that list are harder for it.", fontSize = 13.sp, color = JColors.support)
+            if (m.expires.isNotEmpty()) "Retires on ${m.expires}" else null).joinToString(" · "), fontSize = 13.sp, lineHeight = 18.sp, color = JColors.support) }
+        if (m.kind == "chat" && !m.vision && slot != "stt") Text("It reads the app's list of buttons and text instead of screenshots. Apps that don't offer that list are harder for it.", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
         val key = Slots.keySaved(cfg, m.ref)
         val why = Slots.accepts(cfg, slot, m).ifEmpty { if (key) "" else "Add ${KeyCheck.name(m.provider).let { if (it.first() in "AEIOU") "an $it" else "a $it" }} key on the Providers page to use it." }
         val job = Slots.TITLES.getValue(slot).lowercase()
@@ -330,8 +349,8 @@ private fun Details(slot: String, cfg: AgentConfig, m: CatModel, chain: List<Str
             if (m.kind != "stt") OutlinedButton(enabled = key && testing.isEmpty(), onClick = { test(m) }) {
                 Text(if (testing == m.ref) "Testing…" else "Test its speed (${Picks.testCostText(Slots.testCost(m))})") }
         }
-        if (why.isNotEmpty()) Text(why, fontSize = 13.sp, color = JColors.warn)
-        else if (chain.size >= Slots.MAX_CHAIN && !have) Text("A job has at most ${Slots.MAX_CHAIN} models. Remove one to add this as a fallback.", fontSize = 13.sp, color = JColors.support)
+        if (why.isNotEmpty()) Text(why, fontSize = 13.sp, lineHeight = 17.sp, color = JColors.warn)
+        else if (chain.size >= Slots.MAX_CHAIN && !have) Text("A job has at most ${Slots.MAX_CHAIN} models. Remove one to add this as a fallback.", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
     }
 
 @Composable
