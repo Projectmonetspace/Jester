@@ -234,8 +234,8 @@ More about it: [Jester on Android on our website](https://projectmonet.org/jeste
 
 ## Known limits
 
-- **Real hardware:** used on a Windows PC and on Android phones (Vivo, Xiaomi); not yet on a Mac. CI runs the
-  tests on all three desktop systems.
+- **Real hardware:** used on a Windows PC and on Android phones (Vivo, Xiaomi); not yet on a Mac. The
+  automated tests of 0.6.2 passed on Windows and Linux. On macOS they last passed for 0.6.1.
 - **No Mac file in 0.6.2:** the newest Mac download is in
   [release 0.6.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.6.1), without the 0.6.2 safety fixes. On a Mac,
   [run 0.6.2 from source](docs/SETUP.md#install-with-python).
