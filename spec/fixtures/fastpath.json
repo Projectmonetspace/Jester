@@ -212,5 +212,26 @@
     "amount": 3
    }
   }
+ ],
+ "$busy": "while_busy(): what it means when it is said while a task runs. now: do it and go on; replace: the task ends; null: the model reads it.",
+ "busy": [
+  {"command": "go to home screen", "platform": "android", "means": "replace"},
+  {"command": "Go to the home screen.", "platform": "android", "means": "replace"},
+  {"command": "home", "platform": "android", "means": "replace"},
+  {"command": "home screen pe jao", "platform": "android", "means": "replace"},
+  {"command": "recent apps", "platform": "android", "means": "replace"},
+  {"command": "go back", "platform": "android", "means": "now"},
+  {"command": "peeche jao", "platform": "android", "means": "now"},
+  {"command": "scroll down", "platform": "android", "means": "now"},
+  {"command": "scroll up 2", "platform": "desktop", "means": "now"},
+  {"command": "go back", "platform": "desktop", "means": "now"},
+  {"command": "press escape", "platform": "desktop", "means": "now"},
+  {"command": "go to home screen", "platform": "desktop", "means": null},
+  {"command": "open Spotify", "platform": "android", "means": null},
+  {"command": "open Spotify", "platform": "desktop", "means": null},
+  {"command": "tap 12", "platform": "android", "means": null},
+  {"command": "use the blue one", "platform": "android", "means": null},
+  {"command": "go back to the first result and open it", "platform": "android", "means": null},
+  {"command": "search Minecraft", "platform": "android", "means": null}
  ]
 }

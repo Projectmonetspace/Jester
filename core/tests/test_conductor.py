@@ -1,7 +1,8 @@
+import time
 from types import SimpleNamespace
 
 import pytest
-from jester_core import conductor
+from jester_core import conductor, fastpath, spec
 from jester_core.conductor import Route, fallback, parse, quick, route
 
 
@@ -80,3 +81,23 @@ def test_model_failure_falls_back_and_clear_words_skip_the_model():
 
 def test_intents_are_the_documented_ones():
     assert set(conductor.INTENTS) == {"steer", "queue", "replace", "stop", "cancel", "clear"}
+
+
+def test_a_plain_order_is_never_kept_waiting_for_a_model():
+    for c in spec.load_json("fixtures/fastpath.json")["busy"]:
+        assert fastpath.while_busy(c["command"], c["platform"]) == c["means"], c
+    r = _Router('{"intent": "queue"}')
+    assert route("go to home screen", "t", [], r, platform="android") == Route("replace", "go to home screen")
+    assert route("go back", "t", [], r).intent == "steer" and r.calls == []
+
+
+def test_a_model_that_does_not_answer_is_not_waited_for(monkeypatch):
+    from jester_core.providers.router import Cancelled
+
+    class Silent(_Router):
+        def complete(self, role, messages, cancel=None, **kw):
+            while not cancel.is_set():
+                time.sleep(0.02)
+            raise Cancelled()
+    monkeypatch.setattr(conductor.classify, "__kwdefaults__", {"timeout_s": 0.1})
+    assert route("use the cheaper one", "t", [], Silent()).intent == "steer"

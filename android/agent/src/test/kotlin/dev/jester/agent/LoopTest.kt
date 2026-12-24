@@ -46,7 +46,7 @@ class LoopTest {
         private var typed = ""
         private var found: String? = null
         override fun observe() = Observation("android", 400, 800,
-            listOfNotNull(Element(4, "text_field", listOf(0.0, 0.0, 300.0, 40.0), name = if (front == "Home") "Search apps" else bar, value = typed, editable = true),
+            listOfNotNull(Element(4, "text_field", listOf(0.0, 0.0, 300.0, 40.0), name = if (front == "Home") "Search apps" else bar, value = typed, editable = true, nativeId = "com.android.chrome:id/url_bar"),
                 found?.let { Element(5, "text", listOf(0.0, 60.0, 300.0, 90.0), name = it) }),
             app = front, windowTitle = front)
         override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult {
@@ -57,12 +57,118 @@ class LoopTest {
         }
     }
 
-    private fun browse(task: String, dev: Browser, begun: Begun? = null): Pair<TaskResult, FakeProvider> {
+    private fun browse(task: String, dev: Device, begun: Begun? = null): Pair<TaskResult, FakeProvider> {
         val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("fake:demo"))))
         val fake = FakeProvider("fake", listOf(act("action" to "done", "summary" to "by the model", "success" to true)))
         val a = Agent(cfg, dev, UI(), Router(cfg, providers = mapOf("fake" to fake)), settleS = 0.0, logDir = tmp)
         a.begun = begun
         return a.run(task) to fake
+    }
+
+    /** Takes a while to load, and shows its search field only after two presses, as Play Store does. */
+    private class PlayStore(private var front: String = "com.miui.home", private var loads: Int = 3, ways: List<String> = listOf("Search", "Search apps & games")) : Device {
+        override val platform = "android"
+        val did = mutableListOf<String>()
+        private val ways = ways.toMutableList()
+        private var typed = ""
+        private var sent = false
+        override fun appNames() = listOf("Chrome", "Play Store", "Clock")
+        override fun appName(app: String) = mapOf("com.android.vending" to "Play Store", "com.miui.home" to "Home", "com.android.deskclock" to "Clock")[app]
+        override fun observe(): Observation {
+            val box = listOf(0.0, 100.0, 400.0, 90.0)
+            val here = front == "com.android.vending"
+            val els = when {
+                here && loads > 0 -> listOf(Element(1, "text", box, name = "Loading ${loads--}"))
+                here && sent -> listOf(Element(1, "text", box, name = "Minecraft, Mojang"))
+                here && ways.isNotEmpty() -> listOf(Element(2, "button", box, name = ways[0], clickable = true))
+                here -> listOf(Element(2, "text_field", box, name = "Search apps & games", value = typed, editable = true, focused = true))
+                else -> listOf(Element(1, "button", box, name = "Games", clickable = true))
+            }
+            return Observation("android", 1080, 2400, els, app = front)
+        }
+        override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult {
+            did += "${action["action"]} ${action["name"] ?: action["text"] ?: ""}".trim()
+            when (action["action"]) {
+                "open_app" -> front = if (action["name"] == "Clock") "com.android.deskclock" else "com.android.vending"
+                "tap" -> ways.removeFirstOrNull()
+                else -> if (action["text"]?.toString().isNullOrEmpty()) sent = true else typed = action["text"].toString()
+            }
+            return ActionResult(true)
+        }
+    }
+
+    @Test fun `Play Store is searched without a model although it loads slowly`() {
+        val dev = PlayStore()
+        val (r, fake) = browse("Open Play Store and search Minecraft", dev)
+        assertEquals(listOf("open_app Play Store", "tap", "tap", "type Minecraft"), dev.did.take(4))
+        assertTrue(fake.requests.isEmpty() && r.success && r.summary == "Searched Play Store for “Minecraft”", r.summary)
+        val early = PlayStore("com.android.vending", ways = listOf("Search apps & games"))
+        val (e, none) = browse("Open Play Store and search Minecraft", early, Begun("Play Store", "search Minecraft"))
+        assertEquals(listOf("tap", "type Minecraft"), early.did.take(2))
+        assertTrue(none.requests.isEmpty() && e.success)
+    }
+
+    @Test fun `an app that never shows a search field is for the model`() {
+        val was = Search.fieldWaitS
+        Search.fieldWaitS = 0.3
+        try {
+            val dev = PlayStore(ways = listOf("Top charts"))
+            val (r, fake) = browse("Open Play Store and search Minecraft", dev)
+            assertEquals(listOf("open_app Play Store"), dev.did)
+            assertTrue(fake.requests.size == 1 && r.summary == "by the model")
+        } finally { Search.fieldWaitS = was }
+    }
+
+    @Test fun `an app you name first is open before the model is asked`() {
+        val dev = PlayStore()
+        val (_, fake) = browse("open the Clock and set an alarm for seven", dev)
+        assertEquals(listOf("open_app Clock"), dev.did)
+        assertTrue(fake.requests.size == 1 && "com.android.deskclock" in fake.prompt(0))
+    }
+
+    /** Says nothing to its first request until it is given up. */
+    private fun saidMeanwhile(words: String): Triple<Setup, TaskResult, Double> {
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val free = java.util.concurrent.CountDownLatch(1)
+        var n = 0
+        val fake = FakeProvider("fake", responder = { if (n++ == 0) { asked.countDown(); free.await(20, java.util.concurrent.TimeUnit.SECONDS); "late" } else
+            """{"actions": [{"action": "done", "summary": "ok", "success": true}]}""" })
+        val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("fake:demo"))))
+        val dev = SimDevice("android")
+        val a = Agent(cfg, dev, UI(), Router(cfg, providers = mapOf("fake" to fake)), settleS = 0.0, logDir = tmp)
+        thread(isDaemon = true) { asked.await(); a.control.steer(words) }
+        val t0 = System.nanoTime()
+        val r = a.run("look around in the settings")
+        val took = (System.nanoTime() - t0) / 1e9
+        free.countDown()
+        return Triple(Setup(a, fake, dev, UI()), r, took)
+    }
+
+    @Test fun `what you say interrupts a model that is still thinking`() {
+        val (s, r, took) = saidMeanwhile("use the other account")
+        assertTrue(r.success && took < 5, "$took s")
+        assertTrue(s.fake.requests.size == 2 && "use the other account" in s.fake.prompt(1))
+        assertTrue(r.modelMs > 0 && r.tookMs >= r.modelMs + r.screenMs)
+        assertTrue(Regex("Task done after \\d+\\.\\d s: .* waiting for models, .* reading the screen, 1 step").matches(r.whereTheTimeWent()), r.whereTheTimeWent())
+    }
+
+    @Test fun `go back is done at once and the task goes on`() {
+        val (s, r, took) = saidMeanwhile("go back")
+        assertTrue(r.success && took < 5, "$took s")
+        assertEquals(listOf<Any?>("back"), s.dev.performed.map { it.first["action"] })
+        assertTrue("Going back, as you said" in s.fake.prompt(1) && "The user added" !in s.fake.prompt(1))
+    }
+
+    @Test fun `the rest of the plan waits for what you said`() {
+        lateinit var control: AgentControl
+        val dev = object : SimDevice() {
+            override fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult { control.steer("not that one"); return super.perform(action, points) }
+        }
+        val s = agent(listOf(mapOf("actions" to listOf(act("action" to "click", "target" to el(1)), act("action" to "click", "target" to el(1)))), done), device = dev)
+        control = s.agent.control
+        s.agent.run("read my mail")
+        assertEquals(1, dev.performed.size)
+        assertTrue("not that one" in s.fake.prompt(1))
     }
 
     @Test fun `open Chrome and search takes no model`() {

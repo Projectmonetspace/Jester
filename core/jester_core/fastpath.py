@@ -65,6 +65,16 @@ _PAST = {"Scrolling": "Scrolled", "Going": "Went", "Pressing": "Pressed", "Click
          "Recent": "Showed recent"}
 
 
+_NOW, _INSTEAD = {"back", "swipe", "scroll", "hotkey"}, {"home", "recents"}
+
+
+def while_busy(command: str, platform: str) -> str | None:
+    """What a plain order means while a task runs: "now" (go back, scroll down: do it at once, then go on with the task), "replace"
+    (go to the home screen: that is the end of the task) or None (it needs thinking about)."""
+    first = (_match(command, platform) or [{}])[0].get("action")
+    return "now" if first in _NOW else "replace" if first in _INSTEAD else None
+
+
 def _match(command: str, platform: str) -> list[dict[str, Any]] | None:
     c = " ".join(unicodedata.normalize("NFC", command).strip().split())
     if not c or len(c) > 60:

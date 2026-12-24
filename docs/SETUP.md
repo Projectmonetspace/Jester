@@ -134,7 +134,9 @@ whole sentence: in our tests with computer voices it opened early in about 2 of 
 sentences. On the phone it works with the phone's own speech recognition, also for "Chrome kholo aur …". To turn it off:
 **Open apps while you are still speaking**, or `early = false` under `[voice]`.
 
-"Open Chrome and search for …" needs no model at all when the browser shows its address bar.
+"Open Chrome and search for …" needs no model at all when the browser shows its address bar, nor does "open Play Store and search …" when
+the app shows a search button or field within a few seconds. A model that says nothing for 8 seconds is left for the next one on your list
+(24 seconds for the last one).
 
 **Interrupting.** The moment you start talking while Jester works, it holds its next click until it knows
 what you said. "Stop", "wait", "no no", "ruko" or "band karo" anywhere in a short sentence ("Jester, that's

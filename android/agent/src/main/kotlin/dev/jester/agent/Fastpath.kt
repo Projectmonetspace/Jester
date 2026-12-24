@@ -55,6 +55,17 @@ object Fastpath {
         return actions
     }
 
+    private val NOW = setOf("back", "swipe", "scroll", "hotkey")
+    private val INSTEAD = setOf("home", "recents")
+
+    /** What a plain order means while a task runs: "now" (go back, scroll down: do it at once, then go on with the task), "replace" (go to
+     *  the home screen: that is the end of the task) or null (it needs thinking about). */
+    fun whileBusy(command: String, platform: String): String? = when (matchRaw(command, platform)?.first()?.get("action")) {
+        in NOW -> "now"
+        in INSTEAD -> "replace"
+        else -> null
+    }
+
     private fun act(vararg pairs: Pair<String, Any?>): Map<String, Any?> = linkedMapOf(*pairs)
 
     private fun matchRaw(command: String, platform: String): List<Map<String, Any?>>? {

@@ -75,6 +75,9 @@ class DesktopDevice:
         now = launcher.in_front()
         return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
 
+    def app_names(self) -> list[str]:
+        return [a.name for a in launcher.installed_apps()]
+
     def open_early(self, name: str) -> ActionResult:
         """Open an installed app. No keys are pressed for it: you may be typing."""
         ok, msg = launcher.open_app(name)

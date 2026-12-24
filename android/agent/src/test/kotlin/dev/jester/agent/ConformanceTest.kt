@@ -110,16 +110,36 @@ class ConformanceTest {
     }
 
     @TestFactory
+    fun whileATaskRuns(): List<DynamicTest> = Spec.loadJson("fixtures/fastpath.json").list("busy").map { it.asMap()!! }.map { c ->
+        dynamicTest("${c["platform"]}:${c["command"]}") { assertEquals(c["means"], Fastpath.whileBusy(c.str("command"), c.str("platform"))) }
+    }
+
+    @TestFactory
     fun webSearch(): List<DynamicTest> = cases("search").map { c ->
         dynamicTest(c.str("command")) {
-            val got = Search.match(c.str("command"), c.str("opened"))
-            assertEquals(c["query"]?.let { Search.Wanted(c.str("app"), it as String) }, got)
+            val got = Search.match(c.str("command"), c.str("opened"), Spec.loadJson("fixtures/search.json").strings("have"))
+            assertEquals(c["query"]?.let { Search.Wanted(c.str("app"), it as String, c.str("inside")) }, got)
         }
     } + Spec.loadJson("fixtures/search.json").list("bars").map { b0 ->
         val b = b0.asMap()!!
         dynamicTest("${b["app"]}: ${b["bar"]}") {
             val bar = Element(4, "text_field", listOf(0.0, 0.0, 500.0, 20.0), name = b.str("bar"), editable = true)
-            assertEquals(b["ok"], Search.batch("cats", Observation("android", 800, 600, listOf(bar), app = b.str("app"))) != null)
+            val w = Search.Wanted("", "cats")
+            val obs = Observation("desktop", 800, 600, listOf(bar), app = b.str("app"))
+            assertEquals(b["ok"], Search.inFront(w, obs) && Search.look(w, obs) != null)
+        }
+    } + Spec.loadJson("fixtures/search.json").list("steps").map { it.asMap()!! }.map { c ->
+        dynamicTest(c.str("why")) {
+            val els = c.list("screen").map { it.asMap()!! }.mapIndexed { i, e ->
+                fun yes(k: String) = e[k] == true
+                Element((e["id"] as Number).toInt(), if (yes("editable")) "text_field" else "button", listOf(0.0, 50.0 * i, 300.0, 40.0), name = e.str("name"),
+                    description = e.str("description"), value = e.str("value"), enabled = e["enabled"] != false, focused = yes("focused"),
+                    editable = yes("editable"), clickable = yes("clickable"), password = yes("password"), nativeId = e.str("native_id"))
+            }
+            val got = Search.look(Search.Wanted("", "cats", c.str("inside")), Observation(c.str("platform").ifEmpty { "android" }, 800, 600, els, app = c.str("app")),
+                c.strings("tapped"))
+            val first = got?.first()?.let { it["action"] to (it["target"].asMap()!!["element"] as Number).toInt() }
+            assertEquals(when { "type" in c -> "type" to (c["type"] as Number).toInt(); c["press"] != null -> "tap" to (c["press"] as Number).toInt(); else -> null }, first)
         }
     }
 

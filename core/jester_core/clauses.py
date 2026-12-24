@@ -130,6 +130,14 @@ def _suggests(w: Sequence[str], have: Sequence[str]) -> int | None:
     return whole(c[0], have) if c else None
 
 
+def first(text: str, have: Sequence[str]) -> str | None:
+    """The app that "open <app> and …" begins with, if more is left to do after it and you didn't think better of it."""
+    c = command(heard(text))
+    i = whole(c[0], have) if c and c[1] else None
+    left = rest(text, have[i], have) if i is not None else None
+    return have[i] if i is not None and left is not None and left.text and not left.changed else None
+
+
 class Early:
     """One sentence, look by look. feed() returns the app to open (its place in `have`), once; `over` says that nothing
     can come any more, so nobody needs to go on listening for it."""

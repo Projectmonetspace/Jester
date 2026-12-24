@@ -29,6 +29,11 @@ interface Device {
      */
     fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult
 
+    /** The installed apps, and what the app in front ([Observation.app]) is called (null: can't tell). With them, "open Play Store and
+     *  search X" needs no model. */
+    fun appNames(): List<String> = emptyList()
+    fun appName(app: String): String? = null
+
     /** How it can type a line break: "enter", "shift" (Shift+Enter) or "text" (put in without any key). */
     fun lineBreaks(action: Map<String, Any?>): String = "enter"
 }
@@ -80,6 +85,8 @@ class AgentControl {
     fun waitHold() { while (held && !stopped) stopLatch.await(50, TimeUnit.MILLISECONDS) }
 
     fun steer(note: String) { if (note.isNotBlank()) steering += note.trim() }
+    /** You pressed Stop or said something: what is being waited for is out of date. */
+    val disturbed: Boolean get() = stopped || steering.isNotEmpty()
     fun takeSteering(): List<String> = generateSequence { steering.poll() }.toList()
 
     /** Interruptible sleep. False if stopped. */
@@ -101,7 +108,18 @@ class TaskResult(
     val evidence: String = "", // what the screen showed for it, when verified is true
     val models: List<String> = emptyList(), // what really ran: a line per model, from the replies
     val moments: Map<String, Double> = emptyMap(), // milliseconds from your last word to the first action
-)
+    val tookMs: Double = 0.0,                      // the whole task, and how much of it was waiting: for models, for a look at the screen
+    val modelMs: Double = 0.0,
+    val screenMs: Double = 0.0,
+    val silences: Int = 0,
+) {
+    /** For the list of what Jester heard: where the time went, and nothing you said. */
+    fun whereTheTimeWent(): String {
+        fun s(ms: Double) = String.format(java.util.Locale.US, "%.1f s", ms / 1000)
+        return "Task $status after ${s(tookMs)}: ${s(modelMs)} waiting for models, ${s(screenMs)} reading the screen, $steps step${if (steps == 1) "" else "s"}" +
+            if (silences > 0) ", $silences× no answer from a model" else ""
+    }
+}
 
 private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null, val evidence: String = "")
 
@@ -218,6 +236,8 @@ class Agent(
     private var warning = ""
     private val timing = sortedMapOf<Int, MutableMap<String, Double>>()
     private val cancel: () -> Boolean = { control.stopped }
+    /** For the calls that decide what comes next: what you say meanwhile makes their answer out of date. */
+    private val disturbed: () -> Boolean = { control.disturbed }
     /** How long the "done" pill stays; 0 keeps it (and the reply) up until the next task or a tap. */
     var doneHideMs: Long = 3000L
 
@@ -253,6 +273,7 @@ class Agent(
         t[key] = pyRound((t[key] ?: 0.0) + ms, 1)
     }
 
+    @Volatile private var screenMs = 0.0
     private fun nowMs() = System.nanoTime() / 1e6
 
     // ------------------------------------------------------------------ run
@@ -271,6 +292,8 @@ class Agent(
         this.task = task
         facts = try { memory?.recall(said) ?: emptyList() } catch (e: Exception) { emptyList() }
         warning = ""
+        val started = nowMs()
+        screenMs = 0.0
         timing.clear()
         hudSteps = mutableListOf()
         val log = StepLog(id, logDir, logScreenshots, logDir != null, logKeepDays)
@@ -301,7 +324,7 @@ class Agent(
             }
             val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
             return TaskResult(id, f.status, summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings,
-                st.chooserSteps, f.verified, f.evidence, models, times.ms())
+                st.chooserSteps, f.verified, f.evidence, models, times.ms(), nowMs() - started, router.waitedMs, screenMs, router.silences)
         }
 
         if (early != null) {
@@ -315,25 +338,43 @@ class Agent(
         }
 
         var queued = if (m == "act") Fastpath.match(task, platform) else null
-        var web = if (m == "act") Search.match(task, early?.app ?: "") else null
-        if (web != null && web.app.isNotEmpty()) {       // then it is looked at again
-            queued = listOf(linkedMapOf("action" to "open_app", "name" to web.app, "reason" to "Opening ${web.app}".take(60)))
+        val have = if (m == "act" && queued == null) try { device.appNames() } catch (e: Exception) { emptyList() } else emptyList()
+        var web = if (m == "act") Search.match(task, early?.app ?: "", have) else null
+        val first = web?.app ?: if (queued == null && early == null && skill == null && words == task0) Clauses.first(task, have) ?: ""
+            else ""                                       // "open Clock and …": the model gets the rest, with Clock already there
+        if (first.isNotEmpty()) {                        // then it is looked at again
+            queued = listOf(linkedMapOf("action" to "open_app", "name" to first, "reason" to "Opening $first".take(60)))
         }
+        val tapped = mutableListOf<String>()
         try {
             while (true) {
                 betweenSteps(st)?.let { return finish(it) }
                 st.turn++
                 val notes = control.takeSteering()
-                notes.forEach { gate.widen(it) }  // your remarks are your words: they can ask for more
-                st.steering.addAll(notes)
-                val (obs, captureMs) = observe(st)
+                for (n in notes) {
+                    gate.widen(n)                 // your remarks are your words: they can ask for more
+                    if (m == "act" && Fastpath.whileBusy(n, platform) == "now")       // "go back": no model needed
+                        queued = queued.orEmpty().filter { it["action"] != "done" } + Fastpath.match(n, platform).orEmpty()
+                            .filter { it["action"] != "done" }.map { it + ("reason" to "${it["reason"]}, as you said") }
+                    else st.steering.add(n)
+                }
+                var (obs, captureMs) = observe(st)
                 val wanted = web
                 var find: List<Map<String, Any?>>? = null
                 if (wanted != null && queued == null) {
-                    find = if (st.failures == 0 && notes.isEmpty()) Search.batch(wanted.query, obs) else null
-                    web = null
+                    if (notes.isEmpty() && DIDNT.none { st.history.lastOrNull()?.outcome?.startsWith(it) == true }) {
+                        val got = findSearch(st, wanted, tapped, obs, captureMs, first.isNotEmpty() || early != null)
+                        find = got.first; obs = got.second; captureMs = got.third
+                    }
+                    if (find == null || find.last()["action"] == "done") web = null
                 }
-                val out: Any? = if (find != null) {
+                val out: Any? = if (find != null && web != null) {     // a press on the way to the search field
+                    val on = (find[0]["target"].asMap()!!["element"] as Number).toInt()
+                    tapped += obs.element(on)?.label() ?: ""
+                    model = "local fast path"
+                    log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to find))
+                    runBatch(st, obs, captureMs, find.map { it to false }.iterator(), null, trusted = true)
+                } else if (find != null) {
                     model = "local fast path"
                     log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to find))
                     runBatch(st, obs, captureMs, find.map { it to false }.iterator(), null)
@@ -352,6 +393,26 @@ class Agent(
         } catch (e: Exception) {
             log.write(st.step, "error", "message" to "${e.javaClass.simpleName}: ${e.message}")
             return finish(Finish("error", "Internal error: ${e.message}", false))
+        }
+    }
+
+    /** The next step to the search field. An app that was just opened gets a moment to load; then the model takes over. */
+    private fun findSearch(st: LoopState, w: Search.Wanted, tapped: List<String>, obs0: Observation, ms0: Double, opened: Boolean):
+        Triple<List<Map<String, Any?>>?, Observation, Double> {
+        var obs = obs0
+        var ms = ms0
+        val began = nowMs()
+        var since = began
+        var there = false
+        while (true) {
+            val front = Search.inFront(w, obs, device.appName(obs.app))
+            val now = nowMs()
+            if (front && !there) { there = true; since = now }
+            if (front) Search.look(w, obs, tapped)?.let { return Triple(it, obs, ms) }
+            if (!opened || now - since > 1000 * (if (front) Search.fieldWaitS else Search.appWaitS) || now - began > 2000 * Search.appWaitS ||
+                control.paused || control.disturbed || !control.sleep(0.1)) return Triple(null, obs, ms)
+            val o = observe(st)
+            obs = o.first; ms = o.second
         }
     }
 
@@ -458,6 +519,7 @@ class Agent(
         val t0 = nowMs()
         var obs = device.observe()
         val captureMs = nowMs() - t0
+        screenMs += captureMs
         obs.image?.let { img ->
             var (changed, h) = frames.check(img)
             // Small changes can slip under the image hash; the tree catches them.
@@ -559,7 +621,7 @@ class Agent(
         hud("thinking", "Looking…")
         val tReq = nowMs()
         val routed = try {
-            router.decide(role, state, qs, cancel = cancel, timeoutS = 10.0)
+            router.decide(role, state, qs, cancel = disturbed, timeoutS = 5.0)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) { // a failed chooser is never a failed task: the planner takes over
@@ -627,10 +689,10 @@ class Agent(
         var rs: RoutedStream? = null
         try {
             if (stream) {
-                rs = router.stream("planner", messages, maxTokens = 900, jsonMode = true, cancel = cancel)
+                rs = router.stream("planner", messages, maxTokens = 900, jsonMode = true, cancel = disturbed)
                 info = rs.info
             } else {
-                routed = router.complete("planner", messages, maxTokens = 900, jsonMode = info.promptStyle == "json", cancel = cancel)
+                routed = router.complete("planner", messages, maxTokens = 900, jsonMode = info.promptStyle == "json", cancel = disturbed)
                 info = routed.info
             }
         } catch (e: Cancelled) {
@@ -753,6 +815,7 @@ class Agent(
         while (items.hasNext()) {
             var (raw, normalised) = items.next()
             val tReady = nowMs()
+            if (control.disturbed && !control.stopped) break       // you said something meanwhile: that comes first
             if (timing != null && count >= maxBatch) {
                 st.log.write(st.step, "error", "message" to "batch longer than $maxBatch; rest dropped")
                 break

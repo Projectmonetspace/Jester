@@ -81,7 +81,7 @@ uv run pytest                                                # test suite (no ne
 | "on my phone, open WhatsApp", "continue this on my phone" | your phone does it, once connected. Questions and approvals show on both, memory and files go both ways ([how](docs/DEVICES.md)) |
 | **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
 | hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
-| give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine; anything else costs one short text-only call |
+| give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine, and "go back" or "scroll down" is done at once; anything else costs one short text-only call |
 | after a task | the answer stays on screen under the pill, which waits for the next task (**Hide** puts it away; `[desktop] stay_open = false` closes it after every task) |
 | **Esc Esc** or **Ctrl+Alt+X** | stop at once and drop the queue (held keys and buttons are released) |
 | use the mouse while it thinks | fine: before it clicks or types, Jester waits until you let go, then puts your pointer back where you left it |

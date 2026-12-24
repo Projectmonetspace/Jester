@@ -13,8 +13,8 @@ F = spec.load_json("fixtures/search.json")
 
 @pytest.mark.parametrize("c", F["cases"], ids=lambda c: c["command"])
 def test_what_is_searched_for(c):
-    got = search.match(c["command"], c.get("opened", ""))
-    assert got == (None if c["query"] is None else (c["app"], c["query"]))
+    got = search.match(c["command"], c.get("opened", ""), F["have"])
+    assert got == (None if c["query"] is None else (c["app"], c["query"], c.get("inside", "")))
 
 
 def screen(app, bar, value=""):
@@ -24,9 +24,26 @@ def screen(app, bar, value=""):
 
 @pytest.mark.parametrize("c", F["bars"], ids=lambda c: f"{c['app']}: {c['bar']}")
 def test_only_a_browsers_own_address_bar(c):
-    got = search.batch("cats", screen(c["app"], c["bar"]))
+    w, obs = search.Search("", "cats"), screen(c["app"], c["bar"])
+    got = search.look(w, obs) if search.in_front(w, obs) else None
     assert (got is not None) is c["ok"]
     assert not c["ok"] or got[0]["target"] == {"element": 4} and got[0]["submit"]
+
+
+@pytest.mark.parametrize("c", F["steps"], ids=lambda c: c["why"])
+def test_the_way_to_the_search_field(c):
+    els = [Element(role="text_field" if e.get("editable") else "button", bounds=(0, 50 * i, 300, 40), **e) for i, e in enumerate(c["screen"])]
+    got = search.look(search.Search("", "cats", c["inside"]), Observation(c.get("platform", "android"), 800, 600, els, app=c.get("app", "")), c.get("tapped", ()))
+    assert [(a["action"], a["target"]["element"]) for a in got or [] if "target" in a] == (
+        [("type", c["type"])] if "type" in c else [("tap", c["press"])] if c["press"] else [])
+    assert not got or "type" not in c or got[0]["submit"] and got[-1]["action"] == "done"
+
+
+def test_the_app_you_named_must_be_in_front():
+    w = search.Search("Play Store", "cats", "Play Store")
+    at = lambda app, title="": Observation("android", 8, 6, [], app=app, window_title=title)      # noqa: E731
+    assert search.in_front(w, at("com.android.vending"), "Play Store") and not search.in_front(w, at("com.miui.home"), "Home")
+    assert not search.in_front(w, at("com.android.vending")) and search.in_front(w, at("x", "Google Play Store"))
 
 
 class Computer:
@@ -94,4 +111,85 @@ def test_a_search_that_shows_nothing_is_for_the_model(go):
 def test_search_the_web_with_something_else_in_front_is_for_the_model(go):
     dev = Computer("Spotify")
     _, asked = go("search the web for cats", dev)
+    assert dev.did == [] and asked
+
+
+class Phone:
+    """An app that takes a while to load, and shows its search field only after two presses, as Play Store does."""
+    platform = "android"
+
+    def __init__(self, front="com.miui.home", loads=3, works=True, ways=("Search", "Search apps & games")):
+        self.front, self.loads, self.works, self.ways, self.typed, self.sent, self.did = front, loads, works, list(ways), "", False, []
+
+    def app_names(self):
+        return ["Chrome", "Play Store", "Clock"]
+
+    def app_name(self, app):
+        return {"com.android.vending": "Play Store", "com.miui.home": "Home", "com.android.deskclock": "Clock"}.get(app)
+
+    def observe(self):
+        els = [Element(1, "button", (0, 0, 90, 90), name="Games", clickable=True)]
+        if self.front == "com.android.vending" and self.loads > 0:
+            self.loads -= 1
+            els = [Element(1, "text", (0, 0, 90, 90), name=f"Loading {self.loads}")]
+        elif self.front == "com.android.vending" and self.sent:
+            els = [Element(1, "text", (0, 0, 90, 90), name="Minecraft, Mojang")]
+        elif self.front == "com.android.vending" and self.ways:
+            els.append(Element(2, "button", (0, 100, 400, 90), name=self.ways[0], clickable=True))
+        elif self.front == "com.android.vending":
+            els.append(Element(2, "text_field", (0, 100, 400, 90), name="Search apps & games", value=self.typed, editable=True, focused=True))
+        return Observation("android", 1080, 2400, els, app=self.front)
+
+    def perform(self, action, points):
+        a = action["action"]
+        self.did.append((a, action.get("name") or action.get("text") or action.get("reason")))
+        if a == "open_app":
+            self.front = {"Play Store": "com.android.vending", "Clock": "com.android.deskclock"}[action["name"]]
+        elif a == "tap" and self.works and self.ways:
+            self.ways.pop(0)
+        elif a == "type":
+            self.typed, self.sent = action["text"] or self.typed, action["text"] == ""
+        return ActionResult(True)
+
+
+def test_play_store_is_searched_without_a_model_although_it_loads_slowly(go):
+    dev = Phone()
+    r, asked = go("Open Play Store and search Minecraft", dev)
+    assert dev.did == [("open_app", "Play Store"), ("tap", "Press Search"), ("tap", "Press Search apps & games"), ("type", "Minecraft"),
+                       ("type", "Press Enter")] and asked == []
+    assert r.success and r.summary == "Searched Play Store for “Minecraft”"
+
+
+def test_play_store_was_opened_while_you_spoke(go):
+    dev = Phone("com.android.vending", ways=["Search apps & games"])
+    r, asked = go("Open Play Store and search Minecraft", dev, Begun("Play Store", "search Minecraft"))
+    assert [d[0] for d in dev.did] == ["tap", "type", "type"] and asked == [] and r.success
+
+
+def test_an_app_that_never_shows_a_search_field_is_for_the_model(go, monkeypatch):
+    monkeypatch.setattr(search, "FIELD_WAIT_S", 0.3)
+    dev = Phone(ways=["Top charts"])
+    r, asked = go("Open Play Store and search Minecraft", dev)
+    assert [d[0] for d in dev.did] == ["open_app"] and len(asked) == 1 and r.summary == "by the model"
+
+
+def test_it_never_types_into_the_app_that_was_there_before(go, monkeypatch):
+    monkeypatch.setattr(search, "APP_WAIT_S", 0.3)
+    dev = Phone("com.android.vending", loads=0, ways=())
+    dev.app_name = lambda app: "Something else"
+    _, asked = go("Open Play Store and search Minecraft", dev)
+    assert [d[0] for d in dev.did] == ["open_app"] and len(asked) == 1
+
+
+def test_the_app_you_name_first_is_opened_without_a_model(go):
+    dev = Phone()
+    r, asked = go("Open the Clock and set an alarm for 7", dev)
+    assert dev.did == [("open_app", "Clock")] and len(asked) == 1
+    assert "set an alarm for 7" in asked[0] and "open_app" in asked[0]
+
+
+@pytest.mark.parametrize("task", ["open the page about Play Store and read it", "open Play Store, no wait, open the Clock", "open Telegram and write to Sam"])
+def test_anything_less_clear_is_for_the_model_from_the_start(go, task):
+    dev = Phone()
+    _, asked = go(task, dev)
     assert dev.did == [] and asked

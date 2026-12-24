@@ -18,6 +18,7 @@ import dev.jester.agent.Budget
 import dev.jester.agent.Clauses
 import dev.jester.agent.EarlyListener
 import dev.jester.agent.FakeProvider
+import dev.jester.agent.Fastpath
 import dev.jester.agent.Interaction
 import dev.jester.agent.Json
 import dev.jester.agent.Kept
@@ -61,6 +62,7 @@ object TaskRunner {
     val lastResult: StateFlow<TaskResult?> = _last
 
     @Volatile private var control: AgentControl? = null
+    @Volatile private var instead: String? = null     // what you said to do in place of the task that is being stopped
     @Volatile private var thread: Thread? = null
     @Volatile private var answer: CompletableFuture<Any?>? = null
     @Volatile var lastTask: Pair<String, String>? = null; private set
@@ -153,6 +155,7 @@ object TaskRunner {
         }
         val ctl = AgentControl()
         control = ctl
+        instead = null
         val words = task.substringBefore(TaskStore.RESUME_MARK)  // your own words, without the note a resumed task carries
         lastTask = words to mode
         if (onEnd == null) app.prefs.remember(words)
@@ -192,8 +195,10 @@ object TaskRunner {
                 service?.overlay?.taskEnded()
                 cancelNotification(context)
                 val r = res
+                if (r != null) ListenService.event(r.whereTheTimeWent())
                 main.post {
                     afterTask(r)
+                    instead?.let { startInstead(context, it) }
                     onEnd?.invoke(r, ui.approved)
                     Scheduled.taskEnded()
                     Together.taskEnded()
@@ -202,6 +207,14 @@ object TaskRunner {
             _last.value = res
         }, "jester-task").apply { isDaemon = true; start() }
         return null
+    }
+
+    /** The stopped task's thread needs a moment to end. */
+    private fun startInstead(context: Context, text: String, tries: Int = 50) {
+        if (instead != text) return                    // you said something else since, or it has begun
+        if (isRunning && tries > 0) { main.postDelayed({ startInstead(context, text, tries - 1) }, 20); return }
+        instead = null
+        launch(context, text, "act", false, null)?.let { message(it) }
     }
 
     // ------------------------------------------------------------------ hands-free (ListenService)
@@ -234,7 +247,13 @@ object TaskRunner {
             if (TaskStore.isForget(t)) { JesterApp.instance.tasks.takeInterrupted(); message("Forgot the unfinished task", "done"); return null }
         }
         if (isRunning) {
-            if (Wake.isStop(t)) stop() else { steer(t); note("Noted: $t") }
+            when {
+                Wake.isStop(t) -> { instead = null; stop() }
+                instead != null -> instead = t             // the task is ending already
+                // "Go to the home screen": that ends the task, and is done at once.
+                Fastpath.whileBusy(t, "android") == "replace" -> { instead = t; stop() }
+                else -> { steer(t); note("Noted: $t") }
+            }
             return null
         }
         return launch(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act", false, null, begun = begun)

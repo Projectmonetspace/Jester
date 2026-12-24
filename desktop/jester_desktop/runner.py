@@ -511,7 +511,8 @@ class Session:
     def _route(self, text: str, mode: str | None) -> None:
         with self._lock:
             current, waiting = self.current, [t for t, _ in self.queue]
-        r = conductor.route(text, current, waiting, self._conductor_router(), running=self.running)
+        r = conductor.route(text, current, waiting, self._conductor_router(), running=self.running,
+                            platform=getattr(self.device, "platform", "desktop"))
         log.info("conductor: %s (%s) %r", r.intent, r.source, r.text[:60])
         self.apply(r, mode)
 

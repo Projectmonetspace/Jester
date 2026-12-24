@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
+from . import chooser, clauses, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -70,6 +70,9 @@ class Device(Protocol):
 
     # Optional: make_ready(action) -> bool: wait until it may use the mouse and keyboard; True if it had to wait.
 
+    # Optional: app_names() -> the installed apps, and app_name(obs.app) -> what the app in front is called (None: can't tell).
+    # With them, "open Play Store and search X" needs no model.
+
     # Optional: line_breaks(action) -> "enter", "shift" or "text": how the device can type a line break here
     # (see RiskGate.evaluate). Without it, a line break counts as a plain Enter.
 
@@ -112,6 +115,13 @@ class NullInteraction:
         return True
 
 
+class _Disturbed:
+    """What a model call looks at to know that its answer is no longer wanted."""
+
+    def __init__(self, control: "AgentControl") -> None:
+        self.is_set = lambda: control.disturbed
+
+
 class AgentControl:
     """Thread-safe controls the UI uses while a task runs: stop, pause/resume, steering notes."""
 
@@ -121,6 +131,7 @@ class AgentControl:
         self.pause_reason = ""
         self._steering: queue.Queue[str] = queue.Queue()
         self._hold_until = 0.0
+        self.disturbed_event = _Disturbed(self)
 
     def stop(self) -> None:
         self.stop_event.set()
@@ -164,6 +175,11 @@ class AgentControl:
     def steer(self, note: str) -> None:
         if note.strip():
             self._steering.put(note.strip())
+
+    @property
+    def disturbed(self) -> bool:
+        """You pressed Stop or said something: what is being waited for is out of date."""
+        return self.stopped or not self._steering.empty()
 
     def take_steering(self) -> list[str]:
         out = []
@@ -562,9 +578,15 @@ class Agent:
                                       else f"Opened {begun.app}", True))
 
         queued = fastpath.match(task, self.platform) if mode == "act" else None
-        web = search.match(task, begun.app if begun is not None else "") if mode == "act" and self.platform in ("desktop", "android") else None
-        if web is not None and web.app:
-            queued = [{"action": "open_app", "name": web.app, "reason": f"Opening {web.app}"[:60]}]      # then it is looked at again
+        local = mode == "act" and self.platform in ("desktop", "android")
+        have = self._app_names() if local and queued is None else []
+        web = search.match(task, begun.app if begun is not None else "", have) if local else None
+        first = web.app if web is not None else ""
+        if web is None and queued is None and begun is None and have and self._skill is None and not note:
+            first = clauses.first(task, have) or ""      # "open Clock and …": the model gets the rest, with Clock already there
+        if first:
+            queued = [{"action": "open_app", "name": first, "reason": f"Opening {first}"[:60]}]      # then it is looked at again
+        tapped: list[str] = []
 
         try:
             while True:
@@ -575,12 +597,25 @@ class Agent:
                 notes = self.control.take_steering()
                 for n in notes:
                     self.gate.widen(n)  # your remarks are your words: they can ask for more
-                st.steering += notes
+                    if mode == "act" and fastpath.while_busy(n, self.platform) == "now":      # "go back": no model needed
+                        now = [dict(a, reason=f"{a['reason']}, as you said") for a in fastpath.match(n, self.platform) or [] if a["action"] != "done"]
+                        queued = [a for a in queued or [] if a["action"] != "done"] + now
+                    else:
+                        st.steering.append(n)
                 obs, capture_ms = self._observe(st)
                 find = None
                 if web is not None and not queued:
-                    find, web = search.batch(web.query, obs) if st.failures == 0 and not notes else None, None
-                if find:
+                    if notes or st.history and st.history[-1].outcome.startswith(DIDNT):
+                        web = None
+                    else:
+                        find, obs, capture_ms = self._find_search(st, web, tapped, obs, capture_ms, bool(first or begun))
+                        web = web if find and find[-1]["action"] != "done" else None
+                if find and find[-1]["action"] != "done":        # a press on the way to the search field
+                    tapped.append(next((e.label() for e in obs.elements if e.id == find[0]["target"]["element"]), ""))
+                    self._model = "local fast path"
+                    logger.write(st.step + 1, "model", message="fast path", action={"actions": find})
+                    out = self._run_batch(st, obs, capture_ms, ((a, False) for a in find), None, trusted=True)
+                elif find:
                     self._model = "local fast path"
                     logger.write(st.step + 1, "model", message="fast path", action={"actions": find})
                     find[-1]["_local"] = True
@@ -603,6 +638,32 @@ class Agent:
             log.exception("task crashed")
             logger.write(st.step, "error", message=f"{type(e).__name__}: {e}")
             return finish(_Finish("error", f"Internal error: {e}", False))
+
+    def _app_names(self) -> list[str]:
+        try:
+            return list(self.device.app_names()) if hasattr(self.device, "app_names") else []
+        except Exception:  # noqa: BLE001 - then the model opens it
+            log.warning("couldn't list the apps", exc_info=True)
+            return []
+
+    def _find_search(self, st: _State, web: search.Search, tapped: list[str], obs: Observation, capture_ms: float, opened: bool
+                     ) -> tuple[list[dict[str, Any]] | None, Observation, float]:
+        """The next step to the search field. An app that was just opened gets a moment to load; then the model takes over."""
+        name = getattr(self.device, "app_name", lambda app: None)
+        began = since = time.monotonic()
+        there = False
+        while True:
+            front = search.in_front(web, obs, name(obs.app))
+            now = time.monotonic()
+            if front and not there:
+                there, since = True, now
+            if front and (find := search.look(web, obs, tapped)):
+                return find, obs, capture_ms
+            if not opened or now - since > (search.FIELD_WAIT_S if front else search.APP_WAIT_S) or now - began > search.APP_WAIT_S * 2:
+                return None, obs, capture_ms
+            if self.control.paused or self.control.disturbed or not self.control.sleep(0.1):
+                return None, obs, capture_ms
+            obs, capture_ms = self._observe(st)
 
     # ---------------------------------------------------------------- checking the result
 
@@ -838,7 +899,7 @@ class Agent:
         self._hud("thinking", "Looking…")
         t_req = time.monotonic()
         try:
-            routed = self.router.decide(role, state, qs, cancel=self.control.stop_event, timeout_s=10.0)
+            routed = self.router.decide(role, state, qs, cancel=self.control.disturbed_event, timeout_s=5.0)
         except Cancelled:
             return None
         except Exception as e:  # a failed chooser is never a failed task: the planner takes over
@@ -909,11 +970,11 @@ class Agent:
         try:
             if stream:
                 rs = self.router.stream("planner", messages, max_tokens=room, json_mode=True,
-                                        cancel=self.control.stop_event)
+                                        cancel=self.control.disturbed_event)
                 info = rs.info
             else:
                 routed = self.router.complete("planner", messages, max_tokens=room,
-                                              json_mode=info.prompt_style == "json", cancel=self.control.stop_event)
+                                              json_mode=info.prompt_style == "json", cancel=self.control.disturbed_event)
                 info = routed.info
         except Cancelled:
             return None
@@ -1055,6 +1116,8 @@ class Agent:
         count = 0
         for raw, normalised in items:
             t_ready = time.monotonic()
+            if self.control.disturbed and not self.control.stopped:
+                break       # you said something meanwhile: that comes first
             if timing is not None and count >= self.max_batch:
                 st.logger.write(st.step, "error", message=f"batch longer than {self.max_batch}; rest dropped")
                 break

@@ -108,6 +108,13 @@ object Clauses {
         return (minOf(w.size, i + n + most + 1) downTo i + n + 1).firstNotNullOfOrNull { whole(tidy(w.subList(i + n, it)), have) }
     }
 
+    /** The app that "open <app> and …" begins with, if more is left to do after it and you didn't think better of it. */
+    fun first(text: String, have: List<String>): String? {
+        val c = command(heard(text))?.takeIf { it.joined } ?: return null
+        val app = have[whole(c.name, have) ?: return null]
+        return rest(text, app, have)?.takeIf { it.text.isNotEmpty() && !it.changed }?.let { app }
+    }
+
     /** One sentence, look by look. [over]: nothing can come any more, so nobody needs to go on listening for it. */
     class Early(private val have: List<String>) {
         var over = false

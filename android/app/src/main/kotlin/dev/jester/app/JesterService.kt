@@ -238,6 +238,18 @@ class JesterService : AccessibilityService(), Device {
     /** The apps with an icon: package name and the name you see. */
     fun apps(): List<Pair<String, String>> = launchers().map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
 
+    private var named: Pair<Long, List<Pair<String, String>>> = 0L to emptyList()
+
+    /** The same, read once a minute at most: a hundred names take a moment. */
+    @Synchronized private fun known(): List<Pair<String, String>> {
+        val now = SystemClock.elapsedRealtime()
+        if (named.second.isEmpty() || now - named.first > 60_000) named = now to apps()
+        return named.second
+    }
+
+    override fun appNames(): List<String> = known().map { it.second }
+    override fun appName(app: String): String? = known().firstOrNull { it.first == app }?.second
+
     /** Which app is in front, without a picture. Null: it can't be told. */
     fun front(): Observation? = tree.read(0).let { if (it.app.isEmpty()) null else Observation("android", 0, 0, app = it.app, windowTitle = it.title) }
 

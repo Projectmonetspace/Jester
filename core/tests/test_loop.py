@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 
 import pytest
 
@@ -555,3 +556,67 @@ def test_gate_through_the_loop(case):
     assert case.get("told", "") in fake.requests[-1].messages[1].text
     assert prompts == case["prompts"]
     assert did == case["did"]
+
+
+# ------------------------------------------------------------- you say something while it works
+
+class Slow(FakeProvider):
+    """The first reply never comes; the others do."""
+
+    def __init__(self, script, silent=1):
+        super().__init__(script=script)
+        self.silent, self.waiting, self.free = silent, threading.Event(), threading.Event()
+
+    def _complete(self, req):
+        if self.silent:
+            self.silent -= 1
+            self.requests.append(req)
+            self.waiting.set()
+            self.free.wait(20)
+            raise RuntimeError("the reply nobody waited for")
+        return super()._complete(req)
+
+
+def said_meanwhile(words, script, platform="android", role="planner"):
+    cfg = config.load(overrides={"roles": {"planner": ["fake:demo"]}, "planner": {"chooser": False}})
+    fake = Slow(script)
+    dev = SimDevice(platform)
+    a = Agent(cfg, dev, UI(), Router(cfg, providers={"fake": fake}), settle_s=0)
+
+    def talk():
+        assert fake.waiting.wait(10)
+        a.control.steer(words)
+    threading.Thread(target=talk, daemon=True).start()
+    t0 = time.monotonic()
+    res = a.run("open the settings and look around")
+    took = time.monotonic() - t0
+    fake.free.set()
+    return res, fake, dev, took
+
+
+DONE = {"action": "done", "summary": "ok", "success": True}
+
+
+def test_what_you_say_interrupts_a_model_that_is_still_thinking():
+    res, fake, _, took = said_meanwhile("use the other account", [DONE])
+    assert res.success and took < 5 and len(fake.requests) == 2
+    assert "use the other account" in fake.requests[1].messages[1].text
+
+
+def test_go_back_is_done_at_once_and_the_task_goes_on():
+    res, fake, dev, took = said_meanwhile("go back", [DONE])
+    assert res.success and took < 5 and [p[0]["action"] for p in dev.performed] == ["back"]
+    now = fake.requests[1].messages[1].text
+    assert "Going back, as you said" in now and "The user added" not in now
+
+
+def test_the_rest_of_the_plan_waits_for_what_you_said():
+    a, fake, dev = agent([{"actions": [{"action": "click", "target": {"element": 1}}, {"action": "click", "target": {"element": 1}}]}, DONE])
+    did = dev.perform
+
+    def perform(action, points):
+        a.control.steer("not that one")
+        return did(action, points)
+    dev.perform = perform
+    a.run("read my mail")
+    assert len(dev.performed) == 1 and "not that one" in fake.requests[1].messages[1].text
