@@ -34,6 +34,7 @@ class Node:
     editable: bool = False
     checked: bool | None = None
     password: bool = False
+    filled: bool = False                        # a password field with something in it, where the system tells that
     selected: bool = False
     native_id: str = ""
     shown: str | None = None                    # a terminal: the text for a model, without passwords and keys
@@ -106,7 +107,7 @@ def to_elements(snap: Snapshot, smap: ScreenMap, limit: int = 150) -> list[Eleme
             id=i, role=n.role, bounds=tuple(round(v, 1) for v in b), name=n.name[:120],
             value="" if n.password else n.value[:400], description=n.description[:120], enabled=n.enabled,
             focused=n.focused, editable=n.editable, clickable=n.role in ACTIONABLE, checked=n.checked,
-            password=n.password, selected=n.selected, native_id=n.native_id[:80],
+            password=n.password, filled=n.password and n.filled, selected=n.selected, native_id=n.native_id[:80],
             shown=n.shown))
     return out
 

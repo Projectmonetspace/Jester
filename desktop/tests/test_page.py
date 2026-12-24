@@ -43,12 +43,12 @@ def test_the_accessibility_tree_corrects_it():
 def test_merge():
     nodes = [Node("tab", (120, 55, 80, 30), name="Shop"), Node("button", (200, 300, 50, 20), name="old Buy"),
              Node("text_field", (520, 420, 50, 20), name="card frame")]
-    raw = web([BUY, ("text_field", "Password", [10, 60, 100, 20], {"password": True, "value": "leak", "editable": True}),
+    raw = web([BUY, ("text_field", "Password", [10, 60, 100, 20], {"password": True, "value": "leak", "filled": True, "editable": True}),
                ("bogus", "x", [0, 0, 9, 9], {})], holes=[[400, 250, 200, 100]])
     snap, names = merge(Snapshot(nodes, "chrome.exe", "Shop - Chrome"), raw, True)
     assert [n.name for n in snap.nodes] == ["Shop", "card frame", "Buy", "Password"]
     pw = snap.nodes[-1]
-    assert pw.password and pw.value == "" and snap.nodes[2].bounds == (110, 170, 100, 30)
+    assert pw.password and pw.filled and pw.value == "" and snap.nodes[2].bounds == (110, 170, 100, 30)
     assert snap.app == "chrome.exe" and "shop.example" in snap.title and names["1:d:0"] == "Buy"
     half = {**raw, "cut": True, "items": raw["items"][:1], "holes": []}
     many = Snapshot([Node("button", (200 + i, 300, 50, 20), name=f"n{i}") for i in range(5)], "chrome.exe", "t")

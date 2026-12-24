@@ -1058,7 +1058,7 @@ class Agent(
                 log.write(step, "gate", "gate" to mapOf("decision" to "handoff", "category" to decision.category,
                     "reason" to decision.reason, "approved" to ok))
                 if (!ok) return Finish("stopped", "Stopped: this step needs you", false)
-                st.history += Step(action, "the user did this step themselves")
+                st.history += Step(action, Prompts.DONE_BY_USER)
                 st.forceImage = true
                 return End
             }
@@ -1235,7 +1235,7 @@ class Agent(
             hud("paused", prompt, "buttons" to listOf("resume", "stop"))
             val ok = ui.handoff(prompt, control)
             log.write(step, "user", "message" to "handoff ($kind): ${if (ok) "resumed" else "stopped"}")
-            return if (ok) "the user did this step themselves" else null
+            return if (ok) Prompts.DONE_BY_USER else null
         }
         hud("paused", q, "buttons" to listOf("stop"))
         val answer = ui.ask(q, control)

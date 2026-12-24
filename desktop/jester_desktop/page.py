@@ -153,7 +153,7 @@ def merge(snap: Snapshot | None, raw: Any, device_scale: bool) -> tuple[Snapshot
                          value="" if secret else it["value"], enabled=it.get("enabled") is not False,
                          focused=bool(it.get("focused")), editable=bool(it.get("editable")),
                          checked=it["checked"] if isinstance(it.get("checked"), bool) else None,
-                         password=secret, selected=bool(it.get("selected")), native_id=PREFIX + it["ref"]))
+                         password=secret, filled=secret and it.get("filled") is True, selected=bool(it.get("selected")), native_id=PREFIX + it["ref"]))
     title = (snap.title if snap else "") or str(page.get("title") or "")[:200]
     host = urlsplit(str(page.get("url") or "")).hostname or ""
     if host and host not in title:

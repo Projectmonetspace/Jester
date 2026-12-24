@@ -8496,7 +8496,7 @@
    "decision": "approve",
    "category": "settings",
    "task": "which plan is active",
-   "prompt": "Not part of your task. Change a setting: “Turn off”?",
+   "prompt": "Your task doesn't mention this. Change a setting: “Turn off”?",
    "round": 2
   },
   {

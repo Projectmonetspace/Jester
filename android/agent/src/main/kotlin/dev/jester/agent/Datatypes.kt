@@ -16,6 +16,8 @@ data class Element(
     val password: Boolean = false,
     val selected: Boolean = false,
     val nativeId: String = "",
+    /** A password field with something in it: never what, and false also when nobody can tell. */
+    val filled: Boolean = false,
 ) {
     val center: Pair<Double, Double> get() = bounds[0] + bounds[2] / 2 to bounds[1] + bounds[3] / 2
 
@@ -29,6 +31,7 @@ data class Element(
         if (nativeId.isNotEmpty()) put("native_id", nativeId)
         put("enabled", enabled); put("focused", focused); put("editable", editable)
         put("clickable", clickable); put("password", password); put("selected", selected)
+        if (filled) put("filled", true)
         if (checked != null) put("checked", checked)
     }
 
@@ -40,7 +43,7 @@ data class Element(
             name = d.str("name"), value = d.str("value"), description = d.str("description"),
             enabled = d.bool("enabled", true), focused = d.bool("focused"), editable = d.bool("editable"),
             clickable = d.bool("clickable"), checked = d["checked"] as? Boolean, password = d.bool("password"),
-            selected = d.bool("selected"), nativeId = d.str("native_id"),
+            selected = d.bool("selected"), nativeId = d.str("native_id"), filled = d.bool("filled"),
         )
     }
 }

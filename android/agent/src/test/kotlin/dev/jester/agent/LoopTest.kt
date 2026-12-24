@@ -158,6 +158,7 @@ class LoopTest {
         val s = agent(listOf(act("action" to "ask_user", "kind" to "credential", "question" to "Please enter your PIN"), done), UI(resume = true))
         assertTrue(s.agent.run("x").success)
         assertTrue("did this step themselves" in s.fake.prompt(1))
+        assertTrue("may still look empty" in s.fake.prompt(1))
     }
 
     @Test fun questionAnswerGoesBackToModel() {

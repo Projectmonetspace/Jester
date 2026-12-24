@@ -155,6 +155,7 @@ def test_handoff_resume_continues():
     a, fake, _ = agent(script, ui)
     assert a.run("x").success
     assert "did this step themselves" in fake.requests[1].messages[1].text
+    assert "may still look empty" in fake.requests[1].messages[1].text      # Windows doesn't tell if one is filled in
 
 
 def test_question_answer_goes_back_to_model():

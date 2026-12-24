@@ -1,5 +1,7 @@
 package dev.jester.agent
 
+import java.time.LocalDate
+import java.time.format.TextStyle
 import java.util.Locale
 
 /** One past step, as shown to the model in the history block. */
@@ -50,16 +52,23 @@ class PromptContext(
     val wishes: String = "",                       // the user's own instructions (Settings, Behaviour)
     val appRules: List<String> = emptyList(),      // "WhatsApp: answer in Hindi"
     val ownPrompts: Map<String, Any?> = emptyMap(), // planner, show_me: the user's own text (Settings, Advanced)
+    val today: LocalDate = LocalDate.now(),  // for "next Friday"
     val low: String = "",                    // what is almost used up (Limits.nearly)
 )
 
 /** Renders the shared prompt templates in spec/prompts for each prompt style. */
 object Prompts {
     const val THOUGHTS = 5  // how many of its own last thoughts the model is shown
+    const val DONE_BY_USER = "the user did this step themselves. A password field may still look empty to you: don't ask again only " +
+        "because of that"
     val PLATFORM_NAMES = mapOf("desktop" to "computer", "android" to "Android phone")
     private val SLOT = Rx.u("\\{\\{(\\w+)\\}\\}")
 
     fun fill(template: String, values: Map<String, String>): String = SLOT.replace(template) { values[it.groupValues[1]] ?: "" }
+
+    /** In English and plain digits, whatever the phone speaks. */
+    fun todayLine(d: LocalDate): String = "Today is ${d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${d.dayOfMonth} " +
+        "${d.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${d.year}."
 
     fun actionsBlock(platform: String, mode: String = "act"): String = Spec.actions().mapNotNull { (name, a0) ->
         val a = a0.asMap()!!
@@ -136,6 +145,7 @@ object Prompts {
 
     private fun common(ctx: PromptContext): MutableMap<String, String> = mutableMapOf(
         "task" to ctx.task,
+        "today_line" to todayLine(ctx.today),
         "platform_name" to (PLATFORM_NAMES[ctx.platform] ?: ctx.platform),
         "history_block" to history(ctx),
         "steering_block" to appBlock(ctx) + steering(ctx) + low(ctx),

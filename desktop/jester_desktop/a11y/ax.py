@@ -109,4 +109,5 @@ class AxBackend:
                     description=str(a.get("AXDescription") or a.get("AXHelp") or ""),
                     enabled=bool(a.get("AXEnabled", True)), focused=bool(a.get("AXFocused")),
                     editable=role == "text_field", checked=checked, password=password,
+                    filled=password and isinstance(raw, str) and bool(raw),      # dots, or nothing: never read further
                     selected=bool(a.get("AXSelected")), native_id=str(a.get("AXIdentifier") or ""))

@@ -119,6 +119,8 @@ def _element(n: ET.Element, eid: int) -> Element | None:
     clickable = _flag(n, "clickable") or _flag(n, "long-clickable") or checkable
     editable = "EditText" in cls or "AutoComplete" in cls
     password = _flag(n, "password")
+    # Only that there is something in it. An older phone gives the hint as the text and doesn't say so: then only dots count.
+    filled = password and bool(text) and (text != hint if hint else not text.strip("•●∙·*"))
     r = role(cls, editable, clickable, checkable)
     if editable:
         # An empty field reports its hint as its text; don't present the hint as typed text.
@@ -139,5 +141,6 @@ def _element(n: ET.Element, eid: int) -> Element | None:
         name=name[:200], value=value[:200], description=description[:200],
         enabled=n.get("enabled", "true") == "true", focused=_flag(n, "focused"), editable=editable,
         clickable=clickable, checked=_flag(n, "checked") if checkable else None, password=password,
+        filled=filled,
         selected=_flag(n, "selected"), native_id=n.get("resource-id", ""),
     )

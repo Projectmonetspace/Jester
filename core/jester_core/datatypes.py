@@ -22,6 +22,7 @@ class Element:
     clickable: bool = False
     checked: bool | None = None
     password: bool = False
+    filled: bool = False      # a password field with something in it: never what, and False also when nobody can tell
     selected: bool = False
     native_id: str = ""
     shown: str | None = None  # what a model gets to see in place of `value` (a terminal: without passwords and keys)
@@ -45,6 +46,8 @@ class Element:
                 d[k] = getattr(self, k)
         for k in ("enabled", "focused", "editable", "clickable", "password", "selected"):
             d[k] = getattr(self, k)
+        if self.filled:
+            d["filled"] = True
         if self.options:
             d["options"] = self.options
         if self.checked is not None:

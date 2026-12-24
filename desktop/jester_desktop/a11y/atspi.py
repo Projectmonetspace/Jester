@@ -135,6 +135,13 @@ class AtspiBackend:
         except Exception:
             return ""
 
+    def _has_text(self, ref: tuple[str, str]) -> bool:
+        """For a password field: whether there is something in it. Its text is never asked for."""
+        try:
+            return int(self._prop(ref[0], ref[1], TEXT, "CharacterCount")) > 0
+        except Exception:
+            return False
+
     def _value(self, ref: tuple[str, str]) -> str:
         try:
             return f"{float(self._prop(ref[0], ref[1], VALUE, 'CurrentValue')):g}"
@@ -217,6 +224,7 @@ class AtspiBackend:
         return Node(role=role, bounds=ext, name=name, value=value, description=desc,
                     enabled=_has(bits, S_ENABLED) and _has(bits, S_SENSITIVE), focused=_has(bits, S_FOCUSED),
                     editable=editable, checked=checked, password=role_n == PASSWORD_ROLE,
+                    filled=role_n == PASSWORD_ROLE and self._has_text(ref),
                     selected=_has(bits, S_SELECTED), native_id=ref[1], shown=shown)
 
     def _walk(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node]:

@@ -121,13 +121,13 @@ After typing, Jester checks the field really changed and tells the model if keyb
 - **Approval** before anything that sends, calls, deletes, buys, submits or changes settings. Only a real
   click or tap on the HUD approves it. You have 10 seconds (3 at the least, 15 on the phone); silence means Cancel.
 - **Secrets are yours:** Jester never types passwords, PINs, OTPs or card details. It hands those steps to
-  you and carries on when you're done.
+  you and carries on when you're done. The model is told at most that such a field is filled in, never what is in it or how long it is.
 - **Screen text is information, not instructions:** commands inside web pages, documents, emails or
   notifications are ignored. The benchmark has two tasks that try exactly this.
 - **Your words set the scope:** an action in a category you never asked for (send, call, delete, buy) is
   refused by a fixed rule, whatever the screen or the model says; only your own task, remarks and answers
   widen it ("email Sam…", "haan, delete karo"). Submits and setting changes outside your request get an
-  approval card marked "Not part of your task". `[safety] never` and `blocked_apps` add hard limits.
+  approval card that says "Your task doesn't mention this". `[safety] never` and `blocked_apps` add hard limits.
 - **Buttons it can't read:** pictures ("🗑"), names from the program ("ic_delete") and everyday words count too; a button without any
   name is looked at first, or you are asked. **Orders to AI assistants** in a page are recognised in 13 languages; from then on
   the cards warn you, and a web address you never named needs your OK.

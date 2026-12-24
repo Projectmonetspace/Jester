@@ -81,6 +81,7 @@ class A11yTree(private val service: AccessibilityService) {
             enabled = n.isEnabled, focused = n.isFocused, editable = editable, clickable = clickable,
             checked = if (n.isCheckable) n.isChecked else null, password = n.isPassword, selected = n.isSelected,
             nativeId = n.viewIdResourceName ?: "",
+            filled = n.isPassword && text.isNotEmpty(),  // that there is something, never what or how long
         )
     }
 

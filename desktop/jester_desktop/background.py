@@ -122,6 +122,7 @@ class BackgroundDevice:
                 enabled=it.get("enabled") is not False, focused=bool(it.get("focused")),
                 editable=bool(it.get("editable")), clickable=role not in ("text", "image"),
                 checked=it["checked"] if isinstance(it.get("checked"), bool) else None, password=secret,
+                filled=secret and it.get("filled") is True,
                 selected=bool(it.get("selected")), native_id=it["ref"],
                 options=[str(o)[:40] for o in list(it.get("options") or [])[:25]]))
         self._els = {e.id: e for e in els}

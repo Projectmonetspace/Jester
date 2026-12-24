@@ -1481,7 +1481,7 @@ class Agent:
                                              "reason": decision.reason, "approved": ok})
             if not ok:
                 return _Finish("stopped", "Stopped: this step needs you", False)
-            st.history.append(prompts.Step(action, "the user did this step themselves"))
+            st.history.append(prompts.Step(action, prompts.DONE_BY_USER))
             st.force_image = True
             return _END
         if decision.decision == "approve":
@@ -1682,7 +1682,7 @@ class Agent:
             self._hud("paused", prompt, buttons=["resume", "stop"])
             ok = self.ui.handoff(prompt, self.control)
             logger.write(step, "user", message=f"handoff ({kind}): {'resumed' if ok else 'stopped'}")
-            return "the user did this step themselves" if ok else None
+            return prompts.DONE_BY_USER if ok else None
         self._hud("paused", q, buttons=["stop"])
         answer = self.ui.ask(q, self.control)
         logger.write(step, "user", message=f"asked: {q}")

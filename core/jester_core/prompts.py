@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import re
 from dataclasses import dataclass, field
 
@@ -88,7 +89,19 @@ class PromptContext:
     wishes: str = ""                                  # the user's own instructions (Settings, Behaviour)
     app_rules: list[str] = field(default_factory=list)    # "Gmail: never archive"
     own_prompts: dict[str, str] = field(default_factory=dict)  # planner, show_me: the user's own text (Settings, Advanced)
+    today: datetime.date | None = None                # None: this computer's own date
     low: str = ""                                     # what is almost used up (Limits.nearly)
+
+
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+DONE_BY_USER = ("the user did this step themselves. A password field may still look empty to you: don't ask again only "
+                "because of that")
+
+
+def today_line(day: datetime.date) -> str:
+    """For "next Friday". Own names: strftime's follow the computer's language."""
+    return f"Today is {_DAYS[day.weekday()]} {day.day} {_MONTHS[day.month - 1]} {day.year}."
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -144,6 +157,7 @@ def _low(ctx: PromptContext) -> str:
 def _common(ctx: PromptContext) -> dict[str, str]:
     return {
         "task": ctx.task,
+        "today_line": today_line(ctx.today or datetime.date.today()),
         "platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
         "history_block": _history(ctx) + ctx.results.block(),
         "steering_block": _app_block(ctx) + _steering(ctx) + _low(ctx),

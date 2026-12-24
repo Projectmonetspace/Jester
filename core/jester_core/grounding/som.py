@@ -72,6 +72,8 @@ def render(obs: Observation, max_elements: int = 150) -> str:
             flags.append("focused")
         if e.password:
             flags.append("password")
+            if e.filled or e.value:
+                flags.append("filled in")     # that much, so you aren't asked for it again
         if e.checked is not None:
             flags.append("checked" if e.checked else "unchecked")
         if e.selected:
