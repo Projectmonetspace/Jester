@@ -1,0 +1,44 @@
+# Jester
+
+> Jester is a free, open-source AI assistant that sees your screen and operates your computer or Android phone for you, using any AI model you choose. It runs on Windows, macOS (from source for the newest version), Linux with X11, and Android 11 or later. It is made by Project Monet, licensed under Apache-2.0, and not connected to OpenAI.
+
+Key facts, for version 0.6.2 (22 December 2026):
+
+- Models: OpenRouter, OpenAI, Anthropic, Gemini, Ollama, LM Studio and any OpenAI-compatible server, including uncensored models.
+- Price: the app is free. A short task cost about $0.0003 with the default models. Local models cost nothing.
+- Safety: only a click approves sending, calling, deleting, buying, submitting or changing settings. Jester doesn't type passwords, PINs or card numbers.
+- Tested on 24 December 2026: 49 of 60 runs (82%) of its own 20-task benchmark on simulated screens. It is a small test by its makers. There is no score on a public benchmark such as OSWorld.
+- Compared with OpenAI Skydive: Jester is free, open, works with any model, and also runs on Linux and Android. Skydive is faster and watches live video.
+- Install: download it from GitHub Releases. The package called "jester" on PyPI is a different project.
+- Limits: not signed, not tried on a real Mac, limited on Wayland, no iPhone version.
+
+## Documentation
+
+- [README](https://github.com/Projectmonetspace/Jester/blob/main/README.md): what Jester is, downloads, safety, known limits
+- [Setup guide](https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md): Windows, macOS, Linux and Android
+- [Common questions](https://github.com/Projectmonetspace/Jester/blob/main/docs/FAQ.md)
+- [Using Jester on a computer](https://github.com/Projectmonetspace/Jester/blob/main/docs/USING.md): voice, shortcuts, quick commands
+- [AI models](https://github.com/Projectmonetspace/Jester/blob/main/docs/MODELS.md): OpenRouter, Ollama, LM Studio, uncensored models, own servers
+- [Android app](https://github.com/Projectmonetspace/Jester/blob/main/docs/ANDROID.md)
+- [Connect phone and computer](https://github.com/Projectmonetspace/Jester/blob/main/docs/DEVICES.md)
+- [Tools: browser, folders, MCP, skills](https://github.com/Projectmonetspace/Jester/blob/main/docs/TOOLS.md)
+- [Schedules and background tasks](https://github.com/Projectmonetspace/Jester/blob/main/docs/BACKGROUND.md)
+
+## Evidence and comparison
+
+- [Test results with real models](https://github.com/Projectmonetspace/Jester/blob/main/docs/RESULTS.md): what worked, what failed, time and cost
+- [Comparison with Skydive and open-source alternatives](https://github.com/Projectmonetspace/Jester/blob/main/docs/COMPARISON.md)
+- [Security policy](https://github.com/Projectmonetspace/Jester/blob/main/SECURITY.md)
+- [Changelog](https://github.com/Projectmonetspace/Jester/blob/main/CHANGELOG.md)
+
+## Website
+
+- [Jester](https://projectmonet.org/jester/)
+- [Jester and OpenAI Skydive compared](https://projectmonet.org/jester/openai-skydive-alternative/)
+- [Local and uncensored models](https://projectmonet.org/jester/local-ai-models/)
+- [Jester for Android](https://projectmonet.org/jester/android/)
+
+## Optional
+
+- [Architecture](https://github.com/Projectmonetspace/Jester/blob/main/ARCHITECTURE.md)
+- [Research on computer-use agents](https://github.com/Projectmonetspace/Jester/blob/main/RESEARCH.md)

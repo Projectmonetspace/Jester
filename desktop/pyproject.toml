@@ -1,10 +1,21 @@
 [project]
 name = "jester"
 version = "0.6.2"
-description = "Jester desktop: sees your screen and does what you ask, with any AI model"
+description = "Open-source AI assistant that sees your screen and operates your computer, with any AI model: hosted, local or your own"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
+keywords = ["ai-agent", "computer-use", "ai-assistant", "desktop-automation", "gui-agent", "voice-assistant", "ollama", "openrouter", "local-llm", "accessibility"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: X11 Applications :: Qt",
+  "Environment :: Win32 (MS Windows)",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS :: MacOS X",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
   "jester-core",
   "PySide6-Essentials>=6.8",
@@ -21,6 +32,13 @@ voice = ["jester-core[voice]", "sounddevice>=0.5", "numpy>=1.26"]
 
 [project.scripts]
 jester = "jester_desktop.cli:main"
+
+[project.urls]
+Homepage = "https://projectmonet.org/jester/"
+Documentation = "https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md"
+Source = "https://github.com/Projectmonetspace/Jester"
+Changelog = "https://github.com/Projectmonetspace/Jester/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Projectmonetspace/Jester/issues"
 
 [build-system]
 requires = ["hatchling>=1.25"]

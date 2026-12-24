@@ -1,12 +1,13 @@
-# Setting up Jester
+# Install and set up Jester on Windows, macOS, Linux and Android
 
-This guide takes you from download to your first task on Windows, macOS, Linux and Android. Jester is
-not signed with a paid certificate, so each system warns you once; the steps below say what to click.
+Download Jester, paste a model key, and ask for your first task. This guide shows each step for every system. Jester isn't signed with
+a paid certificate, so each system warns you once; the steps below say what to click.
 
 **Contents:** [1. Get a key](#1-get-a-model-key) · [2. Windows](#2-windows) · [3. macOS](#3-macos) ·
 [4. Linux](#4-linux) · [5. Using Jester on a computer](#5-using-jester-on-a-computer) ·
 [6. Android phone](#6-android-phone) · [7. A phone from your computer](#7-a-phone-from-your-computer) ·
-[8. Picking a model](#8-picking-a-model) · [9. Troubleshooting](#9-troubleshooting)
+[8. Picking a model](#8-picking-a-model) · [9. Troubleshooting](#9-troubleshooting) ·
+[Install with Python](#install-with-python) · [Check a download](#check-a-download)
 
 Downloads are on the [Releases page](https://github.com/Projectmonetspace/Jester/releases/latest).
 
@@ -57,6 +58,10 @@ quit that Jester before you install, then delete its folder.
 ---
 
 ## 3. macOS
+
+**Release 0.6.2 has no Mac file.** The newest one is in
+[release 0.6.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.6.1), without the safety fixes of 0.6.2. To get those, use
+[Install with Python](#install-with-python). Jester hasn't been tried on a real Mac yet.
 
 Builds are for Apple silicon (M1 and later).
 
@@ -177,7 +182,7 @@ asks you to do that step, then carries on when you press **Resume**.
 **Voice** uses the key you pasted: Gemini Flash-Lite through OpenRouter (about $0.0001 for ten seconds of
 speech; the quiet before and after you talk is cut off first; English, Hindi and Hinglish all work), or Gemini or Groq if that's the key you saved. The setup
 window shows which one. The audio is sent to that service to be turned into text. To keep audio on your
-computer, install Jester from source with local speech-to-text: `pip install 'jester[voice]'`.
+computer, install Jester with local speech-to-text ([how](#install-with-python)).
 
 **Tools:** let Jester work inside Chrome or Edge without your mouse, use folders you choose, connect apps and save
 tasks as skills: tray icon → *Tools…*. Guide: [TOOLS.md](TOOLS.md).
@@ -305,6 +310,8 @@ After you paste an OpenRouter key, the setup window lists five suggestions with 
 - **Smartest:** the most capable of the suggestions, at a higher price; try it when a task keeps failing.
 - **Free:** costs nothing, slower, with daily limits.
 
+Local, uncensored or your own models: see [AI models for Jester](MODELS.md).
+
 Click a model and **Use this model** to switch; you can come back any time through the tray menu →
 *Models and keys…* (on Android, *Settings → Model*).
 
@@ -354,5 +361,54 @@ whether it can see images against OpenRouter's live list.
 | Android: *App not installed* | Uninstall the older Jester first (different signing key). |
 | Android: Accessibility switch is grey | *App info → ⋮ → Allow restricted settings*. |
 
+---
+
+## Install with Python
+
+For a Mac, for local speech-to-text, or to change the code. You need Python 3.11 or later. **Don't install the package called `jester`
+from PyPI: it is another project.** Each command below installs ours.
+
+**From a copy of the code**, with [uv](https://docs.astral.sh/uv/):
+
+```bash
+git clone https://github.com/Projectmonetspace/Jester && cd Jester
+uv sync --all-packages                  # add  --extra voice  for speech-to-text on your computer
+uv run jester setup
+```
+
+**With pip, from the release files:**
+
+```bash
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.6.2/jester_core-0.6.2-py3-none-any.whl https://github.com/Projectmonetspace/Jester/releases/download/v0.6.2/jester-0.6.2-py3-none-any.whl
+```
+
+**The same, with speech-to-text on your computer:**
+
+```bash
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.6.2/jester_core-0.6.2-py3-none-any.whl "jester[voice] @ https://github.com/Projectmonetspace/Jester/releases/download/v0.6.2/jester-0.6.2-py3-none-any.whl"
+```
+
+Always give both files in one command. On Linux, voice also needs `sudo apt install libportaudio2`. These commands were tested on Linux
+with Python 3.12.
+
+## Check a download
+
+Every file since 0.6.0 comes with a signed proof of where it was built. With the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify jester-0.6.2-windows-x64-setup.exe --repo Projectmonetspace/Jester
+```
+
+The checksums are in `SHA256SUMS-desktop.txt` and `SHA256SUMS.txt` on the release.
+
+---
+
 Still stuck? `jester-cli doctor` prints what works and what doesn't; include its output (it never shows
 keys) when you open an issue.
+
+## Related
+
+- [Using Jester: voice, shortcuts, quick commands](USING.md)
+- [AI models for Jester](MODELS.md)
+- [Common questions](FAQ.md)
+- [Security](../SECURITY.md)

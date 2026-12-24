@@ -88,3 +88,10 @@ mark, pill, panel, ghost cursor) is Jester's own and is drawn in code; no third-
 Jester calls models over their public APIs or a local Ollama server; no model weights are included.
 Qwen4-35B-A3B is Apache-2.0 (Qwen team, Alibaba). Qwen-UI-Agent (Tongyi-MAI, Apache-2.0) is listed in the
 catalogue's watch list only; it has no public weights yet.
+
+### Pictures
+
+`docs/images/` holds screenshots and a recording of real Jester runs. Those that show Wikipedia pages contain text from Wikipedia
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) and photos from Wikimedia Commons, under the licences on the pages
+[Eiffel Tower](https://en.wikipedia.org/wiki/Eiffel_Tower) and [Mumbai](https://en.wikipedia.org/wiki/Mumbai). "Harbour Physio" is a
+made-up business.

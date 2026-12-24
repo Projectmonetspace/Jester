@@ -1,4 +1,4 @@
-# Driving a phone from your computer (ADB mode)
+# Control an Android phone from your computer with AI (Jester over ADB)
 
 `jester --android "do X"` runs a task on an Android phone connected to your computer. Nothing is
 installed on the phone: Jester uses only stock `adb` commands (`screencap`, `uiautomator dump`, `input`,
@@ -90,3 +90,9 @@ The following were tested on an Android 11 emulator (API 30, x86_64, software re
 - **Volume-down twice:** it stops the task.
 
 None of this has been run on a real phone yet.
+
+## Related
+
+- [Jester for Android, the app](ANDROID.md)
+- [Connect the phone and your computer](DEVICES.md)
+- [Set up Jester](SETUP.md)

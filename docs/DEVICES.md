@@ -1,4 +1,4 @@
-# Your computer and your phone together
+# Connect your Android phone and your computer with Jester
 
 Connect the Jester app on your Android phone with Jester on your computer, and each can use the other: tasks, answers,
 memory, files and notifications. It is optional. The two talk straight to each other, encrypted, on your own network.
@@ -77,3 +77,9 @@ The phone has *Share what I ask Jester to remember* and *I can approve this phon
 The real phone app, on a simulated phone, connected to the real desktop code on the same machine: pairing, tasks both
 ways, approvals, handing over, memory, files and reconnecting. **Not yet** a real phone over a real Wi-Fi, and not with a
 live AI model.
+
+## Related
+
+- [Jester for Android](ANDROID.md)
+- [Schedules and background tasks](BACKGROUND.md)
+- [Security](../SECURITY.md)

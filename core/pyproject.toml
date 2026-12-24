@@ -1,10 +1,16 @@
 [project]
 name = "jester-core"
 version = "0.6.2"
-description = "Jester agent core: loop, providers, grounding and safety (no GUI)"
+description = "The agent behind Jester, the open-source AI assistant that operates your computer or Android phone: loop, model providers, grounding and safety, without a GUI"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
+keywords = ["ai-agent", "computer-use", "gui-agent", "llm", "openrouter", "ollama", "local-llm", "mcp"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
   "httpx>=0.27",
   "pillow>=10",
@@ -15,6 +21,13 @@ dependencies = [
 keyring = ["keyring>=25"]
 # Local speech-to-text: faster-whisper (MIT) with its bundled Silero VAD (MIT), int8 on CPU.
 voice = ["faster-whisper>=1.1"]
+
+[project.urls]
+Homepage = "https://projectmonet.org/jester/"
+Documentation = "https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md"
+Source = "https://github.com/Projectmonetspace/Jester"
+Changelog = "https://github.com/Projectmonetspace/Jester/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Projectmonetspace/Jester/issues"
 
 [build-system]
 requires = ["hatchling>=1.25"]

@@ -1,6 +1,7 @@
-# Tools: browser, folders, connections, skills
+# Jester tools: your browser, folders, MCP connections and skills
 
-Jester works from the screen. These four are optional extras for the desktop app; skills work on Android too.
+Jester works from the screen, and four optional tools let it do more: use pages in your browser without your mouse, work with files in
+folders you choose, connect other apps through MCP, and save tasks as skills. They are extras for the desktop app; skills work on Android too.
 All are off until you set them up: **tray icon → Tools…**, or the commands below. Changes apply from the next task.
 
 Schedules, background tasks and other screens have their own guide: [BACKGROUND.md](BACKGROUND.md).
@@ -67,3 +68,9 @@ worked as a guide: fewer wrong turns, fewer model calls.
 - `jester skills import SKILL.md` (or the button) takes shared skill files. Their text is a guide only; it can't ask
   for sending or deleting unless you do.
 - Passwords, PINs, codes and card numbers are never saved in a skill.
+
+## Related
+
+- [Using Jester on a computer](USING.md)
+- [Schedules and background tasks](BACKGROUND.md)
+- [Security](../SECURITY.md)

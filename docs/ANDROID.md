@@ -1,7 +1,8 @@
-# Jester on Android
+# Jester for Android: install, setup and limits
 
-Jester for Android is a native Kotlin app (Android 11 / API 30 and later). You type or say a task, and it
-reads the screen through Android's Accessibility API, then taps, types and swipes until the task is done. It
+Jester for Android is a free app that uses your phone for you: you type or say a task, and it taps, types and swipes until it is done.
+It needs Android 11 or later and no computer or root. It is written in Kotlin and
+reads the screen through Android's Accessibility API. It
 uses the same brain as the desktop app (the same prompts, safety rules and action schema from `/spec`), ported
 to Kotlin and checked against the same test fixtures.
 
@@ -196,3 +197,11 @@ So Jester targets **sideloading** through GitHub Releases instead:
   the APK keeps installing normally on certified phones. ADB install (`adb install`) stays available for
   developers either way.
 - F-Droid is a possible later channel. It builds from source, so it would need reproducible builds.
+
+## Related
+
+- [Set up Jester on every system](SETUP.md)
+- [Connect the phone and your computer](DEVICES.md)
+- [Schedules and reminders](BACKGROUND.md)
+- [Use a local model from the phone](MODELS.md#on-the-phone)
+- [Common questions](FAQ.md)

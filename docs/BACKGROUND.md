@@ -1,7 +1,7 @@
-# Schedules, background tasks and workers
+# Schedules, reminders and background tasks in Jester
 
-Jester can do things later, and beside you. All of it is optional and runs on your own devices: there is no Jester
-server.
+Jester can run a task later ("every morning at 9 check my email"), remind you of something, or work in a hidden browser tab while you
+keep the mouse. All of it is optional and runs on your own devices: there is no Jester server.
 
 ## Schedules and reminders
 
@@ -93,3 +93,9 @@ and saves a picture of what it shows.
 - **Background tabs:** a real Chromium on Linux.
 - **Workers:** the hidden screen on Linux, with a real browser. The SSH command has not been tried on a second computer.
 - None of this has run with a live AI model yet.
+
+## Related
+
+- [Jester tools: browser, folders, connections, skills](TOOLS.md)
+- [Connect your phone](DEVICES.md)
+- [Using Jester on a computer](USING.md)

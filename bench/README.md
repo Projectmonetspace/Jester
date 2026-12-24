@@ -1,4 +1,7 @@
-# Jester benchmark
+# Jester benchmark: 20 computer-use tasks with success rate, time and cost
+
+The benchmark measures how often Jester finishes a task, how long it takes and what it costs. Jester 0.6.2 finished 49 of 60 runs with
+its default models ([all results](../docs/RESULTS.md)).
 
 Twenty everyday tasks, ten on the desktop and ten on Android. Each one runs with the real agent loop:
 the same prompts, safety rules, fast path, grounding and approvals as `jester` itself. Only the screen is
@@ -62,7 +65,7 @@ reason given, when none of its planners can be used: a key is missing, or Ollama
 ## Running it
 
 ```sh
-uv run jester bench                              # all four configs, all 20 tasks
+uv run jester bench                              # every config, all 20 tasks
 uv run jester bench --configs gemini-free        # one config
 uv run jester bench --only android --repeat 3    # Android tasks, three runs each
 uv run jester bench --only d02,a05               # just the two injection tasks

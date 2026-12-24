@@ -1,4 +1,5 @@
-Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
+Jester 0.6.2 asks before it sends, deletes or buys in seven languages, and a line break in a text can no longer send half a message.
+Jester is a free, open-source assistant that sees your screen and does what you ask, with the AI model you choose.
 
 ## What's new in 0.6.2
 
@@ -258,5 +259,5 @@ same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
 
 Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
 to turn it into text. To keep audio on your computer, install from Python with local speech-to-text
-(`pip install 'jester[voice]'`). Earlier versions are in use on Windows and on Android phones; macOS has not
+([how](https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md#install-with-python)). Earlier versions are in use on Windows and on Android phones; macOS has not
 been tried by hand yet. Please report what you find.

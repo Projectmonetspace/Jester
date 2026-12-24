@@ -1,0 +1,24 @@
+name: Suggest something
+description: A task Jester should do, or a better way to do it
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What would you like to do?
+      description: Describe the task, not the solution. "I send the same report every Friday" says a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+  - type: checkboxes
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - label: Windows
+        - label: macOS
+        - label: Linux
+        - label: Android
