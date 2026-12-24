@@ -73,7 +73,7 @@ screen while Jester acts pauses it.
 
 ## Why does it say "No model is set up yet"?
 
-Jester found no key and no local model. Paste a key in *Models and keys…*. If you named a server or a key yourself, check the
+Jester found no key and no local model. Paste a key in *Settings → Providers*. If you named a server or a key yourself, check the
 spelling. [Your own server](MODELS.md#your-own-server).
 
 ## Why did it stop at the spending limit?

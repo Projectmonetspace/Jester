@@ -40,7 +40,7 @@ Linux, the Android Keystore on the phone) and never writes them to logs.
 4. The **Set up Jester** window opens. Paste your key and click **Save key**; Jester checks the key, loads
    the models and picks one (see [Picking a model](#8-picking-a-model)). Click **Done**.
 5. Jester now sits in the system tray (the three-dot icon, maybe under the **^** arrow). Click it to type a
-   task; right-click it for *New task…*, *Stop*, *Models and keys…* and *Quit Jester*.
+   task; right-click it for *New task…*, *Stop*, *Settings…* and *Quit Jester*.
 
 **Start with Windows (optional):** tray icon → **Tools… → Schedule → Start Jester when I sign in**.
 
@@ -350,7 +350,7 @@ Jester finds `adb` on your PATH, in the Android SDK, or wherever `JESTER_ADB` po
 
 ## 8. Picking a model
 
-*Models and keys…* in the tray menu opens the picker. At the top it says which model does which job
+*Settings…* in the tray menu, then *Models*, opens the picker. At the top it says which model does which job
 (**Clicker · Planner · Voice**, and the pixel finder and spoken replies), each with a **Change** button. Under
 that are the Top picks, then every model OpenRouter lists, plus your installed Ollama models and the models of any
 other provider whose key you saved.
@@ -418,8 +418,8 @@ whether it can see images against OpenRouter's live list.
 
 | Problem | Try |
 |---|---|
-| Each step takes many seconds | Update to the latest Jester (older builds let models think at length). Then press **Measure speed** in *Models and keys…* and pick the quickest. |
-| *No model is set up yet* | Open *Models and keys…* from the tray and paste a key. |
+| Each step takes many seconds | Update to the latest Jester (older builds let models think at length). Then press **Measure speed** in *Settings → Models* and pick the quickest. |
+| *No model is set up yet* | Open *Settings…* from the tray, then *Providers*, and paste a key. |
 | *OpenRouter rejected this key* | Copy the key again from openrouter.ai/keys; make sure nothing else was pasted with it. |
 | Setup says the account has no credits and picks the free model | Add credit at openrouter.ai/credits, then reopen setup. |
 | Voice says it needs a key | Paste an OpenRouter, Gemini or Groq key in setup. |
