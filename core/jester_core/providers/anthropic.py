@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from .base import Provider, ProviderError, Request, Response, Usage, raise_for_status
+from .base import Provider, ProviderError, Request, Response, Usage, http_client, raise_for_status
 
 API_VERSION = "2023-06-01"
 
@@ -20,7 +20,7 @@ class AnthropicProvider(Provider):
 
     def _client_or_new(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(timeout=self.timeout_s)
+            self._client = http_client(self.timeout_s)
         return self._client
 
     def _headers(self) -> dict[str, str]:
@@ -60,8 +60,10 @@ class AnthropicProvider(Provider):
         except (ValueError, KeyError, TypeError) as e:
             raise ProviderError(f"{self.id}: unexpected response shape", self.id) from e
         u = data.get("usage") or {}
+        read, wrote = int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0)
         return Response(text=text, provider=self.id, model=data.get("model") or req.model,
-                        usage=Usage(int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)), raw=data)
+                        usage=Usage(int(u.get("input_tokens") or 0) + read + wrote, int(u.get("output_tokens") or 0),
+                                    cache_read=read, cache_write=wrote), raw=data)
 
     def list_models(self) -> list[dict[str, Any]]:
         r = self._client_or_new().get(f"{self.base_url}/v1/models", headers=self._headers(), timeout=20)

@@ -17,9 +17,10 @@ class BudgetExceeded(message: String) : AllProvidersFailed(message)
 /** What was spent per day, on disk. Thread-safe; tolerant of a missing or broken file. A null file: memory only. */
 class Ledger(private val file: File? = null, private val today: () -> LocalDate = LocalDate::now) {
     private var mem: Map<String, Double> = emptyMap()
+    private var unsaved = false                  // full storage doesn't make it free
 
     private fun read(): Map<String, Double> {
-        if (file == null) return mem
+        if (file == null || unsaved) return mem
         return try {
             Json.parse(file.readText()).asMap()!!.mapValues { (it.value as Number).toDouble() }
         } catch (e: Exception) { emptyMap() }
@@ -27,41 +28,88 @@ class Ledger(private val file: File? = null, private val today: () -> LocalDate 
 
     @Synchronized fun spentToday(): Double = read()[today().toString()] ?: 0.0
 
-    @Synchronized fun add(usd: Double) {
-        if (usd <= 0) return
-        val day = today()
+    fun add(usd: Double) { if (usd > 0) take(usd, null) }
+
+    /** Count [usd] for today unless that passes [cap]: looked at and written in one step. The day it was counted for, or null,
+     *  and what was spent before. */
+    @Synchronized fun take(usd: Double, cap: Double?): Pair<String?, Double> {
+        val day = today().toString()
+        val before = read()[day] ?: 0.0
+        if (cap != null && before + usd > cap) return null to before
+        write(day, usd)
+        return day to before
+    }
+
+    /** The real cost is known: change what was counted for that day by this much. */
+    @Synchronized fun correct(day: String, usd: Double) { if (usd != 0.0) write(day, usd) }
+
+    private fun write(day: String, usd: Double) {
         val data = read().toSortedMap()
-        data[day.toString()] = pyRound((data[day.toString()] ?: 0.0) + usd, 8)
-        val oldest = day.minusDays(KEEP_DAYS).toString()
+        data[day] = maxOf(0.0, pyRound((data[day] ?: 0.0) + usd, 8))
+        val oldest = today().minusDays(KEEP_DAYS).toString()
         mem = data.filterKeys { it >= oldest }
-        if (file != null) writeAtomically(file, Json.write(mem))
+        if (file != null) unsaved = !writeAtomically(file, Json.write(mem))
     }
 
     private companion object { const val KEEP_DAYS = 31L }
 }
 
+/** Money set aside for one call. [settle] once with what it really cost (0 if it cost nothing). */
+class Hold internal constructor(private var budget: Budget? = null, val usd: Double = 0.0, private val day: String = "") {
+    @Synchronized fun settle(cost: Double) {
+        val b = budget ?: return
+        budget = null
+        b.free(usd, cost, day)
+    }
+}
+
+/** Could a failed call still cost money? Not when it was refused or never reached the provider; a reply that was lost on the
+ *  way back, or that made no sense, may be on the bill. */
+fun maybeBilled(e: Throwable): Boolean = e !is RateLimited && e !is AuthError && e !is BadRequest && e !is AllProvidersFailed &&
+    (e as? ProviderError)?.status == null && generateSequence(e) { it.cause }.none {
+        it is java.net.ConnectException || it is java.net.UnknownHostException || it is java.net.NoRouteToHostException ||
+        (it is java.net.SocketTimeoutException && it.message.orEmpty().startsWith("failed to connect")) }
+
 /** The task cap and the daily cap for one [Router]. */
-class Budget(limits: Map<String, Any?> = emptyMap(), val ledger: Ledger = Ledger(), private val taskLimited: Boolean = true) {
-    private val taskCap = limits.num("max_cost_usd") ?: 0.0
-    private val dailyCap = limits.num("max_daily_usd") ?: 0.0
+class Budget(limits: Map<String, Any?> = emptyMap(), val ledger: Ledger = Ledger(), taskLimited: Boolean = true) {
+    private val taskCap = if (taskLimited) JesterSettings.limit(limits, "max_cost_usd") else null      // null: no limit. 0: free models only
+    private val dailyCap = JesterSettings.limit(limits, "max_daily_usd")
     private val unknown: Pair<Double, Double> = limits["unknown_price_per_m"].asList()?.mapNotNull { (it as? Number)?.toDouble() }
         ?.takeIf { it.size == 2 }?.let { it[0] to it[1] } ?: DEFAULT_UNKNOWN
 
     /** Throws [BudgetExceeded] if [estimate] more could pass a cap. Free calls (0) always pass. */
     fun check(estimate: Double, taskSpent: Double, what: String = "this call") {
         if (estimate <= 0) return
-        if (taskLimited && taskCap > 0 && taskSpent + estimate > taskCap)
+        if (taskCap == 0.0 || dailyCap == 0.0) throw BudgetExceeded("stopped before $what: your limit is \$0, so only free models may be used")
+        if (taskCap != null && taskSpent + estimate > taskCap)
             throw BudgetExceeded("stopped before $what: up to ${usd(estimate, 4)} more would pass this task's " +
                 "${usd(taskCap, 2)} limit (spent ${usd(taskSpent, 4)})")
-        if (dailyCap > 0) {
+        if (dailyCap != null) {
             val today = ledger.spentToday()
-            if (today + estimate > dailyCap)
-                throw BudgetExceeded("stopped before $what: up to ${usd(estimate, 4)} more would pass today's " +
-                    "${usd(dailyCap, 2)} limit (spent ${usd(today, 4)} today)")
+            if (today + estimate > dailyCap) tooMuchToday(estimate, today, what)
         }
     }
 
-    fun record(usd: Double) = ledger.add(usd)
+    private fun tooMuchToday(estimate: Double, today: Double, what: String): Nothing =
+        throw BudgetExceeded("stopped before $what: up to ${usd(estimate, 4)} more would pass today's " +
+            "${usd(dailyCap ?: 0.0, 2)} limit (spent ${usd(today, 4)} today)")
+
+    private var held = 0.0                       // set aside for calls of this task that are still running
+
+    /** [check] and set the money aside, in one step: two calls at once can't pass a cap together. */
+    @Synchronized fun reserve(estimate: Double, taskSpent: Double, what: String = "this call"): Hold {
+        if (estimate <= 0) return Hold()
+        check(estimate, taskSpent + held, what)
+        val (day, today) = ledger.take(estimate, dailyCap)
+        if (day == null) tooMuchToday(estimate, today, what)
+        held += estimate
+        return Hold(this, estimate, day)
+    }
+
+    internal fun free(usd: Double, cost: Double, day: String) {
+        synchronized(this) { held -= usd }
+        ledger.correct(day, cost - usd)
+    }
 
     fun worstCase(tokensIn: Int, maxOut: Int, priceIn: Double?, priceOut: Double?): Double =
         (tokensIn * (priceIn ?: unknown.first) + maxOut * (priceOut ?: unknown.second)) / 1_000_000

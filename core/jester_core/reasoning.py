@@ -2,8 +2,9 @@
 
 Many models (DeepSeek V4.1 Flash, Qwen4) reason at high effort unless the request says otherwise, which
 turns a one-second step into ten and bills the hidden thinking as output. Jester turns thinking off where a
-model allows it (OpenRouter's ``reasoning: {"enabled": false}``; never ``effort: "none"``, which some hosts
-refuse with a 400) and caps it at ``low`` where it can't be turned off.
+model allows it (OpenRouter's ``reasoning: {"effort": "none"}`` when the model's list entry offers "none", else
+``{"enabled": false}``) and asks for its lowest effort where thinking is mandatory. A host that refuses the field
+with a 400 is asked again with a low effort.
 
 The setting is ``[planner] reasoning_effort`` (and ``jester run --think low`` for one hard task):
 - ``off`` (default): thinking off where the model allows it, else at most ``low``.
@@ -33,6 +34,7 @@ LIST_URL = "https://openrouter.ai/api/v1/models"
 
 
 OFF = {"enabled": False}
+NONE = {"effort": "none"}
 
 
 def _at_most(efforts: list[str], want: str) -> str | None:
@@ -67,7 +69,7 @@ def param(meta: dict[str, Any] | None, setting: str = "off") -> dict[str, Any] |
     if setting == "off":
         if meta and not meta.get("default_enabled"):
             return None  # it doesn't think unless asked
-        return dict(OFF)
+        return dict(NONE if "none" in efforts else OFF)
     effort = _at_most(efforts, "low") if efforts else "low"
     return {"effort": effort or "low", "exclude": True}
 
@@ -77,7 +79,7 @@ def softer(sent: dict[str, Any] | None) -> dict[str, Any] | None | bool:
     anything else is dropped. False: nothing left to try."""
     if not sent:
         return False
-    if sent.get("enabled") is False:
+    if sent.get("enabled") is False or sent.get("effort") == "none":
         return {"effort": "low", "exclude": True}
     return None
 

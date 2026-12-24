@@ -42,6 +42,7 @@ class DesktopDevice:
         self.a11y = a11y.backend() if cfg.get("accessibility", True) else a11y.NoBackend()
         self.injected = injected or InjectionLog()
         self.input = InputDriver(self.injected)
+        self.input.still_full = self._still_full
         self.link = link
         self.max_elements = max_elements
         self.map: ScreenMap | None = None
@@ -66,6 +67,26 @@ class DesktopDevice:
                 self._put_back(self._home())
             except Exception:
                 log.debug("couldn't put the pointer back", exc_info=True)
+
+    # ---------------------------------------------------------------- while you are still speaking
+
+    def front(self) -> Observation | None:
+        """Which app is in front, without looking at the screen. None: this system doesn't say."""
+        now = launcher.in_front()
+        return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
+
+    def app_names(self) -> list[str]:
+        return [a.name for a in launcher.installed_apps()]
+
+    def open_early(self, name: str) -> ActionResult:
+        """Open an installed app. No keys are pressed for it: you may be typing."""
+        ok, msg = launcher.open_app(name)
+        return ActionResult(ok, "" if ok else msg, data={"window": "isn't there yet" not in msg})
+
+    def search(self, app: str, query: str, inside: str = "") -> ActionResult | None:
+        """The results for these words, in this browser. No keys and no mouse are used for it. None: not possible here."""
+        got = None if inside else launcher.search(app, query, getattr(self.input, "cancelled", None) or (lambda: False))
+        return None if got is None else ActionResult(True, data={"window": got[0]})
 
     # ---------------------------------------------------------------- observe
 
@@ -118,20 +139,46 @@ class DesktopDevice:
         focused = self._focused_fields()
         return not focused or any(n.value.strip() for n in focused)
 
-    def _focused_fields(self) -> list[Any]:
+    def _fields(self) -> list[Any]:
         time.sleep(0.08)
         try:
             snap = self.a11y.snapshot()
         except Exception:
             return []
-        return [n for n in snap.nodes if n.focused and n.role == "text_field" and not n.password] if snap else []
+        return [n for n in snap.nodes if n.role == "text_field" and not n.password] if snap else []
 
-    def _drop_completion(self, text: str, cleared: bool) -> None:
+    def _focused_fields(self) -> list[Any]:
+        return [n for n in self._fields() if n.focused]
+
+    def _landed_wrong(self, text: str, at: tuple[float, float], fields: list[Any]) -> str:
+        """What went wrong when a click on a field didn't reach it, so the text went where the keyboard was before.
+
+        Only when the screen positively shows it: the field that was meant is there without the text, and another field
+        has the keyboard and the text. A box that opens a new one to type in (many search boxes) is fine."""
+        if not self.cfg.get("verify_typing", True) or not text.strip():
+            return ""
+
+        def under(n: Any) -> bool:
+            x, y, w, h = n.bounds
+            return x <= at[0] <= x + w and y <= at[1] <= y + h
+
+        part = text.strip()[:40]
+        meant = [n for n in fields if under(n)]
+        other = [n for n in fields if n.focused and not under(n) and part in n.value]
+        if not meant or not other or any(n.focused or part in n.value for n in meant):
+            return ""
+        return (f"the text went into {other[0].name[:60] or 'another field'!r} instead of {meant[0].name[:60] or 'the field'!r}: "
+                "the click didn't reach it. Correct the first one (type with clear), then type into the other again")
+
+    def _still_full(self) -> bool:
+        return bool(self.cfg.get("verify_typing", True)) and any(n.value.strip() for n in self._focused_fields())
+
+    def _drop_completion(self, text: str, cleared: bool, fields: list[Any]) -> None:
         """A browser completes a typed address to a page you were on before, and Enter would open that one. Delete
         takes away what it added; at the end of a text it does nothing."""
         if not text.strip() or "\n" in text:
             return
-        for n in self._focused_fields():
+        for n in (f for f in fields if f.focused):
             added = cleared and len(n.value) > len(text) and n.value.lower().startswith(text.lower())
             if added or _ADDRESS_BAR.search(n.name):
                 self.input.hotkey(["delete"])
@@ -161,6 +208,19 @@ class DesktopDevice:
         target = action.get("target")
         ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None
         return "text" if ref is not None and self.page is not None and self.page.active else "shift"
+
+    def make_ready(self, action: dict[str, Any]) -> bool:
+        """Wait here, not in perform(), until you leave the mouse and keyboard alone: whoever calls it can then look at
+        the screen once more. True if it had to wait."""
+        name, page = action["action"], self.page is not None and self.page.active
+        target = action.get("target")
+        ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None
+        if name not in INPUT_ACTIONS or (page and name == "click" and ref is not None) or (page and name == "scroll"):
+            return False
+        keys_only = bool(page and name == "type" and ref is not None)
+        t0 = time.monotonic()
+        self._wait_for_you(keys_only=keys_only)        # never let go: perform() waits too, and then says so
+        return time.monotonic() - t0 > 0.03
 
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
         name = action["action"]
@@ -284,6 +344,7 @@ class DesktopDevice:
                 if action.get("breaks") == "text":  # the page didn't take it, and a key press could send it
                     return ActionResult(False, "this box only takes text from the keyboard, where a line break may send "
                                                "it. Nothing was typed. Write it as one paragraph")
+                at = None
                 if "target" in points:
                     at = self._on_it(points, ref)
                     if at is None:
@@ -292,7 +353,11 @@ class DesktopDevice:
                     time.sleep(0.12)
                 text = str(action.get("text", ""))
                 self.input.type_text(text, clear=bool(action.get("clear")), shift_enter=action.get("breaks") == "shift")
-                self._drop_completion(text, bool(action.get("clear")))
+                fields = self._fields() if text.strip() else []
+                self._drop_completion(text, bool(action.get("clear")), fields)
+                wrong = self._landed_wrong(text, at, fields) if at is not None else ""
+                if wrong:                                    # before Enter: that would send the wrong field
+                    return ActionResult(False, wrong)
                 if action.get("submit"):
                     self.input.hotkey(["enter"])
                 if text.strip() and not action.get("submit") and not self.typed_landed():
@@ -307,7 +372,7 @@ class DesktopDevice:
                 ok, msg = launcher.open_app(str(action.get("name", "")), self.input)
                 if not ok:
                     return ActionResult(False, msg)
-                time.sleep(0.8)  # let the window appear before the next look
+                return ActionResult(True, data={"window": "isn't there yet" not in msg})
             elif name == "wait":
                 time.sleep(min(10.0, max(0.1, int(action.get("ms", 1000) or 1000) / 1000)))
             else:

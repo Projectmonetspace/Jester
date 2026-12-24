@@ -40,6 +40,9 @@ def main():
             p.send(p.pick(), json.loads(rest), keep_s=60)
         elif cmd == "file":
             p.send_file(p.pick(), Path(rest))
+        elif cmd == "away":
+            p.away, p.away_at = bool(rest), rest
+            p.renew()
         elif cmd == "drop":
             for c in list(p._live.values()):
                 c.close()

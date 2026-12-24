@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import spec
+from . import spec, vault
 from .paths import data_dir
 
 log = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ def rules() -> dict[str, Any]:
     return spec.load_json("memory.json")
 
 
-def _wordy(ch: str) -> bool:
+def wordy(ch: str) -> bool:
     """A letter, a combining mark (Hindi vowel signs) or a digit: [\\p{L}\\p{M}\\p{N}], as in Memory.kt."""
     return unicodedata.category(ch)[0] in "LMN"
 
@@ -46,7 +46,7 @@ def words(text: str) -> list[str]:
     """Lower-case words in any script. Must match Memory.kt's words()."""
     out, cur = [], []
     for ch in text.lower():
-        if _wordy(ch):
+        if wordy(ch):
             cur.append(ch)
         elif cur:
             out.append("".join(cur))
@@ -94,7 +94,7 @@ def sensitive(text: str) -> str:
         for m in re.finditer(re.escape(w), low):  # whole words only: "pin" but not "pinned"
             before = low[m.start() - 1] if m.start() else " "
             after = low[m.end()] if m.end() < len(low) else " "
-            if not _wordy(before) and not _wordy(after):
+            if not wordy(before) and not wordy(after):
                 return w
     digits = re.sub(r"[\s-]", "", text)
     if re.search(r"\d{%d,}" % r["sensitive_digits"], digits):
@@ -122,7 +122,7 @@ class Memory:
         """Someone else may have changed the file."""
         facts, gone = [], {}
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(vault.read(self.path))
             if isinstance(data, dict):
                 facts = [f for f in data.get("facts") or [] if isinstance(f, dict) and isinstance(f.get("text"), str)]
                 gone = {str(k): float(v) for k, v in (data.get("gone") or {}).items()}
@@ -132,11 +132,8 @@ class Memory:
 
     def _write(self) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
             doc = {"facts": self.facts, **({"gone": self.gone} if self.gone else {})}
-            tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            vault.write(self.path, json.dumps(doc, ensure_ascii=False, indent=1))
         except OSError:
             log.warning("couldn't save memory to %s", self.path)
 

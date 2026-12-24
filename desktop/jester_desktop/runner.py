@@ -11,20 +11,26 @@ import queue
 import re
 import threading
 import time
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from jester_core import conductor, memory
+from jester_core import clauses, conductor, memory
 from jester_core.config import Config
-from jester_core.loop import Agent, AgentControl, TaskResult
+from jester_core.datatypes import ActionResult, Observation
+from jester_core.loop import Agent, AgentControl, Begun, TaskResult
 from jester_core.memory import Memory
+from jester_core.safety.gate import RiskGate
 from jester_core.schedule import Schedules, parse
+from jester_core.secrets import hide_secrets
 from jester_core.skills import Skills
-from jester_core.taskstore import MARK, TaskStore, handover_text, resume_text
+from jester_core.stats import Said, same
+from jester_core.tools import documents
+from jester_core.taskstore import MARK, TaskStore, done_steps, handover_text, resume_text
 from jester_core.tools.kit import Kit
 from jester_core.usage import UsageTracker
 
+from . import pdf
 from .background import APPROVAL_S, Background, Job
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
@@ -33,7 +39,9 @@ from .page import PageLink
 from .together import RemoteAsk, Together, also
 
 log = logging.getLogger(__name__)
+documents.make_pdf = pdf.write
 
+EARLY_WAIT_S = 20.0       # after the longest sentence: until its text must be there
 WATCH_STATES = {"thinking", "acting"}  # strict: any input of yours while Jester works pauses it
 SHARE_WATCH_STATES = {"acting"}        # share (default): only while it is using the mouse or keyboard
 READY_AFTER_S = 1.6                    # the done tick shows this long before the pill waits for the next task
@@ -106,7 +114,7 @@ class QtInteraction:
         self._drain()
         self._call(prompt)
         said = prompt if len(prompt) <= 160 else prompt[:140] + "… The rest is on the card."
-        self.say(f"{said} Click Approve if that's right.")  # only a click approves, never a voice
+        self.say(f"{hide_secrets(said)} Click Approve if that's right.")  # only a click approves, never a voice
         with self._also("approve", prompt, category, timeout_s):
             kind, _ = self._wait(control, {"approve", "cancel"}, timeout_s + 0.5)  # the HUD ring cancels at timeout_s
         return kind == "approve"
@@ -144,6 +152,17 @@ def _pointer() -> tuple[float, float] | None:
     return pointer_position()
 
 
+@dataclass
+class _Early:
+    """An app that opens while you are still speaking (begin_early). Its sentence may still turn out to be another one."""
+
+    app: Said                       # its name, with the number of the sentence and when things happened
+    have: Sequence[str]             # the apps there were to choose from
+    thread: threading.Thread | None = None
+    ok: bool | None = None          # None: still opening
+    over: threading.Event = field(default_factory=threading.Event)     # nobody waits for its sentence any more
+
+
 class Session:
     """One desktop session: HUD + device + guard, running one task at a time.
 
@@ -159,7 +178,7 @@ class Session:
         self.cfg = cfg
         self._memory: Memory | None = None
         self._skills: Skills | None = None
-        self._last_good: tuple[str, list[Any]] | None = None  # the last task that worked, to save as a skill
+        self._last_good: tuple[str, list[Any], str] | None = None  # the last task that worked, to save as a skill
         self.kit = kit   # files, MCP connections, browser: what you turned on besides the screen
         self.hush: Callable[[], None] = lambda: None   # stop talking (set by the app with a voice)
         self.resident = resident
@@ -176,6 +195,8 @@ class Session:
         self.away_text = ""         # hands-free: what the pill says once it wants the wake word
         self.ready_idle_s = 0.0     # >0 (hands-free): listen without the wake word only this long
         self.ready_open = False     # the waiting pill is listening without the wake word
+        self.ready_free: Callable[[], bool] = lambda: True   # may it, right now? (set by the app)
+        self.conversation_over: Callable[[], None] = lambda: None   # nobody is talking to Jester any more
         self._ready_seq = 0
         self.hud = hud
         self.router = router
@@ -201,6 +222,8 @@ class Session:
         self.schedules = Schedules() if resident and cfg.schedules.get("enabled", True) else None
         self.typing: Callable[[], bool] = lambda: False   # you are writing or saying something (set by the app)
         self.scheduler: Any = None
+        self._early: _Early | None = None
+        self._last_id = 0           # the last sentence that arrived whole, or began early
         self.together: Together | None = None   # your phone, once the app has set it up
         self._left: dict[str, Any] | None = None   # the last task if it wasn't finished: "continue this on my phone"
         self._handed = False
@@ -235,9 +258,12 @@ class Session:
 
         Returns what happened: "start", "answer", or "routing" (the conductor is deciding).
         """
-        text = " ".join(text.split())
+        text = same(text, " ".join(text.split()))
         if not text:
             return ""
+        if isinstance(text, Said):
+            with self._lock:
+                self._last_id = max(self._last_id, text.id)
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
@@ -266,6 +292,85 @@ class Session:
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
         return "routing"
+
+    def begin_early(self, app: Said, have: Sequence[str]) -> bool:
+        """You are still speaking, and began with "open <app> and …" (jester_core.clauses): open it now. Any thread; returns at
+        once. The rest of the sentence follows in submit(), or never.
+
+        Only when nothing else is going on, and only what the safety rules allow without asking you."""
+        opener, front = getattr(self.device, "open_early", None), getattr(self.device, "front", None)
+        if opener is None or front is None or self.cfg.mode != "act" or not str(app):
+            return False
+        gate = RiskGate(self.cfg.safety.get("extra_risk_words") or None, self.cfg.safety)
+        gate.set_task(f"open {app}")
+        now = front() if gate.blocked_apps else Observation("desktop", 0, 0)
+        if now is None:
+            return False          # a blocked app might be in front, and this system doesn't say
+        for obs in (now, Observation("desktop", 0, 0, app=str(app))):         # the app you are in, and the one that opens
+            if (d := gate.evaluate({"action": "open_app", "name": str(app)}, obs)).decision != "allow":
+                log.info("early: not opening %s: %s", app, d.reason)
+                return False
+        with self._lock:
+            if app.id <= self._last_id or not self._idle_now():
+                return False
+            self._last_id = app.id
+            self._early = early = _Early(app, have)
+            if self.store is not None:
+                self.store.begin(f"Open {app}", None, [])
+                self.store.intent(1, f"Opening {app}", "")
+        self.hud.post({"_keep": True, "note": {"text": f"Opening {app}", "ttl_ms": TOAST_MS}})
+
+        def work() -> None:
+            app.moments.mark("act")
+            try:
+                got = opener(str(app))
+            except Exception as e:  # noqa: BLE001 - the whole sentence is still to come
+                log.exception("opening an app early failed")
+                got = ActionResult(False, str(e)[:200])
+            if got.ok and got.data.get("window"):
+                app.moments.mark("window")
+            with self._lock:
+                early.ok = got.ok
+                if early is self._early and self.store is not None and got.ok:
+                    self.store.checkpoint(1, f"Opening {app}")
+
+        early.thread = threading.Thread(target=work, name="jester-early-open", daemon=True)
+        early.thread.start()
+        threading.Thread(target=self._forget_early, args=(early,), name="jester-early-wait", daemon=True).start()
+        return True
+
+    def _idle_now(self) -> bool:
+        return not (self.running or self.queue or self._early is not None or self._asking or self.background.asking)
+
+    def _forget_early(self, early: _Early) -> None:
+        """Its sentence didn't come: it wasn't meant for Jester, or couldn't be understood."""
+        early.over.wait(float((self.cfg.voice or {}).get("max_sentence_s") or 15) + EARLY_WAIT_S)
+        with self._lock:
+            if self._early is early:
+                self._drop_early()
+
+    def _drop_early(self) -> None:
+        early, self._early = self._early, None
+        if early is not None:
+            early.over.set()
+            if self.store is not None and not self.running:
+                self.store.end()
+
+    def _take_early(self, task: str) -> tuple[_Early, Begun] | None:
+        """The app that was opened for the first part of this sentence, and the rest of it."""
+        early, self._early = self._early, None
+        if early is None:
+            return None
+        early.over.set()
+        if not isinstance(task, Said) or task.id != early.app.id:
+            return None
+        left = clauses.rest(task, str(early.app), early.have)
+        if left is None:
+            self._toast(f"I opened {early.app}, but that isn't what you said. It stays open")
+            return None
+        if left.changed:
+            self._toast(f"{early.app} stays open")
+        return early, Begun(str(early.app), left.text, left.changed)
 
     def aside(self, text: str) -> str | None:
         """What a task from the phone may ask for that needs no screen: "remind me at 6 …", "what is scheduled"."""
@@ -299,7 +404,8 @@ class Session:
             got = parse(job.text, self.schedules.now())
             if got is None or got.intent != "add":
                 return None
-            place, text = f"on {job.where}, " if job.where else "in the background, ", job.text
+            place, text = (f"in the background, in {job.where}, " if job.window else f"on {job.where}, " if job.where
+                           else "in the background, "), job.text
         reply = self.schedules.handle(text, [str(f) for f in self.cfg.files.get("folders") or []], place=place)
         if reply is not None and self.scheduler is not None:
             self.scheduler.wake()
@@ -307,7 +413,7 @@ class Session:
 
     def free(self) -> bool:
         """Nothing is going on: no task, nothing waiting, no question on the pill, and you aren't talking to Jester."""
-        return (not self.running and not self.queue and not self.typing()
+        return (not self.running and not self.queue and not self.typing() and self._early is None
                 and self.hud.view.model.state in ("hidden", "ready", "done", "error"))
 
     def show_card(self, title: str, text: str, buttons: list[str]) -> None:
@@ -318,13 +424,13 @@ class Session:
         self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": buttons, "steps": []})
 
     def start_scheduled(self, text: str, given: list[Any], on_end: Callable[[TaskResult | None, bool], None],
-                        remote: RemoteAsk | None = None, done: list[Any] | None = None) -> bool:
+                        remote: RemoteAsk | None = None, done: list[Any] | None = None, kept: dict[str, str] | None = None) -> bool:
         """A scheduled task, or one from your phone, takes the screen now. False if something else was quicker."""
         with self._lock:
             if not self.free():
                 return False
             task = handover_text({"text": text, "done": done}, "phone") if done else text
-            return self._launch(task, "act", given, on_end, remote, done)
+            return self._launch(task, "act", given, on_end, remote, done, kept)
 
     def _memory_command(self, text: str) -> str | None:
         """ "remember …", "save this as a skill called …", "what do you remember": answered here, never run as a
@@ -405,7 +511,8 @@ class Session:
     def _route(self, text: str, mode: str | None) -> None:
         with self._lock:
             current, waiting = self.current, [t for t, _ in self.queue]
-        r = conductor.route(text, current, waiting, self._conductor_router(), running=self.running)
+        r = conductor.route(text, current, waiting, self._conductor_router(), running=self.running,
+                            platform=getattr(self.device, "platform", "desktop"))
         log.info("conductor: %s (%s) %r", r.intent, r.source, r.text[:60])
         self.apply(r, mode)
 
@@ -413,6 +520,11 @@ class Session:
         """Carry out a conductor decision."""
         with self._lock:
             running = self.running
+            if r.intent == "same":
+                if running:
+                    self._toast("I'm on it" if r.text not in self.queued_texts() else f"Already on the list: {r.text}")
+                    return
+                r = conductor.Route("queue", r.text)
             if r.intent == "steer" and running:
                 self.control.steer(r.text)  # type: ignore[union-attr]
                 self._toast(f"Noted: {r.text}")
@@ -472,7 +584,7 @@ class Session:
             self._persist()
             return self._start_next()
         mode = ((rec.get("task") or {}).get("mode")) or None
-        return self._launch(text, mode, done=(rec.get("task") or {}).get("done"))
+        return self._launch(text, mode, done=done_steps(rec.get("task") or {}), kept=(rec.get("task") or {}).get("kept"))
 
     def recovery_note(self) -> str:
         """What to say at start-up about work a crash cut off ("" if nothing)."""
@@ -499,14 +611,14 @@ class Session:
 
     def _toast(self, text: str) -> None:
         self._persist()
-        self.hud.post({"_keep": True, "note": {"text": text[:120], "ttl_ms": TOAST_MS}, "queue": self.queued_texts()})
+        self.hud.post({"_keep": True, "note": {"text": text[:120], "ttl_ms": int(float(self.cfg.appearance.get("note_s") or TOAST_MS / 1000) * 1000)}, "queue": self.queued_texts()})
 
     def _refresh(self) -> None:
         self._persist()
         self.hud.post({"_keep": True, "queue": self.queued_texts()})
 
     def start(self, task: str, mode: str | None = None) -> bool:
-        task = task.strip()
+        task = same(task, task.strip())
         if not task:
             return False
         if self.running and threading.current_thread() is not self.thread:
@@ -531,11 +643,15 @@ class Session:
 
     def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
                 on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
-                done: list[Any] | None = None) -> bool:
+                done: list[Any] | None = None, kept: dict[str, str] | None = None) -> bool:
         """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
-        something you approved was done. done: the steps of an earlier run that `task` tells about."""
+        something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept."""
         words = task.partition(MARK)[0]
+        with self._lock:
+            begun = self._take_early(task)
         self.ready_open = False
+        if on_end is not None:
+            self.conversation_over()     # a schedule or your phone started this one
         self.hush()  # a new task: stop reading the last answer
         self.control = AgentControl()
         self._soft_stop = False
@@ -554,14 +670,22 @@ class Session:
             self._use_browser(self.kit.browser)
         if self.resident:
             agent.done_hide_ms = 0
+        agent.moments = task.moments if isinstance(task, Said) else None
         agent.given = list(given or [])
+        agent.kept = dict(kept or {})
+        agent.earlier = [d for d in done or [] if isinstance(d, dict)]
+        driver = getattr(self.device, "input", None)
+        if driver is not None:           # Stop, or your own mouse, also ends a long text half-way
+            driver.cancelled = lambda: self.control.stopped or self.control.paused
         store = None if given else self.store   # without its files a run can't be resumed; the schedule tells about it
         if store is not None:
             with self._lock:
                 waiting = list(self.queue)
-            store.begin(words, mode, waiting)
-            for d in done or []:            # cut off again, it still knows the first steps
-                store.checkpoint(int(d.get("step") or 0), str(d.get("did") or ""), str(d.get("approved") or ""))
+            with self._lock:
+                opening = f"Opening {begun[0].app}" if begun else ""
+                store.begin(words, mode, waiting, [*(done or []), {"step": 1, "did": opening}] if begun and begun[0].ok else done, kept)
+                if begun and begun[0].ok is None:
+                    store.intent(1, opening, "")
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:
             if approved_as:
@@ -570,6 +694,8 @@ class Session:
                 store.checkpoint(step, text, approved_as)
 
         agent.on_checkpoint = checkpoint
+        agent.on_intent = store.intent if store is not None else None
+        agent.on_kept = store.keep if store is not None else None
         with self._lock:
             self.current = words
             self._gen += 1
@@ -580,10 +706,17 @@ class Session:
         def work() -> None:
             res = None
             try:
+                if begun is not None:
+                    begun[0].thread.join()                  # until its window is there; at most launcher.WINDOW_S
+                    if begun[0].ok:
+                        agent.begun = begun[1]
+                        for k in ("act", "window"):
+                            if k in begun[0].app.moments.at and agent.moments is not None:
+                                agent.moments.mark(k, begun[0].app.moments.at[k])
                 self.device.begin_task()
                 res = agent.run(task, mode=mode)
                 if res.status == "done" and res.success and res.steps:
-                    self._last_good = (agent.said, list(res.history))
+                    self._last_good = (agent.said, list(res.history), res.evidence)
             except Exception as e:  # never leave the HUD stuck
                 log.exception("task crashed")
                 self.hud.post({"state": "error", "text": f"Crashed: {e}"[:200], "buttons": ["retry"]})
@@ -631,7 +764,7 @@ class Session:
             return  # Esc Esc / Stop: the pill went away, as you asked
         if res is not None and res.status not in ("done", "stopped"):
             return  # an error stays up with Retry; Hide or a new task moves on
-        delay = READY_AFTER_S if res is not None and res.status == "done" else 0.0
+        delay = float(self.cfg.appearance.get("done_s") or READY_AFTER_S) if res is not None and res.status == "done" else 0.0
         timer = threading.Timer(delay, self._ready, args=(gen,))
         timer.daemon = True
         timer.start()
@@ -646,10 +779,10 @@ class Session:
                 return
             self._ready_seq += 1
             seq = self._ready_seq
-            self.ready_open = True
-        self.hud.post({"state": "ready", "text": self.ready_text, "buttons": ["hide"],
+            self.ready_open = free = not self.away_text or self.ready_free()
+        self.hud.post({"state": "ready", "text": self.ready_text if free else self.away_text, "buttons": ["hide"],
                        "queue": [], "steps": []})
-        if self.ready_idle_s > 0:
+        if free and self.ready_idle_s > 0:
             timer = threading.Timer(self.ready_idle_s, self._idle, args=(gen, seq))
             timer.daemon = True
             timer.start()
@@ -663,6 +796,7 @@ class Session:
             if gen != self._gen or seq != self._ready_seq or self.running:
                 return
             self.ready_open = False
+        self.conversation_over()
         if self.hud.view.model.state == "ready" and self.away_text:
             self.hud.post({"state": "ready", "text": self.away_text, "buttons": ["hide"]})
 
@@ -679,6 +813,7 @@ class Session:
         with self._lock:
             self.queue.clear()
             self._gen += 1
+            self._drop_early()
         self._persist()
         self._soft_stop = False
         if self.control is not None:

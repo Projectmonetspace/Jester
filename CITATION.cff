@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use Jester in your work, please cite it like this."
+title: "Jester: an open-source AI assistant that sees your screen and operates your computer or Android phone"
+type: software
+authors:
+  - name: "Project Monet"
+    website: "https://projectmonet.org/"
+version: 0.7.0
+date-released: "2026-12-24"
+license: Apache-2.0
+repository-code: "https://github.com/Projectmonetspace/Jester"
+url: "https://projectmonet.org/jester/"
+abstract: >-
+  Jester is a free, open-source assistant that does tasks on the screen of a Windows, macOS, Linux or Android device. It works with any
+  hosted, local or OpenAI-compatible AI model, and asks for a click before it sends, buys or deletes.
+keywords:
+  - computer use
+  - AI agent
+  - GUI agent
+  - desktop automation
+  - Android automation
+  - local LLM

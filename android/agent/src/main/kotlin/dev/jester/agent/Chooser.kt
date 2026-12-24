@@ -61,12 +61,13 @@ object Chooser {
     }
 
     fun stateText(task: String, platform: String, obs: Observation, history: List<Step>, plan: String,
-                  maxElements: Int = 150): String {
+                  maxElements: Int = 150, wishes: String = ""): String {
         val steps = history.takeLast(HISTORY).joinToString("\n") { "- ${it.line()}" }.ifEmpty { "- (none yet)" }
         val parts = mutableListOf(
             "An assistant is operating a ${Prompts.PLATFORM_NAMES[platform] ?: platform} for its user.",
             "The user's task: $task",
         )
+        if (wishes.isNotEmpty()) parts += "The user's own wishes, for every task: $wishes"
         if (plan.isNotBlank()) parts += "The assistant's plan: ${plan.trim().take(600)}"
         parts += listOf(
             "Steps so far (oldest first):\n$steps",

@@ -23,7 +23,7 @@ def test_old_default_moves_to_instant_once(tmp_path):
     cfg = jconfig.load(p)
     assert cfg.profile == "instant" == jconfig.DEFAULT_PROFILE
     assert cfg.roles["planner"][0] == "openrouter:deepseek/deepseek-v4.1-flash-1214"  # the model pick stays
-    assert cfg.chain("chooser")                                                       # the chooser is on
+    assert not cfg.chain("chooser")                                                   # one model does every step
     assert not onboard.upgrade_old_default(p)
 
 

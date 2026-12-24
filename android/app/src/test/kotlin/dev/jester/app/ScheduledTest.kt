@@ -87,10 +87,10 @@ class ScheduledTest {
     @Test fun settingsOpenWithSchedulesInThem() {
         listOf("every day at 9 check my email", "remind me every monday at 6 pm to water the plants", "pause my schedules")
             .forEach { TaskRunner.handleMemory(it) }
-        picture("settings") { JesterTheme(false) { SettingsScreen {} } }
-        picture("schedules") { JesterTheme(false) { Surface { Column(Modifier.padding(16.dp)) { SchedulesList() } } } }
+        picture("settings") { JesterTheme { SettingsScreen {} } }
+        picture("schedules") { JesterTheme { Surface { Column(Modifier.padding(16.dp)) { SchedulesList() } } } }
         TaskRunner.card("Starting in 7 s: check my email", "", listOf("start", "skip"))
-        picture("pill") { JesterTheme(true) { HudPill(TaskRunner.hud.value, null, true) } }
+        picture("pill") { JesterTheme { HudPill(TaskRunner.hud.value, null) } }
     }
 
     /** Show it in a window of its own; to look at when JESTER_PICTURES names a folder. */

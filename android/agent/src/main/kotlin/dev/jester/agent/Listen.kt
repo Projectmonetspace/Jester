@@ -47,9 +47,11 @@ object Wake {
     private val REPEAT = Regex("(.{2,48}?)(?: \\1){3,}")
 
     /** A short sentence that asks to stop, wherever the word is: "Jester stop", "no no wait", "arre ruko". */
-    fun isHalt(text: String, maxWords: Int = 6): Boolean {
+    fun isHalt(text: String, maxWords: Int = 6, more: Collection<String> = emptyList()): Boolean {
         val t = norm(text)
-        return t.isNotEmpty() && t.split(" ").size <= maxWords && HALT.containsMatchIn(t)
+        if (t.isEmpty() || t.split(" ").size > maxWords) return false
+        val own = more.map(::norm).filter { it.isNotEmpty() }.joinToString("|") { Regex.escape(it) }       // your own, besides the built-in ones
+        return HALT.containsMatchIn(t) || (own.isNotEmpty() && Regex("(?<![$B])(?:$own)(?![$B])", RegexOption.IGNORE_CASE).containsMatchIn(t))
     }
 
     /** "NONE", "(no speech)", "[silence]": the model heard nobody. */
@@ -74,10 +76,10 @@ object Wake {
      * "Hey Jester, open Chrome" -> "open Chrome"; "open Chrome, Jester" -> "open Chrome".
      * null when the wake word isn't there; "" when only the wake word was said (it should listen).
      */
-    fun strip(text: String, word: String = "jester"): String? {
+    fun strip(text: String, word: String = "jester", more: Collection<String> = emptyList()): String? {
         val w = word.trim().lowercase()
         if (w.isEmpty()) return text.trim()
-        val names = SOUNDALIKES[w] ?: listOf(w)
+        val names = (SOUNDALIKES[w] ?: listOf(w)) + more.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val t = norm(text)
         val alt = names.joinToString("|") { Regex.escape(it) }
         Regex("^$GREETING(?:$alt)(?![\\p{L}\\p{M}\\p{N}])[\\s,.:;!?-]*", RegexOption.IGNORE_CASE).find(t)?.let {
@@ -93,6 +95,30 @@ object Wake {
             return t.substring(it.range.last + 1).trim()
         }
         return null
+    }
+
+    /**
+     * The same for a sentence the wake word was already heard in on this phone: the transcript may spell the name its
+     * own way ("Jessta, open Chrome"), so the first word (after a greeting) goes if it sounds alike.
+     */
+    fun stripCalled(text: String, word: String = "jester"): String {
+        val t = norm(text)
+        val m = Regex("^($GREETING)([\\p{L}]+)[\\s,.:;!?-]*", RegexOption.IGNORE_CASE).find(t) ?: return t
+        return if (alike(m.groupValues[2].lowercase(), word.lowercase()) >= 0.6) t.substring(m.range.last + 1).trim() else t
+    }
+
+    /** How alike two words are, 0 to 1 (Python's difflib ratio: the longest common pieces). */
+    internal fun alike(a: String, b: String): Double {
+        fun same(x: String, y: String): Int {
+            var best = 0; var ai = 0; var bi = 0
+            for (i in x.indices) for (j in y.indices) {
+                var n = 0
+                while (i + n < x.length && j + n < y.length && x[i + n] == y[j + n]) n++
+                if (n > best) { best = n; ai = i; bi = j }
+            }
+            return if (best == 0) 0 else best + same(x.take(ai), y.take(bi)) + same(x.drop(ai + best), y.drop(bi + best))
+        }
+        return if (a.isEmpty() && b.isEmpty()) 1.0 else 2.0 * same(a, b) / (a.length + b.length)
     }
 
     /** "Stop listening", "mic off": turn hands-free listening off. */
@@ -122,6 +148,8 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
     private val levels = mutableListOf<Double>()
     /** Sentences thrown away as steady noise (a fan, a hum). */
     var dropped = 0; private set
+    /** The sound just thrown away as too short for a sentence: a click, a cough, or a quick "stop". */
+    var short: ByteArray? = null; private set
     private var dur = 0.0; private var loud = 0.0; private var quiet = 0.0; private var run = 0.0
 
     private fun secs(b: ByteArray) = b.size / 2.0 / rate
@@ -160,6 +188,7 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
         if (quiet >= pauseS || dur >= maxS) {
             val out = concat(buf); val heard = loud; val lv = levels.sorted()
             reset()
+            short = if (heard > startS && heard < minSpeechS) out else null
             if (heard < minSpeechS) return null
             if (lv.isNotEmpty()) {
                 val low = lv[lv.size / 5]; val high = lv[minOf(lv.size - 1, lv.size * 9 / 10)]
@@ -174,6 +203,16 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
             return out
         }
         return null
+    }
+
+    /** Bytes of the sentence that is going on, and its sound so far. */
+    val size: Int get() = if (speaking) (dur * rate).toInt() * 2 else 0
+    fun soFar(): ByteArray = concat(buf)
+
+    /** Forget all but the last [seconds] of the sentence that is going on. */
+    fun keep(seconds: Double) {
+        while (buf.size > 1 && dur - secs(buf[0]) >= seconds) { dur -= secs(buf.removeAt(0)); levels.removeAt(0) }
+        loud = minOf(loud, dur)
     }
 
     fun reset() { speaking = false; buf.clear(); levels.clear(); run = 0.0; dur = 0.0; loud = 0.0; quiet = 0.0 }
@@ -205,31 +244,95 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
     }
 }
 
+/** Where what you say goes while hands-free listens, in words for the pill, the notification, setup and Settings. */
+class HearsWhere(val where: Where, val service: String = "", val open: Boolean = false, val why: String = "") {
+    enum class Where {
+        PHONE,      // Android's on-device recogniser: it never uses the network
+        UNTRIED,    // the phone has one, but whether it knows your language shows only when it listens
+        ONLINE,     // the phone's usual recogniser (Google's on most phones): it may use the internet
+        JESTER,     // Jester's own detector on the phone; what follows "Jester" goes to your speech model
+        CLOUD,      // your speech model alone: every sentence is sent. Only after you said yes to that service
+        NOBODY,     // hands-free can't start; [why] says so
+    }
+
+    /** One line. Empty while nothing leaves the phone. */
+    val short: String get() = when (where) {
+        Where.ONLINE -> "What you say may go over the internet (the phone's speech recogniser)"
+        Where.CLOUD -> "Every sentence goes to $service"
+        Where.JESTER -> if (open) "What you say goes to $service" else ""
+        else -> ""
+    }
+
+    companion object {
+        const val NOBODY = "Hands-free is off: this phone has no speech recogniser of its own, and Jester doesn't send what you say " +
+            "anywhere by itself. In Settings → Hands-free you can get Jester's own detector, which listens on this phone."
+
+        /** What you say yes to before a service gets every sentence. */
+        fun consent(service: String) = "Everything you say near the phone will be sent to $service"
+    }
+
+    /** What to know before you turn it on. */
+    val long: String get() = when (where) {
+        Where.PHONE -> "Your phone's own speech recogniser listens, and what you say stays on this phone."
+        Where.UNTRIED -> "Your phone's own speech recogniser listens. What you say stays on this phone if it has your " +
+            "language; if not, Android's usual recogniser takes over, and that one may use the internet. Jester shows it when that happens."
+        Where.ONLINE -> "Your phone's own speech recogniser listens (Google's on most phones). It hears everything said near " +
+            "the phone, also before the wake word, and it may send that over the internet."
+        Where.JESTER -> "This phone listens for “Jester” itself: until it hears that, no sound leaves the phone. Then that " +
+            "sentence goes to $service to be turned into text, and so do follow-ups: what you say in the next 20 seconds, while " +
+            "Jester waits for your next task, or when it asks you something. Jester shows it while that is so."
+        Where.CLOUD -> "Every sentence said near the phone goes to $service to be turned into text, also the ones without the " +
+            "wake word. Silence is not sent."
+        Where.NOBODY -> why.ifEmpty { NOBODY }
+    }
+}
+
 /**
  * Which sentences are meant for Jester. engaged() is true while Jester waits on you (the ready pill, a question);
  * busy() while a task runs (then a short "stop" works without the wake word).
  */
 class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0,
                      private val clock: () -> Double = { System.nanoTime() / 1e9 },
-                     private val engaged: () -> Boolean = { false }, private val busy: () -> Boolean = { false }) {
+                     private val engaged: () -> Boolean = { false }, private val busy: () -> Boolean = { false },
+                     /** Your own spellings of the wake word and stop words, besides the built-in ones. */
+                     private val spellings: List<String> = emptyList(), private val stops: List<String> = emptyList(),
+                     /**
+                      * While a task runs: an order so clear that it needs no wake word ("open YouTube", and YouTube is on the phone).
+                      * Only for the phone's own recogniser, which writes down what it hears anyway: nothing more is recorded or sent for it.
+                      */
+                     private val clear: (String) -> Boolean = { false }) {
     data class Heard(val kind: String, val text: String = "")
 
     @Volatile var openUntil = 0.0; private set
 
     fun openWindow(seconds: Double = followS) { openUntil = maxOf(openUntil, clock() + seconds) }
-    fun closeWindow() { openUntil = 0.0 }
+    fun closeWindow(back: Double = 0.0) { openUntil = back }
+    fun now() = clock()
+    fun windowOpen() = clock() < openUntil
+    fun waiting() = engaged()
     fun listeningFreely() = wakeWord.isBlank() || clock() < openUntil || engaged()
 
-    /** kind: empty | suspicious | ignored | stop | wake | sleep | dismiss | command. [seconds]: length of the audio. */
-    fun hear(raw: String, seconds: Double = 0.0): Heard {
+    /** An unfinished sentence, without the wake word, if it is a new task for Jester so far. */
+    fun ahead(raw: String): String? = when {
+        busy() || Wake.noSpeech(raw) -> null
+        else -> (if (wakeWord.isBlank()) null else Wake.strip(raw.trim(), wakeWord, spellings)) ?: raw.trim().takeIf { listeningFreely() }
+    }
+
+    /**
+     * kind: empty | suspicious | ignored | stop | wake | sleep | dismiss | command. [seconds]: length of the audio.
+     * With Jester's own detector: [called] says the wake word was heard in it on the phone, [free] that it needed none.
+     */
+    fun hear(raw: String, seconds: Double = 0.0, called: Boolean = false, free: Boolean? = null): Heard {
         val text = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
         if (text.isEmpty() || text.none { it.isLetterOrDigit() } || Wake.noSpeech(text)) return Heard("empty")
         if (Wake.suspicious(text, seconds)) return Heard("suspicious", text)
-        val rest = if (wakeWord.isBlank()) null else Wake.strip(text, wakeWord)
+        val rest = if (wakeWord.isBlank()) null else Wake.strip(text, wakeWord, spellings)
+            ?: if (called) Wake.stripCalled(text, wakeWord).takeIf { it != text } else null
         // "Jester stop", "no no wait", "ruko": stops the task at once, wake word or not.
-        if (busy() && Wake.isHalt(rest ?: text)) { closeWindow(); return Heard("stop", "stop") }
-        if (rest == null && !listeningFreely()) {
+        if (busy() && Wake.isHalt(rest ?: text, more = stops)) { closeWindow(); return Heard("stop", "stop") }
+        if (rest == null && !(free ?: listeningFreely())) {
             if (busy() && text.split(" ").size <= 3 && Wake.isStop(text)) return Heard("stop", "stop")
+            if (busy() && clear(text)) return Heard("command", text)
             return Heard("ignored", text)
         }
         val said = rest ?: text
@@ -245,13 +348,21 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
  * Speech to text in the cloud with a key from Settings: OpenRouter (Gemini Flash-Lite first, about $0.0001 for ten
  * seconds), then Gemini, then Groq. Silence never reaches it: only sentences the [Segmenter] found.
  */
-class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient = OkHttpClient.Builder()
-    .callTimeout(30, TimeUnit.SECONDS).build(), private val budget: Budget? = null) {
+class CloudSpeech(private val cfg: AgentConfig, private val given: OkHttpClient? = null,
+                  private val budget: Budget? = null) {
 
-    val engine: String? = listOf("openrouter", "gemini", "groq").firstOrNull { pid ->
+    private val client: OkHttpClient get() = given ?: Net.client(30.0)
+
+    /** The speech models in order: yours, else Jester's. Only the first provider with a key is ever sent anything. */
+    val chain: List<String> = (cfg.roles["stt"]?.filter { it.substringBefore(":") in ENGINES }?.ifEmpty { null } ?: DEFAULTS)
+        .map { AgentConfig.splitRef(it) }.map { (p, m) -> "$p:" + cfg.resolveModel(p, m) }
+
+    val engine: String? = chain.map { it.substringBefore(":") }.firstOrNull { pid ->
         val env = cfg.providers[pid]?.get("key_env") as? String
         env != null && !cfg.keys(env).isNullOrEmpty()
     }
+
+    private val models = chain.filter { it.substringBefore(":") == engine }.map { it.substringAfter(":") }
 
     private fun base(pid: String) = (cfg.providers[pid]?.str("base_url") ?: "").trimEnd('/')
     private fun key(pid: String) = (cfg.providers[pid]?.get("key_env") as? String)?.let { cfg.keys(it) } ?: ""
@@ -262,35 +373,59 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
         try { client.newCall(Request.Builder().url(base(pid)).head().build()).execute().close() } catch (_: Exception) {}
     }
 
+    /** The model your next sentence goes to, or null without a key. */
+    val model: String? get() = models.firstOrNull()?.let { "$engine:$it" }
+
     /** The model's last reply before cleaning ("NONE", a transcript…), for the hands-free log. */
     @Volatile var lastRaw = ""; private set
 
     fun transcribe(pcm: ByteArray): String {
         // The daily spending cap is asked before the audio leaves the phone; free engines cost nothing.
-        val est = if (cfg.providers[engine]?.get("billing") == "free") 0.0 else pcm.size / 2 / 16000.0 * USD_PER_S
-        budget?.check(est, 0.0, "sending speech to transcribe")
-        val audio = normalize(pcm)
-        val text = when (engine) {
-            "openrouter" -> openRouter(audio)
-            "gemini" -> gemini(audio)
-            "groq" -> groq(audio)
-            else -> throw ProviderError("Voice needs an OpenRouter, Gemini or Groq key in Settings")
+        val est = if (cfg.providers[engine]?.get("billing") == "free") 0.0 else pcm.size / 2 / 16000.0 * maxOf(USD_PER_S, models.maxOfOrNull { cfg.modelCache["$engine:$it"]?.num("price_s") ?: 0.0 } ?: 0.0)
+        val hold = budget?.reserve(est, 0.0, "sending speech to transcribe")
+        try {
+            val audio = normalize(pcm)
+            return when (engine) {
+                "openrouter" -> openRouter(audio)
+                "gemini" -> gemini(audio)
+                "groq" -> groq(audio)
+                else -> throw ProviderError("Voice needs an OpenRouter, Gemini or Groq key in Settings")
+            }.also { hold?.settle(est) }
+        } catch (e: Exception) {
+            hold?.settle(if (engine != null && maybeBilled(e)) est else 0.0)
+            throw e
         }
-        budget?.record(est)
-        return text
     }
 
     private fun openRouter(pcm: ByteArray): String {
         val audio = Base64.getEncoder().encodeToString(wav(pcm))
         var error: Exception? = null
         var emptyTries = 0
-        for ((i, model) in OPENROUTER.withIndex()) {
-            val text = try { chat(model, audio) } catch (e: AuthError) { throw e } catch (e: Exception) { error = e; continue }
-            if (text.isEmpty() && emptyTries == 0 && i < OPENROUTER.lastIndex) { emptyTries++; continue } // a second opinion
+        for ((i, model) in models.withIndex()) {
+            val text = try { if (hears(model)) transcription(model, audio) else chat(model, audio) } catch (e: AuthError) { throw e } catch (e: Exception) { error = e; continue }
+            if (text.isEmpty() && emptyTries == 0 && i < models.lastIndex) { emptyTries++; continue } // a second opinion
             return text
         }
         if (emptyTries > 0) return ""
         throw error ?: ProviderError("openrouter: no speech model answered", "openrouter")
+    }
+
+    /** A speech-to-text model with an endpoint of its own, not a chat model that takes sound. */
+    private fun hears(model: String) = cfg.modelCache["openrouter:$model"]?.get("kind") == "stt" && model !in OPENROUTER
+
+    private fun transcription(model: String, audio: String): String {
+        val body = mapOf("model" to model, "input_audio" to mapOf("data" to audio, "format" to "wav"))
+        val req = Request.Builder().url("${base("openrouter")}/audio/transcriptions").header("Authorization", "Bearer ${key("openrouter")}")
+            .post(Json.write(body).toRequestBody(JSON)).build()
+        client.newCall(req).execute().use { r ->
+            val text = r.body?.string() ?: ""
+            raiseForStatus(r.code, text, "openrouter", r.header("retry-after"))
+            val d = Json.parseOrNull(text).asMap() ?: throw ProviderError("openrouter: unexpected response shape", "openrouter")
+            val u = d.map("usage")
+            noteUse("openrouter", model, model, u.num("input_tokens") ?: u.num("prompt_tokens"), u.num("output_tokens") ?: u.num("completion_tokens"), u.num("cost"))
+            lastRaw = d.str("text")
+            return clean(lastRaw)
+        }
     }
 
     private fun chat(model: String, audio: String): String {
@@ -305,13 +440,16 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
             raiseForStatus(r.code, text, "openrouter", r.header("retry-after"))
             val msg = Json.parseOrNull(text).asMap()?.list("choices")?.firstOrNull().asMap()?.map("message")
                 ?: throw ProviderError("openrouter: unexpected response shape", "openrouter")
+            val d = Json.parseOrNull(text).asMap()!!
+            val u = d.map("usage")
+            noteUse("openrouter", d.str("model").ifEmpty { model }, model, u.num("prompt_tokens"), u.num("completion_tokens"), u.num("cost"))
             lastRaw = msg["content"] as? String ?: ""
             return clean(lastRaw)
         }
     }
 
     private fun gemini(pcm: ByteArray): String {
-        val model = cfg.resolveModel("gemini", AgentConfig.FREE_FLASH)
+        val model = models.first()
         val audio = Base64.getEncoder().encodeToString(wav(pcm))
         val body = mapOf("contents" to listOf(mapOf("role" to "user", "parts" to listOf(mapOf("text" to PROMPT),
             mapOf("inline_data" to mapOf("mime_type" to "audio/wav", "data" to audio))))),
@@ -323,6 +461,9 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
             raiseForStatus(r.code, text, "gemini", r.header("retry-after"))
             val parts = Json.parseOrNull(text).asMap()?.list("candidates")?.firstOrNull().asMap()?.map("content")?.list("parts")
                 ?: throw ProviderError("gemini: unexpected response shape", "gemini")
+            val u = Json.parseOrNull(text).asMap()!!.map("usageMetadata")
+            noteUse("gemini", model, model, u.num("promptTokenCount"), u.num("candidatesTokenCount"),
+                if (cfg.providers["gemini"]?.get("billing") == "free") 0.0 else null)
             lastRaw = parts.mapNotNull { it.asMap() }.filter { it["thought"] != true }.joinToString("") { it.str("text") }
             return clean(lastRaw)
         }
@@ -330,22 +471,38 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
 
     private fun groq(pcm: ByteArray): String {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("model", "whisper-large-v3-turbo").addFormDataPart("response_format", "json")
+            .addFormDataPart("model", models.first()).addFormDataPart("response_format", "json")
             .addFormDataPart("file", "speech.wav", wav(pcm).toRequestBody("audio/wav".toMediaType())).build()
         val req = Request.Builder().url("${base("groq")}/audio/transcriptions").header("Authorization", "Bearer ${key("groq")}").post(body).build()
         client.newCall(req).execute().use { r ->
             val text = r.body?.string() ?: ""
             raiseForStatus(r.code, text, "groq", r.header("retry-after"))
+            noteUse("groq", models.first(), models.first(), null, null, if (cfg.providers["groq"]?.get("billing") == "free") 0.0 else null)
             lastRaw = Json.parseOrNull(text).asMap()?.str("text")?.trim() ?: ""
             return lastRaw
         }
     }
 
     companion object {
+        const val GROQ = "whisper-large-v3-turbo"
+        private val uses = LinkedHashMap<String, Ran>()
+
+        fun noteUse(pid: String, model: String, asked: String, tokensIn: Double?, tokensOut: Double?, cost: Double?) = synchronized(uses) {
+            uses.getOrPut("$pid:$model") { Ran("stt", pid, model, asked) }.let { r ->
+                r.calls++; r.tokensIn += (tokensIn ?: 0.0).toLong(); r.tokensOut += (tokensOut ?: 0.0).toLong()
+                r.costUsd += cost ?: 0.0; r.unknownCost = r.unknownCost || cost == null
+            }
+        }
+
+        /** The speech requests since the last time this was asked, for "the models that ran". */
+        fun takeUses(): List<Ran> = synchronized(uses) { uses.values.toList().also { uses.clear() } }
+
         /** Worst case per second of audio on a paid speech model (Gemini Flash-Lite is about a third of this). */
         private const val USD_PER_S = 0.00003
         /** 2.5 Flash-Lite first: no hidden reasoning (answers sooner) and cheaper audio than 3.1 Flash-Lite. */
         val OPENROUTER = listOf("google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "mistralai/voxtral-small-24b-2507")
+        val ENGINES = listOf("openrouter", "gemini", "groq")
+        val DEFAULTS = OPENROUTER.map { "openrouter:$it" } + ("gemini:" + AgentConfig.FREE_FLASH) + "groq:$GROQ"
         private val JSON = "application/json".toMediaType()
         /**
          * Neutral on purpose: a prompt that says "this is a command for an assistant called Jester" makes a model

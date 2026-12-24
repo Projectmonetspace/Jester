@@ -26,4 +26,10 @@ class SpeechTest {
         val c = c0.asMap()!!
         dynamicTest("echo ${c.str("heard")}") { assertEquals(c.bool("echo"), Speech.isEcho(c.str("heard"), c.str("spoken"))) }
     }
+
+    @TestFactory
+    fun `your part of what was heard`(): List<DynamicTest> = cases.list("yours").map { c0 ->
+        val c = c0.asMap()!!
+        dynamicTest("yours ${c.str("heard")}") { assertEquals(c.str("out"), Speech.yours(c.str("heard"), c.str("spoken"))) }
+    }
 }

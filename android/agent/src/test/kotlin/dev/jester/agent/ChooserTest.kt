@@ -120,7 +120,7 @@ class ChooserTest {
         val res = s.agent.run("send the draft")
         assertTrue(res.success); assertEquals("sent", s.dev.current)
         assertEquals(3, s.fake.requests.size)         // the chooser's Send pick was not acted on
-        assertEquals(listOf("Jester can't see any text in the box. Send?" to "send"), s.ui.approvals)
+        assertEquals(listOf("Jester can't see any text in the box. Send?" to "send"), s.ui.approvals.map { (p, c) -> p.substringBefore("\n\n") to c })
         assertEquals(0, res.chooserSteps)
     }
 
@@ -146,7 +146,8 @@ class ChooserTest {
     @Test fun instantIsTheDefaultProfile() {
         val cfg = AgentConfig.load()
         assertEquals("instant", cfg.profile)
-        assertEquals("openrouter" to "liquid/d1.3", cfg.chain("chooser").first())
+        assertTrue(cfg.chain("chooser").isEmpty() && cfg.chain("chooser_vision").isEmpty())   // one model does every step
+        assertEquals("openrouter" to "liquid/d1.3", AgentConfig.load(profile = "jester-0.5").chain("chooser").first())
         assertEquals("openrouter" to "deepseek/deepseek-v4.1-flash-1214", cfg.chain("planner").first())
     }
 }

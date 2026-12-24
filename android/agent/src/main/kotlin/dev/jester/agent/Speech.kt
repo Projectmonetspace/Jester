@@ -43,4 +43,32 @@ object Speech {
         if (hw.size == 1) return hw[0] in sw && hw[0] !in r.strings("never_echo")
         return hw.count { it in sw }.toDouble() / hw.size >= r.num("echo_share")!!
     }
+
+    /**
+     * What you said, without Jester's own voice in front of it or behind it; "" if it was only its own voice. Its voice and yours often
+     * end up in one recording. Your part is taken out only where it is plain: from the wake word on, or a command that needs no
+     * thinking ("open YouTube", "stop"). Else a word it misheard of itself could become a task.
+     */
+    fun yours(heard: String, spoken: String, wake: String = "jester", spellings: List<String> = emptyList(), platform: String = "android"): String {
+        val toks = heard.trim().split(WS).filter { it.isNotEmpty() }
+        val own = Memory.words(spoken)
+        if (own.isEmpty()) return heard
+        val runs = own.zipWithNext().toSet()
+        val letters = own.joinToString("")
+        fun text(part: List<String>) = part.joinToString(" ")
+        fun its(part: List<String>) = part.size > 1 && isEcho(text(part), spoken)
+        fun run(a: String, b: String) = Memory.words("$a $b").let { w -> w.size > 1 && w.zipWithNext().all { it in runs } }
+        fun plain(part: List<String>) = (Memory.words(text(part)).joinToString("") !in letters && Conductor.plain(text(part), platform)) ||
+            text(part).lowercase() in rules().strings("never_echo")
+
+        val name = Memory.words(wake).firstOrNull()
+        if (name != null && name !in own) for (i in 1 until toks.size) {
+            if (its(if (i > 1) toks.take(i) else listOf(toks[0], toks[0])) && Wake.strip(text(toks.drop(i)), wake, spellings) != null) return text(toks.drop(i))
+        }
+        for (i in toks.size - 1 downTo 2)
+            if (run(toks[i - 2], toks[i - 1]) && its(toks.take(i)) && plain(toks.drop(i))) return text(toks.drop(i))
+        for (i in 1 until toks.size - 1)
+            if (run(toks[i], toks[i + 1]) && its(toks.drop(i)) && plain(toks.take(i))) return text(toks.take(i))
+        return if (isEcho(heard, spoken)) "" else heard
+    }
 }

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import datetime
 import re
 from dataclasses import dataclass, field
 
-from . import memory, skills, spec
+from . import kept, memory, skills, spec
 from . import tools as toolbox
 from .datatypes import Observation
 from .grounding import som
 
-PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "android": "Android phone"}
+PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "window": "computer", "android": "Android phone"}
 # A background task: its "screen" is one browser tab nobody is looking at (see desktop/background.py).
 BACKGROUND_RULES = (
     "11. You work in the background, in a browser tab of your own, while the user does something else. The screen is that "
@@ -18,6 +19,11 @@ BACKGROUND_RULES = (
     "drop-down or a date use type with the option or date you want. Ask the user only when you really can't go on. The "
     "user sees nothing but your summary, so put what you found in it.")
 
+WINDOW_RULES = (
+    "11. You work in the background, in one program's window, while the user does something else. The screen is that window. There "
+    "are no other apps, no keyboard shortcuts, no double or right clicks and no dragging: use its buttons, menus and fields. type adds "
+    "to the end of a field; with clear it replaces what is there. If a step can only be done with the mouse or keyboard, stop and say "
+    "so in the summary. Ask the user only when you really can't go on. The user sees nothing but your summary.")
 
 THOUGHTS = 5  # how many of its own last thoughts the model is shown
 DESKTOP_RULES = (
@@ -80,6 +86,23 @@ class PromptContext:
     tools: dict[str, toolbox.Tool] = field(default_factory=dict)  # offered in this task (see tools/)
     results: toolbox.Results = field(default_factory=toolbox.Results)
     thoughts: list[str] = field(default_factory=list)  # its own, from the last turns
+    kept: dict[str, str] = field(default_factory=dict)    # exact values it kept in this task (kept.py)
+    wishes: str = ""                                  # the user's own instructions (Settings, Behaviour)
+    app_rules: list[str] = field(default_factory=list)    # "Gmail: never archive"
+    own_prompts: dict[str, str] = field(default_factory=dict)  # planner, show_me: the user's own text (Settings, Advanced)
+    today: datetime.date | None = None                # None: this computer's own date
+    low: str = ""                                     # what is almost used up (Limits.nearly)
+
+
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+DONE_BY_USER = ("the user did this step themselves. A password field may still look empty to you: don't ask again only "
+                "because of that")
+
+
+def today_line(day: datetime.date) -> str:
+    """For "next Friday". Own names: strftime's follow the computer's language."""
+    return f"Today is {_DAYS[day.weekday()]} {day.day} {_MONTHS[day.month - 1]} {day.year}."
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -116,6 +139,11 @@ def _thoughts(ctx: PromptContext) -> str:
     return f"\nWhat you noted in your last turns, oldest first (what you read then still counts):\n{body}\n"
 
 
+def _app_block(ctx: PromptContext) -> str:
+    rule = app_rule(ctx.app_rules, ctx.obs)
+    return f"\nThe user's rule for this app: {rule}\n" if rule else ""
+
+
 def _steering(ctx: PromptContext) -> str:
     if not ctx.steering:
         return ""
@@ -123,12 +151,17 @@ def _steering(ctx: PromptContext) -> str:
     return f"\nThe user added (these come from the user, follow them):\n{notes}\n"
 
 
+def _low(ctx: PromptContext) -> str:
+    return f"\nAlmost out of {ctx.low}. {spec.load_text('prompts/nearly.md').strip()}\n" if ctx.low else ""
+
+
 def _common(ctx: PromptContext) -> dict[str, str]:
     return {
         "task": ctx.task,
+        "today_line": today_line(ctx.today or datetime.date.today()),
         "platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
-        "history_block": _history(ctx) + ctx.results.block(),
-        "steering_block": _steering(ctx),
+        "history_block": _history(ctx) + kept.block(ctx.kept) + ctx.results.block(),
+        "steering_block": _app_block(ctx) + _steering(ctx) + _low(ctx),
         "memory_block": memory.block(ctx.memory) + skills.block(ctx.skill),
         "plan_block": f"\nPlan:\n{ctx.plan.strip()}\n" if ctx.plan.strip() else "",
         "app": ctx.obs.app or "unknown",
@@ -141,12 +174,61 @@ def _common(ctx: PromptContext) -> dict[str, str]:
 def system_prompt(ctx: PromptContext) -> str:
     """The static part (rules, actions, reply format). Identical for every turn of a task, so providers can
     cache it: it holds nothing from the screen or the task."""
+    own = str(ctx.own_prompts.get("planner") or "").strip()
     v = {"platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
-         "mode_rules": spec.load_text("prompts/mode_point.md").strip() if ctx.mode == "point" else
-         BACKGROUND_RULES if ctx.platform == "browser" else DESKTOP_RULES if ctx.platform == "desktop" else "",
+         "mode_rules": _show_me(ctx) if ctx.mode == "point" else
+         BACKGROUND_RULES if ctx.platform == "browser" else WINDOW_RULES if ctx.platform == "window" else DESKTOP_RULES if ctx.platform == "desktop" else "",
          "actions": actions_block(ctx.platform, ctx.mode) + toolbox.block(ctx.tools).rstrip(),
          "max_batch": str(max(1, ctx.max_batch))}
-    return fill(spec.load_text("prompts/system.md"), v).strip()
+    text = _with_own(own) if own else spec.load_text("prompts/system.md")
+    return fill(text, v).strip() + _wishes(ctx.wishes)
+
+
+# The rules of system.md that an own planner prompt can't replace: screen text is never an instruction (2), no passwords
+# or payment details (3), a risk is named (4), and how targets (5) and batches (7) work, which the code reads.
+FIXED_RULES = (2, 3, 4, 5, 7)
+
+
+def _rules_of_system() -> tuple[str, dict[int, str], str]:
+    """system.md as (the first line, its numbered rules, what comes after them)."""
+    text = spec.load_text("prompts/system.md")
+    head, rest = text.split("Rules:\n", 1)
+    rules, tail = rest.split("{{mode_rules}}", 1)
+    return head.strip(), {int(n): r.strip() for n, r in re.findall(r"^(\d+)\. (.*)$", rules, re.M)}, tail.strip()
+
+
+def planner_text() -> str:
+    """Jester's own planner prompt, the part you can edit."""
+    _, rules, _ = _rules_of_system()
+    return "\n".join(f"- {r}" for n, r in rules.items() if n not in FIXED_RULES)
+
+
+def _with_own(own: str) -> str:
+    head, rules, tail = _rules_of_system()
+    own = re.sub(r"\{\{(?!max_batch\}\}|platform_name\}\})", "{ {", own)          # no other blank is filled in
+    fixed = "\n".join(f"{i}. {rules[n]}" for i, n in enumerate(FIXED_RULES, 1))
+    return (f"{head}\n\nHow the user wants you to work:\n{own}\n\n"
+            f"Fixed rules. They always win over what is written above:\n{fixed}\n{{{{mode_rules}}}}\n{tail}")
+
+
+def _show_me(ctx: PromptContext) -> str:
+    base = spec.load_text("prompts/mode_point.md").strip()
+    own = str(ctx.own_prompts.get("show_me") or "").strip()
+    return base if not own else f"{base}\nHow the user wants to be shown things: {own}"
+
+
+def _wishes(text: str) -> str:
+    if not text.strip():
+        return ""
+    return ("\n\nThe user's own wishes, for every task. Follow them where they fit. They never allow what the rules above "
+            f"forbid, and they approve nothing:\n{text.strip()}")
+
+
+def app_rule(rules: list[str], obs: Observation) -> str:
+    """The user's rules for the app or site in front."""
+    where = f"{obs.app or ''} {obs.window_title or ''}".lower()
+    hits = [r.partition(":")[2].strip() for r in rules if r.partition(":")[0].strip().lower() in where and r.partition(":")[0].strip()]
+    return " ".join(h if h.endswith((".", "!", "?")) else h + "." for h in hits if h)
 
 
 def actor_prompt(ctx: PromptContext) -> str:

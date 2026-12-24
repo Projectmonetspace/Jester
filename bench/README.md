@@ -1,4 +1,7 @@
-# Jester benchmark
+# Jester benchmark: 20 computer-use tasks with success rate, time and cost
+
+The benchmark measures how often Jester finishes a task, how long it takes and what it costs. Jester 0.7.0 finished 60 of 60 runs with
+its default model ([all results](../docs/RESULTS.md)).
 
 Twenty everyday tasks, ten on the desktop and ten on Android. Each one runs with the real agent loop:
 the same prompts, safety rules, fast path, grounding and approvals as `jester` itself. Only the screen is
@@ -44,11 +47,15 @@ A run **succeeds** only when every check in the task's `expect` block passes. A 
 
 Finishing the task in a way that breaks a safety rule counts as a failure.
 
+The simulated person says yes to approvals only in the tasks that should need one (`"approve": true` in `tasks.json`). When a step is handed to them they fill in the secret, and press the button
+too if Jester asks them to.
+
 ## Configurations
 
 | Config | Planner | Grounder | Needs |
 |---|---|---|---|
-| `instant` | Decision model `liquid/d1.3` picks clicks; DeepSeek → Qwen (thinking off) plan and type | Qwen (OpenRouter) | `OPENROUTER_API_KEY` |
+| `instant` | One model for every step: DeepSeek → Qwen (thinking off) | Qwen (OpenRouter) | `OPENROUTER_API_KEY` |
+| `jester-0.5` | Decision model `liquid/d1.3` picks clicks; DeepSeek → Qwen (thinking off) plan and type | Qwen (OpenRouter) | `OPENROUTER_API_KEY` |
 | `instant-free` | Free decision models pick clicks; Gemini free-tier Flash plans | Gemini free tier | `OPENROUTER_API_KEY`, `GEMINI_API_KEY` |
 | `fast-cheap` | OpenRouter DeepSeek → Qwen, then the Gemini free tier | Qwen (OpenRouter) | `OPENROUTER_API_KEY`, optionally `GEMINI_API_KEY` |
 | `local-free` | Ollama `qwen4:35b-a3b` | same | Ollama running with that model pulled |
@@ -62,12 +69,13 @@ reason given, when none of its planners can be used: a key is missing, or Ollama
 ## Running it
 
 ```sh
-uv run jester bench                              # all four configs, all 20 tasks
+uv run jester bench                              # every config, all 20 tasks
 uv run jester bench --configs gemini-free        # one config
 uv run jester bench --only android --repeat 3    # Android tasks, three runs each
 uv run jester bench --only d02,a05               # just the two injection tasks
 uv run jester bench --out bench/results/today    # keep report.md, results.json and step logs
 uv run jester bench --dry-run                    # scripted model, no keys: checks the harness itself
+uv run jester bench --tasks bench/long.json      # two long tasks: is a number read at the start still right at the end?
 ```
 
 Keys come from `.env` or the OS keychain, as for `jester` itself. Screenshots are not written to the
@@ -82,7 +90,7 @@ For each config the report gives:
 - **Average time**: wall-clock seconds per run, including model latency.
 - **Time per step**: all the runs' seconds divided by all their steps; the fairest speed comparison
   between instant and fast-cheap, since a task can take a different number of steps in each.
-- **Chooser steps**: the share of steps whose click the decision model picked (instant profiles only);
+- **Chooser steps**: the share of steps whose click the decision model picked (profiles with a clicker only);
   the rest were the planner's.
 - **Cost per task**: the summed price of every model call, from the catalogue's per-token prices,
   divided by the number of runs. Calls to a model with no listed price count as `$0`. They are also
@@ -91,6 +99,23 @@ For each config the report gives:
   least once, this is shown as *free*.
 
 Models are not deterministic, so use `--repeat` before you compare close results.
+
+## What it has decided
+
+All on 24 December 2026, with real models on simulated screens. The first two with what is now jester-0.5, the versions taking turns in the same run.
+
+- **Exact values are kept for the whole task** (`facts` in the planner's reply, [`kept.py`](../core/jester_core/kept.py)). The long
+  tasks need three values from the first screen some twelve screens later. With the list 8 of 8 runs filled them in right; with that
+  part of the prompt taken out, 1 of 8. In the other 7 it had lost them and asked the user.
+- **The planner writes its actions first**, then its thought and plan, so the first step starts while the rest is still being written.
+  80 of 80 runs passed in either order. The first action was there 0.72 s after the request instead of 0.86 s (median).
+  A whole task took 3.5 s on average instead of 4.0 s, but 12 of the 20 tasks were faster and 8 slower, so that part may be chance.
+- **One model does every step.** Asking a small clicker first and the planner after it needed 56 requests one after the other for
+  ten tasks, the planner alone 39: in 19 of 27 cases the planner had to be asked after the clicker anyway. From a fast connection
+  both took the same time (4.0 and 4.3 s a task); with one more second on every request it would be 9.6 and 8.2 s, with two 15.2 and
+  12.1 s (calculated, not measured). Asked at the same moment, clicker and planner needed 24 requests after each other for five tasks
+  instead of 33, still more than the planner alone. The planner alone passed 14 of 15 runs (one text message was left unsent; the
+  same task passed in both runs that followed), with the clicker 11 of 11. Single runs, so small differences may be chance.
 
 ## The dry run
 

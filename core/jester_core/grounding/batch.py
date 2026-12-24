@@ -1,7 +1,7 @@
 """Parse planner replies that carry several actions, and pick them out of a stream as soon as each one closes.
 
 The planner replies with
-    {"thought": "...", "plan": "...", "actions": [{"action": "click", ...}, {"action": "type", ...}]}
+    {"thought": "...", "plan": "...", "facts": {...}, "actions": [{"action": "click", ...}, {"action": "type", ...}]}
 A single action object ({"action": "click", ...}) and the UI-TARS / AutoGLM text styles are still accepted;
 they yield one action.
 """
@@ -24,6 +24,7 @@ class Batch:
     actions: list[dict[str, Any]] = field(default_factory=list)  # raw (un-normalised) action objects
     plan: str = ""
     thought: str = ""
+    facts: Any = None      # exact values to keep for the rest of the task, unchecked (kept.py)
 
 
 def _strip(text: str) -> str:
@@ -51,10 +52,11 @@ def parse_batch(text: str) -> Batch:
             acts = [a for a in obj["actions"] if isinstance(a, dict)]
             if not acts:
                 raise ParseError("\"actions\" is empty; give at least one action")
-            return Batch(acts, str(obj.get("plan") or ""), str(obj.get("thought") or ""))
+            return Batch(acts, str(obj.get("plan") or ""), str(obj.get("thought") or ""), obj.get("facts"))
         if any(k in obj for k in ("action", "type", "name")):
             plan = str(obj.pop("plan", "") or "")
-            return Batch([obj], plan, str(obj.get("thought") or ""))
+            facts = obj.pop("facts", None)
+            return Batch([obj], plan, str(obj.get("thought") or ""), facts)
     raise ParseError("no JSON object with an \"actions\" list found; reply with exactly one JSON object")
 
 
@@ -79,7 +81,7 @@ class BatchStreamParser:
         self._obj_start: int | None = None
         self._text = ""
         self.emitted = 0
-        self.head: Batch | None = None  # plan and thought, known before the first action: a batch may end early
+        self.head: Batch | None = None  # plan, thought and facts, known before the first action: a batch may end early
 
     def feed(self, delta: str) -> list[dict[str, Any]]:
         self._text += delta
@@ -127,7 +129,7 @@ class BatchStreamParser:
                     self._array_depth = 2
                     try:
                         obj = json.loads(t[t.index("{", self._start):i] + "[]}")
-                        self.head = Batch([], str(obj.get("plan") or ""), str(obj.get("thought") or ""))
+                        self.head = Batch([], str(obj.get("plan") or ""), str(obj.get("thought") or ""), obj.get("facts"))
                     except ValueError:
                         pass  # finish() reads it
                 elif ch == "{" and self._array_depth is not None and self._depth == self._array_depth + 1:

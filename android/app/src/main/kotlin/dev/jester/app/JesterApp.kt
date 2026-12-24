@@ -3,6 +3,8 @@ package dev.jester.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.net.ConnectivityManager
+import android.net.Network
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.Budget
 import dev.jester.agent.Ledger
@@ -23,6 +25,10 @@ class JesterApp : Application() {
     /** The running task on disk: one that was cut off (a crash, a killed app) is offered back, never re-run by itself. */
     val tasks by lazy { TaskStore(File(filesDir, "tasks.json")).also { it.recover() } }
 
+    /** Jester's own wake word detector: not in the app, but a download you can choose (Settings → Hands-free). */
+    val wakeFiles by lazy { dev.jester.agent.WakeFiles(File(noBackupFilesDir, "wake"), android.os.Build.SUPPORTED_ABIS.toList(),
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()) }
+
     /** The spending limits for cloud speech: only the daily one applies. */
     fun speechBudget(cfg: AgentConfig) = Budget(cfg.limits, ledger, taskLimited = false)
 
@@ -30,7 +36,10 @@ class JesterApp : Application() {
         super.onCreate()
         instance = this
         keys = Keys(this)
+        dev.jester.agent.Vault.use(keys.dataKey())       // before anything reads or writes what Jester keeps
         prefs = Prefs(this)
+        prefs.settleHandsFree()
+        prefs.useTimes()
         // Android only says "This service is malfunctioning" after a crash: keep what happened for the home screen.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -41,8 +50,20 @@ class JesterApp : Application() {
             }
             previous?.uncaughtException(t, e)
         }
-        // Which OpenRouter models can turn reasoning off: read once per run, on the first model call.
-        Reasoning.loader = { Picks.fetchModels(OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build()) }
+        // Which OpenRouter models can turn reasoning off: read once per run, in the background, from the first model call on.
+        Reasoning.loader = { Picks.fetchModels(OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()) }
+        Reasoning.background = true
+        // Another network (Wi-Fi to mobile data, a new Wi-Fi): connections kept open on the old one are dead, so none is used again.
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                private var on: Network? = null
+                override fun onAvailable(network: Network) {
+                    val was = on
+                    on = network
+                    if (was != null && was != network) dev.jester.agent.Net.fresh()
+                }
+            })
+        }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_TASK, "Running task", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while Jester is working, with a Stop button."

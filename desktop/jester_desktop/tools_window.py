@@ -5,6 +5,8 @@ Everything here is off until you turn it on, and applies from the next task.
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -26,36 +28,20 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from . import autostart, peer
-from .hud.theme import BALLS
+from . import autostart, firewall, look, peer
 from .page import install_extension
-from .setup_window import STYLE
+from .shell import Shell
 from .together import Together
+from .widgets import scrolled
 
 log = logging.getLogger(__name__)
 
-EXTRA = """
-QTabWidget::pane { border: 0; border-top: 1px solid rgba(255,255,255,0.10); }
-QTabBar::tab { background: transparent; color: #A3A3B2; padding: 9px 16px; font-size: 13px; border: 0;
-               border-bottom: 2px solid transparent; }
-QTabBar::tab:selected { color: #FFFFFF; border-bottom: 2px solid #A78BFA; }
-QTabBar::tab:focus { color: #FFFFFF; }
-QLabel#code { font-size: 30px; font-weight: 600; letter-spacing: 6px; color: #FBBF24; }
-QLabel#error { color: #FCA5A5; font-size: 12px; }
-QPlainTextEdit { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-                 border-radius: 10px; padding: 6px 8px; font-size: 13px; }
-QPlainTextEdit:focus { border-color: #A78BFA; }
-QTabWidget QWidget#pane { background: #12121A; }
-"""
-
-
 def _label(text: str = "", name: str = "") -> QLabel:
-    w = QLabel(text)
+    w = QLabel(look.rich(text))
     w.setWordWrap(True)
     if name:
         w.setObjectName(name)
@@ -99,32 +85,30 @@ class ToolsWindow(QDialog):
         self._shown: Any = None
         self.on_schedules: Callable[[], None] = lambda: None    # they changed: the running app looks at once
         self.setWindowTitle("Jester tools")
-        self.setStyleSheet(STYLE + EXTRA)
-        self.setMinimumSize(600, 540)
-        self.resize(640, 580)
+        look.dress(self)
+        self.setMinimumSize(520, 480)
+        self.resize(980, 760)
 
-        dots = "".join(f'<span style="color:{c}">●</span>' for c in BALLS)
-        title = _label(f"{dots}&nbsp; Tools", "title")
-        intro = _label("What Jester may use besides your screen. Anything that sends, deletes or replaces something "
-                       "still asks you first.", "dim")
-        self.tabs = QTabWidget()
-        for name, build in (("Browser", self._browser_tab), ("Folders", self._folders_tab),
-                            ("Connections", self._mcp_tab), ("Skills", self._skills_tab),
-                            ("Schedule", self._schedule_tab), ("Phone", self._phone_tab)):
+        self.shell = Shell("Tools", "What Jester may use besides your screen. Anything that sends, deletes or replaces "
+                           "something still asks you first.", look.balls_pixmap(36))
+        for name, icon, build in (("Browser", "globe", self._browser_tab), ("Folders", "folder", self._folders_tab),
+                                  ("Connections", "plug", self._mcp_tab), ("Skills", "wand-sparkles", self._skills_tab),
+                                  ("Schedule", "calendar-clock", self._schedule_tab), ("Phone", "smartphone", self._phone_tab)):
             page = QWidget()
             page.setObjectName("pane")
             lay = QVBoxLayout(page)
-            lay.setContentsMargins(16, 16, 16, 14)
-            lay.setSpacing(10)
+            lay.setContentsMargins(4, 4, 4, 20)
+            lay.setSpacing(12)
+            lay.addWidget(_label(name, "title"))
             build(lay)
-            self.tabs.addTab(page, name)
+            self.shell.add_page(name, icon, scrolled(page))
+        self.shell.add_to_bar(QWidget(), 1)
+        done = _button("Done", self.accept)
+        done.setAutoDefault(False)
+        self.shell.add_to_bar(done)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 16)
-        lay.setSpacing(10)
-        lay.addWidget(title)
-        lay.addWidget(intro)
-        lay.addWidget(self.tabs, 1)
-        lay.addLayout(_row(None, _button("Done", self.accept)))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.shell)
         self.refresh()
         self._timer = QTimer(self)  # browsers and servers come and go by themselves
         self._timer.timeout.connect(lambda: self.isVisible() and self.refresh())
@@ -294,6 +278,7 @@ class ToolsWindow(QDialog):
             servers = mcp.load()
             servers.pop(item.data(Qt.ItemDataRole.UserRole), None)
             mcp.save(servers)
+            mcp.forget_pins(str(item.data(Qt.ItemDataRole.UserRole)))
         except (ValueError, OSError) as e:
             self.mcp_note.setText(str(e))
             return
@@ -324,7 +309,7 @@ class ToolsWindow(QDialog):
         except (OSError, UnicodeDecodeError) as e:
             self.skill_note.setText(f"Couldn't read it: {e}")
             return
-        ok, msg = skills.Skills().save(d["name"] or Path(path).parent.name, "", guide=d["body"])
+        ok, msg = skills.Skills().save(d["name"] or Path(path).parent.name, "", guide=d["body"], check=d["check"])
         self.skill_note.setText(msg if not ok else msg + " It came from a file, so it only guides Jester: say what you want "
                                 "along with its name.")
         self.refresh()
@@ -427,6 +412,11 @@ class ToolsWindow(QDialog):
         lay.addWidget(self.phone_code)
         self.phone_note = _label("", "dim")
         lay.addWidget(self.phone_note)
+        self.phone_wall = _button("Let my phone in…", self.let_phone_in)
+        self.phone_wall.setAccessibleDescription("Windows asks for an administrator, then lets devices on your own network reach Jester")
+        self.phone_wall.hide()
+        lay.addLayout(_row(self.phone_wall, None))
+        self._wall, self._wall_note, self._wall_busy, self._shown_at = "", "", False, 0.0
         self.phone_boxes: dict[str, QCheckBox] = {}
         for key, text in (("share_memory", "Share what I ask Jester to remember"),
                           ("approve_from_phone", "I can approve steps from the phone"),
@@ -451,9 +441,45 @@ class ToolsWindow(QDialog):
         t.start()
         self._phones_before = set(t.peers.phones)
         code = t.peers.open_pairing()
+        self._wall, self._wall_note = firewall.state(t.peers.port) if code else "", ""
+        self._shown_at = time.monotonic()
         self.phone_code.setText(devices.show_code(code))
         self.phone_note.setText(f"Can't do that: {t.peers.error}." if not code else "")
         self.refresh()
+
+    def let_phone_in(self) -> None:
+        """Your click: Windows itself then asks for an administrator, and only its firewall's rules for Jester change."""
+        t = self.together
+        if t is None or self._wall_busy:
+            return
+        self._wall_busy, self._wall_note = True, "Windows is asking whether Jester may change the firewall…"
+        port, far = t.peers.port, bool(t.peers.away)
+
+        def ask() -> None:                                 # it waits for your answer; the timer shows what came of it
+            try:
+                wrong = firewall.allow(port, far)
+            except OSError as e:
+                wrong = str(e)
+            self._wall_note = f"That didn't work: {wrong}." if wrong else "✓ Windows lets your phone in now. Press Connect on the phone again."
+            self._wall_busy = False
+
+        threading.Thread(target=ask, name="jester-firewall", daemon=True).start()
+        self.refresh()
+
+    def _wall_text(self, reached: bool) -> str:
+        """What stands between the phone and this computer, as far as can be told from here."""
+        if reached:
+            return ""
+        if self._wall_note:
+            return "\n\n" + self._wall_note
+        if self._wall == "closed":
+            return ("\n\nWindows' firewall turns your phone away now, so the phone would say “No answer”. Press Let my phone in: Windows "
+                    "asks for an administrator, and then only devices on your own network can reach Jester.")
+        if time.monotonic() - self._shown_at < 25:
+            return ""
+        more = " Windows' firewall lets it in on some kinds of network only: press Let my phone in." if self._wall == "partly" else ""
+        return ("\n\nNothing from your phone has reached this computer yet." + more + " Is the phone on the same Wi-Fi, not a guest network, "
+                "and without a VPN? Another security program's firewall can block it too.")
 
     def forget_phone(self) -> None:
         item = self.phone_list.currentItem()
@@ -487,13 +513,18 @@ class ToolsWindow(QDialog):
         phones = t.peers.phones
         was, self._pairing = getattr(self, "_pairing", False), bool(left)
         if left:
+            if not t.peers.reached and not self._wall_busy:
+                self._wall = firewall.state(t.peers.port)              # you may have answered Windows' own question by now
             where = " or ".join(peer.addresses()[:2]) or "this computer's address"
             self.phone_note.setText(f"On the phone, open Jester → Your computer → Connect, and type this code. If it doesn't find the "
-                                    f"computer by itself, its address is {where}. The code lasts {int(left // 60)}:{int(left % 60):02d}.")
+                                    f"computer by itself, its address is {where}. The code lasts {int(left // 60)}:{int(left % 60):02d}."
+                                    + self._wall_text(t.peers.reached))
         elif was:
             new = [n for k, n in phones.items() if k not in getattr(self, "_phones_before", set())]
             self.phone_note.setText(f"✓ {new[0]} is connected." if new else "The code is no longer valid.")
         self.phone_code.setVisible(bool(left))
+        self.phone_wall.setVisible(bool(left) and not t.peers.reached and self._wall in ("closed", "partly"))
+        self.phone_wall.setEnabled(not self._wall_busy)
         self.phone_connect.setText("Cancel" if left else "Connect a phone")
         self.phone_forget.setEnabled(bool(phones))
         self.phone_send.setEnabled(bool(phones))

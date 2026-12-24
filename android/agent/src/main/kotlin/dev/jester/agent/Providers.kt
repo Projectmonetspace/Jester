@@ -27,9 +27,15 @@ class ModelRequest(
     val routing: Map<String, Any?>? = null,
     val cacheControl: Boolean = false,
     val extraBody: Map<String, Any?>? = null,
-)
+) {
+    /** Ends this call and no other one of the provider. Null: not on its way, or the provider can't. */
+    @Volatile var abort: (() -> Unit)? = null
+}
 
-class TokenUsage(val tokensIn: Long = 0, val tokensOut: Long = 0, val costUsd: Double? = null)
+/** [reasoning]: hidden thinking, billed as output (part of [tokensOut]). */
+/** [cacheRead], [cacheWrite]: parts of [tokensIn] with a price of their own (Anthropic): 0.1 and 1.25 of the usual one. */
+class TokenUsage(val tokensIn: Long = 0, val tokensOut: Long = 0, val costUsd: Double? = null, val reasoning: Long = 0,
+                 val cacheRead: Long = 0, val cacheWrite: Long = 0)
 
 class ModelResponse(
     val text: String,
@@ -82,6 +88,9 @@ object Redact {
 
     fun remember(secret: String?) { if (secret != null && secret.length >= 8) known += secret }
 
+    /** The saved keys, longest first. */
+    internal fun known(): List<String> = known.sortedByDescending { it.length }
+
     fun apply(text: String): String {
         if (text.isEmpty()) return text
         var t = text
@@ -129,6 +138,12 @@ abstract class Provider(val id: String, baseUrl: String = "", val apiKey: String
     /** Abort any call in flight (Stop pressed). */
     open fun cancel() {}
 
+    /** Its replies come word by word, so a silence says something. */
+    open val streams: Boolean get() = false
+
+    /** The last call got no answer: the next one must not use the same connection. */
+    open fun newConnection() {}
+
     /** Ask a decision model typed questions about [state] (a string, or a list of text and image parts). */
     open fun decide(model: String, state: Any, questions: Map<String, Any?>, timeoutS: Double = this.timeoutS): Decision =
         throw BadRequest("$id: no Decisions API", id)
@@ -136,12 +151,60 @@ abstract class Provider(val id: String, baseUrl: String = "", val apiKey: String
     protected abstract fun doComplete(req: ModelRequest): ModelResponse
 }
 
+/** One pool of connections for the whole app: speech, the models of a task and the next task use the same one. A new connection
+ *  costs DNS, TCP and TLS, three or four trips to the server. */
+object Net {
+    /** After a pause this long the connection may have died without a word (the phone slept or changed networks). Finding that out takes
+     *  8 s of unanswered pings, a new connection a few tenths of a second. */
+    const val IDLE_MS = 20_000L
+
+    /** How one request went: seconds until it was on its way over a working connection, and from then to the first byte of the answer. */
+    class Times(val readyS: Double, val answerS: Double)
+
+    internal var dns: okhttp3.Dns = okhttp3.Dns.SYSTEM
+        set(v) { field = v; base = make() }
+    internal var clock: () -> Long = System::currentTimeMillis       // goes on while the phone sleeps
+    @Volatile private var used = 0L
+
+    /** The last request that was answered. */
+    @Volatile var last: Times? = null; private set
+
+    /** Several addresses are tried a quarter of a second apart (fastFallback), as a browser does: home networks with half-working IPv6
+     *  are common. The ping notices a connection that dies while it is in use. */
+    private fun make() = OkHttpClient.Builder().pingInterval(4, TimeUnit.SECONDS).connectTimeout(6, TimeUnit.SECONDS).fastFallback(true)
+        .connectionPool(pool()).dns(dns).eventListenerFactory { Watch() }.build()
+    private fun pool() = okhttp3.ConnectionPool(5, 1, TimeUnit.MINUTES)
+    @Volatile private var base: OkHttpClient = make()
+
+    private class Watch : okhttp3.EventListener() {
+        private var began = 0L; private var sent = 0L
+        override fun callStart(call: Call) { began = System.nanoTime() }
+        override fun requestHeadersStart(call: Call) { sent = System.nanoTime(); used = clock() }
+        override fun responseHeadersStart(call: Call) { last = Times((sent - began) / 1e9, (System.nanoTime() - sent) / 1e9) }
+        override fun callEnd(call: Call) { used = clock() }
+    }
+
+    /** The next call opens a new connection. Calls that are running keep theirs. */
+    @Synchronized fun fresh() {
+        val old = base.connectionPool
+        base = base.newBuilder().connectionPool(pool()).build()
+        old.evictAll()                      // the idle ones: nobody will use them again
+    }
+
+    /** For the next request: after a pause, with a new connection. */
+    fun client(timeoutS: Double): OkHttpClient {
+        synchronized(this) { if (used != 0L && clock() - used > IDLE_MS) { fresh(); used = clock() } }
+        return base.newBuilder().callTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).readTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+    }
+
+    internal fun reset() { clock = System::currentTimeMillis; used = 0L; last = null; dns = okhttp3.Dns.SYSTEM }
+}
+
 /** Shared OkHttp plumbing for the HTTP providers. */
 abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, headers: Map<String, String>, timeoutS: Double,
                             client: OkHttpClient?) : Provider(id, baseUrl, apiKey, headers, timeoutS) {
-    protected val http: OkHttpClient = client ?: OkHttpClient.Builder()
-        .callTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS)
-        .readTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+    @Volatile private var given = client
+    protected val http: OkHttpClient get() = given ?: Net.client(timeoutS)
     private val calls = ConcurrentHashMap.newKeySet<Call>()
 
     protected abstract fun requestHeaders(): Map<String, String>
@@ -151,15 +214,16 @@ abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, header
         requestHeaders().forEach { (k, v) -> builder.header(k, v) }
         val call = http.newBuilder().callTimeout((req.timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build().newCall(builder.build())
         calls += call
+        req.abort = { call.cancel() }
         try {
             return call.execute().use { r ->
                 if (r.code >= 400) raiseForStatus(r.code, r.body?.string() ?: "", id, r.header("retry-after"))
                 block(r)
             }
         } catch (e: InterruptedIOException) {
-            throw ProviderError("$id: timed out", id)
+            throw ProviderError("$id: timed out", id).also { it.initCause(e) }
         } catch (e: IOException) {
-            throw ProviderError("$id: connection failed (${e.javaClass.simpleName})", id)
+            throw ProviderError("$id: connection failed (${e.javaClass.simpleName})", id).also { it.initCause(e) }
         } finally {
             calls -= call
         }
@@ -176,6 +240,11 @@ abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, header
     }
 
     override fun cancel() { calls.forEach { it.cancel() } }
+    override val streams get() = true
+
+    override fun newConnection() {
+        given?.let { given = it.newBuilder().connectionPool(okhttp3.ConnectionPool()).build() } ?: Net.fresh()
+    }
 
     companion object { val JSON = "application/json".toMediaType() }
 }
@@ -217,7 +286,8 @@ class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, 
     }
 
     private fun usage(u: Map<String, Any?>) = TokenUsage((u.num("prompt_tokens") ?: 0.0).toLong(),
-        (u.num("completion_tokens") ?: 0.0).toLong(), (u["cost"] as? Number)?.takeIf { it !is Boolean }?.toDouble())
+        (u.num("completion_tokens") ?: 0.0).toLong(), (u["cost"] as? Number)?.toDouble(),
+        (u.map("completion_tokens_details").num("reasoning_tokens") ?: 0.0).toLong())
 
     private fun servedBy(d: Map<String, Any?>) = (d["provider"] as? String)?.ifEmpty { null }
 
@@ -405,7 +475,11 @@ class AnthropicProvider(id: String, baseUrl: String, apiKey: String? = null, hea
             val text = data.list("content").mapNotNull { p -> p.asMap()?.takeIf { it["type"] == "text" }?.get("text") as? String }.joinToString("")
             val u = data.map("usage")
             ModelResponse(text, id, data.str("model").ifEmpty { req.model },
-                TokenUsage((u.num("input_tokens") ?: 0.0).toLong(), (u.num("output_tokens") ?: 0.0).toLong()))
+                (u.num("cache_read_input_tokens") ?: 0.0).toLong().let { read ->
+                    val wrote = (u.num("cache_creation_input_tokens") ?: 0.0).toLong()
+                    TokenUsage((u.num("input_tokens") ?: 0.0).toLong() + read + wrote, (u.num("output_tokens") ?: 0.0).toLong(),
+                        cacheRead = read, cacheWrite = wrote)
+                })
         }
     }
 }

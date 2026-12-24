@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** Limits are checked before a call is sent and hold across days (port of core/tests/test_budget.py). */
@@ -50,7 +51,7 @@ class BudgetTest {
         val b = Budget(limits, Ledger(f))
         b.check(0.01, 0.03)
         assertTrue("task" in assertThrows<BudgetExceeded> { b.check(0.03, 0.03) }.message!!)
-        b.record(0.99)
+        b.ledger.add(0.99)
         assertTrue("today" in assertThrows<BudgetExceeded> { Budget(limits, Ledger(f)).check(0.02, 0.0) }.message!!)
         b.check(0.0, 0.0) // free calls always pass
     }
@@ -88,5 +89,66 @@ class BudgetTest {
         val res = Agent(r.cfg, SimDevice(), router = r, settleS = 0.0).run("check my inbox")
         assertEquals("limit", res.status); assertTrue(res.summary.startsWith("Stopped at the spending limit"), res.summary)
         assertEquals(0, p.calls)
+    }
+
+    @Test fun twoRequestsAtOnceCannotPassTheCapTogether() {
+        val led = Ledger(File(tmp, "at-once.json"))
+        val got = java.util.Collections.synchronizedList(mutableListOf<Hold>())
+        val go = java.util.concurrent.CountDownLatch(1)
+        val ts = List(12) { kotlin.concurrent.thread {
+            val b = Budget(mapOf("max_cost_usd" to 5.0, "max_daily_usd" to 1.0), led)
+            go.await()
+            try { got += b.reserve(0.3, 0.0) } catch (e: BudgetExceeded) { }
+        } }
+        go.countDown(); ts.forEach { it.join() }
+        assertEquals(3, got.size); assertEquals(0.9, led.spentToday(), 1e-6)
+        got.forEach { it.settle(0.01) }; got.forEach { it.settle(9.0) }          // only the first word counts
+        assertEquals(0.03, led.spentToday(), 1e-6)
+        val b = Budget(mapOf("max_cost_usd" to 0.10), Ledger(File(tmp, "task.json")))
+        val h = b.reserve(0.06, 0.0)
+        assertFailsWith<BudgetExceeded> { b.reserve(0.06, 0.0) }
+        h.settle(0.01); b.reserve(0.06, 0.01).settle(0.0)
+    }
+
+    /** One paid provider ($5 in, $15 out per million tokens, the price for a model nobody knows). */
+    private fun paid(name: String, answer: () -> ModelResponse): Router {
+        val p = object : Provider("paid") {
+            override fun doComplete(req: ModelRequest) = answer()
+        }
+        val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("paid:mystery")), "limits" to mapOf("max_cost_usd" to 5.0, "max_daily_usd" to 5.0),
+            "providers" to mapOf("paid" to mapOf("kind" to "fake"))))
+        return Router(cfg, providers = mapOf("paid" to p), budget = Budget(cfg.limits, Ledger(File(tmp, "$name.json"))))
+    }
+
+    @Test fun aFailedCallCountsOnlyIfItMayBeBilled() {
+        fun lost(cause: Throwable) = ProviderError("paid: failed", "paid").also { it.initCause(cause) }
+        for ((name, e, counted) in listOf(Triple("host", lost(java.net.UnknownHostException()), false), Triple("busy", RateLimited("busy"), false),
+            Triple("key", AuthError("bad"), false), Triple("500", ProviderError("down", status = 500), false),
+            Triple("late", lost(java.net.SocketTimeoutException("timeout")), true), Triple("garbage", ProviderError("unexpected response shape"), true))) {
+            val r = paid(name) { throw e }
+            assertFailsWith<AllProvidersFailed> { r.complete("planner", listOf(Message("user", "hello"))) }
+            assertEquals(counted, r.budget.ledger.spentToday() > 0, name)
+            assertEquals(r.usage.costUsd, r.budget.ledger.spentToday(), 1e-6)
+        }
+    }
+
+    @Test fun stopDuringACallStillCountsItAndNoTokenCountIsNotFree() {
+        val go = java.util.concurrent.CountDownLatch(1)
+        val r = paid("stop") { go.await(); ModelResponse("late", "paid", "mystery", TokenUsage(1000, 100, costUsd = 0.002)) }
+        assertFailsWith<Cancelled> { r.complete("planner", listOf(Message("user", "hello")), cancel = { true }) }
+        assertTrue(r.budget.ledger.spentToday() > 0.002)                         // set aside while nobody knows
+        go.countDown()
+        repeat(100) { if (r.usage.calls == 0) Thread.sleep(20) }
+        Thread.sleep(50)
+        assertEquals(0.002, r.budget.ledger.spentToday(), 1e-9)
+        val silent = paid("silent") { ModelResponse("hi", "paid", "mystery") }
+        silent.complete("planner", listOf(Message("user", "hello")))
+        assertTrue(silent.usage.costUsd > 0 && silent.usage.unknownCostCalls == 1)
+    }
+
+    @Test fun cachedPromptsHaveTheirOwnPrice() {
+        val u = UsageTracker()
+        assertEquals(0.3, u.add(ModelResponse("", "a", "m", TokenUsage(1_000_000, 0, cacheRead = 1_000_000)), 3.0, 15.0)!!, 1e-9)
+        assertEquals(3.75, u.add(ModelResponse("", "a", "m", TokenUsage(1_000_000, 0, cacheWrite = 1_000_000)), 3.0, 15.0)!!, 1e-9)
     }
 }

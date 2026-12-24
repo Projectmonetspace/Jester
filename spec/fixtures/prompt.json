@@ -1,0 +1,92 @@
+{
+ "$comment": "What the planner is told each turn: the date, and whether a password or PIN field is filled in (never its text or length). Tested by core/tests/test_prompt_facts.py and PromptFactsTest.kt.",
+ "today": [
+  {
+   "date": "2026-12-24",
+   "line": "Today is Thursday 24 December 2026."
+  },
+  {
+   "date": "2027-01-01",
+   "line": "Today is Friday 1 January 2027."
+  },
+  {
+   "date": "2028-02-29",
+   "line": "Today is Tuesday 29 February 2028."
+  }
+ ],
+ "screen": [
+  1080,
+  2400
+ ],
+ "elements": [
+  {
+   "element": {
+    "id": 1,
+    "role": "text_field",
+    "bounds": [
+     60,
+     900,
+     960,
+     140
+    ],
+    "name": "Enter UPI PIN",
+    "editable": true,
+    "focused": true,
+    "password": true
+   },
+   "line": "[1] text_field \"Enter UPI PIN\" (focused, password) at 50%,40%"
+  },
+  {
+   "element": {
+    "id": 1,
+    "role": "text_field",
+    "bounds": [
+     60,
+     900,
+     960,
+     140
+    ],
+    "name": "Enter UPI PIN",
+    "editable": true,
+    "focused": true,
+    "password": true,
+    "filled": true
+   },
+   "line": "[1] text_field \"Enter UPI PIN\" (focused, password, filled in) at 50%,40%"
+  },
+  {
+   "element": {
+    "id": 1,
+    "role": "text_field",
+    "bounds": [
+     60,
+     900,
+     960,
+     140
+    ],
+    "name": "Password",
+    "editable": true,
+    "password": true,
+    "value": "hunter2"
+   },
+   "line": "[1] text_field \"Password\" (password, filled in) at 50%,40%"
+  },
+  {
+   "element": {
+    "id": 2,
+    "role": "text_field",
+    "bounds": [
+     60,
+     900,
+     960,
+     140
+    ],
+    "name": "Amount",
+    "editable": true,
+    "value": "500",
+    "filled": true
+   },
+   "line": "[2] text_field \"Amount\" value=\"500\" at 50%,40%"
+  }
+ ]
+}

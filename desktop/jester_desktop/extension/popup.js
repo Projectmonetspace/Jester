@@ -7,7 +7,7 @@ async function ask(m) {
   const r = await chrome.runtime.sendMessage(m);
   $("error").textContent = r.error || "";
   if (r.error) return;
-  now = r.state;
+  now = document.body.dataset.state = r.state;
   $("state").textContent = { on: "Connected", off: "Not running", paused: "Paused", unpaired: "Not paired" }[now] || "";
   $("pair").hidden = now !== "unpaired";
   $("on").hidden = now === "unpaired";

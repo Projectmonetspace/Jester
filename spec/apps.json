@@ -1,0 +1,6 @@
+{
+  "$comment": "Which installed app a spoken or written name means. makers: may be left out in front (\"chrome\" is Google Chrome). kinds: may be left out at the end (\"firefox\" is Firefox Web Browser). not_the_app: entries of the Start menu that are not the app itself. Shared by the Python and Kotlin cores (fixtures/apps.json).",
+  "makers": ["google", "microsoft", "ms", "mozilla", "apple", "adobe", "samsung", "gnome", "kde", "windows", "the", "my"],
+  "kinds": ["app", "browser", "web browser", "internet browser", "desktop", "program", "messenger", "for windows", "for desktop"],
+  "not_the_app": ["uninstall", "uninstaller", "remove", "help", "readme", "documentation", "manual", "website", "support", "setup", "updater", "update", "repair", "safe mode", "release notes", "license", "recovery"]
+}

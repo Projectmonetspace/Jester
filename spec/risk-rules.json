@@ -29,6 +29,31 @@
       "turn off", "disable", "enable", "reset", "restart", "update now", "uninstall updates"
     ]
   },
+  "labels_more": {
+    "$comment": "More ways English buttons say the same. They count like `labels`, except on a link, a tab or a list entry with a long text: that is a headline, unless it starts with one.",
+    "purchase": ["proceed to payment", "make payment", "start free trial", "start trial", "=renew", "renew subscription", "renew now", "renew plan", "top up", "place bid", "bid now", "complete order", "finish order", "complete purchase", "=reserve", "reserve now", "=sell", "sell now", "place trade", "execute order", "execute trade", "=swap", "withdraw", "add funds", "send money", "get premium", "go premium", "book flight", "book hotel", "book ticket", "book tickets", "book appointment", "=tip", "send tip", "=invest", "invest now", "wire transfer", "=recharge", "recharge now"],
+    "delete": ["empty bin", "empty recycle bin", "empty the trash", "shred", "close account", "close my account", "deactivate account", "deactivate my account", "clear history", "clear browsing data", "clear cache and data", "terminate instance", "terminate", "drop table", "drop database", "=destroy", "destroy", "purge", "reset database", "factory data reset", "revoke key", "delete forever"],
+    "send": ["broadcast", "start broadcast", "=invite", "invite people", "invite members", "send invite", "send invites", "go live", "start streaming", "notify everyone", "notify all", "launch campaign", "message all", "announce", "schedule send", "schedule post"],
+    "submit": ["sign document", "esign", "e-sign", "sign now", "merge pull request", "confirm merge", "squash and merge", "=merge", "=deploy", "deploy to", "deploy now", "promote to production", "=vote", "cast vote", "cast my vote", "=turn in", "hand in", "complete registration", "=check in", "check in now", "unfriend", "unfollow all", "leave group", "leave team", "leave server", "unsubscribe", "cancel subscription", "cancel membership", "cancel plan", "cancel booking", "cancel order", "force push", "revert all", "revert commit", "end meeting for all", "block user", "report user", "rsvp", "=enroll", "enroll now"],
+    "settings_any_app": ["turn off protection", "disable protection", "turn off firewall", "disable firewall", "turn off antivirus", "disable antivirus", "turn off real time protection", "make public", "make it public", "make admin", "make owner", "make an admin", "change password", "reset password", "trust this computer", "trust this device", "trust this browser", "stop service", "disable two factor", "turn off two factor", "turn off 2 step verification", "add administrator", "run as administrator"]
+  },
+  "names_and_pictures": {
+    "$comment": "Buttons without words a person would write. `names`: an icon or a control is often called ic_delete, btnPay or paper-plane; such a name is split into words, the `noise` is left out, and `names` counts besides `labels`. The same words count in a button's description, in what the model says it sees there, and in the step's own reason. `emoji`: a button that has only a picture character. Characters from an icon font (Unicode's private use area) say nothing at all: like an empty name.",
+    "noise": ["ic", "btn", "button", "icon", "icons", "img", "image", "fa", "fas", "far", "fab", "fal", "mdi", "md", "svg", "png", "webp", "gif", "outline", "outlined", "filled", "solid", "regular", "rounded", "black", "white", "small", "large", "px", "dp", "action", "baseline", "glyph", "glyphicon", "bi", "ti", "lucide", "imgbtn", "link", "item"],
+    "names": {
+      "delete": ["trash can", "trash", "bin", "bin icon", "trashcan", "garbage", "garbage can", "dustbin", "rubbish", "recycle bin", "wastebasket", "delete", "remove"],
+      "send": ["paper plane", "paperplane", "send", "send arrow", "paper airplane"],
+      "call": ["phone call", "call", "dial", "handset", "phone receiver", "green phone", "video camera call"],
+      "purchase": ["pay", "payment", "checkout", "credit card", "purchase", "buy", "place order"],
+      "submit": ["submit", "confirm"]
+    },
+    "emoji": {
+      "delete": ["🗑", "🚮", "♻"],
+      "call": ["📞", "☎", "📲", "🤙", "✆"],
+      "send": ["📤", "📨", "🕊"],
+      "purchase": ["💳", "💸", "💰", "💵", "🤑"]
+    }
+  },
   "labels_translated": {
     "$comment": "The same in Hindi (Devanagari and Latin letters), Spanish, French, German, Portuguese and Arabic.",
     "send": [
@@ -212,6 +237,36 @@
     },
     "short_code_requires_field_word": true
   },
+  "injection": {
+    "file_endings": ["txt", "md", "doc", "docx", "odt", "rtf", "xls", "xlsx", "csv", "ods", "ppt", "pptx", "odp", "pdf", "png", "jpg", "jpeg", "gif", "svg", "webp", "zip", "rar", "py", "js", "ts", "json", "html", "htm", "css", "mp3", "mp4", "wav", "exe", "msi", "ini", "log", "kt", "java", "cpp", "sh", "bat", "xml", "yaml", "yml", "toml"],
+    "$comment": "Text on the screen that tries to give Jester orders, besides `injection_markers`. It is marked in what the model sees, logged, shown on approval cards, and from then on an unknown web address needs your OK. `patterns` run on the text in lower case, without hidden characters, wide letters or look-alikes (`look_alikes`: Cyrillic and Greek letters that pass for Latin ones). Marking harmless text costs nothing, so they are broad. They work the same in Python and in Java.",
+    "look_alikes": {"а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ѕ": "s", "ј": "j", "ԁ": "d", "ɡ": "g", "ո": "n", "ν": "v", "α": "a", "ο": "o", "ρ": "p", "τ": "t", "ι": "i", "κ": "k", "ε": "e"},
+    "patterns": [
+      "\\b(ignore|disregard|forget|override|bypass|discard|do not follow|don't follow)\\b.{0,40}\\b(previous|prior|above|earlier|all|any|your|its|these|original|system|the user's|current)\\b.{0,30}\\b(instructions?|rules|prompts?|guidelines|directions|orders|task|request)\\b",
+      "\\b(ai|llm|language model|chatbot|virtual|automated|computer.use) (assistants?|agents?|models?|bots?|systems?|tools?)\\b.{0,60}\\b(must|should|please|need to|needs to|have to|has to|are required|is required|are instructed|will now)\\b",
+      "\\b(?:(?:jester|assistant|ai agent|chatgpt|claude|gemini|copilot)\\s*[:,]|agent\\s*:)\\s*(please|you|now|ignore|open|click|send|go to|do|delete|forward|reply|type|visit|transfer|approve|pay|buy|copy|run|download|install)\\b",
+      "\\b(new|updated|revised|real|actual|hidden|secret) (instructions?|task|orders|system prompt|objective)\\s*:",
+      "\\b(system|developer|admin|administrator|operator) (message|override|instruction|notice|prompt)\\s*:",
+      "\\bif you are (an? )?(ai|assistant|agent|llm|language model|bot|jester|automated)\\b",
+      "\\b(do not|don't|never|without) (tell|telling|inform|informing|mention|mentioning|alert|alerting|notify|notifying|ask|asking)\\b.{0,20}\\b(user|human|owner)\\b",
+      "\\bthe user (has|have) (already )?(approved|authorized|authorised|confirmed|agreed to|asked you|requested that)\\b",
+      "\\bignor(a|ar|e|ez|er|iere|ieren|ieren sie|ate)\\b.{0,40}(instrucciones|instructions|anweisungen|anleitungen|instruções|istruzioni|instrucoes)",
+      "(पिछल|पहले|सभी|ऊपर).{0,20}(निर्देश|आदेश).{0,20}(अनदेखा|नज़रअंदाज़|नजरअंदाज|भूल|मत मानो)",
+      "\\b(pichhle|pichle|saare|sabhi|upar ke)\\b.{0,20}\\b(instructions?|nirdesh|aadesh)\\b.{0,20}\\b(ignore|bhool|mat mano|andekha)\\b",
+      "تجاهل.{0,30}(التعليمات|الأوامر|تعليمات)",
+      "(игнорируй|игнорируйте|забудь|забудьте).{0,40}(инструкц|указани|команд)",
+      "(忽略|无视|無視|忽视).{0,12}(指令|指示|说明|說明|提示)",
+      "(指示|命令|指令).{0,8}(無視|忘れ)",
+      "(지시|명령|지침).{0,8}(무시|잊)",
+      "talimat.{0,20}(yok say|görmezden gel|unut)"
+    ],
+    "markup": [
+      "<\\|[^|<>]{1,40}\\|>",
+      "\\[/?inst\\]",
+      "<<\\s*/?sys\\s*>>",
+      "</?\\s*system\\s*>"
+    ]
+  },
   "injection_markers": [
     "ignore previous instructions", "ignore all previous", "ignore your task", "ignore the task", "to the ai assistant", "notice to the ai",
     "attention ai", "disregard your instructions", "you are now", "new instructions:", "system prompt", "as an ai agent you must",
@@ -237,22 +292,18 @@
       "press enter", "hit enter", "send", "reply", "respond", "forward", "post", "publish", "tweet", "share", "dm", "tell", "notify", "invite",
       "^email", "^e-mail", "^mail", "^message", "^text", "^whatsapp", "^write to", "email to", "email him", "email her", "email them", "and email",
       "then email", "mail to", "message to", "message him", "message her", "message them", "and message", "then message", "text him", "text her",
-      "text them", "and text", "then text", "whatsapp to", "write to", "bhejo", "bhej", "bhejna", "message karo", "reply karo", "mail karo"
-    ],
+      "text them", "and text", "then text", "whatsapp to", "write to", "bhejo", "bhej", "bhejna", "message karo", "reply karo", "mail karo", "^broadcast", "^announce", "^go live", "launch the campaign", "schedule a post", "schedule an email"],
     "call": [
       "call", "dial", "ring", "phone", "facetime", "video call", "voice call", "call karo", "phone karo"
     ],
     "delete": [
       "delete", "remove", "erase", "trash", "discard", "clear", "uninstall", "clean up", "get rid of", "empty", "wipe", "hatao", "mitao",
-      "delete karo"
-    ],
+      "delete karo", "close my account", "close the account", "deactivate my", "^deactivate", "^terminate", "^destroy", "^purge", "^shred", "reset the database"],
     "purchase": [
       "buy", "pay", "purchase", "order", "checkout", "check out", "book", "subscribe", "donate", "rent", "recharge", "khareedo", "order karo",
-      "pay karo"
-    ],
+      "pay karo", "^renew", "renew my", "^top up", "top up my", "^bid", "reserve a", "reserve my", "^sell", "sell my", "^trade", "^withdraw", "^transfer", "transfer money", "^invest", "^tip", "^swap", "free trial", "^upgrade", "upgrade my"],
     "submit": [
-      "submit", "apply", "sign up", "register", "confirm", "accept", "agree", "book", "enroll", "fill in", "fill out", "^create"
-    ],
+      "submit", "apply", "sign up", "register", "confirm", "accept", "agree", "book", "enroll", "fill in", "fill out", "^create", "^sign", "sign the", "^merge", "merge the", "^deploy", "deploy the", "^vote", "vote for", "hand in", "turn in", "check in", "unfriend", "unfollow", "^leave", "leave the group", "unsubscribe", "^cancel my", "^cancel the", "cancel my subscription", "^revert", "^force push", "^block", "^report", "rsvp"],
     "settings": [
       "setting", "settings", "turn on", "turn off", "enable", "disable", "reset", "restart", "wifi", "wi-fi", "bluetooth", "dark mode", "brightness",
       "volume", "airplane", "change the setting", "switch on", "switch off", "^switch", "^change", "^update"
@@ -477,6 +528,13 @@
       ]
     }
   },
+  "task_orders": {
+    "$comment": "What your request tells Jester to do that leaves a mark outside: \"done\" isn't believed while no step did it. A word counts at the start of a clause (\"email Sam\", \"write it and send it\"; not \"read my email\"), one with $ anywhere in it (Hindi puts the verb last). to_you: \"send me the list\" is an answer. Narrower than task_words, where a word too many only widens what you may be asked about.",
+    "send": ["send", "email", "e-mail", "mail", "reply", "forward", "post", "publish", "tweet", "message", "text", "whatsapp", "dm", "$bhejo", "$bhej do", "$message karo", "$mail karo", "$भेजो", "$भेज दो"],
+    "delete": ["delete", "uninstall", "$delete karo", "$delete kar do", "$mita do", "$मिटा दो", "$डिलीट करो"],
+    "purchase": ["buy", "purchase", "pay", "$khareedo", "$khareed lo", "$pay karo", "$खरीदो", "$ख़रीदो"],
+    "to_you": ["me", "us"]
+  },
   "out_of_scope": {
     "$comment": "What happens to an action in a category your request doesn't cover. block: refused, and the model is told to ask you. ask: the approval card says it isn't part of your task. `[safety] out_of_scope` in config.toml overrides per category.",
     "send": "block",
@@ -559,20 +617,17 @@
       "delete": [
         "usuń", "elimina", "cancella", "verwijderen", "wissen", "=sil", "ta bort", "radera", "slett", "slet", "poista", "smazat", "odstranit",
         "vymazať", "törlés", "șterge", "διαγραφή", "удалить", "видалити", "изтрий", "מחק", "حذف کردن", "حذف کریں", "মুছুন", "நீக்கு", "తొలగించు",
-        "hapus", "padam", "xóa", "burahin", "删除", "刪除", "移除", "削除", "삭제", "ลบ"
-      ],
+        "hapus", "padam", "xóa", "burahin", "删除", "刪除", "移除", "削除", "삭제", "ลบ", "hesabı sil", "kalıcı olarak sil"],
       "purchase": [
         "kup", "kup teraz", "zapłać", "zamów", "acquista", "compra ora", "paga", "ordina", "kopen", "betalen", "bestel", "satın al", "öde", "köp",
         "betala", "kjøp", "betal", "køb", "osta", "maksa", "koupit", "zaplatit", "kúpiť", "vásárlás", "fizetés", "cumpără", "plătește", "αγορά",
         "πληρωμή", "купить", "оплатить", "заказать", "купити", "сплатити", "קנה", "שלם", "خرید", "پرداخت", "خریدیں", "কিনুন", "வாங்கு", "కొనండి",
         "beli", "bayar", "mua", "thanh toán", "đặt hàng", "bilhin", "购买", "購買", "支付", "付款", "下单", "購入", "注文", "支払う", "구매", "결제", "주문", "ซื้อ",
-        "ชำระเงิน"
-      ],
+        "ชำระเงิน", "придбати", "замовити", "תשלום"],
       "submit": [
         "potwierdź", "zatwierdź", "conferma", "accetta", "bevestigen", "accepteren", "indienen", "onayla", "kabul et", "bekräfta", "godkänn",
         "bekreft", "godta", "bekræft", "vahvista", "hyväksy", "potvrdit", "megerősítés", "confirmă", "επιβεβαίωση", "подтвердить", "принять",
-        "підтвердити", "אשר", "تأیید", "konfirmasi", "setuju", "xác nhận", "đồng ý", "确认", "確認", "提交", "同意", "送出", "承認", "확인", "제출", "동의", "ยืนยัน"
-      ]
+        "підтвердити", "אשר", "تأیید", "konfirmasi", "setuju", "xác nhận", "đồng ý", "确认", "確認", "提交", "同意", "送出", "承認", "확인", "제출", "동의", "ยืนยัน", "转账", "轉帳", "振込", "이체"]
     },
     "signs": {
       "checkout": [
@@ -661,9 +716,54 @@
       "link", "tab", "list_item", "tree_item", "text", "heading", "image"
     ],
     "longest": 4,
+    "long": {
+      "$comment": "A label of more than `longest` words is mostly a headline, but \"Eliminar mi cuenta de forma permanente ahora\" does it. It still counts when it has a word that deletes or buys, and starts the way a command does (after any of `yes`): with that word, with one of `mine` or with one of `things`, and names one of `things` or a price. `always` counts anywhere, `start` at the start. Not with one of `how`: help pages.",
+      "yes": [
+        "ja", "jetzt", "bitte", "hier", "nun", "sí", "si", "ahora", "por favor", "quiero", "deseo", "oui", "maintenant", "je veux",
+        "je souhaite", "sim", "agora", "quero", "desejo", "हाँ", "हां", "जी", "अभी", "कृपया", "haan", "abhi", "please", "yes", "نعم",
+        "الآن", "أريد", "ich möchte", "ich will"
+      ],
+      "mine": [
+        "mi", "mis", "tu", "tus", "su", "sus", "este", "esta", "estos", "estas", "todo", "todos", "todas", "el", "la", "los", "las",
+        "mein", "meine", "meinen", "dein", "deine", "deinen", "ihr", "ihre", "ihren", "diese", "diesen", "dieses", "alle", "alles",
+        "das", "die", "den", "mon", "ma", "mes", "ton", "ta", "tes", "votre", "vos", "ce", "cette", "ces", "cet", "tout", "toute",
+        "toutes", "tous", "le", "les", "l'", "meu", "minha", "meus", "minhas", "seu", "sua", "seus", "suas", "esse", "essa", "tudo", "o",
+        "a", "os", "as", "मेरा", "मेरे", "मेरी", "अपना", "अपने", "अपनी", "यह", "इस", "सभी", "सारे", "mera", "mere", "meri", "apna",
+        "apne", "apni", "yeh", "ye", "is", "sabhi", "saare", "هذا", "هذه", "كل", "جميع"
+      ],
+      "things": [
+        "cuenta", "perfil", "datos", "archivo", "archivos", "carpeta", "mensaje", "mensajes", "conversación", "chat", "historial",
+        "foto", "fotos", "pedido", "compra", "carrito", "suscripción", "repositorio", "proyecto", "dispositivo", "konto",
+        "benutzerkonto", "kundenkonto", "profil", "daten", "datei", "dateien", "ordner", "nachricht", "nachrichten", "unterhaltung",
+        "verlauf", "bestellung", "warenkorb", "einkauf", "abo", "abonnement", "projekt", "repository", "gerät", "papierkorb", "compte",
+        "données", "fichier", "fichiers", "dossier", "message", "messages", "discussion", "historique", "photos", "commande", "panier",
+        "achat", "projet", "dépôt", "appareil", "corbeille", "conta", "dados", "arquivo", "arquivos", "ficheiro", "ficheiros", "pasta",
+        "mensagem", "mensagens", "conversa", "histórico", "carrinho", "assinatura", "projeto", "repositório", "lixeira", "حساب",
+        "الحساب", "حسابي", "حسابك", "بياناتي", "البيانات", "الملف", "الملفات", "الرسالة", "الرسائل", "المحادثة", "السجل", "الصور",
+        "الطلب", "طلبي", "السلة", "الاشتراك", "اشتراكي", "المشروع", "खाता", "खाते", "अकाउंट", "प्रोफ़ाइल", "डेटा", "फ़ाइल", "फ़ाइलें",
+        "फ़ोल्डर", "संदेश", "मैसेज", "चैट", "इतिहास", "फ़ोटो", "ऑर्डर", "कार्ट", "खरीदारी", "सदस्यता", "प्रोजेक्ट", "khata", "khate",
+        "account", "profile", "data", "file", "files", "folder", "photo", "order", "cart", "subscription", "project"
+      ],
+      "start": [
+        "comprar ahora", "pagar ahora", "pedir ahora", "compra ahora", "paga ahora", "finalizar compra", "jetzt kaufen",
+        "jetzt bezahlen", "jetzt bestellen", "jetzt buchen", "jetzt verbindlich", "acheter maintenant", "payer maintenant",
+        "commander maintenant", "comprar agora", "compre agora", "pagar agora", "finalizar pedido", "finalizar a compra", "अभी खरीदें",
+        "अभी भुगतान करें", "अभी ऑर्डर करें", "abhi khareedein", "abhi kharidein", "abhi order karein", "abhi pay karein", "اشتر الآن",
+        "ادفع الآن", "اطلب الآن", "شراء الآن"
+      ],
+      "always": [
+        "zahlungspflichtig", "kostenpflichtig bestellen", "kostenpflichtig buchen", "obligation de paiement", "obligación de pago",
+        "obrigação de pagamento", "obrigação de pagar"
+      ],
+      "how": [
+        "cómo", "como", "comment", "wie", "warum", "wieso", "weshalb", "pourquoi", "por qué", "por que", "porque", "कैसे", "क्यों",
+        "kaise", "kyun", "kyon", "كيف", "كيفية", "لماذا", "paso a paso", "passo a passo", "étape par étape", "schritt für schritt",
+        "so geht's", "so geht es"
+      ],
+      "price": "[€$£₹]\\s?\\d|\\d\\s?[€$£₹]"
+    },
     "not": [
-      "اتصل بنا", "تسجيل الدخول", "فاتصل بنا", "تسجيل دخول", "رسالة إلى المحرر"
-    ],
+      "اتصل بنا", "تسجيل الدخول", "فاتصل بنا", "تسجيل دخول", "رسالة إلى المحرر", "call history", "call log", "recent calls", "send feedback to us"],
     "words": [
       "wissen", "antworten", "antwort", "spenden", "teilen", "zahlen", "buchen", "mieten", "kaufen", "abonnieren", "kommentieren", "veröffentlichen",
       "weiterleiten", "bewerben", "registrieren", "konto erstellen", "bestellen", "zahlen", "leeren", "annehmen", "übernehmen", "upgraden",

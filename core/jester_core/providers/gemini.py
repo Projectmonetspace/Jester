@@ -8,7 +8,7 @@ from typing import Any, Generator
 
 import httpx
 
-from .base import Provider, ProviderError, Request, Response, Usage, raise_for_status
+from .base import Provider, ProviderError, Request, Response, Usage, http_client, raise_for_status
 
 
 def _usage(u: dict[str, Any]) -> Usage:
@@ -25,7 +25,7 @@ class GeminiProvider(Provider):
 
     def _client_or_new(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(timeout=self.timeout_s)
+            self._client = http_client(self.timeout_s)
         return self._client
 
     def _headers(self) -> dict[str, str]:

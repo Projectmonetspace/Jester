@@ -109,3 +109,49 @@ def test_gemini_blocked_prompt_is_an_error():
     c, _ = client(lambda r: httpx.Response(200, json={"promptFeedback": {"blockReason": "SAFETY"}}))
     with pytest.raises(ProviderError):
         GeminiProvider("gemini", base_url="https://g", api_key="k" * 10, client=c).complete(REQ)
+
+
+def test_speech_and_every_task_use_one_connection(monkeypatch):
+    """A new connection for each task cost DNS, TCP and TLS each time."""
+    import http.server
+    import json
+    import threading
+
+    from jester_core.providers import base
+    from jester_core.providers.openai_compat import OpenAICompatProvider
+    from jester_core.voice import _warm_connection
+    peers, cookies = set(), []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def _say(self, body=b""):
+            peers.add(self.client_address)
+            cookies.append(self.headers.get("cookie"))
+            self.send_response(200)
+            self.send_header("Set-Cookie", "who=you")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_HEAD(self):
+            self._say()
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["content-length"]))
+            self._say(json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode())
+
+        def log_message(self, *a):
+            pass
+    monkeypatch.setattr(base, "_shared", None)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/v1"
+    try:
+        _warm_connection(base.http_client(30), url)
+        for _ in range(3):                                   # three tasks, each with a provider of its own
+            p = OpenAICompatProvider("x", base_url=url, api_key="k" * 20)
+            assert p.complete(base.Request([base.Message("user", "hi")], "m")).text == "ok"
+        assert len(peers) == 1 and cookies == [None] * 4
+    finally:
+        srv.shutdown()

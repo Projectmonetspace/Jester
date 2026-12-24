@@ -5,7 +5,8 @@ With the local engine the HUD gets a live partial transcript about every 0.8 s; 
 engines (Groq, OpenRouter) transcribe once on release, so partials never cost money.
 
 The microphone needs sounddevice (bundled in the downloads; on Linux also the system's PortAudio:
-``sudo apt install libportaudio2``). Speech-to-text runs locally with ``pip install 'jester[voice]'``,
+``sudo apt install libportaudio2``). Speech-to-text runs locally with the ``voice`` extra
+(``uv sync --all-packages --extra voice`` in a clone),
 otherwise in the cloud with a key you saved (see jester_core.voice).
 """
 from __future__ import annotations
@@ -18,24 +19,50 @@ from typing import Any
 
 from jester_core.config import Config
 from jester_core.providers.base import ProviderError
+from jester_core.stats import Moments, Said, new_sentence
 from jester_core.voice import SAMPLE_RATE, Transcriber, engine_for, make_transcriber, trim_silence
+
+from .early import EarlyListener
 
 log = logging.getLogger(__name__)
 
 MAX_SECONDS = 30
 MIN_SECONDS = 0.35   # shorter than this is a tap, not speech
 INSTALL_HINT = ("The microphone library is missing. On Linux: sudo apt install libportaudio2. "
-                "From source: pip install 'jester[voice]'")
+                "With Python: github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md#install-with-python")
 
 
 class VoiceUnavailable(RuntimeError):
     pass
 
 
+def find_device(name: str, kind: str) -> int | None:
+    """The sound device with this name, or None (the system's own) when it isn't plugged in now."""
+    if not name:
+        return None
+    import sounddevice as sd  # type: ignore[import-not-found]
+
+    for i, d in enumerate(sd.query_devices()):
+        if d["name"] == name and d[f"max_{kind}_channels"] > 0:
+            return i
+    log.info("%r isn't connected: using the system's %s", name, "microphone" if kind == "input" else "speaker")
+    return None
+
+
+def devices(kind: str) -> list[str]:
+    """The names of the microphones ("input") or speakers ("output") of this computer."""
+    try:
+        import sounddevice as sd  # type: ignore[import-not-found]
+        return list(dict.fromkeys(d["name"] for d in sd.query_devices() if d[f"max_{kind}_channels"] > 0))
+    except Exception:  # noqa: BLE001 - no sound system: nothing to choose
+        return []
+
+
 class Recorder:
     """16 kHz mono int16 from the default microphone (sounddevice / PortAudio)."""
 
-    def __init__(self, rate: int = SAMPLE_RATE, max_s: float = MAX_SECONDS) -> None:
+    def __init__(self, rate: int = SAMPLE_RATE, max_s: float = MAX_SECONDS, device: str = "") -> None:
+        self.device = device
         self.rate = rate
         self.max_bytes = int(rate * max_s) * 2
         self._chunks: list[bytes] = []
@@ -61,7 +88,8 @@ class Recorder:
 
         try:
             self._stream = sd.RawInputStream(samplerate=self.rate, channels=1, dtype="int16",
-                                             blocksize=int(self.rate * 0.05), callback=cb)
+                                             blocksize=int(self.rate * 0.05), callback=cb,
+                                             device=find_device(self.device, "input"))
             self._stream.start()
         except Exception as e:
             self._stream = None
@@ -109,17 +137,35 @@ class PushToTalk:
     def __init__(self, cfg: Config, *, on_level: Callable[[float], None], on_partial: Callable[[str], None],
                  on_final: Callable[[str], None], on_error: Callable[[str], None],
                  on_status: Callable[[str], None] | None = None, recorder: Recorder | None = None,
-                 transcriber: Transcriber | None = None, partial_every_s: float = 0.8) -> None:
+                 transcriber: Transcriber | None = None, partial_every_s: float = 0.8,
+                 early: EarlyListener | None = None, ears: Callable[[], Any] = lambda: None) -> None:
         self.cfg = cfg
         self.on_level, self.on_partial, self.on_final, self.on_error = on_level, on_partial, on_final, on_error
         self.on_status = on_status or (lambda s: None)
-        self.recorder = recorder or Recorder()
+        self._own_recorder = recorder is None
+        self.recorder = recorder or self._recorder(cfg)
         self._transcriber = transcriber
         self.partial_every_s = partial_every_s
         self.local = engine_for(cfg) == "local"
+        self.early, self.ears = early, ears      # commands that begin while you speak; the detector that hears them, or None
+        self._id = 0                             # of what you are saying now
         self.active = False
+        self._released = 0.0
         self._gen = 0
         self._tx_lock = threading.Lock()
+
+    @staticmethod
+    def _recorder(cfg: Config) -> Recorder:
+        v = cfg.voice or {}
+        return Recorder(max_s=float(v.get("max_talk_s") or MAX_SECONDS), device=str(v.get("microphone") or ""))
+
+    def configure(self, cfg: Config) -> None:
+        """Use these settings from the next recording on."""
+        if self._own_recorder and not self.active:
+            self.recorder = self._recorder(cfg)
+        with self._tx_lock:
+            self.cfg, self._transcriber = cfg, None
+            self.local = engine_for(cfg) == "local"
 
     def transcriber(self) -> Transcriber:
         with self._tx_lock:
@@ -143,6 +189,7 @@ class PushToTalk:
         self.active = True
         self._gen += 1
         gen = self._gen
+        self._id = new_sentence()
         threading.Thread(target=self._monitor, args=(gen,), name="jester-ptt", daemon=True).start()
         # While you speak: load the local model, or open the connection to the cloud one.
         threading.Thread(target=self._warm, name="jester-ptt-load", daemon=True).start()
@@ -160,10 +207,20 @@ class PushToTalk:
     def _monitor(self, gen: int) -> None:
         last_partial = time.monotonic()
         busy = threading.Event()
+        ready: list[Any] = []
+        seen = 0
+        threading.Thread(target=lambda: ready.append(self._ears()), name="jester-ptt-early", daemon=True).start()
         while self.active and gen == self._gen:
             self.on_level(self.recorder.level)
+            ahead = ready[0] if ready else None
+            if ahead is not None and self.early is not None and len(said := self.recorder.pcm()) > seen:
+                if seen == 0:
+                    self.early.begin(ahead, self._id, said)
+                else:
+                    self.early.feed(said[seen:])
+                seen = len(said)
             if self.recorder.full:
-                self.on_status("That's 30 seconds: transcribing")
+                self.on_status(f"That's {self.recorder.max_bytes / 2 / self.recorder.rate:.0f} seconds: transcribing")
                 self.stop()
                 return
             now = time.monotonic()
@@ -173,6 +230,16 @@ class PushToTalk:
                 busy.set()
                 threading.Thread(target=self._partial, args=(gen, self.recorder.pcm(), busy), daemon=True).start()
             time.sleep(0.05)
+        if self.early is not None and not self.active:
+            self.early.drop()             # if it began in the moment you let go
+
+    def _ears(self) -> Any:
+        try:
+            ears = self.ears() if self.early is not None else None
+            return ears if getattr(ears, "early", False) else None
+        except Exception:  # noqa: BLE001 - the whole sentence is still to come
+            log.debug("no early commands", exc_info=True)
+            return None
 
     def _partial(self, gen: int, pcm: bytes, busy: threading.Event) -> None:
         try:
@@ -189,18 +256,23 @@ class PushToTalk:
         if not self.active:
             return
         self.active = False
+        self._released = time.monotonic()
         gen = self._gen
+        if self.early is not None:
+            self.early.end()
         pcm = self.recorder.stop()
         self.on_level(0.0)
-        threading.Thread(target=self._final, args=(gen, pcm), name="jester-ptt-final", daemon=True).start()
+        threading.Thread(target=self._final, args=(gen, pcm, self._id), name="jester-ptt-final", daemon=True).start()
 
     def cancel(self) -> None:
         self.active = False
         self._gen += 1
+        if self.early is not None:
+            self.early.drop()
         self.recorder.stop()
         self.on_level(0.0)
 
-    def _final(self, gen: int, pcm: bytes) -> None:
+    def _final(self, gen: int, pcm: bytes, sentence: int = 0) -> None:
         if len(pcm) / 2 / SAMPLE_RATE < MIN_SECONDS:
             self.on_error("Hold the talk key while you speak")
             return
@@ -221,6 +293,6 @@ class PushToTalk:
         if gen != self._gen:
             return
         if text:
-            self.on_final(text)
+            self.on_final(Said(text, sentence, moments=Moments(spoken=self._released, text=time.monotonic())))
         else:
             self.on_error("I didn't catch that")

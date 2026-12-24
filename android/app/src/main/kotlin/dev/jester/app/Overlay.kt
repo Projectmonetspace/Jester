@@ -1,7 +1,6 @@
 package dev.jester.app
 
 import android.annotation.SuppressLint
-import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Handler
@@ -43,7 +42,9 @@ class Overlay(private val service: JesterService) {
     private var watcher: View? = null
     @Volatile private var control: AgentControl? = null
 
-    private fun dark() = (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** You put the pill at the bottom (Settings, Appearance). */
+    private val low get() = JesterApp.instance.prefs.value("appearance.position") == "bottom"
 
     private fun compose(content: @androidx.compose.runtime.Composable () -> Unit) = ComposeView(service).apply {
         setViewTreeLifecycleOwner(owner)
@@ -57,10 +58,10 @@ class Overlay(private val service: JesterService) {
             hud = compose {
                 val state by TaskRunner.hud.collectAsState()
                 val pending by TaskRunner.pending.collectAsState()
-                JesterTheme(dark()) { HudPill(state, pending, dark()) }
+                JesterTheme { HudPill(state, pending, Look.of(JesterApp.instance.prefs)) }
             }.also { wm.addView(it, params(LP.WRAP_CONTENT, LP.WRAP_CONTENT, touchable = true).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = (service.resources.displayMetrics.density * 8).toInt()
+                gravity = (if (low) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+                y = (service.resources.displayMetrics.density * if (low) 56 else 8).toInt()
             }) }
         }
     }
@@ -79,12 +80,12 @@ class Overlay(private val service: JesterService) {
     fun taskStarted(ctl: AgentControl) = main.post {
         control = ctl
         ensureHud()
-        moveHud(toBottom = false)
+        moveHud(toBottom = low)
         if (pointer == null) {
             pointer = compose {
                 val state by TaskRunner.hud.collectAsState()
                 val pending by TaskRunner.pending.collectAsState()
-                PointerLayer(state, pending)
+                PointerLayer(state, pending, JesterApp.instance.prefs.on("appearance.cursor"))
             }.also { wm.addView(it, params(LP.MATCH_PARENT, LP.MATCH_PARENT, touchable = false)) }
         }
         if (watcher == null) addWatcher()

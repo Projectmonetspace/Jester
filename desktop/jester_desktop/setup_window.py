@@ -1,465 +1,347 @@
-"""The setup window: paste a key, and Jester loads the models and suggests one.
+"""The settings window: which model does each job (Models), your keys (Providers), and every setting (the pages after).
 
-With an OpenRouter key it checks the key, loads OpenRouter's live model list, and shows the recommended
-model (the default profile's), the cheapest, the smartest and a free one. It then times a tiny request to
-each on your key to find the fastest. Jester picks the recommended model for you (the free one if the
-account has no credits); choose another and press "Use this model" to switch. A Gemini key works too
-(free tier). Keys go to the OS keychain. Without one, a key is kept only until Jester closes, unless you
-choose to save it in a private file.
+It opens on Models, or on Providers when no key is saved yet. Every model name on it comes from the config in force,
+so what you read is what Jester sends. Opening it, searching, filtering, sorting and choosing cost nothing: only
+"Measure speed" and "Test this model" ask a model to answer, and both show the cost first.
 """
 from __future__ import annotations
 
-import threading
+import html
 from collections.abc import Callable
 from typing import Any
 
-import httpx
+from jester_core import catalogue, keys, onboard, settings, slots
 from jester_core import config as jconfig
-from jester_core import onboard, picks, voice
-from jester_core.secrets import get_secret, redact
-from PySide6.QtCore import QObject, Qt, Signal
+from jester_core.secrets import get_secret
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
     QDialog,
-    QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from .hud.theme import BALLS, STATE_COLORS
+from . import look
+from .commandbar import clear_history
+from .hud import theme as th
+from .shell import Shell
+from .widgets import button, clear, label, scrolled
 
-GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
-
-# The mode picker: one line per catalogue profile. Profiles not listed here show the catalogue's description.
-MODES = {
-    "instant": "Instant (default): a cheap decision model picks each click, DeepSeek plans. Fastest, cheapest.",
-    "fast-cheap": "Fast-cheap: the model below does every step. A little slower, about the same cost.",
-    "instant-free": "Instant free: free models only, rate-limited. For trying it out.",
-    "max-quality": "Max quality: Gemini 3.8 Flash plans. About 10x the cost.",
-    "local-free": "Local: Ollama on this computer only, $0. Needs a strong PC.",
-}
-# Profiles whose own models replace the one chosen below (a paid pick would defeat a free or local profile).
-OWN_MODELS = {"instant-free", "local-free", "max-quality"}
-
-STYLE = """
-QDialog { background: #12121A; }
-QLabel { color: #E8E8EE; font-size: 13px; }
-QLabel#title { font-size: 20px; font-weight: 600; }
-QLabel#dim { color: #A3A3B2; font-size: 12px; }
-QLabel#status { color: #E8E8EE; font-size: 13px; padding: 8px 10px; background: rgba(255,255,255,0.05);
-                border-radius: 10px; }
-QLineEdit { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-            border-radius: 10px; padding: 8px 10px; font-size: 13px; selection-background-color: #A78BFA; }
-QLineEdit:focus { border-color: #A78BFA; }
-QListWidget { background: rgba(255,255,255,0.04); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.10);
-              border-radius: 12px; padding: 4px; font-size: 13px; outline: 0; }
-QListWidget::item { padding: 9px 10px; border-radius: 8px; margin: 2px; }
-QListWidget::item:selected { background: rgba(167,139,250,0.28); color: #FFFFFF; }
-QListWidget::item:hover:!selected { background: rgba(255,255,255,0.06); }
-QPushButton { background: rgba(255,255,255,0.09); color: #F4F4F6; border: 0; border-radius: 10px;
-              padding: 8px 14px; font-size: 13px; }
-QPushButton:hover { background: rgba(255,255,255,0.16); }
-QPushButton:disabled { color: #6B6B78; }
-QPushButton#primary { background: #7C5CF0; color: white; font-weight: 600; }
-QPushButton#primary:hover { background: #8D70F5; }
-QPushButton#primary:disabled { background: rgba(124,92,240,0.35); }
-QCheckBox { color: #A3A3B2; font-size: 12px; }
-QComboBox { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-            border-radius: 10px; padding: 7px 10px; font-size: 13px; }
-QComboBox:focus { border-color: #A78BFA; }
-QComboBox::drop-down { border: 0; width: 24px; }
-QComboBox QAbstractItemView { background: #1C1C26; color: #F4F4F6; border: 1px solid rgba(255,255,255,0.16);
-                              selection-background-color: rgba(167,139,250,0.35); outline: 0; padding: 4px; }
-"""
-
-
-class _Signals(QObject):
-    status = Signal(str, str)              # text, tone (info | ok | warn | error)
-    models = Signal(object, object, bool)  # suggestions, models, has_credits
-    timed = Signal(object)                 # {id: seconds | None}
-    busy = Signal(bool)
-    reload = Signal(object)                # config path to reload on the UI thread
+STYLE = look.STYLE
 
 
 class SetupWindow(QDialog):
     def __init__(self, cfg: jconfig.Config | None = None, on_saved: Callable[[], None] | None = None,
-                 parent: QWidget | None = None) -> None:
+                 on_mic: Callable[[bool], None] = lambda on: None,
+                 forget_history: Callable[[], None] | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Jester setup")
-        self.setStyleSheet(STYLE)
-        self.setMinimumSize(640, 680)
-        self.resize(680, 720)
+        from .models_page import ModelsPage            # these use STYLE's names; imported late, tools_window reads STYLE
+        from .about_page import AboutPage
+        from .providers_page import ProvidersPage
+        from .voice_page import VoicePage
+
+        from .settings_page import Edits, PrivacyTop, SettingsPane, locked_card, remove_box, share_box
+
         self.cfg = cfg or jconfig.load()
+        first = onboard.needs_setup(self.cfg)
+        self.setWindowTitle("Jester setup" if first else "Jester settings")
+        from . import autostart
+        settings.external["startup.autostart"] = (autostart.enabled, autostart.turn)
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
+        self.setSizeGripEnabled(True)
+        look.dress(self)
+        self.setMinimumSize(520, 480)
+        self.resize(1240, 900)
         self.on_saved = on_saved
-        self.models: list[dict[str, Any]] = []
-        self.suggestions: list[dict[str, Any]] = []
-        self.latency: dict[str, float | None] = {}
-        self.has_credits = True
-        self.key = ""
-        self._pending_file_key: tuple[str, str] | None = None  # a key kept for this session only (no keychain)
-        self.sig = _Signals()
-        self.sig.status.connect(self._set_status)
-        self.sig.models.connect(self._got_models)
-        self.sig.timed.connect(self._got_times)
-        self.sig.busy.connect(self._set_busy)
-        self.sig.reload.connect(self._reload)
 
-        dots = "".join(f'<span style="color:{c}">●</span>' for c in BALLS)
-        title = QLabel(f"{dots}&nbsp; Set up Jester")
-        title.setObjectName("title")
-        intro = QLabel("Paste an API key. Jester then loads the models and picks one for you. "
-                       '<a style="color:#C4B5FD" href="https://openrouter.ai/keys">Get an OpenRouter key</a> '
-                       '(every model, pay per use) or a <a style="color:#C4B5FD" '
-                       'href="https://aistudio.google.com/apikey">Gemini key</a> (free tier).')
-        intro.setWordWrap(True)
-        intro.setOpenExternalLinks(True)
-        intro.setTextFormat(Qt.TextFormat.RichText)
-
-        self.field = QLineEdit()
-        self.field.setEchoMode(QLineEdit.EchoMode.Password)
-        self.field.setPlaceholderText("sk-or-v1-…  or  AIza…")
-        self.field.returnPressed.connect(self.save_key)
-        show = QCheckBox("Show")
-        show.toggled.connect(lambda on: self.field.setEchoMode(
-            QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password))
-        self.save_btn = QPushButton("Save key")
-        self.save_btn.setObjectName("primary")
-        self.save_btn.clicked.connect(self.save_key)
-        row = QHBoxLayout()
-        row.addWidget(self.field, 1)
-        row.addWidget(show)
-        row.addWidget(self.save_btn)
-
+        self.shell = Shell("Set up Jester" if first else "Settings",
+                           "Jester sees your screen and does what you ask, with the AI model you choose",
+                           look.monet_mark(56) if first else look.balls_pixmap(28),
+                           "Jester sends screen text, and screenshots when the model can see them, to the models you choose."
+                           if first else "", beside=not first, on_search=self._search)
+        self.line = QLabel()
+        self.line.setObjectName("dim")
+        self.line.setWordWrap(True)
         self.status = QLabel("")
         self.status.setObjectName("status")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.RichText)
-        self.status.setOpenExternalLinks(False)
         self.status.linkActivated.connect(self._link)
         self.status.hide()
 
-        self.list = QListWidget()
-        self.list.setMinimumHeight(260)
-        self.list.setWordWrap(True)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.itemDoubleClicked.connect(lambda _: self.use_selected())
-        self.list.currentItemChanged.connect(lambda *_: self._update_buttons())
-        pick_title = QLabel("Models")
-        pick_title.setObjectName("dim")
+        self.models = ModelsPage(lambda: self.cfg, self._saved, self.say)
+        self.providers = ProvidersPage(lambda: self.cfg, self._saved, self.say, self._key_added)
+        self.voice = VoicePage(lambda: self.cfg, self._saved, self.say, on_mic)
+        self.edits = Edits(lambda: self.cfg)
+        self.edits.changed.connect(self._count)
+        both = QWidget()                              # how you talk, and under it the settings of voice
+        both.setObjectName("pane")
+        stack = QVBoxLayout(both)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(0)
+        more_voice = SettingsPane("voice", self.edits, head=False)
+        stack.addWidget(self.voice)
+        stack.addWidget(more_voice, 1)
+        for name, icon, page in (("Models", "brain", self.models), ("Providers", "key-round", self.providers),
+                                 ("Voice", "mic", scrolled(both))):
+            self.shell.add_page(name, icon, page)
+        self.panes = {"voice": more_voice}
+        self.privacy = PrivacyTop(lambda: self.cfg)
+        extra = {"privacy": dict(above=[self.privacy],
+                                 below=[remove_box(lambda: self.cfg, self.say, forget_history or clear_history)]),
+                 "safety": dict(above=[self._always_on(locked_card)]),
+                 "advanced": dict(below=[share_box(lambda: self.cfg, self.edits, self._saved, self.say)])}
+        self.page_ids = ["models", "providers", "voice"]
+        for info in settings.pages()[3:]:
+            pane = self.panes[info["id"]] = SettingsPane(info["id"], self.edits, **extra.get(info["id"], {}))
+            self.shell.add_page(info["title"], info["icon"], scrolled(pane))
+            self.page_ids.append(info["id"])
+        self.shell.add_page("About Jester", "info", scrolled(AboutPage()), low=True)
+        self.page_ids.append("about")
+        self.found = QWidget()                        # what the search found; not in the sidebar
+        self.found.setObjectName("pane")
+        self.found_lay = QVBoxLayout(self.found)
+        self.found_lay.setContentsMargins(4, 4, 16, 20)
+        self._results = self.shell.pages.addWidget(scrolled(self.found))
+        self._before = 0
+        self.shell.on_page = self.show_page
+        self.pages, self.page_btns = self.shell.pages, self.shell.rows
+        self._ask_voice = onboard.needs_setup(self.cfg)     # a first setup also asks how you want to talk
 
-        mode_title = QLabel("Mode")
-        mode_title.setObjectName("dim")
-        self.mode = QComboBox()
-        for name, prof in jconfig.profiles().items():
-            self.mode.addItem(MODES.get(name, f"{name}: {prof.get('description', '')}"), name)
-            self.mode.setItemData(self.mode.count() - 1, prof.get("description", ""), Qt.ItemDataRole.ToolTipRole)
-        self._sync_mode()
-        self.mode.currentIndexChanged.connect(lambda _: self.use_mode())
-
-        self.retime_btn = QPushButton("Measure speed again")
-        self.retime_btn.clicked.connect(self.measure)
-        self.use_btn = QPushButton("Use this model")
-        self.use_btn.setObjectName("primary")
-        self.use_btn.clicked.connect(self.use_selected)
-        close = QPushButton("Done")
-        close.clicked.connect(self.accept)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.retime_btn)
-        buttons.addStretch(1)
-        buttons.addWidget(self.use_btn)
-        buttons.addWidget(close)
-
-        note = QLabel("Jester sends screenshots and screen text to the model you choose. Your key stays on this "
-                      "computer and never appears in logs. Cost per task is an estimate at OpenRouter's lowest "
-                      "listed price; speed is measured on your key.")
-        note.setObjectName("dim")
-        note.setWordWrap(True)
-        self.voice_line = QLabel(voice.describe(self.cfg))
-        self.voice_line.setObjectName("dim")
-        self.voice_line.setWordWrap(True)
-
+        self.done_btn = done = button("Done", self._done)
+        self.discard_btn = button("Discard", self._discard)
+        self.save_btn = button("Save", self._save, "primary")
+        # What just happened stays in sight, next to Done, wherever the page is scrolled.
+        said = QWidget()
+        text = QVBoxLayout(said)
+        text.setContentsMargins(0, 0, 0, 0)
+        text.setSpacing(4)
+        text.addWidget(self.status)
+        text.addWidget(self.line)
+        self.shell.add_to_bar(said, 1)
+        for b in (done, self.discard_btn, self.save_btn):
+            self.shell.add_to_bar(b)
+        self._count()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(22, 20, 22, 18)
-        lay.setSpacing(10)
-        for w in (title, intro):
-            lay.addWidget(w)
-        lay.addLayout(row)
-        lay.addWidget(self.status)
-        lay.addWidget(mode_title)
-        lay.addWidget(self.mode)
-        lay.addWidget(pick_title)
-        lay.addWidget(self.list, 1)
-        lay.addLayout(buttons)
-        lay.addWidget(self.voice_line)
-        lay.addWidget(note)
-        self._busy = False
-        self._update_buttons()
-
-        existing = get_secret("OPENROUTER_API_KEY")
-        if existing:
-            self.key = existing
-            self.field.setPlaceholderText(f"OpenRouter key saved (…{existing[-4:]}). Paste a new one to replace it.")
-            self._start(self._load, existing, False)
-        elif get_secret("GEMINI_API_KEY"):
-            self._set_status("A Gemini key is saved: Jester uses Gemini's free tier. Paste an OpenRouter key for "
-                             "more models.", "ok")
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.shell)
+        self._started = False
+        self._fill_line()
+        if slots.now(self.cfg, "planner").ref:
+            self.show_page(0)
         else:
-            self._set_status("Paste your key above and press Save key. The models appear here, with the one "
-                             "Jester picks for you selected.", "info")
+            self.show_page(1)
+            self.say("Add a key to start. One OpenRouter key gives you every model, paid per use; Gemini and Groq have "
+                     "free tiers.", "info")
+            if not any(r.source for r in keys.rows(self.cfg)[0]):
+                self.providers.edit("openrouter")
 
-    # ------------------------------------------------------------ actions
+    def showEvent(self, e: Any) -> None:  # noqa: N802
+        super().showEvent(e)
+        if not self._started:
+            self._started = True
+            QTimer.singleShot(0, self.models.open_list)      # free list calls, and only when the cache is a day old
 
-    def save_key(self) -> None:
-        value = self.field.text().strip()
-        if not value or self._busy:
-            return
-        name = onboard.detect_key(value)
-        if name not in ("OPENROUTER_API_KEY", "GEMINI_API_KEY"):
-            if name:
-                where = onboard.save_key(name, value)
-                self._pending_file_key = (name, value) if where == "session" else None
-                self.field.clear()
-                self._set_status(f"Saved {name} ({self._where(where)}). For the models, paste an OpenRouter "
-                                 f"(sk-or-…) or Gemini (AIza…) key.{self._session_note()}", "ok")
-            else:
-                self._set_status("That doesn't look like an OpenRouter key (starts with sk-or-) or a Gemini key "
-                                 "(starts with AIza).", "error")
-            return
-        self.field.clear()
-        if name == "OPENROUTER_API_KEY":
-            self._start(self._load, value, True)
+    def _done(self) -> None:
+        if self._ask_voice and not onboard.needs_setup(self.cfg):
+            self.show_page(2)
+        elif self.pages.currentIndex() == 2 and self.voice.hindi_open():
+            self.voice.ask_hindi()
         else:
-            self._start(self._gemini, value)
+            self.accept()
 
-    def measure(self) -> None:
-        if self.key and self.suggestions and not self._busy:
-            self._start(self._time, self.key, None, True)
+    # ---------------------------------------------------------------- the settings pages
 
-    def use_selected(self) -> None:
-        item = self.list.currentItem()
-        if item is None:
-            return
-        self._apply(item.data(Qt.ItemDataRole.UserRole), announce=True)
+    @staticmethod
+    def _always_on(card: Callable[[Any], QWidget]) -> QWidget:
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        lay.addWidget(label("Always on", "title"))
+        lay.addWidget(label("These protect you from mistakes and from pages that try to give Jester orders", "dim"))
+        lay.addSpacing(8)
+        lay.addWidget(card(settings.locked()))
+        return box
 
-    def _where(self, where: str) -> str:
-        if where == "keychain":
-            return "OS keychain"
-        if where == "session":
-            return "no OS keychain here, so only until Jester closes"
-        return f"{where}, a private file"
+    def _count(self) -> None:
+        """The bar: Done, or what isn't saved yet with Discard and Save."""
+        n = len(self.edits.pending)
+        self.done_btn.setVisible(not n)
+        self.discard_btn.setVisible(bool(n))
+        self.save_btn.setVisible(bool(n))
+        if n:
+            self.say(f"{n} {'change' if n == 1 else 'changes'} not saved", "info")
+        elif "not saved" in self.status.text():
+            self.status.hide()
 
-    def _link(self, url: str) -> None:
-        if url == "jester:save-file":
-            pending = getattr(self, "_pending_file_key", None)
-            if pending:
-                path = onboard.save_key(*pending, store="file")
-                self._pending_file_key = None
-                self._set_status(f"Key saved in {path}, readable only by your account. Delete that file to remove "
-                                 "it.", "ok")
-            return
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-
-        QDesktopServices.openUrl(QUrl(url))
-
-    def _session_note(self) -> str:
-        if not getattr(self, "_pending_file_key", None):
-            return ""
-        return (' This computer has no OS keychain, so the key is kept only until Jester closes. '
-                '<a style="color:#C4B5FD" href="jester:save-file">Save it in a private file</a> to keep it.')
-
-    def use_mode(self) -> None:
-        name = self.mode.currentData()
-        if not name or name == self.cfg.profile:
-            return
+    def _save(self) -> bool:
         try:
-            path = onboard.save_profile(name, self.cfg.source or None)
-            if name in OWN_MODELS:  # the profile's own chain, not the model picked below
-                path = onboard.save_roles({"planner": None, "grounder": None}, path)
-        except Exception as e:
-            self._set_status(f"Couldn't save the mode: {e}", "error")
-            self._sync_mode()
-            return
-        self._reload(path)
-        extra = " It uses its own models; picking one below switches back to Instant." if name in OWN_MODELS else ""
-        self._set_status(f"Saved. Mode: <b>{MODES.get(name, name).split(':', 1)[0]}</b>.{extra}", "ok")
-
-    def _sync_mode(self) -> None:
-        i = self.mode.findData(self.cfg.profile)
-        if i >= 0 and i != self.mode.currentIndex():
-            self.mode.blockSignals(True)
-            self.mode.setCurrentIndex(i)
-            self.mode.blockSignals(False)
-
-    # ------------------------------------------------------------ background work
-
-    def _start(self, fn: Callable[..., None], *args: Any) -> None:
-        def run() -> None:
-            self.sig.busy.emit(True)
-            try:
-                fn(*args)
-            except Exception as e:  # noqa: BLE001  (show it, never crash the window)
-                self.sig.status.emit(redact(f"Something went wrong: {e}"), "error")
-            finally:
-                self.sig.busy.emit(False)
-        threading.Thread(target=run, name="jester-setup", daemon=True).start()
-
-    def _load(self, key: str, new: bool) -> None:
-        self.sig.status.emit("Checking the key…" if new else "Loading models…", "info")
-        info = picks.key_info(key)
-        if not info["ok"]:
-            self.sig.status.emit(info["error"], "error")
-            return
-        if new:
-            where = onboard.save_key("OPENROUTER_API_KEY", key)
-            self.key = key
-            self._pending_file_key = ("OPENROUTER_API_KEY", key) if where == "session" else None
-            self.sig.status.emit(f"Key saved ({self._where(where)}). Loading models…", "info")
-        models = picks.fetch_models()
-        sugg = picks.suggest(models)
-        self.sig.models.emit(sugg, models, bool(info["has_credits"]))
-        self._time(key, models)
-
-    def _time(self, key: str, models: list[dict[str, Any]] | None = None, force: bool = False) -> None:
-        models = models if models is not None else self.models  # this runs off the UI thread: no shared state
-        ids = picks.candidates(picks.suggest(models), models=models)
-        if force:
-            self.sig.status.emit(f"Measuring speed: one tiny request to each of {len(ids)} models…", "info")
-        self.sig.timed.emit(picks.measure_cached(key, ids, force=force))  # today's numbers are reused
-
-    def _gemini(self, key: str) -> None:
-        self.sig.status.emit("Checking the key…", "info")
+            for key, v in self.edits.pending.items():
+                self.edits.rows[key].problem("")
+                settings.check(key, v)
+        except settings.SettingError as e:
+            self.edits.rows[key].problem(str(e))
+            self.show_setting(key)
+            self.say(html.escape(str(e)), "error")
+            return False
         try:
-            r = httpx.get(GEMINI_MODELS, headers={"x-goog-api-key": key}, params={"pageSize": 1}, timeout=15)
-        except httpx.HTTPError as e:
-            self.sig.status.emit(f"Couldn't reach Google ({type(e).__name__}).", "error")
+            path = settings.save(self.cfg, dict(self.edits.pending))
+        except (settings.SettingError, OSError, ValueError) as e:
+            self.say(f"Nothing was saved: {html.escape(str(e))}", "error")
+            return False
+        self.edits.pending = {}
+        self._saved(path)
+        self._count()
+        self.say("Saved.", "ok")
+        return True
+
+    def _discard(self) -> None:
+        self.edits.discard()
+        self.say("Your changes were dropped.", "info")
+
+    def show_setting(self, key: str) -> None:
+        """Go to one setting and put the keyboard on it."""
+        page = settings.find(key)["page"]
+        if page not in self.panes:
             return
-        if r.status_code in (400, 401, 403):
-            self.sig.status.emit("Google rejected this key. Copy it again from aistudio.google.com/apikey.", "error")
+        row = self.panes[page].row(key)
+        self.show_page(self.page_ids.index(page))
+
+        def there() -> None:
+            area = self.shell.pages.currentWidget()
+            area.ensureWidgetVisible(row, 0, 80)
+            first = row.nextInFocusChain()
+            while first is not None and first is not row and row.isAncestorOf(first):
+                if first.focusPolicy() != Qt.FocusPolicy.NoFocus and first.isVisibleTo(row) and first is not row.back:
+                    first.setFocus(Qt.FocusReason.TabFocusReason)
+                    break
+                first = first.nextInFocusChain()
+        QTimer.singleShot(0, there)
+
+    def _search(self, text: str) -> None:
+        if not text.strip():
+            self.show_page(self._before)
             return
-        where = onboard.save_key("GEMINI_API_KEY", key)
-        self._pending_file_key = ("GEMINI_API_KEY", key) if where == "session" else None
-        if not get_secret("OPENROUTER_API_KEY"):
-            path = onboard.save_roles(onboard.gemini_only_roles(), self.cfg.source or None)
-            self.sig.reload.emit(path)
-            self.sig.status.emit("Key saved. Jester will use Gemini Flash on the free tier for everything. Paste "
-                                 "an OpenRouter key any time for more models." + self._session_note(), "ok")
-        else:
-            self.sig.status.emit("Gemini key saved. It's the last fallback after your OpenRouter models."
-                                 + self._session_note(), "ok")
+        from .settings_page import plain
 
-    # ------------------------------------------------------------ results (UI thread)
+        clear(self.found_lay)
+        hits = settings.search(text)
+        titles = {p["id"]: p["title"] for p in settings.pages()}
+        self.found_lay.addWidget(label("Search", "big"))
+        self.found_lay.addWidget(label(f"{len(hits)} {'setting' if len(hits) == 1 else 'settings'}" if hits else
+                                       "No setting has these words. Models and keys are on their own pages", "dim"))
+        self.found_lay.addSpacing(16)
+        for s in hits[:40]:
+            b = button(f"{s['label']}", lambda k=s["key"]: self.show_setting(k), "found")
+            b.setAccessibleDescription(f"{titles[s['page']]}. {s['help']}")
+            row = QVBoxLayout()
+            row.setSpacing(0)
+            row.addWidget(b)
+            note = plain(f"{titles[s['page']]}  ·  {s['help']}" if s["help"] else titles[s["page"]], "small")
+            note.setContentsMargins(17, 0, 0, 12)
+            row.addWidget(note)
+            self.found_lay.addLayout(row)
+        self.found_lay.addStretch(1)
+        self.shell.pages.setCurrentIndex(self._results)
+        self.line.hide()
 
-    def _got_models(self, sugg: list[dict[str, Any]], models: list[dict[str, Any]], has_credits: bool) -> None:
-        self.models, self.has_credits = models, has_credits
-        self._fill(sugg)
-        current = onboard.current_choice(self.cfg) if self.cfg.source else None
-        if current in {s["id"] for s in sugg} and (has_credits or str(current).endswith(":free")):
-            chosen = current  # keep what was chosen before
-        else:
-            chosen = picks.default_choice(sugg, has_credits)  # first time (or no credits): pick for the user
-            if chosen:
-                self._apply(chosen, announce=False)
-        self._select(chosen)
-        name = next((s["name"] for s in sugg if s["id"] == chosen), chosen)
-        if not has_credits:
-            self._set_status(f"This OpenRouter account has no credits, so Jester chose the free model, <b>{name}</b>"
-                             " (free models have a daily request limit). Add credits at "
-                             '<a style="color:#C4B5FD" href="https://openrouter.ai/credits">openrouter.ai/credits</a>'
-                             " to use the others.", "warn")
-        else:
-            self._set_status(f"Jester will use <b>{name}</b>. Measuring speed…{self._session_note()}",
-                             "warn" if self._session_note() else "ok")
+    def reject(self) -> None:
+        """Closing with changes that aren't saved: ask, once."""
+        if self.edits.pending and not self._leaving():
+            return
+        super().reject()
 
-    def _got_times(self, latency: dict[str, float | None]) -> None:
-        self.latency = latency
-        keep = self._selected_id()
-        self._fill(picks.suggest(self.models, latency=latency))
-        self._select(keep)
-        fast = next((s for s in self.suggestions if "fastest" in s["labels"]), None)
-        now = onboard.current_choice(self.cfg)
-        using = next((s["name"] for s in self.suggestions if s["id"] == now), now or "your models")
-        if fast:
-            self._set_status(f"Jester will use <b>{using}</b>. Fastest on your connection: <b>{fast['name']}</b> "
-                             f"({fast['latency_s']:.2f} s). Select a model and press <b>Use this model</b> to "
-                             "switch." + self._session_note(),
-                             "ok" if self.has_credits and not self._session_note() else "warn")
-        else:
-            self._set_status("No model answered the speed test. Check your OpenRouter credits and try again.", "warn")
+    def _leaving(self) -> bool:
+        from PySide6.QtWidgets import QMessageBox
+        n = len(self.edits.pending)
+        box = QMessageBox(self)
+        box.setWindowTitle("Jester settings")
+        box.setText(f"Save your {'change' if n == 1 else f'{n} changes'} before you go?")
+        save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        drop = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("Stay here", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is save:
+            return self._save()
+        return box.clickedButton() is drop
 
-    def _fill(self, sugg: list[dict[str, Any]]) -> None:
-        self.suggestions = sugg
-        self.list.clear()
-        for s in sugg:
-            labels = " · ".join(x.capitalize() for x in s["labels"])
-            cost = "free (daily limit)" if s["free"] else ("price unknown" if s["cost_task"] is None
-                                                           else f"from ${s['cost_task']:.4f} per 20-step task")
-            t = s.get("latency_s")
-            speed = f" · {t:.2f} s reply" if t is not None else (" · no answer" if s["id"] in self.latency else "")
-            using = "   ✓ in use" if s["id"] == self._in_use() else ""
-            item = QListWidgetItem(f"{labels}{using}\n{s['name']}  —  {cost}{speed}")
-            item.setData(Qt.ItemDataRole.UserRole, s["id"])
-            item.setToolTip(s["id"])
-            self.list.addItem(item)
-        self._update_buttons()
+    def show_page(self, i: int) -> None:
+        self.shell.show_page(i)
+        if i == 2:
+            self._ask_voice = False
+            self.status.hide()
+            self.voice.asked()
+        self._before = i if i < len(self.page_ids) else self._before
+        if i < len(self.page_ids):
+            for box in (self.shell.search, self.shell.search_small):
+                box.clear()
+        self._count()
+        self.line.setVisible(i == 1)              # the Models page shows the same with a Change button each
 
-    def _in_use(self) -> str | None:
-        refs = self.cfg.roles.get("planner") or []
-        return refs[0].split(":", 1)[1] if refs and str(refs[0]).startswith("openrouter:") else None
+    def say(self, text: str, tone: str = "info") -> None:
+        color, mark = {"ok": (th.OK, "✓"), "warn": (th.WARN, "!"), "error": (th.BAD, "✕")}.get(tone, (th.NAV, "●"))
+        self.status.setText(f'<span style="color:{color}">{mark}</span>&nbsp; {look.rich(text)}')
+        self.status.show()
 
-    def _refresh_rows(self) -> None:
-        keep = self._selected_id()
-        self._fill(self.suggestions)
-        self._select(keep)
+    def _fill_line(self) -> None:
+        self.line.setText(html.escape(slots.line(self.cfg)))
+        planner = slots.now(self.cfg, "planner")
+        self.page_btns[0].set_sub(planner.name if planner.ref else "Not chosen yet")
+        saved = list({r.key_env: r.name for rows in keys.rows(self.cfg)[::-1] for r in rows if r.source}.values())
+        self.page_btns[1].set_sub(saved[0] if len(saved) == 1 else f"{len(saved)} keys" if saved else "No key yet")
+        self.page_btns[2].set_sub("Hands-free" if self.voice.on() else "Hold a key to talk")
 
-    def _select(self, mid: str | None) -> None:
-        for i in range(self.list.count()):
-            if self.list.item(i).data(Qt.ItemDataRole.UserRole) == mid:
-                self.list.setCurrentRow(i)
-                return
-
-    def _selected_id(self) -> str | None:
-        item = self.list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item else None
-
-    def _apply(self, mid: str, announce: bool) -> None:
-        path = onboard.save_roles(onboard.roles_to_save(mid, self.has_credits), self.cfg.source or None)
-        if self.cfg.profile in OWN_MODELS and announce:  # a model pick only means something in instant/fast-cheap
-            path = onboard.save_profile(jconfig.DEFAULT_PROFILE, path)
-        self._reload(path)
-        if announce:
-            name = next((s["name"] for s in self.suggestions if s["id"] == mid), mid)
-            self._set_status(f"Saved. Jester will use <b>{name}</b>, with the default models as fallbacks.", "ok")
-
-    def _reload(self, path: Any = None) -> None:
+    def _saved(self, path: Any = None) -> None:
+        """Something changed: read the config again, show it, and tell the running app."""
         self.cfg = jconfig.load(path or self.cfg.source or None)
-        self.voice_line.setText(voice.describe(self.cfg))
-        self._sync_mode()
-        if self.suggestions:
-            self._refresh_rows()
+        self._fill_line()
+        self.models.reload()
+        self.providers.reload()
+        self.voice.reload()
+        self.edits.reload()
+        self.privacy.reload()
         if self.on_saved:
             self.on_saved()
 
-    def _set_status(self, text: str, tone: str = "info") -> None:
-        color = {"ok": STATE_COLORS["done"], "warn": STATE_COLORS["approval"], "error": STATE_COLORS["error"]}.get(
-            tone, STATE_COLORS["thinking"])
-        self.status.setText(f'<span style="color:{color}">●</span>&nbsp; {text}')
-        self.status.show()
+    def _key_added(self, pid: str, check: keys.Check) -> None:
+        """A first key should be enough to start; after that, your choices are yours."""
+        said = self.status.text()
+        name = catalogue.provider_name(pid, self.cfg.providers.get(pid))
+        if pid == "openrouter":
+            self.models.has_credits = check.has_credits
+            if not check.has_credits and slots.current_preset(self.cfg) not in ("instant-free", "local-free"):
+                self._saved(slots.use_preset(self.cfg, "instant-free"))
+                planner = slots.now(self.cfg, "planner")
+                if planner.ref.split(":", 1)[0] != "openrouter" and not get_secret("GEMINI_API_KEY"):
+                    free = next((m for labels, m in self.models.picks if "free" in labels), None)
+                    if free is not None:
+                        self._saved(slots.choose(self.cfg, "planner", free.ref))
+                        if not slots.accepts(self.cfg, "grounder", free):
+                            self._saved(slots.choose(self.cfg, "grounder", free.ref))
+                self.say("This account has no credits, so Jester uses free models for now (they have a daily limit). "
+                         f'{html.escape(slots.line(self.cfg))}. <a style="color:{th.TEXT}" '
+                         'href="https://openrouter.ai/credits">Add credits</a> to use the others.'
+                         + self.providers.session_note(), "warn")
+        elif pid == "gemini" and not slots.now(self.cfg, "planner").ref.startswith("openrouter:"):
+            self._saved(onboard.save_roles(onboard.gemini_only_roles(), self.cfg.source or None))
+            self.say(f"{name} key saved. {html.escape(slots.line(self.cfg))}.{self.providers.session_note()}",
+                     "warn" if self.providers.pending else "ok")
+        self.models.refresh()
+        if slots.now(self.cfg, "planner").ref:
+            if said and pid == "openrouter":
+                self.show_page(0)
+        elif pid != "sarvam":
+            self.show_page(0)
+            self.models.search.setText(f"{pid}:")
+            self.say(f"{name} is ready. Now choose one of its models as the planner.", "info")
 
-    def _set_busy(self, busy: bool) -> None:
-        self._busy = busy
-        self._update_buttons()
-
-    def _update_buttons(self) -> None:
-        self.save_btn.setEnabled(not self._busy)
-        self.retime_btn.setEnabled(not self._busy and bool(self.suggestions))
-        self.use_btn.setEnabled(self.list.currentItem() is not None)
+    def _link(self, url: str) -> None:
+        if url == "jester:save-file":
+            self.providers.save_file()
+        else:
+            QDesktopServices.openUrl(QUrl(url))
 
 
 def run_setup(cfg: jconfig.Config | None = None) -> int:

@@ -1,11 +1,12 @@
-# Jester on Android
+# Jester for Android: install, setup and limits
 
-Jester for Android is a native Kotlin app (Android 11 / API 30 and later). You type or say a task, and it
-reads the screen through Android's Accessibility API, then taps, types and swipes until the task is done. It
+Jester for Android is a free app that uses your phone for you: you type or say a task, and it taps, types and swipes until it is done.
+It needs Android 11 or later and no computer or root. It is written in Kotlin and
+reads the screen through Android's Accessibility API. It
 uses the same brain as the desktop app (the same prompts, safety rules and action schema from `/spec`), ported
 to Kotlin and checked against the same test fixtures.
 
-The APK is about **2.6 MB**. It is distributed through **GitHub Releases only**, not Google Play (see
+The APK is about **3.7 MB**. It is distributed through **GitHub Releases only**, not Google Play (see
 [why](#why-not-google-play)).
 
 To drive a phone from your computer instead, with nothing installed on it, see [ADB mode](ADB.md).
@@ -26,8 +27,8 @@ with Play Protect* while you install and back on afterwards.
 
 **From a computer (ADB):**
 ```bash
-adb install jester-0.6.2.apk             # first install
-adb install -r jester-0.6.2.apk          # update, keeping settings and keys (needs a release key)
+adb install jester-0.7.0.apk             # first install
+adb install -r jester-0.7.0.apk          # update, keeping settings and keys (needs a release key)
 ```
 
 **Build it yourself:**
@@ -67,7 +68,8 @@ deletes their saved keys).
      - **Free.**
 
      Jester uses the recommended model, or the free one if the account has no credits. Tap another to switch,
-     now or later in Settings → *Model*.
+     now or later in Settings → *Models*. There, each job (clicker, planner, pixel finder, voice) opens the full list, with search,
+     filters and a speed test ([more](SETUP.md)).
    - **A Gemini key** (free tier) sets Gemini Flash for planning and for finding things on the screen.
    - **Local, $0:** run Ollama or LM Studio on your computer, enter its address in Settings → *Local model
      server* (e.g. `http://192.168.1.20:11434/v1`), and choose *local-free*.
@@ -87,9 +89,9 @@ Nothing real is touched. Without a key it replays a scripted model, so you can s
 |---|---|
 | Type a task in the app, or in the quick sheet, and tap **Go** | Jester steps aside and works on the app you were in |
 | **Do it / Show me** | *Show me* never taps: it puts a marker on the screen with an instruction, and you tap **Done** |
-| **Hands-free voice** (home screen) | just talk, no taps: the microphone stays open (a foreground service with a *Jester is listening* notification) and each sentence becomes a task, a correction or "stop". After a task the pill takes your next sentence for 30 s; otherwise start with "Jester, …". Talking while it works holds its next tap, and "stop" or "ruko" anywhere in a short sentence stops it (or **Stop task** in the notification). "Thanks" hides the pill, "stop listening" turns the mic off. A loudness detector on the phone finds sentences; only those are transcribed (OpenRouter, Gemini or Groq key) |
+| **Hands-free voice** (off until you choose it in setup or on the home screen) | just talk, no taps: the microphone stays open (a foreground service with a *Jester is listening* notification) and each sentence becomes a task, a correction or "stop". After a task the pill takes your next sentence for 30 s; otherwise start with "Jester, …". Talking while it works holds its next tap, and "stop" or "ruko" anywhere in a short sentence stops it (or **Stop task** in the notification). "Thanks" hides the pill, "stop listening" turns the mic off. Who turns speech into text: see *Voice* under the limits below |
 | 🎙 | talk instead of typing. *System* uses the phone's recogniser (on-device when the phone offers it); *Groq* uses Whisper (needs `GROQ_API_KEY`) |
-| Open the quick sheet while a task runs | tell it something new ("use my work account"); it reaches the model on its next step |
+| Open the quick sheet while a task runs | tell it something new ("use my work account"); Jester stops waiting for the model and asks it again with your words. "Then open YouTube" goes on the list for after this task. "Go back" and "scroll down" are done at once, "go to the home screen" ends the task and goes there |
 | "save this as a skill called morning music" (after a task) | next time just say "morning music": the same task, guided by the steps that worked. *Settings → Skills* lists and deletes them ([more](TOOLS.md#skills)) |
 | "every day at 9 check my email", "remind me at 6 pm to call Mum" | done, or shown as a reminder, when it's time. Unlocked phone: a ten-second countdown with **Skip** and **Start now**. Locked: a notification starts it when you tap. *Settings → Schedules* lists them ([more](BACKGROUND.md)) |
 | "on my computer, …", "continue this on my computer" | your computer does it, once the two are connected (home screen → **Your computer**, [more](DEVICES.md)) |
@@ -102,7 +104,8 @@ it cancels by itself after 15 seconds. Password, PIN, one-time-code and card ste
 pill says *"This step needs your password, code or payment details. Please do it yourself, then press
 Resume."*
 
-Every step is logged on the phone (`files/logs/<task>/steps.jsonl` plus screenshots, with keys redacted).
+Every step is logged on the phone (`files/logs/<task>/steps.jsonl`, with keys redacted, encrypted like memory, tasks, schedules
+and skills with a key from the Android Keystore).
 Settings → *Step log* turns this off or deletes the logs.
 
 **Quick commands.** Obvious one-step commands run on the phone without calling a model, so they're instant,
@@ -129,7 +132,7 @@ go to the model as usual.
 | Screen reading: the tree of every app and system window, ids in reading order | `A11yTree.kt` |
 | Screenshots: `takeScreenshot()`, downscaled to a 1280-px long edge; the HUD is painted over before the model sees it | `JesterService.kt`, `BitmapImage.kt` |
 | Acting: `dispatchGesture` (tap, long-press, swipe, drag), `ACTION_SET_TEXT` + `ACTION_IME_ENTER`, global Back/Home/Recents, launching apps by name | `JesterService.kt` |
-| Overlay: Compose in `TYPE_ACCESSIBILITY_OVERLAY` windows (no "draw over apps" permission). The glass is a RenderEffect blur of the brand colours under a tinted surface (Android 12+; flat tint on 11). A separate untouchable layer draws tap ripples and *Show me* markers | `Overlay.kt`, `HudUi.kt` |
+| Overlay: Compose in `TYPE_ACCESSIBILITY_OVERLAY` windows (no "draw over apps" permission). The pill is flat and near-black, with the same orb as the desktop (`Orb.kt`). A separate untouchable layer draws tap ripples and *Show me* markers | `Overlay.kt`, `HudUi.kt` |
 | Takeover: a 1-pixel overlay with `FLAG_WATCH_OUTSIDE_TOUCH` sees every touch; touches during Jester's own gestures are ignored | `Overlay.kt` |
 | Stops: overlay button, notification action, volume-down twice (`onKeyEvent`) | `HudUi.kt`, `TaskRunner.kt`, `JesterService.kt` |
 | Schedules: one exact alarm for the next one due, set again after a restart, an update or a time change | `Schedules.kt` (shared phrases), `Scheduled.kt` |
@@ -151,9 +154,13 @@ step or a takeover, or when the model asks to look.
 - **Hands-free:** Android only lets an app open the microphone from the foreground, so listening starts
   when you open Jester (and again after a restart). Calls take the microphone away while they last.
   Approvals are tap-only: a voice from a video or a call can't approve anything.
-- **Voice:** the system recogniser may send audio to Google unless the phone offers on-device recognition
-  (Android 12+ on many phones). Groq sends audio to Groq. whisper.cpp on-device is not bundled yet (it
-  would add 40–80 MB).
+- **Voice:** the system recogniser may send audio over the internet (to Google on most phones) unless the phone offers
+  on-device recognition for your language (Android 12+ on many phones). With hands-free on, that includes what is said before
+  the wake word. Setup, the home screen, the notification and the pill say when it can happen. *Settings → Hands-free* has two
+  other ways. **Jester's own detector** hears "Jester" and "stop" on the phone and sends nothing before that; it is a download
+  of 55 MB, not part of the app, and what follows "Jester" goes to your OpenRouter, Gemini or Groq key. **Your key for every
+  sentence** also sends what isn't for Jester, so it asks for a clear yes first, and again when the provider changes. A phone
+  without a recogniser never uses it by itself: hands-free stays off and says why. See [PRIVACY.md](PRIVACY.md).
 - **Tested:** the Kotlin core runs on the JVM in CI. The release APK has been run on an
   Android 11 emulator: onboarding, the Keystore (keys stored encrypted), the demo with approve and
   time-out, a real `open_app` through the service, touch takeover, volume-down twice and the notification's
@@ -187,6 +194,11 @@ disclosure. A general-purpose agent that reads the screen and acts across all ap
 permits, and declaring `isAccessibilityTool` would be untrue for Jester. Play also restricts apps that
 automate other apps' UIs or that send screen content to remote AI services without that review.
 
+There is one more reason. Jester's own wake word detector is a download of 55 MB, and part of it is a program library
+(`libvosk.so`). Google Play doesn't let an app download program code from anywhere but Play. That is allowed for the APK from
+GitHub, where it keeps the app small. **A version for Google Play would have to include the library in the app** (the speech
+model is data and may still be downloaded). There is no such version now.
+
 So Jester targets **sideloading** through GitHub Releases instead:
 - The source is public, and so is the workflow that builds each APK; each release lists SHA-256 checksums. From 0.6 on
   GitHub also signs a proof of which commit and workflow built it: `gh attestation verify jester-<version>.apk --repo
@@ -196,3 +208,11 @@ So Jester targets **sideloading** through GitHub Releases instead:
   the APK keeps installing normally on certified phones. ADB install (`adb install`) stays available for
   developers either way.
 - F-Droid is a possible later channel. It builds from source, so it would need reproducible builds.
+
+## Related
+
+- [Set up Jester on every system](SETUP.md)
+- [Connect the phone and your computer](DEVICES.md)
+- [Schedules and reminders](BACKGROUND.md)
+- [Use a local model from the phone](MODELS.md#on-the-phone)
+- [Common questions](FAQ.md)

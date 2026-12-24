@@ -1,0 +1,844 @@
+{
+ "$comment": "What the on-device detector makes of what the engine heard (words 0.5 s apart), in Python and Kotlin alike. short_stop: the engine's guesses, best first, with their scores. named_stop: the first look heard the wake word and little else.",
+ "heard": [
+  {
+   "said": "jester",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "jester open my email",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "hey jester play music",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "he jester open you to",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "tester open my email",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "gesture",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "open the settings jester",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "the jester open mail",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "[unk]",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "he said yes to jester offer now",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "she made a rude gesture at the river",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "my friend chester lives here",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "just a second i will call",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "what a gesture",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "stop it",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "no no wait",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "saw stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "rue co rue co",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "rico",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "bunt caro",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "nah he nay he",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "cancel that",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "wait wait",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "jester stop",
+   "kind": "stop",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "tester wait",
+   "kind": "stop",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "he stopped at the bus and waited",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "stop the video and open my email please now",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "he abort [unk]",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "no i can't",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "right",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "bus",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "rook joe",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "we watch the game tonight hey jester open mail",
+   "kind": "wake",
+   "named": true,
+   "start": 2.25
+  },
+  {
+   "said": "it jester open mail",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "[unk] jester play music",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "the jester told a joke",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "a jester came in",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "that jester is tall",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "the nestor spell by the",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "a gesture of the hand",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "hello gesture open mail",
+   "kind": "wake",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "thought jester one found it",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to wait",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to her stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "adjust stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "chest to her stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to open the settings",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to that",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yes to stop it now please okay the bus",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "just a stop sign",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "yesterday stop",
+   "kind": "stop",
+   "named": false,
+   "start": 0.0
+  },
+  {
+   "said": "jester stop",
+   "kind": "stop",
+   "named": true,
+   "start": 0.0
+  },
+  {
+   "said": "for jester lester",
+   "kind": "",
+   "named": false,
+   "start": 0.0
+  }
+ ],
+ "short_stop": [
+  {
+   "name": "nothing was guessed",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "ruk jao, as the English model spells it",
+   "seconds": 1.2,
+   "hindi": false,
+   "en": [
+    [
+     "rook joe",
+     90
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "bas, as the English model spells it",
+   "seconds": 1.2,
+   "hindi": false,
+   "en": [
+    [
+     "bus",
+     90
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "a second guess close behind",
+   "seconds": 1.2,
+   "hindi": false,
+   "en": [
+    [
+     "",
+     90
+    ],
+    [
+     "bus",
+     88.5
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "a second guess too far behind",
+   "seconds": 1.2,
+   "hindi": false,
+   "en": [
+    [
+     "",
+     90
+    ],
+    [
+     "bus",
+     87.5
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "no second guesses in a longer sentence",
+   "seconds": 2.5,
+   "hindi": false,
+   "en": [
+    [
+     "what",
+     90
+    ],
+    [
+     "bus",
+     89.5
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "but a first guess counts there",
+   "seconds": 2.5,
+   "hindi": false,
+   "en": [
+    [
+     "bund caro",
+     90
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "a stop is short",
+   "seconds": 4.5,
+   "hindi": false,
+   "en": [
+    [
+     "stop",
+     90
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "only the Hindi sounds count as a second guess, not every stop word",
+   "seconds": 1.2,
+   "hindi": false,
+   "en": [
+    [
+     "",
+     90
+    ],
+    [
+     "wrong",
+     89.5
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "the bus is late",
+   "seconds": 1.2,
+   "hindi": false,
+   "en": [
+    [
+     "the bus is late",
+     90
+    ]
+   ],
+   "hi": [],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "Hindi",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [
+    [
+     "what",
+     90
+    ]
+   ],
+   "hi": [
+    [
+     "रुको",
+     60
+    ]
+   ],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "Hindi, with the wake word and a filler",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "अरे जेस्टर रुक जाओ",
+     60
+    ]
+   ],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "Hindi, a second guess",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "",
+     60
+    ],
+    [
+     "सब",
+     59
+    ],
+    [
+     "बस",
+     57.2
+    ]
+   ],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "Hindi, too far behind",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "",
+     60
+    ],
+    [
+     "बस",
+     56.9
+    ]
+   ],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "Hindi, not a sure word",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "नहीं",
+     60
+    ],
+    [
+     "नहीं नहीं",
+     59.8
+    ]
+   ],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "no no counts when it is the first guess",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "नहीं नहीं",
+     60
+    ]
+   ],
+   "twice": [],
+   "stop": true
+  },
+  {
+   "name": "no",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "नहीं",
+     60
+    ]
+   ],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "Hindi talk with a stop word in it",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "बस अभी आया",
+     60
+    ]
+   ],
+   "twice": [],
+   "stop": false
+  },
+  {
+   "name": "heard only when it comes twice",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "",
+     60
+    ]
+   ],
+   "twice": [
+    [
+     "बस बस",
+     110
+    ]
+   ],
+   "stop": true
+  },
+  {
+   "name": "one no said twice by the machine is not no no",
+   "seconds": 1.2,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "नहीं",
+     60
+    ]
+   ],
+   "twice": [
+    [
+     "नहीं नहीं",
+     110
+    ]
+   ],
+   "stop": false
+  },
+  {
+   "name": "no twice for a longer sound",
+   "seconds": 2.5,
+   "hindi": true,
+   "en": [],
+   "hi": [
+    [
+     "",
+     60
+    ]
+   ],
+   "twice": [
+    [
+     "बस बस",
+     110
+    ]
+   ],
+   "stop": false
+  }
+ ],
+ "named_stop": [
+  {
+   "name": "a stop right behind the first guess",
+   "seconds": 1.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester talk",
+     90.0
+    ],
+    [
+     "jester stop",
+     89.2
+    ]
+   ],
+   "kind": "stop"
+  },
+  {
+   "name": "a stop far behind the first guess",
+   "seconds": 1.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester talk",
+     90.0
+    ],
+    [
+     "jester stop",
+     88.0
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "the first guess is the stop",
+   "seconds": 1.4,
+   "said": "jester thought",
+   "en": [
+    [
+     "jester stop",
+     90.0
+    ]
+   ],
+   "kind": "stop"
+  },
+  {
+   "name": "ruko after the name",
+   "seconds": 1.4,
+   "said": "jester the",
+   "en": [
+    [
+     "jester rook oh",
+     90.0
+    ]
+   ],
+   "kind": "stop"
+  },
+  {
+   "name": "a stop without the name does not count here",
+   "seconds": 1.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester talk",
+     90.0
+    ],
+    [
+     "stop",
+     89.9
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "too long for a stop",
+   "seconds": 2.4,
+   "said": "jester talk",
+   "en": [
+    [
+     "jester stop",
+     90.0
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "too many words for a stop",
+   "seconds": 1.9,
+   "said": "jester talk to him",
+   "en": [
+    [
+     "jester stop",
+     90.0
+    ]
+   ],
+   "kind": "wake"
+  },
+  {
+   "name": "another command",
+   "seconds": 1.4,
+   "said": "jester play",
+   "en": [
+    [
+     "jester play",
+     90.0
+    ],
+    [
+     "jester spell",
+     89.9
+    ]
+   ],
+   "kind": "wake"
+  }
+ ],
+ "begins": [
+  {
+   "said": "jester",
+   "called": true
+  },
+  {
+   "said": "jester open",
+   "called": true
+  },
+  {
+   "said": "hey jester",
+   "called": true
+  },
+  {
+   "said": "okay jester open",
+   "called": true
+  },
+  {
+   "said": "[unk] jester",
+   "called": true
+  },
+  {
+   "said": "the jester",
+   "called": false
+  },
+  {
+   "said": "open the settings jester",
+   "called": false
+  },
+  {
+   "said": "open",
+   "called": false
+  },
+  {
+   "said": "",
+   "called": false
+  },
+  {
+   "said": "hey",
+   "called": false
+  },
+  {
+   "said": "he said jester",
+   "called": false
+  }
+ ]
+}

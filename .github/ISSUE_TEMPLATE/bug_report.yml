@@ -1,0 +1,53 @@
+name: Something doesn't work
+description: Jester did the wrong thing, stopped, or didn't start
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out passwords, keys and private messages. Did Jester act without asking you? Use the [private report](https://github.com/Projectmonetspace/Jester/security) instead.
+  - type: textarea
+    id: asked
+    attributes:
+      label: What did you ask Jester to do?
+      placeholder: "open YouTube and search for lo-fi music"
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: A screenshot or a short video helps a lot.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Where does it run?
+      options: [Windows, macOS, "Linux (X11)", "Linux (Wayland)", Android, "Phone over ADB"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Jester version
+      description: "`jester-cli --version`, or the file name you downloaded"
+      placeholder: 0.7.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: System version or phone model
+      placeholder: Windows 11 24H2 / vivo V30, Android 15
+  - type: input
+    id: model
+    attributes:
+      label: AI model or profile
+      placeholder: instant (default)
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `jester-cli doctor` (computer) or of "What Jester heard" (phone, for voice)
+      description: It never shows your keys.
+      render: text

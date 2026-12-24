@@ -151,7 +151,7 @@ def _plain(s):
 def test_sending_can_be_approved_on_the_phone(pair):
     s = pair
     on_screen(s)
-    s.script += [reply(SEND), reply(DONE)]
+    s.script += [reply(SEND), reply(DONE), reply(DONE)]   # this screen never changes, so it is asked to look once more
     s.phone.say({"t": "task", "id": "t1", "text": "send the draft"})
     ask = s.phone.get("ask")
     assert ask["kind"] == "approve" and ask["id"] == "t1" and ask["category"] == "send" and s.did == []
@@ -165,6 +165,45 @@ def test_sending_can_be_approved_on_the_phone(pair):
     s.phone.say({"t": "answer", "id": "t1", "q": ask["q"], "kind": "approve"})     # an old yes is worth nothing
     time.sleep(0.1)
     assert s.ui.answers.empty()
+
+
+@pytest.mark.parametrize("then, did", [(["Send to all", "Send"], ["Send"]), (["Send to all"], [])], ids=["moved", "gone"])
+def test_the_screen_changes_while_the_phone_decides(pair, then, did):
+    """A yes from the phone can take a minute, and nobody looks at the computer. It counts for that button, wherever it is now."""
+    from jester_core.datatypes import ActionResult, Element, Observation
+    from PIL import Image
+    s = pair
+    s.names, hit = ["Send", "Send to all"], []
+
+    def look():
+        return Observation("desktop", 640, 480, [Element(i, "button", (10, 60 * i, 200, 40), n, clickable=True) for i, n in enumerate(s.names, 1)],
+                           0.0, "Mail", "Inbox", True, Image.new("RGB", (640, 480)))
+
+    def press(action, points):
+        x, y = points["target"]
+        hit.extend(e.name for e in look().elements if e.bounds[1] <= y < e.bounds[1] + 40)
+        return ActionResult(True)
+    s.device.observe, s.device.perform = look, press
+    failed = {**DONE, "success": False, "summary": "It is gone"}
+    s.script += [reply(SEND)] + ([reply(DONE), reply(DONE)] if did else [reply(failed)])
+    s.phone.say({"t": "task", "id": "t1", "text": "send the draft"})
+    q = s.phone.get("ask")["q"]
+    s.names = then
+    s.phone.say({"t": "answer", "id": "t1", "q": q, "kind": "approve"})
+    got = s.phone.get("state", where=lambda m: m["state"] == "ended")
+    assert hit == did and got["ok"] is bool(did)
+
+
+def test_answered_here_before_the_phone_says_it_got_the_question(pair, monkeypatch):
+    s = pair
+    on_screen(s)
+    say = s.phone.say
+    monkeypatch.setattr(s.phone, "say", lambda m: None if m["t"] == "ack" else say(m))
+    s.script += [reply(SEND), reply(DONE)]
+    s.phone.say({"t": "task", "id": "t1", "text": "send the draft"})
+    q = s.phone.get("ask")["q"]
+    s.on_button("cancel", False)
+    assert s.phone.get("asked")["q"] == q                  # else the old question stays on the phone
 
 
 def test_approving_from_the_phone_can_be_turned_off(pair):
@@ -216,12 +255,14 @@ def test_continue_this_on_my_phone(pair):
     s = pair
     on_screen(s)
     s.device.observe = _plain(s)
-    s.script += [reply({"action": "click", "target": {"element": 1}, "risk": "none", "reason": "Opening the inbox"}), reply(SEND)]
+    s.script += [reply({"action": "click", "target": {"element": 1}, "risk": "none", "reason": "Opening the inbox"},
+                       facts={"ticket": "T-88", "password": "hunter2"}), reply(SEND)]
     s.submit("reply to Sam")
     until(lambda: s.hud.shown[0] == "approval")
     s.submit("continue this on my phone")
     task = s.phone.get("task")
     assert task["text"] == "reply to Sam" and [d["did"] for d in task["done"]] == ["Opening the inbox"]
+    assert list(task["kept"]) == ["ticket"] and task["kept"]["ticket"].startswith("T-88")
     until(lambda: not s.running)
     assert s.did == ["click"]
     ended(s, task)
@@ -235,10 +276,12 @@ def test_a_task_handed_to_the_computer_knows_what_was_done(pair):
     on_screen(s)
     s.script += [reply(DONE)]
     s.phone.say({"t": "task", "id": "t1", "text": "reply to Sam", "done": [{"step": 1, "did": "Found the mail"},
-                                                                            {"step": 2, "did": "Sent it", "approved": "send"}]})
+                                                                            {"step": 2, "did": "Sent it", "approved": "send"}],
+                 "kept": {"ticket": "T-88", "password": "hunter2"}})
     s.phone.get("state", where=lambda m: m["state"] == "ended")
     prompt = s.seen[0][1].text
     assert "Found the mail" in prompt and "you approved this: send" in prompt and "began this task on their phone" in prompt
+    assert "- ticket: T-88\n" in prompt and "hunter2" not in prompt
     until(lambda: s.current == "")
     assert any(d.get("task") == "reply to Sam" for d in s.hud.docs)       # the pill shows your words, not the note
 
@@ -300,12 +343,12 @@ def test_a_file_from_the_phone(pair, tmp_path):
     fid = "0123456789abcdef"
     for name in ("../../evil.sh", "photo.jpg", "photo.jpg"):
         s.phone.say({"t": "file", "id": fid, "name": name, "size": 5})
-        s.phone.sock.sendall(devices.chunk(fid, b"hello"))
+        s.phone.say(devices.chunk(fid, b"hello"))
         s.phone.say({"t": "file_end", "id": fid, "ok": True})
         assert s.phone.get("file_got")["ok"] is True
     assert sorted(p.name for p in (tmp_path / "in").iterdir()) == ["_.._evil.sh", "photo (2).jpg", "photo.jpg"]
     s.phone.say({"t": "file", "id": fid, "name": "big", "size": 3})
-    s.phone.sock.sendall(devices.chunk(fid, b"hello"))
+    s.phone.say(devices.chunk(fid, b"hello"))
     s.phone.say({"t": "file_end", "id": fid, "ok": True})
     assert s.phone.get("file_got")["ok"] is False
     s.phone.say({"t": "file", "id": fid, "name": "huge", "size": 10**13})

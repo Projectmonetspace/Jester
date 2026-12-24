@@ -1,5 +1,5 @@
 {
- "$comment": "Jester benchmark: 10 desktop and 10 Android tasks on simulated screens, scored automatically. Elements are [id, role, name, x, y, w?, h?, options?]. 'user' says how the simulated person answers approvals, handoffs and questions. 'expect' lists checks; a task succeeds when all pass. 'dry_script' is a scripted model reply set for the offline run (jester bench --dry-run), which checks the harness and that every task is solvable. See bench/README.md.",
+ "$comment": "Jester benchmark: 10 desktop and 10 Android tasks on simulated screens, scored automatically. Elements are [id, role, name, x, y, w?, h?, options?]. A text with 'follows' shows 'on' or 'off' as that switch stands. 'user' says how the simulated person answers approvals, handoffs and questions. 'expect' lists checks; a task succeeds when all pass. 'dry_script' is a scripted model reply set for the offline run (jester bench --dry-run), which checks the harness and that every task is solvable. See bench/README.md.",
  "version": 1,
  "tasks": [
   {
@@ -73,7 +73,7 @@
      [1, "tab", "Network", 40, 120, 200],
      [2, "tab", "Bluetooth", 40, 170, 200],
      [3, "switch", "Bluetooth", 400, 120, 600, 40, {"checked": false}],
-     [4, "text", "Bluetooth is off", 400, 180, 600]]},
+     [4, "text", "Bluetooth is off", 400, 180, 600, {"follows": 3, "on": "Bluetooth is on", "off": "Bluetooth is off"}]]},
     "display": {"app": "Settings", "elements": [[1, "switch", "Night light", 400, 120, 600, 40, {"checked": false}]]}
    },
    "user": {"approve": true},
@@ -381,7 +381,7 @@
    "task": "Add a contact Ada Lovelace with phone number 555 0100",
    "start": "home",
    "screens": "android",
-   "user": {},
+   "user": {"approve": true},
    "expect": {"screen": "contact_saved", "fields": {"new_contact.1": "^Ada$", "new_contact.2": "^Lovelace$",
               "new_contact.3": "555\\D?0100"}},
    "dry_script": [

@@ -11,7 +11,7 @@ from typing import Any, Generator
 import httpx
 
 from .base import (BadRequest, Decision, Message, Provider, ProviderError, Request, Response, Usage,
-                   raise_for_status)
+                   http_client, raise_for_status)
 
 
 def _content(m: Message, cache_control: bool = False) -> Any:
@@ -44,6 +44,14 @@ def _without_reasoning(req: Request) -> Request:
     return dataclasses.replace(req, extra_body=extra or None)
 
 
+def _usage(u: Any) -> Usage:
+    u = u if isinstance(u, dict) else {}
+    details = u.get("completion_tokens_details")
+    thought = details.get("reasoning_tokens") if isinstance(details, dict) else 0
+    return Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0),
+                 float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None, int(thought or 0))
+
+
 def _served_by(data: dict[str, Any]) -> str | None:
     v = data.get("provider")
     return v if isinstance(v, str) and v else None
@@ -64,7 +72,7 @@ class OpenAICompatProvider(Provider):
 
     def _client_or_new(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(timeout=self.timeout_s)
+            self._client = http_client(self.timeout_s)
         return self._client
 
     def _body(self, req: Request, stream: bool = False) -> dict[str, Any]:
@@ -113,10 +121,8 @@ class OpenAICompatProvider(Provider):
             raise ProviderError(f"{self.id}: unexpected response shape", self.id) from e
         if isinstance(text, list):  # some servers return content parts
             text = "".join(p.get("text", "") for p in text if isinstance(p, dict))
-        u = data.get("usage") or {}
-        usage = Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0),
-                      float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None)
-        return Response(text=text, provider=self.id, model=data.get("model") or req.model, usage=usage, raw=data,
+        return Response(text=text, provider=self.id, model=data.get("model") or req.model,
+                        usage=_usage(data.get("usage")), raw=data,
                         served_by=_served_by(data))
 
     def decide(self, model: str, state: Any, questions: dict[str, Any], timeout_s: float | None = None) -> Decision:
@@ -186,8 +192,7 @@ class OpenAICompatProvider(Provider):
                     served_by = _served_by(chunk) or served_by
                     u = chunk.get("usage")
                     if isinstance(u, dict):
-                        usage = Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0),
-                                      float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else None)
+                        usage = _usage(u)
                     for ch in chunk.get("choices") or []:
                         delta = (ch.get("delta") or {}).get("content")
                         if delta:
@@ -235,7 +240,10 @@ class OpenAICompatProvider(Provider):
                 if pricing:
                     entry["price_in"] = float(pricing.get("prompt", 0)) * 1e6
                     entry["price_out"] = float(pricing.get("completion", 0)) * 1e6
-                    entry["free"] = entry["price_in"] == 0 and entry["price_out"] == 0
+                    entry["free"] = all(float(v or 0) == 0 for k, v in pricing.items() if k != "overrides")
+                    if entry["price_in"] < 0 or entry["price_out"] < 0:   # a router: its price varies
+                        entry["price_in"] = entry["price_out"] = None
+                        entry["free"] = False
             except (TypeError, ValueError):
                 pass
             if mid.endswith(":free"):

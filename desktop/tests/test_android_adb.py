@@ -177,6 +177,12 @@ def test_tree_password_hint_and_systemui():
     assert all(e.label() != "12:30" for e in t.elements)  # status bar skipped
     pw = next(e for e in t.elements if e.password)
     assert pw.value == "" and pw.name == "Password"  # a password is never read back
+    assert pw.filled                                 # only that there is one
+    for text, hint, filled in (("", "PIN", False), ("PIN", "PIN", False), ("••••", "PIN", True), ("••••", "", True),
+                               ("Enter PIN", "", False)):       # an older phone gives the hint as text, and doesn't say so
+        one = tree.parse("<?xml version='1.0' ?><hierarchy>" + node("android.widget.EditText", text=text, password="true", hint=hint)
+                         + "</node></hierarchy>")
+        assert one.elements[0].filled is filled, (text, hint)
     search = next(e for e in t.elements if e.name == "Search")
     assert search.value == ""  # the hint is not typed text
     row = next(e for e in t.elements if e.clickable and not e.editable)

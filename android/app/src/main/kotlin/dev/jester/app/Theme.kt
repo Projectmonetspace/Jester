@@ -1,34 +1,76 @@
 package dev.jester.app
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 
-/** Jester's own look (same as the desktop HUD): a frosted surface, one colour per state, three juggling balls. */
+/**
+ * Every colour and font the phone app draws with: Project Monet's near-black, white and silver, the same values as the
+ * desktop's hud/theme.py (test_theme.py checks that). Colour only ever means a status, and comes with an icon or words.
+ */
 object JColors {
-    val state = mapOf(
-        "hidden" to Color(0xFF94A3B8), "listening" to Color(0xFF22D3EE), "thinking" to Color(0xFFA78BFA),
-        "acting" to Color(0xFF60A5FA), "pointing" to Color(0xFFF472B6), "approval" to Color(0xFFF59E0B),
-        "paused" to Color(0xFF94A3B8), "done" to Color(0xFF22C55E), "error" to Color(0xFFEF4444),
-        "ready" to Color(0xFF22D3EE),
-    )
-    val balls = listOf(Color(0xFF22D3EE), Color(0xFFF472B6), Color(0xFFFBBF24))
+    val bg = Color(0xFF050505)
+    val surface = Color(0xFF111112)
+    val selected = Color(0xFF191919)
+    val chip = Color(0xFF232325)
+    val text = Color(0xFFFAFAFA)
+    val support = Color(0xFFA7A6A6)
+    val nav = Color(0xFFB6B5B5)
+    val muted = Color(0xFF8B8A8A)
+    val white = Color(0xFFFFFFFF)
+    val line = Color(250, 250, 250, 26)
+    val border = Color(250, 250, 250, 46)
+    val ok = Color(0xFFA1D0B5)
+    val warn = Color(0xFFE6C07A)
+    val bad = Color(0xFFFDA9A5)
+    val balls = listOf(Color(0xFFFAFAFA), Color(0xFFD4D4D4), Color(0xFFA7A6A6))
 
-    class Glass(val dark: Boolean, val surface: Color, val border: Color, val text: Color, val dim: Color, val chip: Color)
-
-    val darkGlass = Glass(true, Color(18, 18, 26, 200), Color(255, 255, 255, 34), Color(0xFFF4F4F6), Color(0xFFA3A3B2), Color(255, 255, 255, 26))
-    val lightGlass = Glass(false, Color(252, 252, 255, 214), Color(15, 15, 40, 26), Color(0xFF14141C), Color(0xFF5B5B6B), Color(20, 20, 40, 18))
-
-    fun stateColor(s: String) = state[s] ?: state.getValue("acting")
+    /** The orb's colour when it means a status; null is silver: Jester is at work or waiting for you. */
+    fun status(state: String): Color? = when (state) { "approval" -> warn; "paused" -> muted; "done" -> ok; "error" -> bad; else -> null }
 }
 
+@OptIn(ExperimentalTextApi::class)
+private val Manrope = FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map {
+    Font(R.font.manrope, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+})
+
+private val Type = Typography().run {
+    fun TextStyle.ours() = copy(fontFamily = Manrope)
+    Typography(displayLarge.ours(), displayMedium.ours(), displaySmall.ours(), headlineLarge.ours(), headlineMedium.ours(), headlineSmall.ours(),
+        titleLarge.ours(), titleMedium.ours(), titleSmall.ours(), bodyLarge.ours().copy(letterSpacing = TextStyle.Default.letterSpacing),
+        bodyMedium.ours(), bodySmall.ours(), labelLarge.ours(), labelMedium.ours(), labelSmall.ours())
+}
+
+private val Scheme = with(JColors) {
+    darkColorScheme(
+        primary = white, onPrimary = bg, primaryContainer = selected, onPrimaryContainer = text,
+        secondary = nav, onSecondary = bg, secondaryContainer = selected, onSecondaryContainer = text,
+        tertiary = nav, onTertiary = bg, tertiaryContainer = selected, onTertiaryContainer = text,
+        background = bg, onBackground = text, surface = bg, onSurface = text, surfaceVariant = surface, onSurfaceVariant = support,
+        surfaceTint = bg, inverseSurface = text, inverseOnSurface = bg, inversePrimary = bg,
+        error = bad, onError = bg, errorContainer = surface, onErrorContainer = bad, outline = muted, outlineVariant = border,
+        surfaceBright = chip, surfaceDim = bg, surfaceContainerLowest = bg, surfaceContainerLow = surface, surfaceContainer = surface,
+        surfaceContainerHigh = surface, surfaceContainerHighest = chip)
+}
+
+/** Jester has one look, on every phone. */
 @Composable
-fun JesterTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val scheme = if (dark) darkColorScheme(primary = Color(0xFFA78BFA), secondary = Color(0xFF22D3EE), tertiary = Color(0xFFF472B6),
-        background = Color(0xFF0F0F16), surface = Color(0xFF17171F), surfaceVariant = Color(0xFF22222C))
-    else lightColorScheme(primary = Color(0xFF6D4AE0), secondary = Color(0xFF0891B2), tertiary = Color(0xFFDB2777),
-        background = Color(0xFFF7F7FB), surface = Color.White, surfaceVariant = Color(0xFFEDEDF4))
-    MaterialTheme(colorScheme = scheme, content = content)
+fun JesterTheme(content: @Composable () -> Unit) = MaterialTheme(Scheme,
+    Shapes(RoundedCornerShape(10.dp), RoundedCornerShape(10.dp), RoundedCornerShape(14.dp), RoundedCornerShape(16.dp), RoundedCornerShape(20.dp)),
+    Type) {
+    // The quick sheet, the share screen and the pill draw no Surface, which would set this.
+    CompositionLocalProvider(LocalContentColor provides JColors.text, content = content)
 }

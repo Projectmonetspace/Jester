@@ -203,15 +203,14 @@ class GroqVoice(private val context: Context) : Voice {
     private fun transcribe(wav: ByteArray): String {
         val key = JesterApp.instance.keys.get("GROQ_API_KEY") ?: throw IllegalStateException("no GROQ_API_KEY")
         val base = Spec.catalog().map("providers").map("groq").str("base_url", "https://api.groq.com/openai/v1").trimEnd('/')
-        val model = Spec.catalog().map("voice").map("android").list("cloud").map { it.toString() }
-            .firstOrNull { it.startsWith("groq:") }?.substringAfter(":") ?: "whisper-large-v3-turbo"
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("model", model).addFormDataPart("response_format", "json")
+            .addFormDataPart("model", CloudSpeech.GROQ).addFormDataPart("response_format", "json")
             .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaType())).build()
         val client = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
         client.newCall(Request.Builder().url("$base/audio/transcriptions").header("Authorization", "Bearer $key").post(body).build()).execute().use { r ->
             val text = r.body?.string() ?: ""
             if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
+            CloudSpeech.noteUse("groq", CloudSpeech.GROQ, CloudSpeech.GROQ, null, null, null)
             return Json.parseOrNull(text).asMap()?.str("text")?.trim() ?: ""
         }
     }

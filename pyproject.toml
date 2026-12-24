@@ -1,6 +1,6 @@
 [project]
 name = "jester-workspace"
-version = "0.6.2"
+version = "0"
 requires-python = ">=3.11"
 description = "Workspace root for Jester (not published)"
 
@@ -14,4 +14,5 @@ jester-core = { workspace = true }
 dev = ["pytest>=8", "jsonschema>=4.23"]
 
 [tool.pytest.ini_options]
+faulthandler_timeout = 90      # a test that hangs prints where every thread is
 testpaths = ["core/tests", "desktop/tests"]

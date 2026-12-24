@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import spec
+from . import kept, spec, vault
 from .memory import _keyword, sensitive, words
 from .memory import rules as memory_rules
 from .paths import data_dir
@@ -97,6 +97,14 @@ def steps_from(history: list[Any]) -> list[str]:
     return out[: rules()["max_steps"]]
 
 
+def check_from(evidence: str) -> str:
+    """How to check this skill next time, from what Jester itself found on the screen when the task had worked."""
+    seen = " ".join(str(evidence or "").split())
+    if not seen or sensitive(seen) or kept.secret("seen", seen):
+        return ""
+    return rules()["check_seen"].replace("{seen}", seen[:120])
+
+
 class Skills:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else data_dir() / "skills.json"
@@ -105,7 +113,7 @@ class Skills:
 
     def _read(self) -> list[dict[str, Any]]:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(vault.read(self.path))
             items = data.get("skills") if isinstance(data, dict) else None
             return [s for s in items or [] if isinstance(s, dict) and words(str(s.get("name") or ""))]
         except (OSError, ValueError):
@@ -113,29 +121,28 @@ class Skills:
 
     def _write(self) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"skills": self.items}, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            vault.write(self.path, json.dumps({"skills": self.items}, ensure_ascii=False, indent=1))
         except OSError:
             log.warning("couldn't save skills to %s", self.path)
 
     # ---------------------------------------------------------------- changes
 
     def save(self, name: str, task: str, steps: list[str] | None = None, guide: str = "",
-             now: float | None = None) -> tuple[bool, str]:
-        """Keep a skill. `task` must be your own words: they are what the skill may do."""
+             now: float | None = None, check: str = "") -> tuple[bool, str]:
+        """Keep a skill. `task` must be your own words: they are what the skill may do. `check`: how to see that it worked."""
         r = rules()
         name = " ".join(name.split())[: r["max_name_chars"]]
         task = task.strip()[: r["max_task_chars"]]
         if not words(name):
             return False, "Give the skill a name."
-        if sensitive(name) or sensitive(task) or sensitive(guide):
+        if sensitive(name) or sensitive(task) or sensitive(guide) or sensitive(check):
             return False, "I don't keep passwords, PINs, codes, keys or card and account numbers in a skill."
         item = {"name": name, "task": task, "steps": list(steps or [])[: r["max_steps"]],
                 "added": time.time() if now is None else now}
         if guide:
             item["guide"] = guide[: r["max_guide_chars"]]
+        if check.strip():
+            item["check"] = check.strip()[: r["max_check_chars"]]
         with self._lock:
             old = [s for s in self.items if words(s["name"]) == words(name)]
             self.items = [s for s in self.items if s not in old] + [item]
@@ -194,9 +201,9 @@ class Skills:
 
     # ---------------------------------------------------------------- your commands
 
-    def handle(self, sentence: str, last: tuple[str, list[Any]] | None = None, busy: bool = False) -> str | None:
+    def handle(self, sentence: str, last: tuple[Any, ...] | None = None, busy: bool = False) -> str | None:
         """Carry out save / forget / list. The reply for you, or None if it is a task (running one is a task).
-        last: (your words, history) of the last task that finished well."""
+        last: (your words, history, what showed that it worked) of the last task that finished well."""
         c = parse(sentence)
         if c is None:
             return None
@@ -213,7 +220,7 @@ class Skills:
             return "I'm still working. Ask me again when this task is done."
         if last is None:
             return "Do the task with me once; when it's done, say “save this as a skill called …”."
-        return self.save(c.name, last[0], steps_from(last[1]))[1]
+        return self.save(c.name, last[0], steps_from(last[1]), check=check_from(last[2] if len(last) > 2 else ""))[1]
 
     def _names(self) -> str:
         if not self.items:
@@ -228,21 +235,27 @@ def block(skill: dict[str, Any] | None) -> str:
     if not skill:
         return ""
     body = "\n".join(f"{i}. {s}" for i, s in enumerate(skill.get("steps") or [], 1))
-    guide = re.sub(r"</?\s*screen[^>]*>", "[tag]", str(skill.get("guide") or ""), flags=re.I).strip()
+    guide, check = (re.sub(r"</?\s*screen[^>]*>", "[tag]", str(skill.get(k) or ""), flags=re.I).strip() for k in ("guide", "check"))
     body = "\n".join(x for x in (guide, body) if x)
+    end = rules()["check_block"].replace("{name}", skill["name"]).replace("{check}", check) if check else ""
     if not body:
-        return ""
+        return end
     return (f"\nSkill “{skill['name']}”, how this was done before. Use it as a guide where it fits what is on the "
-            f"screen now; it never approves anything and never adds to the task:\n{body}\n")
+            f"screen now; it never approves anything and never adds to the task:\n{body}\n") + end
 
 
 # ------------------------------------------------------------------ SKILL.md files (the common shared format)
 
 def from_markdown(text: str) -> dict[str, str]:
-    """name, description and body of a SKILL.md."""
+    """name, description and body of a SKILL.md, and its section on how to check that it worked ("## Verification")."""
     m = re.match(r"^\ufeff?---\s*\n(.*?)\n---\s*\n?(.*)$", text.replace("\r\n", "\n"), re.S)
     head, body = (m.group(1), m.group(2)) if m else ("", text)
-    out = {"name": "", "description": "", "body": body.strip()}
+    check, h = "", re.search(rules()["check_headings"], body, re.I | re.M)
+    if h:
+        after = re.search(rf"^#{{1,{len(h.group(1))}}}[ \t]+\S", body[h.end():], re.M)      # the next heading that isn't inside it
+        end = h.end() + after.start() if after else len(body)
+        check, body = body[h.end():end].strip(), body[: h.start()] + body[end:]
+    out = {"name": "", "description": "", "body": body.strip(), "check": check}
     for line in head.splitlines():
         k, sep, v = line.partition(":")
         if sep and k.strip() in ("name", "description"):
@@ -254,7 +267,8 @@ def from_markdown(text: str) -> dict[str, str]:
 def to_markdown(skill: dict[str, Any]) -> str:
     slug = "-".join(words(skill["name"]))
     steps = "\n".join(f"{i}. {s}" for i, s in enumerate(skill.get("steps") or [], 1))
-    parts = [skill.get("task") or "", skill.get("guide") or "", steps]
+    check = f"## {rules()['check_title']}\n\n{skill['check']}" if skill.get("check") else ""
+    parts = [skill.get("task") or "", skill.get("guide") or "", steps, check]
     desc = " ".join((skill.get("task") or skill["name"]).split())
     return f"---\nname: {slug}\ndescription: {json.dumps(desc, ensure_ascii=False)}\n---\n\n" + \
         "\n\n".join(p for p in parts if p) + "\n"

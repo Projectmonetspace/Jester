@@ -67,7 +67,7 @@ def test_doctor_covers_every_profile_by_default():
             "openrouter:qwen/qwen4-35b-a3b", "ollama:qwen4:35b-a3b", "gemini:gemini-3.8-flash",
             "openrouter:google/gemini-3.8-flash"} <= set(refs)
     assert set(refs["openrouter:qwen/qwen4-35b-a3b"].roles) == {"planner", "grounder"}
-    assert set(refs["gemini:gemini-3.8-flash"].profiles) == {"instant", "fast-cheap", "instant-free", "max-quality"}  # @free-flash + planner
+    assert set(refs["gemini:gemini-3.8-flash"].profiles) == {"instant", "jester-0.5", "fast-cheap", "instant-free", "max-quality"}  # @free-flash + planner
 
 
 def test_guess_convention():

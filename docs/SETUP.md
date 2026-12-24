@@ -1,12 +1,13 @@
-# Setting up Jester
+# Install and set up Jester on Windows, macOS, Linux and Android
 
-This guide takes you from download to your first task on Windows, macOS, Linux and Android. Jester is
-not signed with a paid certificate, so each system warns you once; the steps below say what to click.
+Download Jester, paste a model key, and ask for your first task. This guide shows each step for every system. Jester isn't signed with
+a paid certificate, so each system warns you once; the steps below say what to click.
 
 **Contents:** [1. Get a key](#1-get-a-model-key) · [2. Windows](#2-windows) · [3. macOS](#3-macos) ·
 [4. Linux](#4-linux) · [5. Using Jester on a computer](#5-using-jester-on-a-computer) ·
 [6. Android phone](#6-android-phone) · [7. A phone from your computer](#7-a-phone-from-your-computer) ·
-[8. Picking a model](#8-picking-a-model) · [9. Troubleshooting](#9-troubleshooting)
+[8. Picking a model](#8-picking-a-model) · [9. Troubleshooting](#9-troubleshooting) ·
+[Install with Python](#install-with-python) · [Check a download](#check-a-download)
 
 Downloads are on the [Releases page](https://github.com/Projectmonetspace/Jester/releases/latest).
 
@@ -58,9 +59,11 @@ quit that Jester before you install, then delete its folder.
 
 ## 3. macOS
 
+Nobody has tried Jester on a real Mac yet. Please tell us what you find.
+
 Builds are for Apple silicon (M1 and later).
 
-1. Download `jester-<version>-macos-arm64.dmg`, open it, and drag **Jester** onto *Applications*.
+1. Download `jester-<version>-macos-arm64.dmg` (if a release has none, its Mac build didn't run: use [Install with Python](#install-with-python)), open it, and drag **Jester** onto *Applications*.
 2. Open it. macOS says it can't check it for malware. Open **System Settings → Privacy & Security**, scroll
    down and click **Open Anyway**. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Jester.app`.)
 3. Paste your key in the setup window, as in step 4 for Windows.
@@ -73,7 +76,8 @@ Builds are for Apple silicon (M1 and later).
    After changing these, quit Jester and open it again.
 
 **Update:** the menu bar icon → **Check for updates…**, then the same steps. macOS may ask for the permissions again,
-because the app isn't signed: remove Jester from the lists and add it anew.
+because the app isn't signed: remove Jester from the lists and add it anew. macOS may also ask whether *Jester* (or *jester-cli*) may
+use a key named "jester" in your keychain: that is your own API key and the key your memory is encrypted with. Choose **Always Allow**.
 
 ---
 
@@ -107,7 +111,7 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 
 | Do this | And Jester |
 |---|---|
-| **just talk** | hands-free: the microphone stays open while Jester runs. When the pill is waiting for you, say the task; any other time start with "Jester, …" (or end with ", Jester"). No key, no click |
+| **just talk** (hands-free, off until you turn it on) | the microphone stays open while Jester runs. Start with "Jester, …"; when the pill is waiting for your next task, just say it. No key, no click |
 | **Ctrl+Alt+J** | opens the command bar. Type a task, **Enter** runs it. **Tab** switches between *Do it* and *Show me* (it points instead of acting) |
 | hold **Ctrl+Alt+V**, speak, let go | runs what you said, straight away (also from the command bar's mic) |
 | type or say something **while it works** | Jester decides what you meant: a correction for the current task ("use the cheaper one"), a new task for after ("then email it to Sam": it waits its turn), or a stop ("stop", "don't do that", "no, open Spotify instead") |
@@ -115,24 +119,67 @@ their buttons and fields only when started with `--force-renderer-accessibility`
 | **Hide** on the pill | puts the pill and Jester's notes away until the next task |
 | **Ctrl+Alt+H** | shows or hides the step panel |
 
-**Hands-free, like a conversation.** Start Jester and it says *I'm listening*. Speak a task and pause:
-about 0.7 s of quiet ends your sentence and Jester starts. No key to hold, no Enter, no click. After a
+**Hands-free, like a conversation.** It is off on a new install. Turn it on in setup, on the *Voice* page, or with
+**Hands-free listening** in the tray menu. (If you had Jester before hands-free became a choice, it stays as you had it.)
+Say "Jester, …", a task, and pause: about 0.7 s of quiet ends your sentence and Jester starts. No key to hold, no Enter, no click. After a
 task the pill says *Listening for your next task*, so just say the next one. After 30 s of quiet it
 switches to *Say "Jester, …"*, so a song or video it started can't be taken for a task. From then on,
 and while it works, start with the wake word: "Jester, open my email", "Hey Jester, play some music",
-or "open YouTube, Jester". "Jester" on its own makes it listen ("Yes? I'm listening"). For a few seconds
+or "open YouTube, Jester" (say the name first if you use an online speech model). "Jester" on its own makes it listen ("Yes? I'm listening"). For a few seconds
 after you speak to it, follow-ups need no wake word ("and search for flights to Goa").
+
+**Apps open while you still speak.** Say "Jester, open Chrome and search for flights to Goa": Chrome opens at about the "and", and the
+search follows when you have finished. "Jester, open Chrome" opens it as soon as you stop. Only opening or switching to one app, called by its whole name, may start early. Typing, clicking and
+sending never do, and the blocked apps stay blocked. It waits when you start with "don't", "if" or "how do I". If you change your mind after
+the "and", the app stays open and Jester says so. On a computer this needs one more download (41 MB, and about 46 MB more
+memory): *Voice* page, **Get the files**. Then it works hands-free and with the talk key. It understands English commands there, and when it isn't sure of the app's name it waits for the
+whole sentence: in our tests with computer voices it opened early in about 2 of 3 sentences, and never the wrong app in 940 trick
+sentences. On the phone it works with the phone's own speech recognition, also for "Chrome kholo aur …". To turn it off:
+**Open apps while you are still speaking**, or `early = false` under `[voice]`.
+
+"Open Chrome and search for …" needs no model at all. On Windows the words go straight to Chrome, Edge, Brave, Vivaldi or Firefox, which
+search with the engine you set there. On Android, Chrome (always with Google), YouTube and Play Store take them directly too. Elsewhere Jester
+types them into the address bar, or into the app's own search field if that shows up within a few seconds.
+
+A model that says nothing for 8 seconds is left for the next one on your list (24 seconds for the last one). Where answers usually take
+longer to begin, as on a slow connection, Jester waits longer.
+
+It doesn't sit through those seconds: when a model hasn't begun to answer after 2.5 seconds, Jester also asks the next one on your list, and
+uses whichever answers first. The one that isn't used may still cost you its share, so a slow step can cost up to twice as much. To
+switch this off: *Settings → Advanced → Ask a second model when the first is slow* (`[planner] second_model = false`). With only one model, or
+one saved key, in the list there is nobody else to ask.
 
 **Interrupting.** The moment you start talking while Jester works, it holds its next click until it knows
 what you said. "Stop", "wait", "no no", "ruko" or "band karo" anywhere in a short sentence ("Jester, that's
-wrong, stop") stops it, wake word or not. **Esc Esc** always works too. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
+wrong, stop") stops it, wake word or not. "Then …" or "after that …" puts a task on the list for after this one. **Esc Esc** always works too. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
 turn it back on from the tray icon (**Hands-free listening**) or hold **Ctrl+Alt+V** to talk.
-Silence is never sent anywhere: a small detector on your computer finds your sentences (a steady fan or
-hum is recognised and left out), and only those are turned into text. Anything that reads like a made-up
-transcript (subtitle boilerplate, the same words over and over, more words than fit the audio) is ignored (about $0.00001 a second of speech with OpenRouter, so even an hour of talking
-costs a few cents). Approvals stay click-only on purpose: a voice from a video or a call must never
-approve a payment or a send. In `[voice]` you can set `wake_word = ""` (every sentence counts),
-`pause_s` (how long a pause ends a sentence) or `hands_free = false` (hold-to-talk only).
+
+**Talking while Jester speaks.** Say its name and it falls silent and listens; its own words are taken out of what it heard. This works
+best when its voice in your microphone is quieter than yours. With loudspeakers turned up it can miss the name: use headphones,
+turn the voice down, or press the talk key. With Whisper on your own computer and no detector, it finishes its sentence first.
+While a task runs and the follow-up time is over, start with "Jester", as before, so that other talk stays on your computer.
+
+**Who hears you.** Turning speech into text is usually done by an online model, with your OpenRouter, Gemini or Groq key. Jester
+listens for its name on your computer, without that model: until it hears "Jester", no sound leaves the computer. Then that one
+sentence is sent, without what was said before the name. After that, follow-ups are sent without the name while the conversation
+goes on: for `follow_s` (20 s) after you speak to it, while it asks you something, and while the pill waits for your next task (30
+s). Whenever sound can go out, the pill and the tray menu say *What you say goes to OpenRouter* (or whoever it is). A task you
+type, or one from a schedule, doesn't open that window. "Stop" is also heard on your computer, without the name and without
+sending anything. If another sentence sounds like "Jester", it is sent once, found not to be for Jester, and ignored; in our tests
+that was about 1 in 300 ordinary sentences, or twice in an hour of people talking. **To stop Jester, say "ruko" or "stop", or
+press Esc twice.** "bas" works too, but about one in five is missed, and more without the Hindi files. Setup asks **Do you also
+speak Hindi?** (also on the *Voice* page): with *Yes* (a download of 44 MB, once, and about 100 MB more memory) Hindi stop words
+are heard better, "ruko" inside a sentence 9 times in 10 instead of 3 in 4. **Test my voice** on the same page shows how many of
+your own "Jester" and stop words it hears; nothing is sent or saved. What happens to sound in each case is in
+[PRIVACY.md](PRIVACY.md). Another `wake_word` must be an English word or name. The desktop downloads include what this needs. With
+Python, add `--extra handsfree` ([how](#install-with-python)), and setup fetches the wake word files (41 MB) once. With
+speech-to-text on your own computer ([how](#install-with-python)), nothing is sent at all.
+
+A steady fan or hum is recognised and left out. Anything that reads like a made-up transcript (subtitle boilerplate, the same
+words over and over, more words than fit the audio) is ignored (about $0.00001 a second of speech with OpenRouter, so even an hour
+of talking costs a few cents). Approvals stay click-only on purpose: a voice from a video or a call must never approve a payment
+or a send. In `[voice]` you can set `wake_word`, `pause_s` (how long a pause ends a sentence), `follow_s`, `ready_listen_s` and
+`hands_free`. `wake_word = ""` (every sentence counts) works only with speech-to-text on your own computer.
 
 **It stays with you.** After a task the pill doesn't close: Jester's answer appears on the screen under
 it, then the pill waits for the next task. Speak, click it to type, or hold **Ctrl+Alt+V** to talk.
@@ -154,12 +201,12 @@ voice by name.
 ("text my sister I'm late"). "What do you remember?" lists it, "forget my sister" removes it, and
 `jester-cli memory` lists, adds, forgets or clears everything. Only your own words are kept, never text
 from a web page or a message, and passwords, PINs, codes and card or account numbers are refused. A memory
-never approves anything. It lives in `memory.json` next to the config; `[memory] enabled = false` turns it
+never approves anything. It lives in `memory.json.enc` in the data folder, encrypted with a key in your keychain; `[memory] enabled = false` turns it
 off.
 
 **Sharing the mouse.** While Jester is thinking you can keep using your computer. When it needs to click or
 type, it waits until you've let go of the mouse and keyboard for half a second ("Waiting for you to let go
-of the mouse"), acts, and puts your pointer back where you left it. Its own violet cursor on the screen shows
+of the mouse"), acts, and puts your pointer back where you left it. Its own dark cursor with a white edge on the screen shows
 where it is working. If you move the mouse, click or type *while* it is acting, it pauses; press **Resume**
 on the HUD to carry on. To make any input pause it, even while it thinks, put this in the config:
 
@@ -177,7 +224,7 @@ asks you to do that step, then carries on when you press **Resume**.
 **Voice** uses the key you pasted: Gemini Flash-Lite through OpenRouter (about $0.0001 for ten seconds of
 speech; the quiet before and after you talk is cut off first; English, Hindi and Hinglish all work), or Gemini or Groq if that's the key you saved. The setup
 window shows which one. The audio is sent to that service to be turned into text. To keep audio on your
-computer, install Jester from source with local speech-to-text: `pip install 'jester[voice]'`.
+computer, install Jester with local speech-to-text ([how](#install-with-python)).
 
 **Tools:** let Jester work inside Chrome or Edge without your mouse, use folders you choose, connect apps and save
 tasks as skills: tray icon → *Tools…*. Guide: [TOOLS.md](TOOLS.md).
@@ -187,6 +234,8 @@ find …". Tray icon → *Tools… → Schedule* lists them; tick *Start Jester 
 while Jester is open. Guide: [BACKGROUND.md](BACKGROUND.md).
 
 **With your phone:** "on my phone, …", answers on either device, files and shared memory. Guide: [DEVICES.md](DEVICES.md).
+
+**Settings:** tray icon → *Settings…*. Search finds any of them, and nothing changes until you press *Save*.
 
 **The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
 (macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
@@ -248,7 +297,7 @@ its settings and keys, so have your model key at hand.
 Touch the screen to pause Jester; press **Stop** on the pill or in the notification, or press Volume-down
 twice, to stop it.
 
-**Hands-free on the phone.** On Jester's home screen, turn on **Hands-free voice** and allow the microphone.
+**Hands-free on the phone.** It is off until you choose it in setup. Later, on Jester's home screen, turn on **Hands-free voice** and allow the microphone.
 Then go back to any app and just talk: "Jester, open WhatsApp and message Mum that I'm on my way". A
 notification, *Jester is listening*, stays while it listens; Android's green microphone dot shows too.
 It works like the computer: after a task the pill says *Listening for your next task* for 30 s, so just
@@ -257,9 +306,15 @@ say the next one. Any other time start with "Jester, …". Talking while it work
 pill away, and "stop listening" (or **Stop listening** in the notification) turns the microphone off.
 Approvals still need a tap.
 Hands-free uses the phone's own speech recognition, the way Google's Voice Access listens: free and with no
-key (on the phone where it can, otherwise Google's speech service). In *Settings → Hands-free* you can switch
-to your OpenRouter, Gemini or Groq key instead: then Jester finds your sentences itself, silence never leaves
-the phone, and an hour of talking costs a few cents. Android only lets an app open the microphone while it
+key. If the phone has your language on it (Android 12 or later), what you say stays on the phone. If not, Android's usual
+recogniser (Google's on most phones) listens, and it may send everything said near the phone over the internet, also before
+the wake word. Jester says so in setup, on the home screen, in the notification and on the pill. To keep speech on the phone,
+download your language in Android's speech recognition settings. In *Settings → Hands-free* you can choose
+**Jester's own detector** instead: a download of 55 MB, once. It listens for "Jester" and "stop" on the phone, and nothing you say
+before "Jester" leaves it; what follows goes to your OpenRouter, Gemini or Groq key. It asks **Do you
+also speak Hindi?**: *Yes* (44 MB more) hears "ruko" and other Hindi stop words better. To stop, say "ruko" or "stop", or tap Stop. Tap **Test my voice** to see how well it hears you. The third choice sends **every sentence** to that key, also
+those without "Jester"; Jester asks for a clear yes first. A phone without a speech recogniser needs one of these two: until
+you choose, hands-free stays off. All cases are in [PRIVACY.md](PRIVACY.md). An hour of talking costs a few cents. Android only lets an app open the microphone while it
 is on screen, so after a restart, or if Android closed Jester, open Jester once and it starts listening
 again. For the same reason, set *App info → Battery → Unrestricted* (step 5 above).
 
@@ -295,18 +350,41 @@ Jester finds `adb` on your PATH, in the Android SDK, or wherever `JESTER_ADB` po
 
 ## 8. Picking a model
 
-After you paste an OpenRouter key, the setup window lists five suggestions with an estimated cost per
-20-step task:
+*Models and keys…* in the tray menu opens the picker. At the top it says which model does which job
+(**Clicker · Planner · Voice**, and the pixel finder and spoken replies), each with a **Change** button. Under
+that are the Top picks, then every model OpenRouter lists, plus your installed Ollama models and the models of any
+other provider whose key you saved.
 
-- **Recommended:** the default, a good balance of speed, cost and accuracy (DeepSeek V4.1 Flash).
-- **Fastest:** the quickest to answer *on your connection*. Jester measures this with one tiny request to
-  each suggestion when you open setup (well under a cent in total). **Measure speed again** repeats it.
-- **Cheapest:** the lowest estimated cost.
-- **Smartest:** the most capable of the suggestions, at a higher price; try it when a task keeps failing.
-- **Free:** costs nothing, slower, with daily limits.
+- **Tabs:** All, Favourites, Frontier, Open, Uncensored, Decision, Local.
+- **Filters** add up: *Smartest*, *Fastest* and *Cheapest* each mean the best quarter of the tab. *Sees screen* is
+  on by default; the list says how many models it hides. When no model is in both the smartest and the cheapest
+  quarter, *Smartest + Cheapest* shows the best intelligence for the price instead, and says so.
+- **Speed** is labelled by where it comes from: "0.56 s measured on your connection" or "Speed rank #12 on
+  OpenRouter".
+- **Not rated** means OpenRouter publishes no intelligence score for the model. **Price varies** is a router.
+- **Uncensored** models follow the same safety rules as every other model: Jester asks before sending, buying or
+  deleting, and never types passwords.
 
-Click a model and **Use this model** to switch; you can come back any time through the tray menu →
-*Models and keys…* (on Android, *Settings → Model*).
+Local, uncensored or your own models: see [AI models for Jester](MODELS.md).
+
+Reading the list is free. Only three buttons ask a model to answer and cost money, a tiny amount shown first:
+**Measure speed** (the Top picks, at most five), and in a model's details **Test this model** and, for the pixel finder,
+**Test where it points**. Results are kept for
+seven days. The list itself is kept for a day; **Refresh list** loads it again.
+
+**Presets** (Instant, Fast-cheap, Instant free, Max quality, Local free) fill in the jobs. Change one job and it
+becomes *Custom*, which you can name and save. After a task, Jester shows the models that really ran, with calls,
+tokens and cost, and why if a fallback stepped in.
+
+**Keys.** The *Providers* page has one row per provider, so adding a second key never touches the first. **Test**
+is free and asks only that provider. In a terminal: `jester keys list`, `jester keys set groq`,
+`jester keys test groq`, `jester keys remove groq`.
+
+**On Android**, *Settings → Models* has a card for each job: clicker, planner, pixel finder and voice. Tap one for the same list with
+the same tabs, filters and sorting. Tap a model for its details, then *Use as planner* (or another job), *Add as fallback* or *Test its
+speed*. The top of the list shows the order the job's models are asked in. *Voice* counts when hands-free runs on Jester's own
+detector or your key; Android's own recogniser needs none of these models. Only the computer has mixes saved under a name,
+thinking and host settings for each job, and a choice of model for spoken replies.
 
 **Thinking time.** Some models, DeepSeek and Qwen among them, "think" at length before every answer unless
 told not to. Jester switches thinking off (or, where a model can't switch it off, keeps it to low effort),
@@ -323,10 +401,14 @@ To change it for every task, set this in the config:
 reasoning_effort = "low"   # off (default), low, high, or default (let the model decide)
 ```
 
-**Profiles.** The default, **instant**, lets a small decision model (Liquid d1.3 on OpenRouter, a few
-hundredths of a cent per step) pick most clicks, and asks DeepSeek V4.1 Flash only for planning, typing
-and anything unusual. It uses the same OpenRouter key. `profile = "fast-cheap"` in the config (or
-`jester --profile fast-cheap`; on Android, *Settings → Profile*) has DeepSeek do every step, as before. `instant-free` uses free models
+**Profiles.** The default, **instant**, has one model (DeepSeek V4.1 Flash on OpenRouter, thinking off) do every step: the
+fewest requests, so the fewest waits. Until 24 December 2026 a small decision model was asked first about every click; in most
+steps the planner had to be asked after it anyway. You can still choose a clicker on the Models page: it is then asked at the
+same moment as the planner, not before it. The pixel finder is only asked when an app doesn't list its buttons.
+**Any model that sees can be the pixel finder** after *Test where it points*: models write positions in different ways, and the
+test (three drawn pictures, twice at most, nothing of your screen) finds out which way this one uses.
+**Jester 0.5.0 (fast)** (*Models → Preset*, `jester models --preset jester-0.5`, or *Settings → Models → Presets* on Android) goes back to
+exactly the models version 0.5.0 used, and clears thinking, host and length settings you changed. `instant-free` uses free models
 for trying it out; they are rate-limited. `jester models --refresh` checks each profile model's price and
 whether it can see images against OpenRouter's live list.
 
@@ -336,7 +418,7 @@ whether it can see images against OpenRouter's live list.
 
 | Problem | Try |
 |---|---|
-| Each step takes many seconds | Update to the latest Jester (older builds let models think at length). Then pick **Fastest** in setup. |
+| Each step takes many seconds | Update to the latest Jester (older builds let models think at length). Then press **Measure speed** in *Models and keys…* and pick the quickest. |
 | *No model is set up yet* | Open *Models and keys…* from the tray and paste a key. |
 | *OpenRouter rejected this key* | Copy the key again from openrouter.ai/keys; make sure nothing else was pasted with it. |
 | Setup says the account has no credits and picks the free model | Add credit at openrouter.ai/credits, then reopen setup. |
@@ -354,5 +436,54 @@ whether it can see images against OpenRouter's live list.
 | Android: *App not installed* | Uninstall the older Jester first (different signing key). |
 | Android: Accessibility switch is grey | *App info → ⋮ → Allow restricted settings*. |
 
+---
+
+## Install with Python
+
+For a Mac, for local speech-to-text, or to change the code. You need Python 3.11 or later. **Don't install the package called `jester`
+from PyPI: it is another project.** Each command below installs ours.
+
+**From a copy of the code**, with [uv](https://docs.astral.sh/uv/):
+
+```bash
+git clone https://github.com/Projectmonetspace/Jester && cd Jester
+uv sync --all-packages                  # add  --extra voice  for speech-to-text on your computer
+uv run jester setup
+```
+
+**With pip, from the release files:**
+
+```bash
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester_core-0.7.0-py3-none-any.whl https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester-0.7.0-py3-none-any.whl
+```
+
+**The same, with speech-to-text on your computer:**
+
+```bash
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester_core-0.7.0-py3-none-any.whl "jester[voice] @ https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester-0.7.0-py3-none-any.whl"
+```
+
+Always give both files in one command. On Linux, voice also needs `sudo apt install libportaudio2`. These commands were tested on Linux
+with Python 3.12.
+
+## Check a download
+
+Every file since 0.6.0 comes with a signed proof of where it was built. With the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify jester-0.7.0-windows-x64-setup.exe --repo Projectmonetspace/Jester
+```
+
+The checksums are in `SHA256SUMS-desktop.txt` (Windows and Linux), `SHA256SUMS-macos.txt` and `SHA256SUMS.txt` (Android) on the release.
+
+---
+
 Still stuck? `jester-cli doctor` prints what works and what doesn't; include its output (it never shows
 keys) when you open an issue.
+
+## Related
+
+- [Using Jester: voice, shortcuts, quick commands](USING.md)
+- [AI models for Jester](MODELS.md)
+- [Common questions](FAQ.md)
+- [Security](../SECURITY.md)

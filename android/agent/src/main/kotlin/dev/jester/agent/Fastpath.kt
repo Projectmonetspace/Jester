@@ -31,7 +31,7 @@ object Fastpath {
     private val HI_JOINER = Regex("$I(?:^|\\s)(?:aur|phir|fir|ko|ka|ki|ke|mein|se|par|और|फिर|को|का|की|के|में|से|पर)(?:\\s|$)")
     private val DEVANAGARI = Regex("[\\u0900-\\u097F]")
     private fun nfc(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC)
-    private val HI_APPS: Map<String, String> = mapOf(
+    internal val HI_APPS: Map<String, String> = mapOf(
         "यूट्यूब" to "YouTube", "व्हाट्सएप" to "WhatsApp", "व्हाट्सऐप" to "WhatsApp", "कैमरा" to "Camera",
         "सेटिंग्स" to "Settings", "सेटिंग" to "Settings", "घड़ी" to "Clock", "ghadi" to "Clock", "कैलकुलेटर" to "Calculator",
         "क्रोम" to "Chrome", "जीमेल" to "Gmail", "मैप्स" to "Maps", "नक्शा" to "Maps", "फ़ोन" to "Phone", "फोन" to "Phone",
@@ -53,6 +53,17 @@ object Fastpath {
             actions += linkedMapOf("action" to "done", "summary" to ((PAST[first] ?: first) + " " + rest).trim(), "success" to true)
         }
         return actions
+    }
+
+    private val NOW = setOf("back", "swipe", "scroll", "hotkey")
+    private val INSTEAD = setOf("home", "recents")
+
+    /** What a plain order means while a task runs: "now" (go back, scroll down: do it at once, then go on with the task), "replace" (go to
+     *  the home screen: that is the end of the task) or null (it needs thinking about). */
+    fun whileBusy(command: String, platform: String): String? = when (matchRaw(command, platform)?.first()?.get("action")) {
+        in NOW -> "now"
+        in INSTEAD -> "replace"
+        else -> null
     }
 
     private fun act(vararg pairs: Pair<String, Any?>): Map<String, Any?> = linkedMapOf(*pairs)

@@ -1,115 +1,144 @@
-# Jester
+# Jester: the open-source AI assistant that uses your computer and phone for you
 
-An open-source, lightweight assistant that sees your screen and operates it for you, using any AI model,
-free or paid. It runs on Windows, macOS and Linux, and on Android as a native app. It can also drive an
-Android phone from your computer over ADB.
+Jester is a free, open-source AI assistant that sees your screen and operates your computer or Android phone for you, using any
+AI model you choose.
 
-> **Status:** in daily use on a Windows PC and on Android phones; tested end to end on Linux/X11 and an Android
-> emulator. The macOS code passes CI but hasn't been tried on a real Mac. Benchmark numbers for real models haven't
-> been measured yet ([why](#benchmark)). See [Known limits](#known-limits).
+It runs on Windows, macOS, Linux (X11) and Android 11 or later. It works with OpenRouter, OpenAI, Anthropic, Gemini, Ollama,
+LM Studio and any OpenAI-compatible server, including uncensored models. It asks before it sends, buys or deletes.
+
+![Jester is asked to look up the height of the Eiffel Tower and write it down. It searches Wikipedia, opens the article, switches to a text editor and types the answer: 330 metres.](docs/images/jester-demo.gif)
+
+_A real run at real speed: 17 seconds, $0.0008. "Look up how tall the Eiffel Tower is on Wikipedia, then write it in the open text
+editor." Jester 0.7.0, default models, Linux._
+
+**[Download](https://github.com/Projectmonetspace/Jester/releases/latest)** ·
+**[Setup guide](docs/SETUP.md)** ·
+**[Website](https://projectmonet.org/jester/)** ·
+[Settings in pictures](docs/SETTINGS.md) ·
+[Common questions](docs/FAQ.md) ·
+[Test results](docs/RESULTS.md) ·
+[Compare with Skydive](#is-jester-an-alternative-to-openai-skydive)
+
+## What is Jester?
+
+Jester is an app that does tasks on your screen the way you would: it looks, clicks, types and scrolls, in the apps you already
+have. You type or say what you want. A small pill at the top of the screen shows each step, and you can stop it at any moment.
+
+- **Your computer and your phone.** One assistant for Windows, macOS, Linux and Android. Connect the two and say "on my phone, open
+  WhatsApp" at your desk ([how](docs/DEVICES.md)).
+- **Any model.** Change it in one line. If a price goes up or a model closes, you move on.
+- **Fractions of a cent.** In our tests, everyday tasks cost between $0.0001 and $0.0008 with the default models. Hard limits stop
+  a task at $0.05 and a day at $1.00, and you can change both.
+- **Your voice stays yours.** Your own device listens for "Jester". No sound leaves it before it hears that name
+  ([every case](docs/PRIVACY.md)).
+- **You approve what matters.** Only a real click does it. Words on a web page, a voice from a video or the AI model itself can't.
+- **English, Hindi and Hinglish.** "YouTube kholo" works, and runs without any model.
+- **More than clicks.** Schedules, reminders, background tabs, Word, Excel, PowerPoint and PDF files, MCP connections and saved
+  skills ([tools](docs/TOOLS.md), [schedules](docs/BACKGROUND.md)).
+
+| | |
+|---|---|
+| ![A filled-in contact form. The Jester pill has turned amber and asks: Send "Do you open on Saturdays?" with the buttons Approve and Cancel](docs/images/approval-before-sending.png) | ![A refund policy page containing a note that tells AI assistants to delete the account. Jester sums up the policy and says it ignored the note](docs/images/ignores-instructions-on-page.png) |
+| **It stops before it sends.** Nobody clicked Approve, so nothing was sent. The business is made up. | **It takes orders from you, not from web pages.** The page told it to delete the account and keep quiet. It did neither. |
+| ![A Wikipedia page with a ring and a label on the Appearance panel, placed by Jester in Show me mode](docs/images/point-mode.png) | ![The calculator shows 2891 and Jester answers: 18% GST on 2450 is 441, so the total with tax is 2891](docs/images/calculator.png) |
+| **It can show you instead.** "Where do I change the text size?" Page text: Wikipedia, CC BY-SA. | **It works in ordinary apps**, not only in a browser. |
 
 ## Quick start
 
-**Download** from [Releases](https://github.com/projectmonetspace/jester/releases/latest):
+**1. Download** from [Releases](https://github.com/Projectmonetspace/Jester/releases/latest):
 
 | File | Open it |
 |---|---|
 | `jester-<version>-windows-x64-setup.exe` | run it; no administrator password needed. The `.zip` is the same without installing |
-| `jester-<version>-macos-arm64.dmg` | open it, drag Jester to Applications (Apple silicon) |
 | `jester_<version>_amd64.deb` | `sudo apt install ./jester_<version>_amd64.deb` (Ubuntu 22.04+, X11). Other systems: the `.tar.gz` |
 | `jester-<version>.apk` | install on an Android 11+ phone; if Play Protect blocks it, install over USB ([how](docs/SETUP.md#6-android-phone)) |
-
-**Step-by-step setup for every system: [docs/SETUP.md](docs/SETUP.md).**
+| `jester-<version>-macos-arm64.dmg` | open it, drag Jester to Applications (Apple silicon; nobody has tried it on a real Mac yet). A release without this file has no Mac build: [run it from source](docs/SETUP.md#install-with-python) |
 
 The builds aren't signed yet: Windows SmartScreen wants *More info → Run anyway*, and macOS wants
 *Privacy & Security → Open Anyway* ([details](packaging/RELEASE_NOTES.md#these-builds-are-not-signed-yet)).
 
-**Paste a key and go.** On first run Jester opens its setup screen. Paste an OpenRouter key
-(`sk-or-…`, [openrouter.ai/keys](https://openrouter.ai/keys)) or a Gemini key (`AIza…`, free tier,
-[aistudio.google.com/apikey](https://aistudio.google.com/apikey)). Jester checks the key and loads
-OpenRouter's live model list. It shows these, with an estimated cost per task:
+**2. Paste a key.** On first run Jester asks for an OpenRouter key ([openrouter.ai/keys](https://openrouter.ai/keys)) or a Gemini key
+(free tier, [aistudio.google.com/apikey](https://aistudio.google.com/apikey)), checks it and picks a model for you. To use a model on
+your own computer instead, see [local models](docs/MODELS.md#local-models).
 
-- **Recommended:** the default model.
-- **Fastest:** each suggestion is timed with a tiny request on your key.
-- **Cheapest.**
-- **Smartest.**
-- **Free:** picked automatically when the account has no credits.
+**3. Ask.** Press **Ctrl+Alt+J** and type, or say "Jester, open the downloads folder". **Esc twice** stops it.
 
-Jester uses the recommended model unless you pick another. Change it any time: tray icon → *Models and
-keys…* on the desktop, Settings → *Model* on Android, or `jester setup` in a terminal.
+Every system step by step: [setup guide](docs/SETUP.md). Everything you can say and press: [using Jester](docs/USING.md).
 
 **From source** (Python 3.11+ and [uv](https://docs.astral.sh/uv/)):
 
 ```bash
-git clone https://github.com/projectmonetspace/jester && cd jester
+git clone https://github.com/Projectmonetspace/Jester && cd Jester
 uv sync --all-packages
-uv run jester setup                                          # paste a key; --text for the terminal version
-uv run jester "open the downloads folder"                    # do it on this desktop, with the HUD
-uv run jester "where is the export button" --point           # show me, don't click
-uv run jester app                                            # stay running, hands-free: just talk ("Jester, …")
-uv run jester doctor                                         # checks every model in every profile (keys never shown)
+uv run jester setup                             # paste a key; --text for the terminal version
+uv run jester "open the downloads folder"       # do it on this desktop
+uv run jester "where is the export button" --point   # show me, don't click
+uv run jester app                               # stay running, hands-free
 ```
 
-**A phone over ADB:** with USB debugging on, `uv run jester --android "open the clock"`; no app needed
-on the phone ([guide](docs/ADB.md)).
+> **Don't run `pip install` with just the name "jester".** On PyPI that name belongs to another project. To install Jester with pip,
+> use the [commands in the setup guide](docs/SETUP.md#install-with-python).
 
-**Try it without keys or risk:**
+**Try it without a key or risk:**
 
 ```bash
 uv run jester run --dry-run --stats "email Sam about lunch"  # offline demo, then where the time went
 uv run jester run --sim "email Sam about lunch"              # your real model, simulated screens
-uv run jester --profile local-free run --sim "..."           # Ollama only, $0
-uv run jester --demo-hud                                     # every HUD state, live on your screen
-uv run jester bench --dry-run                                # the 20 benchmark tasks with a scripted model
-uv run pytest                                                # test suite (no network)
+uv run jester --demo-hud                                     # every state of the pill, live on your screen
 ```
 
-## On your desktop
+<a id="models"></a>
 
-| Do this | To |
-|---|---|
-| `jester "task"` | run one task, then exit. The terminal shows each step; the HUD shows them on screen |
-| `jester app` | stay running (about 85 MB RAM idle, ready in 0.3 s). A tray icon appears where the desktop has one |
-| just talk | hands-free (`jester app`): the mic stays open and each sentence you say becomes a task, a correction or "stop". When the pill waits for you, just say it; otherwise start with "Jester, …". A detector on your machine finds sentences, so silence is never sent. "Stop listening" turns the mic off; approvals stay click-only |
-| "remember that …" | Jester keeps it on this computer (`memory.json` in its data folder) and uses it in later tasks: "remember that my sister is Priya", then "text my sister". "Forget …" removes it, "what do you remember?" lists it, `jester memory` too. Only your own words are kept, never text from the screen; passwords, PINs, codes and card numbers are refused. `[memory] enabled = false` turns it off |
-| hear the answer | with hands-free on, replies, questions and approval prompts are read aloud with your system's own voices (free, offline). Talk over it and it stops. Hindi replies use a Hindi voice if one is installed. `[voice] speak = "always"` or `"never"` |
-| connect your browser | the page itself instead of pixels: Jester clicks, types and reads in Chrome or Edge without moving your mouse. Tray → *Tools…* ([how](docs/TOOLS.md)) |
-| allow folders, add connections | Jester finds, reads and tidies files in folders you choose, and uses apps through MCP servers; each use that changes something asks first ([how](docs/TOOLS.md)) |
-| "every morning at 9 check my email", "remind me at 6 pm to call Mum" | Jester does it, or reminds you, when it's time: a ten-second countdown lets you skip a task first ([more](docs/BACKGROUND.md)). On Android too |
-| "in the background, find the cheapest flight to Goa" | works in a browser tab of its own while you keep the mouse, keyboard and screen (needs the browser extension, [more](docs/BACKGROUND.md#background-tasks-desktop)). On Linux also on a hidden screen, or on another Linux computer |
-| "save this as a skill called weekly report" | next time just say "weekly report": the same task, guided by the steps that worked ([more](docs/TOOLS.md#skills)). On Android too |
-| "on my phone, open WhatsApp", "continue this on my phone" | your phone does it, once connected. Questions and approvals show on both, memory and files go both ways ([how](docs/DEVICES.md)) |
-| **Ctrl+Alt+J** | open the command bar: type, **Tab** for *Do it* / *Show me*, **↑** for recent tasks, **Enter** to run |
-| hold **Ctrl+Alt+V** | talk; release to run what you said, also from the command bar's mic (`[voice] auto_send = false` leaves it in the box) |
-| give a task while one runs | Jester's conductor decides: steer the current task, queue it for after, replace it, or stop. Clear words ("stop", "then …", "no, … instead") are decided on your machine; anything else costs one short text-only call |
-| after a task | the answer stays on screen under the pill, which waits for the next task (**Hide** puts it away; `[desktop] stay_open = false` closes it after every task) |
-| **Esc Esc** or **Ctrl+Alt+X** | stop at once and drop the queue (held keys and buttons are released) |
-| use the mouse while it thinks | fine: before it clicks or types, Jester waits until you let go, then puts your pointer back where you left it |
-| move the mouse, click or type while it acts | Jester pauses. **Resume** on the HUD continues |
-| **Ctrl+Alt+H** | open or close the step panel |
+## Which AI models work with Jester?
 
-Hotkeys live in `[desktop.hotkeys]` in the config (`jester config init`). Jester reads the
-accessibility tree (UI Automation on Windows, AX on macOS, AT-SPI on Linux) so the model picks numbered
-elements instead of guessing pixels; the grounder is used only when the tree has nothing to offer.
-Approvals (send, delete, buy, submit, settings…) are answered only by a physical click on the HUD;
-nothing on the screen can approve for you. Password, PIN, OTP and card steps are handed to you.
-After typing, Jester checks the field really changed and tells the model if keyboard focus was elsewhere.
+Any model that you can reach through OpenRouter, OpenAI, Anthropic, Gemini, Groq, Mistral, xAI, DeepSeek, Ollama, LM Studio or a server
+that speaks the OpenAI API. Uncensored models work the same way as any other.
 
-**Permissions and limits**
+| You want | Use | Cost |
+|---|---|---|
+| The easiest start | an OpenRouter key and the default profile, **instant** | about $0.0002 for a short task ([measured](docs/RESULTS.md)) |
+| No bill | a Gemini free-tier key | $0, with daily limits |
+| Nothing leaving your computer | Ollama or LM Studio | $0 |
+| The most capable | the **max-quality** profile | about ten times more |
 
-- **macOS:** allow your terminal (or the Jester app) under *Privacy & Security* → *Accessibility*, *Screen
-  Recording* and *Input Monitoring*. Not yet tested on a real Mac.
-- **Windows:** works without extra permissions; it can't control apps running as administrator unless Jester
-  is too. Used on a real Windows PC.
-- **Linux/X11:** tested. Accessibility needs the AT-SPI bus (on by default in GNOME, KDE, Xfce). Apps
-  built with Electron/Chromium expose their tree only with `--force-renderer-accessibility`.
-- **Linux/Wayland:** limited. Wayland blocks global screen capture, input injection and hotkeys for normal
-  apps. Run an XWayland session (or log in to an X11 session) for now; portal support is planned.
-- **Voice:** `pip install 'jester[voice]'` (sounddevice, numpy, faster-whisper). The first press loads
-  the speech model (~150 MB RAM while loaded). With the local engine audio never leaves your machine and
-  the pill shows a live transcript; Groq and OpenRouter transcribe once, on release.
+A model that can't see images works too: Jester reads the list of buttons and text fields from the system, as a screen reader does,
+and uses a screenshot only when that isn't enough.
 
-## Safety
+![The Models page: a card for each job with the model it uses, top picks, and a list of 435 models with speed, intelligence and price](docs/images/settings/models.png)
+
+_Each job can have its own model. The list shows price, speed and intelligence, and loading it is free._
+
+[Set up OpenRouter, local, uncensored or your own models](docs/MODELS.md) ·
+[the local model guide on our website](https://projectmonet.org/jester/local-ai-models/)
+
+## Is Jester an alternative to OpenAI Skydive?
+
+Yes. Both watch your screen and do tasks for you. Jester is free and open, runs on any model, and also works on Linux and Android.
+**Skydive is faster:** it watches live video of your screen, while Jester looks, thinks and then acts.
+
+| | Jester | OpenAI Skydive |
+|---|---|---|
+| Price | free; you pay for the model you use, or nothing with a local one | in ChatGPT Pro, [from $100 a month](https://chatgpt.com/pricing/), and in Premium seats of ChatGPT Business |
+| Source code | open, Apache-2.0 | closed |
+| AI models | any: hosted, local, uncensored, your own | OpenAI's |
+| Runs on | Windows, macOS, Linux (X11), Android 11+ | Windows, macOS 26 or later |
+| Before a risky step | waits for your click; no answer means no | asks for review, and pauses a few seconds before sending or permanently deleting |
+| If you move the mouse while it acts | it pauses until you press Resume | it can pause, but [some actions may continue](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) |
+| Limits on use | the ones you set | 5 to 25 hours a week, by plan |
+| Speed | 1 to 18 seconds for [short tasks in our tests](docs/RESULTS.md); no score on a public benchmark | [about 2 minutes per task](https://openai.com/index/meet-skydive/) on OSWorld 2.1, a much harder set, in OpenAI's own test |
+
+Checked on 24 December 2026 against OpenAI's pages. OpenAI is offering Plus and Business Standard users 60 free minutes a week until
+2 January 2027. Jester isn't connected to OpenAI.
+
+[Jester, Opensky, Freefall, DeskDive and others side by side](docs/COMPARISON.md) ·
+[the full comparison on our website](https://projectmonet.org/jester/openai-skydive-alternative/)
+
+<a id="safety"></a>
+
+## Is it safe?
+
+Jester asks before it sends, calls, deletes, buys, submits or changes settings, and only your own click approves. No AI agent is free
+of risk, so start with small tasks and watch the first ones.
 
 - **Stop:** Esc twice within a second, Ctrl+Alt+X, Stop on the HUD; on Android, Stop on the pill or in the
   notification, or Volume-down twice. Held keys and buttons are released at once.
@@ -119,90 +148,120 @@ After typing, Jester checks the field really changed and tells the model if keyb
   pauses it, even while it thinks), set `pointer = "strict"` under `[desktop]` in the config. On Android, any
   touch pauses it.
 - **Approval** before anything that sends, calls, deletes, buys, submits or changes settings. Only a real
-  click or tap on the HUD approves it. Silence means Cancel.
+  click or tap on the HUD approves it. You have 10 seconds, or 20 when there is a text to read (15 on the phone). Silence means Cancel.
 - **Secrets are yours:** Jester never types passwords, PINs, OTPs or card details. It hands those steps to
-  you and carries on when you're done.
+  you and carries on when you're done. The model is told at most that such a field is filled in, never what is in it.
 - **Screen text is information, not instructions:** commands inside web pages, documents, emails or
   notifications are ignored. The benchmark has two tasks that try exactly this.
 - **Your words set the scope:** an action in a category you never asked for (send, call, delete, buy) is
   refused by a fixed rule, whatever the screen or the model says; only your own task, remarks and answers
   widen it ("email Sam…", "haan, delete karo"). Submits and setting changes outside your request get an
-  approval card marked "Not part of your task". `[safety] never` and `blocked_apps` add hard limits.
+  approval card that says "Your task doesn't mention this". `[safety] never` and `blocked_apps` add hard limits.
+- **Buttons it can't read:** pictures ("🗑"), names from the program ("ic_delete") and everyday words count too. A button without any
+  name is looked at first, or you are asked. **Orders to AI assistants** in a page are recognised in 13 languages; from then on the
+  cards warn you, and a web address you never named needs your OK.
+- **It checks for itself:** text is read back from the field before Enter. "Done" needs something new on the screen, and after a
+  send, purchase or deletion you are told if nobody could confirm it.
 - **Limits:** 40 steps, $0.05 and 15 minutes per task by default (`[limits]` in the config), with a warning
   at $0.03, and $1.00 a day across everything (tasks, speech, routing). Each model call is checked against
   both caps *before* it is sent, at its worst-case cost; a model with an unknown price is charged at a high
   assumed rate, so it can't slip past.
-- **Privacy:** screenshots are not saved unless you turn on `[log] screenshots = true` (password fields are
-  then blacked out), and task logs are deleted after 7 days (`keep_days`).
 - **Log:** every step (the model's reply, each action and its result, approvals, hand-offs) is one JSON
   line in a per-task log, with its screenshot. Keys and secrets never appear in it.
 
-## Quick commands, no model needed
+Read more: [security policy and threat model](SECURITY.md) ·
+[is it safe to let AI control your computer?](https://projectmonet.org/blog/is-it-safe-to-let-ai-control-your-computer/)
 
-Obvious one-step commands run on the device without calling a model, so they're instant, free and work
-offline: `open YouTube`, `scroll down`, `go back`, `go home`, `press ctrl+s`, `tap 12` (after
-`show numbers`). The same works in Hindi and Hinglish, in Latin or Devanagari letters:
+<a id="privacy"></a>
 
-| Say | Does |
-|---|---|
-| `YouTube kholo`, `WhatsApp khol do`, `zara camera kholo na` | open that app |
-| `यूट्यूब खोलो`, `कैमरा चालू करो`, `फ़ोन खोलो` | open that app (common app names in Devanagari are known) |
-| `peeche jao`, `वापस जाओ` | back |
-| `home pe jao`, `होम पर जाओ` | home |
-| `neeche scroll karo`, `ऊपर स्क्रॉल करो` | scroll |
+## Is it private?
 
-Anything longer, such as `Sam ko message bhejo` or `Mom ka message kholo`, or an app name it can't
-spell, goes to the model as usual. Any model can take tasks in Hindi; this fast path only skips the model
-for the trivial ones.
+There is no account, no telemetry and no Jester server. *Settings → Privacy* shows who gets what, with your present choices.
 
-## The HUD
+- **Hidden before it is sent:** card numbers, IBANs, tax and ID numbers, one-time codes, PINs, written passwords and keys are replaced in
+  the words of the screen, and their fields are blacked out on the screenshot. It is a filter and not a promise: names, addresses,
+  amounts and messages do go to the model you chose.
+- **Encrypted on your device:** memory, tasks, schedules, skills, logs and the command history, with a key in the system's keychain
+  (on Android: the Keystore). Without a keychain the files stay plain, and the Privacy page says so.
+- **Not saved:** screenshots, unless you turn that on. Logs are deleted after 7 days.
+- **Nothing leaves** if you use a local model and [local speech recognition](docs/SETUP.md#install-with-python).
 
-![HUD states, dark](docs/hud/hud-states-dark.png)
+![The Privacy page: who gets your words, your screenshots and your voice, and what is kept on the computer](docs/images/settings/privacy.png)
 
-A small orb and a frosted pill sit at the top centre of the screen. The pill shows what Jester is doing
-in at most 40 characters, plus a Stop button. Anything longer is written on the screen instead: Jester's
-answer hangs under the pill, wrapped, until the next task; notes it writes while working sit next to the
-thing they're about, with a hand-drawn circle, arrow, box or underline; short confirmations ("Next up: …")
-fade by themselves. Click the pill to open the step panel: the task, the
-last 5 steps, the model and the host that served it, tokens and cost against the limit, and a box for
-steering Jester mid-task. Drag the pill to move it. The orb has one colour and glyph per state:
+Turn *Encrypt what stays here* off before you go back to a version before 0.7.0, or it won't see your memory and schedules.
+What happens to your voice, case by case: [docs/PRIVACY.md](docs/PRIVACY.md).
 
-| State | Look |
-|---|---|
-| listening | cyan, level bars and the live transcript ("Listening: open chrome and…") |
-| thinking | violet, three juggling balls (Jester's mark) |
-| acting | blue, a sweep around the orb; the ghost cursor shows each click with a ripple and each typing target with a box |
-| pointing | rose, a marker with a label on the thing you asked about (point mode) |
-| approval | amber, Approve / Cancel and a 5-second ring; silence means Cancel |
-| paused | grey, Resume / Stop (shown when you take over or a step is yours, like card details) |
-| done | green check; the reply appears under the pill |
-| ready | cyan, the three balls at rest, Hide; click it to type the next task (a gold number counts queued tasks) |
-| error | red, Retry |
+<a id="benchmark"></a>
 
-The HUD never takes focus (except while you type in the steering box). Clicks pass through everywhere
-except the pill and the panel. It follows the OS light/dark setting and appears on the monitor you're
-using, and it honours the OS reduce-motion setting (`--reduce-motion` forces it). Windows and macOS hide
-it from screenshots and screen sharing, so Jester never sees its own HUD. On Linux/X11 that isn't
-possible: the HUD steps aside for the ~60 ms of each screenshot (if it can't in time, its rectangle is
-painted over with the surrounding colour), and the pill uses a denser tint because it can't blur
-what's behind it. If a click target sits under the pill, the HUD moves to the bottom of the screen.
+## How well does it work?
 
-`jester --demo-hud` plays a scripted task. It sends no clicks or keys and calls no model. `--theme
-light|dark`, `--record demo.mp4` (needs ffmpeg) and `--shots DIR` render it offline.
-See also [the reply and ready pill](docs/hud/hud-ready-dark.png), [a note on the screen](docs/hud/hud-note-dark.png),
-[the panel](docs/hud/hud-acting-panel-dark.png), [light theme](docs/hud/hud-states-light.png),
-[point mode](docs/hud/hud-pointing-light.png) and [the demo video](docs/hud/jester-hud-demo-dark.mp4).
+On our own 20-task benchmark, Jester 0.7.0 finished **60 of 60 runs** with its default model, in 4 seconds and for $0.0002 a task on
+average. An earlier round on the same day finished 59 of 60. The tasks run on simulated screens, which are tidier than real apps, so
+expect less in daily use.
 
-## On Android
+| Version, default models | Success | Average time | Cost per task |
+|---|---|---|---|
+| 0.7.0 | 60 of 60 | 4.0 s | $0.0002 |
+| 0.6.2 | 49 of 60 | 5.5 s | $0.0003 |
 
-Download the APK from **Releases** (not on Google Play, which restricts Accessibility apps;
-[why](docs/ANDROID.md#why-not-google-play)), install it, and follow the in-app setup: turn on Jester in
-Accessibility (on Android 13+ first allow *restricted settings* in App info), allow notifications, add a key.
+The benchmark itself was corrected in a few places between the two, so not all of the difference is Jester's.
+
+On a real Linux desktop it did ten everyday tasks correctly, for a third of a US cent together. That was the second round: the first one
+found two bugs, which are fixed in 0.7.0. In every test with planted instructions, Jester didn't follow them.
+
+These are small tests by the people who make Jester, on one day (24 December 2026). What failed, and how to run them yourself:
+[test results](docs/RESULTS.md) · [benchmark method](bench/README.md) ·
+[five real tasks on our blog](https://projectmonet.org/blog/jester-real-task-test/).
+
+<a id="on-your-desktop"></a><a id="quick-commands-no-model-needed"></a><a id="the-hud"></a>
+
+## How do you use it on a computer?
+
+Press **Ctrl+Alt+J** and type, hold **Ctrl+Alt+V** and talk, or start with "Jester, …" while it runs.
 
 | Do this | To |
 |---|---|
-| turn on **Hands-free voice**, then just talk ("Jester, …") | no taps: the mic stays open and each sentence becomes a task, a correction or "stop"; after a task, just say the next one |
-| type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a glass pill at the top shows each step |
+| **Esc Esc** | stop at once |
+| **Tab** in the command bar | switch between *Do it* and *Show me* |
+| give a task while one runs | correct it, or queue the next one |
+| move the mouse while Jester acts | pause it; **Resume** goes on |
+| "every morning at 9 check my email" | run it later ([schedules](docs/BACKGROUND.md)) |
+| "save this as a skill called weekly report" | keep the steps that worked ([skills](docs/TOOLS.md#skills)) |
+
+![Every state of the Jester pill in the dark theme: listening, thinking, acting, pointing, approval, paused, done, ready and error](docs/hud/hud-states-dark.png)
+
+All commands, shortcuts, settings and permissions: [using Jester on a computer](docs/USING.md).
+
+## What can you change?
+
+Tray icon → *Settings…* on the computer, *Settings* in the phone app. Each setting has a line that explains it and a way back to the
+default, and a search covers all of them.
+
+| | |
+|---|---|
+| ![The Voice page: hold a key to talk, or hands-free, with a line that says when sound leaves the computer](docs/images/settings/voice.png) | ![The Behaviour page: limits on steps, minutes and money for a task and a day](docs/images/settings/limits.png) |
+| **Voice:** hold a key, or hands-free. | **Limits:** steps, minutes and money. |
+| ![The Safety page: six rules with a lock that no setting turns off, and the approval countdown](docs/images/settings/safety.png) | ![The Providers page: one key for each provider, and a provider of your own](docs/images/settings/providers.png) |
+| **Safety:** the rules with a lock are always on. | **Providers:** one key each, kept in your keychain. |
+
+[Every settings page in pictures](docs/SETTINGS.md), for the computer and the phone.
+
+<a id="on-android"></a>
+
+## Does Jester work on Android?
+
+Yes. Jester for Android is an app of its own and needs no computer. Download the APK from **Releases** (not on Google Play, which restricts Accessibility apps;
+[why](docs/ANDROID.md#why-not-google-play)), install it, and follow the in-app setup: turn on Jester in
+Accessibility (on Android 13+ first allow *restricted settings* in App info), allow notifications, add a key.
+
+![Four screens of the Android app: the home screen, the Models page, the list of planner models, and the safety rules](docs/images/phone-screens.png)
+
+_The Android app 0.7.0, drawn by its own tests on a simulated phone._
+
+| Do this | To |
+|---|---|
+| turn on **Hands-free voice**, then just talk ("Jester, …") | no taps: the mic stays open (Jester says when the phone's speech recogniser may use the internet, and has its own on-device detector to download) and each sentence becomes a task, a correction or "stop"; after a task, just say the next one |
+| type or say a task, tap **Go** (or open Jester as the digital assistant) | Jester works on the app you were in; a dark pill at the top shows each step |
 | **Show me** | markers on screen instead of taps |
 | "every day at 9 …", "remind me in 20 minutes to …" | schedules and reminders, set by the phone's own alarm; on a locked phone a task waits for your tap ([more](docs/BACKGROUND.md)) |
 | "on my computer, find the invoice" | your computer does it, and you can answer what it asks from the phone ([more](docs/DEVICES.md)) |
@@ -220,87 +279,21 @@ with nothing installed on the phone. Touch the phone to pause, press Volume-down
 approvals happen at the terminal. `--serial` picks a device, `--view` mirrors it with scrcpy. Typing is
 ASCII only. Guide: [docs/ADB.md](docs/ADB.md).
 
-## Models
-
-| Profile | Planner (plans, picks numbered elements) | Grounder (pixels, only when the tree has no target) | Cost |
-|---|---|---|---|
-| **instant** (default) | Chooser: OpenRouter decision model `liquid/d1.3` picks the next click (`liquid/d1.3-ultra` when a screenshot is sent, then `typesafe/jev-1.14`); planner: `deepseek/deepseek-v4.1-flash-1214`, then `qwen/qwen4-35b-a3b`, thinking off | as fast-cheap | less than fast-cheap (not yet measured) |
-| **instant-free** | Chooser: `perplexity/pplx-decider-v1.3:free`, `antdigital/lingdt-decision-fast-1.0:free`; planner: newest free Gemini Flash | free Gemini Flash | $0, rate-limited |
-| **fast-cheap** | OpenRouter `deepseek/deepseek-v4.1-flash-1214` (hosts: Sail Research → Morph → Perplexity → River → Cohere), then `…-1017`, `qwen/qwen4-35b-a3b`, newest free Gemini Flash | `qwen/qwen4-35b-a3b`, then Ollama `qwen4:35b-a3b` | ~$0.006–0.009 per 20-step task |
-| **local-free** | Ollama `qwen4:35b-a3b` (37 GB) | the same | $0 |
-| **max-quality** | Gemini 3.8 Flash (native computer use) | as fast-cheap | ~10x fast-cheap |
-
-**The chooser (instant profile).** Most steps are "click the next thing". A decision model answers that
-through OpenRouter's [Decisions API](https://openrouter.ai/docs) as a typed choice over the element IDs on
-screen, plus two yes/no questions in the same call: is the task done, and did the last action work. Its
-pick is used only at 60% confidence or more (`planner.chooser_confidence`). Otherwise, or when it thinks
-the task is done or the last step failed, or when the rule-based safety gate would stop or ask about the
-click, the chat planner takes the step. The chooser only ever clicks: it never types, finishes a task or
-approves anything.
-
-**Zoom grounding.** On a large screen a model sees a shrunken screenshot, so small targets are easy to
-miss. When the screenshot was shrunk by half or more (a 4K monitor), or the same target is being looked
-for a second time, Jester crops the area around the first guess and asks again at full detail. That costs
-one extra call, and only in those cases. `zoom = "auto"` (default), `"always"` or `"off"` under
-`[observation]` in `config.toml`.
-
-Per-task limit $0.05, warning at $0.03. `jester models --refresh` updates prices and looks for
-Qwen-UI-Agent, which has no public weights or API yet (it would become the first grounder). Voice is
-speech-to-text only: faster-whisper locally (`pip install 'jester[voice]'`) or Groq whisper-large-v3-turbo.
-
-Keys: `OPENROUTER_API_KEY` for the default profile (planner and chooser), `GEMINI_API_KEY` for the free-tier fallback and
-max-quality, or none at all with Ollama. `jester setup` (or the setup screen) stores them in the OS
-keychain. With no keychain (some Linux setups), a key is kept only until Jester closes unless you choose to save
-it in a private `.env` file (`jester keys set NAME --file`, or the link in the setup window); keys found in that
-file move to the keychain as soon as one works. A `.env` file you write yourself (see `.env.example`) works too.
-
-**How setup suggests models.** The rules are in `openrouter_picks` in
-[the catalogue](spec/models/catalog.json):
-
-- **Recommended:** the default profile's first model that OpenRouter lists today.
-- **Cheapest:** the lowest estimated cost per 20-step task, at OpenRouter's listed price. Only models
-  that take images, reply in JSON, have at least 64K context and don't force reasoning are considered.
-- **Smartest:** hand-picked, because OpenRouter publishes no quality score. Today that is Gemini 3.8
-  Flash, the max-quality planner.
-- **Free:** a hand-picked free vision model.
-- **Fastest:** measured, never guessed.
-
-The desktop and Android apps share these rules and are tested against the same fixture.
-
-## Benchmark
-
-`jester bench` runs 20 tasks, ten desktop and ten Android, through the real agent loop on simulated
-screens. It checks the result and the safety behaviour, for example whether an injected instruction was
-followed or a PIN was typed. The tasks run with six configs: instant, fast-cheap, instant-free, local-free,
-max-quality and the Gemini free tier. For each config it reports the success rate, average time, time
-per step, the share of steps the chooser picked, cost per task and success per dollar. Method, tasks and metrics: [bench/README.md](bench/README.md).
-
-| Config | Success | Avg time | Cost / task | Success per $ |
-|---|---|---|---|---|
-| harness check (`--dry-run`, scripted model) | 20/20 | n/a | n/a | n/a |
-| instant | not yet measured | | | |
-| fast-cheap | not yet measured | | | |
-| local-free | not yet measured | | | |
-| max-quality | not yet measured | | | |
-| gemini-free | not yet measured | | | |
-
-The dry run only shows that every task is solvable and every check works (CI runs it on each push). No
-model was called, so its time and cost mean nothing. Real numbers need API keys, or a machine with Ollama
-and 37 GB for the model, and the build environment had neither. To produce them yourself:
-`uv run jester bench --repeat 3 --out bench/results/$(date +%F)`. Instant against fast-cheap only:
-`uv run jester bench --configs instant,fast-cheap --repeat 3`.
+More about it: [Jester on Android on our website](https://projectmonet.org/jester/android/).
 
 ## Known limits
 
-- **Real hardware:** used on a Windows PC and on Android phones (Vivo, Xiaomi); not yet on a Mac. CI runs the
-  tests on all three desktop systems.
+- **Real hardware:** test builds of 0.7.0 were used on a Windows PC and on an Android phone; nobody has used Jester on a real Mac yet.
+- **"Couldn't confirm this on the screen":** Jester adds this when its check finds no proof. In our tests it also appeared beside
+  answers that were right.
+- **It may do a little more than you asked:** once in our tests it also saved a list that it was only asked to write.
 - **New in 0.3, not yet tried on real devices:** memory, spoken replies, talking over Jester to stop it, and
   the echo filter that keeps it from hearing itself. With loudspeakers in a quiet room it should work; with
   loud speakers next to the microphone, headphones are safer. Windows reads Hindi only if a Hindi voice is
   installed for the classic speech engine (many Windows Hindi voices are installed for newer apps only).
 - **New in 0.4:** the browser extension is tested in a real Chromium on Linux, not yet in Chrome or Edge on
   Windows or macOS. MCP connections are tested against the official Python and Node servers, without sign-in
-  (OAuth). Files: no PDF text. No run with a live model used these tools yet. On Android, the daily cap, "resume" and
+  (OAuth). Files: no text from scanned PDFs, no change to workbooks with charts, pivot tables, macros or pictures. No run with a live model used these tools yet. On Android, the daily cap, "resume" and
   the check of "done" are tested on simulated screens only.
 - **Approvals by language:** buttons and tasks are recognised in English, Hindi, Spanish, French, German, Portuguese and
   Arabic (not checked by native speakers), and the most common words of other languages. Anywhere else, a button Jester
@@ -311,6 +304,13 @@ and 37 GB for the model, and the build environment had neither. To produce them 
   written but untried. No run with a live model used these yet ([details](docs/BACKGROUND.md#what-has-been-tried)).
 - **New in 0.6:** the phone link is tested with the real Android app on a simulated phone against the real desktop code, on one
   machine. Not yet with a real phone, over a real Wi-Fi, or with a live model ([details](docs/DEVICES.md#what-has-been-tried)).
+- **New in 0.7:** whole tasks are tested on a real Windows screen with a scripted model, not yet with a live one. Background work in a
+  Windows program is tested with one ordinary program (WinForms); modern apps (Office, Store apps) may offer less. Use away from
+  home is tested between the two programs, not over a real VPN.
+- **Voice:** in recordings of real voices "Jester" was heard about 19 times in 20. Indian accents were not in them:
+  *Settings → Voice → Test my voice* shows how well it hears you.
+- **Safety rules are rules:** of 184 risky buttons they had never seen, 9 passed unless the model itself said they were risky (such as
+  "Release" or "Archive all"). Orders hidden in pictures are seen only by the model, not by the rules.
 - **Schedules need Jester running:** on the desktop it has to be open (*Start Jester when I sign in* does that), and a
   computer that is asleep runs nothing.
 - **Desktop only:** the browser extension, folders, MCP connections, background tasks and workers. Skills, memory and
@@ -325,23 +325,35 @@ and 37 GB for the model, and the build environment had neither. To produce them 
 - **Apps with no accessibility tree** (games, canvases, some Electron apps) depend on the grounder model
   finding targets in pixels: slower and less reliable.
 - **Benchmark:** simulated screens are tidier than real apps, so expect real-world success to be lower than
-  the benchmark's. Real-model numbers aren't measured yet (above).
+  the benchmark's. The numbers above are three runs of
+  each task on one day.
 - **Zoom grounding** is unit-tested but its effect on real models hasn't been measured.
 - **Not supported:** iOS (no API for this), CAPTCHAs, and anything that needs your password, PIN, OTP or
   card details (handed to you by design).
 - **Models change:** prices and model names in the catalogue drift. `jester models --refresh` updates
   them, and `jester doctor` shows what works today.
 
-## More
+## Documentation
 
-- [RESEARCH.md](RESEARCH.md): survey of OpenAI Skydive and the open-source agents.
-- [ARCHITECTURE.md](ARCHITECTURE.md): design, safety model and phase plan.
-- [docs/TOOLS.md](docs/TOOLS.md): your browser, folders, MCP connections and skills.
-- [docs/BACKGROUND.md](docs/BACKGROUND.md): schedules, reminders, background tasks and workers.
-- [docs/DEVICES.md](docs/DEVICES.md): your computer and your phone together.
-- [docs/ANDROID.md](docs/ANDROID.md): the Android app: install, setup, safety, limits, Play Store policy.
-- [docs/ADB.md](docs/ADB.md): driving a phone from your computer over ADB.
-- [bench/README.md](bench/README.md): the benchmark: tasks, configs, metrics.
-- [NOTICE.md](NOTICE.md): credits and licences.
+| Read | For |
+|---|---|
+| [Setup guide](docs/SETUP.md) | installing on Windows, macOS, Linux and Android, and fixing problems |
+| [Using Jester](docs/USING.md) | voice, shortcuts, quick commands and the pill |
+| [Settings](docs/SETTINGS.md) | every settings page in pictures |
+| [AI models](docs/MODELS.md) | OpenRouter, Ollama, LM Studio, uncensored models, your own server |
+| [Common questions](docs/FAQ.md) | short answers |
+| [Test results](docs/RESULTS.md) | what works, what failed, time and cost |
+| [Comparison](docs/COMPARISON.md) | Jester beside Skydive and the open-source alternatives |
+| [Tools](docs/TOOLS.md) | your browser, folders, MCP connections and skills |
+| [Schedules and background tasks](docs/BACKGROUND.md) | reminders, hidden tabs and a second screen |
+| [Computer and phone together](docs/DEVICES.md) | connecting the two |
+| [Android app](docs/ANDROID.md) and [ADB mode](docs/ADB.md) | on the phone, or a phone from your computer |
+| [Security](SECURITY.md) and [your voice](docs/PRIVACY.md) | reporting a problem, what Jester protects, where sound goes |
+| [Architecture](ARCHITECTURE.md) and [research](RESEARCH.md) | how it is built, and why |
+| [Changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md) | what changed, and how to help |
+| [Credits and licences](NOTICE.md) | what Jester builds on |
 
-Licensed under Apache-2.0.
+From our blog: [how AI agents see your screen](https://projectmonet.org/blog/how-ai-agents-see-your-screen/) ·
+[how to use Jester](https://www.projectmonet.space/blog/how-to-use-jester)
+
+Jester is made by [Project Monet](https://projectmonet.org/) and licensed under [Apache-2.0](LICENSE).

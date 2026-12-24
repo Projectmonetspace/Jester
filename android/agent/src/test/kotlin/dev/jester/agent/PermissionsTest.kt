@@ -31,7 +31,7 @@ class PermissionsTest {
         assertEquals("block", g.evaluate(tap(2), obs()).decision)
         assertEquals("allow", g.evaluate(tap(3), obs()).decision)
         val sub = g.evaluate(tap(4), obs())
-        assertEquals("approve", sub.decision); assertTrue(sub.prompt.startsWith("Not part of your task"))
+        assertEquals("approve", sub.decision); assertTrue(sub.prompt.startsWith("Your task doesn't mention this"))
         assertEquals("block", g.evaluate(tap(3, "purchase"), obs()).decision)
         for (task in listOf("email Sam the notes", "Sam ko message bhejo", "find the invoice and email it to accounts")) {
             g.setTask(task)

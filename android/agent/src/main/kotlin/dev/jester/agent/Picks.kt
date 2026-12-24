@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Model suggestions for the key screen, from OpenRouter's live model list: recommended (first live model of
  * the default profile's planner chain), cheapest, smartest (hand-picked in the catalogue), free, and fastest,
- * which is measured with one tiny request per suggestion on the user's key. Same rules and answers as
+ * known only once the user has pressed "Measure speed". Same rules and answers as
  * jester_core/picks.py, checked against /spec/fixtures/picks.json.
  */
 object Picks {
@@ -143,8 +143,32 @@ object Picks {
         KeyInfo(false, "Couldn't reach OpenRouter (${e.javaClass.simpleName}).")
     }
 
-    private fun timeOne(key: String, id: String, routing: Any?, client: OkHttpClient, baseUrl: String): Double? {
-        val body = linkedMapOf<String, Any?>("model" to id, "max_tokens" to 16L, "temperature" to 0L,
+    /** A speed test's answer. [seconds] is null when the model didn't answer; [costUsd] when the reply didn't say. */
+    class Speed(val seconds: Double?, val costUsd: Double?)
+
+    const val MAX_TESTS = 5
+    internal const val TEST_IN = 60    // generous: the prompt is about 15 tokens
+    internal const val TEST_OUT = 16
+
+    /** The most a speed test of these models can cost, or null when a price isn't known. */
+    fun testCost(ids: List<String>, models: List<Map<String, Any?>>): Double? = ids.sumOf { id ->
+        val m = models.firstOrNull { it.str("id") == id } ?: return null
+        if (isFree(m)) return@sumOf 0.0
+        val (i, o) = (price(m, "prompt") ?: return null) to (price(m, "completion") ?: return null)
+        if (i < 0 || o < 0) return null
+        TEST_IN * i + TEST_OUT * o
+    }
+
+    fun testCostText(usd: Double?): String = when {
+        usd == null -> "cost unknown"
+        usd == 0.0 -> "free"
+        usd < 0.0001 -> "under $0.0001"
+        else -> "up to $" + String.format(java.util.Locale.US, "%.4f", usd)
+    }
+
+    private fun timeOne(key: String, id: String, routing: Any?, client: OkHttpClient, baseUrl: String): Speed {
+        val body = linkedMapOf<String, Any?>("model" to id, "max_tokens" to TEST_OUT.toLong(), "temperature" to 0L,
+            "usage" to mapOf("include" to true),
             "messages" to listOf(mapOf("role" to "user", "content" to "Reply with the single word OK.")))
         if (routing != null) body["provider"] = routing
         Reasoning.param(Reasoning.modelMeta(id))?.let { body["reasoning"] = it }  // time it the way Jester calls it
@@ -154,30 +178,27 @@ object Picks {
         val t0 = System.nanoTime()
         return try {
             client.newCall(req).execute().use { r ->
-                val ok = r.isSuccessful && Json.parseOrNull(r.body?.string() ?: "").asMap()?.list("choices")?.isNotEmpty() == true
-                if (ok) (System.nanoTime() - t0) / 1e9 else null
+                val d = Json.parseOrNull(r.body?.string() ?: "").asMap()
+                val ok = r.isSuccessful && d?.list("choices")?.isNotEmpty() == true
+                Speed(if (ok) (System.nanoTime() - t0) / 1e9 else null, d?.map("usage")?.num("cost"))
             }
-        } catch (e: Exception) { null }
+        } catch (e: Exception) { Speed(null, null) }
     }
 
-    /** Seconds for a tiny reply from each model (best of [tries]); null when it failed. */
+    /**
+     * One tiny request, thinking off, to each model (at most [MAX_TESTS]). It costs money, so it runs only when the
+     * user presses "Measure speed" or "Test": opening, loading and choosing never come here.
+     */
     fun measure(key: String, ids: List<String>, client: OkHttpClient, catalog: Map<String, Any?> = Spec.catalog(),
-                tries: Int = 2, baseUrl: String = BASE_URL): Map<String, Double?> {
+                baseUrl: String = BASE_URL): Map<String, Speed> {
+        require(ids.size <= MAX_TESTS) { "a speed test covers at most $MAX_TESTS models" }
         val routing = catalog.map("providers").map("openrouter").list("models").mapNotNull { it.asMap() }
             .associate { it.str("id") to it["routing"] }
         val c = client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
-        val pool = Executors.newFixedThreadPool(6)
-        val out = LinkedHashMap<String, Double?>()
+        val pool = Executors.newFixedThreadPool(MAX_TESTS)
         try {
-            repeat(tries) {
-                val futs = ids.associateWith { id -> pool.submit<Double?> { timeOne(key, id, routing[id], c, baseUrl) } }
-                for ((id, f) in futs) {
-                    val s = f.get()
-                    val prev = out[id]
-                    if (s != null && (prev == null || s < prev)) out[id] = s else out.putIfAbsent(id, null)
-                }
-            }
+            val futs = ids.associateWith { id -> pool.submit<Speed> { timeOne(key, id, routing[id], c, baseUrl) } }
+            return futs.mapValues { it.value.get() }
         } finally { pool.shutdown() }
-        return out
     }
 }

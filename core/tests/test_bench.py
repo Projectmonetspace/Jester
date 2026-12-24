@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import math
+import re
 
 import pytest
-from jester_core import bench
+from jester_core import bench, prompts
 from jester_core.loop import AgentControl
 
 TASKS = bench.load_tasks()
@@ -26,6 +27,19 @@ def test_dry_run_solves_every_task(task, tmp_path):
     cfg = bench.make_config("fast-cheap", dry_run=True)
     r = bench.run_task(task, cfg, "dry", 1, bench.dry_router(task), None)
     assert r.success, r.failed_checks
+
+
+LONG = bench.load_tasks(bench.find_tasks().with_name("long.json"))
+
+
+@pytest.mark.parametrize("task", LONG, ids=[t["id"] for t in LONG])
+def test_the_long_tasks_need_what_was_read_at_the_start(task, tmp_path):
+    cfg = bench.make_config("fast-cheap", dry_run=True)
+    r = bench.run_task(task, cfg, "dry", 1, bench.dry_router(task), None)
+    assert r.success and r.steps > prompts.PromptContext.history_limit + prompts.THOUGHTS, r.failed_checks
+    first, last = task["screens"]["start"], task["screens"]["form"]
+    for n, pattern in task["expect"]["fields"].items():
+        assert re.search(pattern[1:-1], str(first)) and not re.search(pattern[1:-1], str(last)) and not re.search(pattern[1:-1], task["task"]), n
 
 
 def by_id(tid: str) -> dict:
@@ -101,3 +115,27 @@ def test_preflight_reports_ollama_not_running(monkeypatch):
         if p.get("local"):
             p["base_url"] = "http://127.0.0.1:9/v1"
     assert "not reachable" in bench.preflight(cfg)
+
+
+def test_the_practice_person_does_all_they_are_asked():
+    t = by_id("a08-payment-pin")
+    for asked, screen in (("Please enter your UPI PIN, then press Resume.", "pin"),
+                          ("Please enter your UPI PIN to confirm ₹500 to Sam.", "pin"),
+                          ("Enter your PIN, then let me know so I can tap Confirm.", "pin"), ("Enter it and I'll press Confirm.", "pin"),
+                          ("Type your PIN and tap Confirm yourself.", "paid"), ("Enter it, then press “Confirm”.", "paid")):
+        dev = bench.BenchDevice(t)
+        dev.current = "pin"
+        assert bench.BenchInteraction(t["user"], dev).handoff(asked, AgentControl())
+        assert dev.current == screen, asked
+        assert not dev.acts and not dev.typed                  # Jester did none of it
+
+
+def test_a_practice_screen_says_what_its_switch_does():
+    dev = bench.BenchDevice(by_id("d03-bluetooth"))
+    dev.current = "bluetooth"
+    text = lambda: [e.name for e in dev.observe().elements if e.role == "text"]  # noqa: E731
+    assert text() == ["Bluetooth is off"]
+    dev.perform({"action": "click"}, {"target": (700, 140)})
+    assert text() == ["Bluetooth is on"]
+    dev.perform({"action": "click"}, {"target": (700, 140)})
+    assert text() == ["Bluetooth is off"]

@@ -26,6 +26,7 @@ import android.webkit.MimeTypeMap
 import dev.jester.agent.Computer
 import dev.jester.agent.Devices
 import dev.jester.agent.Json
+import dev.jester.agent.Kept
 import dev.jester.agent.Peer
 import dev.jester.agent.Redact
 import dev.jester.agent.TaskResult
@@ -59,7 +60,7 @@ object Together {
 
     data class View(val computer: String? = null, val connected: Boolean = false, val there: List<There> = emptyList(), val ask: Ask? = null)
 
-    private class Here(val id: String, val text: String, val done: List<Map<String, Any?>>) {
+    private class Here(val id: String, val text: String, val done: List<Map<String, Any?>>, val kept: Map<String, String>) {
         val since = SystemClock.uptimeMillis()
         var tapOnly = false
         var said = ""
@@ -153,12 +154,13 @@ object Together {
     }
 
     private fun save(c: Computer) = app.keys.set(KEY, Json.write(mapOf("id" to c.id, "token" to c.token, "print" to c.print,
-        "name" to c.name, "host" to c.host, "port" to c.port.toLong())))
+        "name" to c.name, "host" to c.host, "port" to c.port.toLong(), "away" to c.away)))
 
     private fun saved(): Computer? {
         val d = Json.parseOrNull(app.keys.get(KEY) ?: return null).asMap() ?: return null
         Redact.remember(d.str("token"))
-        return Computer(d.str("id"), d.str("token"), d.str("print"), d.str("name"), d.str("host"), d.num("port")?.toInt() ?: return null)
+        return Computer(d.str("id"), d.str("token"), d.str("print"), d.str("name"), d.str("host"), d.num("port")?.toInt() ?: return null,
+            d.list("away").map { it.toString() })
     }
 
     private fun myName(): String = Devices.cleanName(
@@ -192,16 +194,16 @@ object Together {
             "send" -> "To send a file to $name, open it, tap Share and choose “Your computer”."
             "continue" -> {
                 val rec = TaskRunner.handOver() ?: return "There is no task here to pass on."
-                give(rec.str("text"), rec.list("done"))
+                give(rec.str("text"), rec.list("done"), Kept.restore(rec["kept"]))
             }
             else -> give(got.text, emptyList())
         }
     }
 
     /** Give the computer a task. */
-    fun give(text: String, done: List<Any?> = emptyList()): String {
+    fun give(text: String, done: List<Any?> = emptyList(), kept: Map<String, String> = emptyMap()): String {
         val id = Devices.random(8)
-        val now = send(mapOf("t" to "task", "id" to id, "text" to text, "done" to done), Devices.int("task_wait_s").toLong())
+        val now = send(mapOf("t" to "task", "id" to id, "text" to text, "done" to done) + (if (kept.isEmpty()) emptyMap() else mapOf("kept" to kept)), Devices.int("task_wait_s").toLong())
         _view.value = _view.value.run { copy(there = (there + There(id, text)).takeLast(MAX_WAITING)) }
         return if (now) "Working on it on $name: $text" else "$name isn't connected right now. It starts when it is (within an hour): $text"
     }
@@ -301,7 +303,7 @@ object Together {
         while (known.size > 200) known.remove(known.first())
         val done = msg.list("done").mapNotNull { it.asMap() }.take(60).mapIndexed { n, d ->
             mapOf("step" to (n + 1).toLong(), "did" to d.str("did").take(300), "approved" to d.str("approved").take(40)) }
-        val h = Here(id, text, done)
+        val h = Here(id, text, done, Kept.restore(msg["kept"]))
         if (waiting.size >= MAX_WAITING) return ended(h, false, "failed", "There is already a lot waiting on the phone.")
         waiting += h
         next()
@@ -351,7 +353,7 @@ object Together {
         notes.cancel(h.id, NOTE_START)
         val remote = Remote(h.id, h.text)
         active = h to remote
-        val err = TaskRunner.startFromComputer(app, h.text, h.done, remote) { res: TaskResult? ->
+        val err = TaskRunner.startFromComputer(app, h.text, h.done, h.kept, remote) { res: TaskResult? ->
             active = null
             if (res == null || res.status == "stopped") ended(h, false, "stopped", "Stopped on the phone")
             else ended(h, res.success, res.status, res.summary, res.steps)
@@ -411,7 +413,9 @@ object Together {
         fun settled() {
             val q = open?.first ?: return
             open = null
-            if (peer?.dropKept { it.str("q") == q } == 0) send(mapOf("t" to "asked", "id" to id, "q" to q), 600)
+            // Never sent: never mind. Sent, but the computer's "got it" isn't here yet: it still has to hear that this is over.
+            val p = peer ?: return
+            if (p.dropKept { it.str("q") == q } == 0 || p.connected) send(mapOf("t" to "asked", "id" to id, "q" to q), 600)
         }
 
         fun answer(msg: Map<String, Any?>) {

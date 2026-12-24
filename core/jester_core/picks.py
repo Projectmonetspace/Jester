@@ -2,18 +2,15 @@
 
 After you paste an OpenRouter key, the setup screen loads https://openrouter.ai/api/v1/models and shows:
 recommended (the first live model of the default profile's planner chain), cheapest, smartest (hand-picked
-in the catalogue: OpenRouter publishes no quality score), free, and fastest, which is measured with one
-tiny request per suggestion on your key, never guessed. Rules live in `openrouter_picks` in
+in the catalogue), free, and fastest, which is measured (speedtest.py, only when you press the button), never
+guessed. Rules live in `openrouter_picks` in
 spec/models/catalog.json; the Kotlin port (Picks.kt) must give the same answers for
 spec/fixtures/picks.json.
 """
 
 from __future__ import annotations
 
-import concurrent.futures
 import datetime as dt
-import json
-import time
 from typing import Any
 
 import httpx
@@ -198,78 +195,3 @@ def key_info(key: str, client: httpx.Client | None = None, timeout: float = 15.0
     finally:
         if client is None:
             c.close()
-
-
-def _time_one(key: str, mid: str, routing: dict[str, Any] | None, timeout: float,
-              client: httpx.Client) -> float | None:
-    body: dict[str, Any] = {"model": mid, "max_tokens": 16, "temperature": 0,
-                            "messages": [{"role": "user", "content": "Reply with the single word OK."}]}
-    if routing:
-        body["provider"] = routing
-    want = reasoning.param(reasoning.model_meta(mid))  # time it the way Jester will call it
-    if want:
-        body["reasoning"] = want
-    t0 = time.perf_counter()
-    try:
-        r = client.post(f"{BASE_URL}/chat/completions", json=body, timeout=timeout,
-                        headers={"Authorization": f"Bearer {key}", "X-Title": "Jester setup"})
-        if r.status_code != 200 or not r.json().get("choices"):
-            return None
-    except (httpx.HTTPError, ValueError):
-        return None
-    return time.perf_counter() - t0
-
-
-def measure(key: str, ids: list[str], catalog: dict[str, Any] | None = None, timeout: float = 20.0,
-            tries: int = 2, transport: httpx.BaseTransport | None = None) -> dict[str, float | None]:
-    """Seconds for a tiny reply from each model (best of `tries`), None when it failed. Costs well under
-    a hundredth of a cent per model."""
-    cat = catalog or spec.catalog()
-    routing = {m["id"]: m.get("routing") for m in cat["providers"]["openrouter"]["models"]}
-    out: dict[str, float | None] = {}
-    with httpx.Client(timeout=timeout, transport=transport) as client, concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        for _ in range(tries):
-            futs = {mid: pool.submit(_time_one, key, mid, routing.get(mid), timeout, client) for mid in ids}
-            for mid, f in futs.items():
-                s = f.result()
-                if s is not None and (out.get(mid) is None or s < out[mid]):
-                    out[mid] = s
-                out.setdefault(mid, None)
-    return out
-
-
-SPEED_CACHE_S = 24 * 3600
-
-
-def _speed_file() -> Any:
-    from .paths import data_dir
-    return data_dir() / "openrouter-speed.json"
-
-
-def measure_cached(key: str, ids: list[str], *, force: bool = False, max_age_s: float = SPEED_CACHE_S,
-                   **kw: Any) -> dict[str, float | None]:
-    """measure(), but reuse today's numbers: opening setup again costs no requests.
-
-    Only models missing from the saved numbers are timed; force=True (the "Measure speed again"
-    button) times them all. The key is never written down, only model ids and seconds.
-    """
-    saved: dict[str, float | None] = {}
-    if not force:
-        try:
-            data = json.loads(_speed_file().read_text(encoding="utf-8"))
-            if time.time() - float(data["at"]) < max_age_s:
-                saved = {k: (None if v is None else float(v)) for k, v in dict(data["latency"]).items()}
-        except (OSError, ValueError, KeyError, TypeError):
-            saved = {}
-    todo = [m for m in ids if m not in saved or saved[m] is None]
-    fresh = measure(key, todo, **kw) if todo else {}
-    out = {m: fresh.get(m, saved.get(m)) for m in ids}
-    if fresh:
-        keep = {**saved, **fresh}
-        try:
-            f = _speed_file()
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps({"at": time.time(), "latency": keep}), encoding="utf-8")
-        except OSError:
-            pass
-    return out

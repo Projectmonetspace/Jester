@@ -1,5 +1,5 @@
-"""Per-OS window tricks for the HUD: capture exclusion, focus, reduce-motion, theme,
-and the frosted backdrop. Every function is best-effort and never raises."""
+"""Per-OS window tricks for the HUD: capture exclusion, focus and reduce-motion.
+Every function is best-effort and never raises."""
 from __future__ import annotations
 
 import ctypes
@@ -67,46 +67,6 @@ def reduce_motion() -> bool:
         return out.stdout.strip() == "false"
     except Exception:
         return False
-
-
-def system_dark(app: Any) -> bool | None:
-    """True/False from the OS colour scheme, None when the platform doesn't say."""
-    try:
-        from PySide6.QtCore import Qt
-        scheme = app.styleHints().colorScheme()
-        if scheme == Qt.ColorScheme.Dark:
-            return True
-        if scheme == Qt.ColorScheme.Light:
-            return False
-    except Exception:
-        pass
-    return None
-
-
-class Backdrop:
-    """Grabs the pixels behind the HUD for the frosted-glass look.
-
-    Only where the HUD is excluded from capture (Windows, macOS); elsewhere the
-    pill uses a denser tint. ``mss`` is imported lazily.
-    """
-
-    def __init__(self) -> None:
-        self._sct = None
-        self.enabled = capture_exclusion_supported()
-
-    def grab(self, x: int, y: int, w: int, h: int) -> tuple[bytes, int, int] | None:
-        if not self.enabled:
-            return None
-        try:
-            if self._sct is None:
-                from ..capture import new_mss
-                self._sct = new_mss()
-            shot = self._sct.grab({"left": x, "top": y, "width": w, "height": h})
-            return shot.bgra, shot.width, shot.height
-        except Exception:
-            log.debug("backdrop grab failed", exc_info=True)
-            self.enabled = False
-            return None
 
 
 def composited() -> bool:

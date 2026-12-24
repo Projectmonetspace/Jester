@@ -1,0 +1,29 @@
+{
+  "$comment": "apps.choose(name, have) -> [app, is that its whole name], or null: none fits, or more than one.",
+  "cases": [
+    {"say": "chrome", "have": ["Google Chrome", "Chrome Remote Desktop", "Firefox"], "is": ["Google Chrome", true]},
+    {"say": "Google Chrome", "have": ["Google Chrome", "Google Drive"], "is": ["Google Chrome", true]},
+    {"say": "firefox", "have": ["Firefox Web Browser", "Files"], "is": ["Firefox Web Browser", true]},
+    {"say": "word", "have": ["WordPad", "Word", "Uninstall Word"], "is": ["Word", true]},
+    {"say": "word", "have": ["WordPad", "Notepad"], "is": null},
+    {"say": "code", "have": ["Visual Studio Code", "Notepad"], "is": ["Visual Studio Code", false]},
+    {"say": "studio", "have": ["Android Studio", "OBS Studio"], "is": null},
+    {"say": "teams", "have": ["Microsoft Teams", "Excel"], "is": ["Microsoft Teams", true]},
+    {"say": "what's app", "have": ["WhatsApp", "Camera"], "is": ["WhatsApp", true]},
+    {"say": "what s app", "have": ["WhatsApp", "Camera"], "is": ["WhatsApp", true]},
+    {"say": "you tube", "have": ["YouTube", "YouTube Music"], "is": ["YouTube", true]},
+    {"say": "youtube music", "have": ["YouTube", "YouTube Music"], "is": ["YouTube Music", true]},
+    {"say": "vlc", "have": ["VLC media player", "VLC media player - reset preferences"], "is": null},
+    {"say": "vlc media player", "have": ["VLC media player", "VLC media player - reset preferences"], "is": ["VLC media player", true]},
+    {"say": "steam", "have": ["Steam", "Steam Support", "Uninstall Steam"], "is": ["Steam", true]},
+    {"say": "zoom", "have": ["Zoom Workplace", "Uninstall Zoom"], "is": ["Zoom Workplace", false]},
+    {"say": "calculator", "have": ["Calculator", "Calculator"], "is": ["Calculator", true]},
+    {"say": "settings", "have": ["Settings", "NVIDIA Settings"], "is": ["Settings", true]},
+    {"say": "report", "have": ["Windows Error Reporting"], "is": null},
+    {"say": "the browser", "have": ["Google Chrome", "Firefox Web Browser"], "is": null},
+    {"say": "फ़ोन", "have": ["फ़ोन", "कैमरा"], "is": ["फ़ोन", true]},
+    {"say": "फोटो", "have": ["फाटा", "कैमरा"], "is": null},
+    {"say": "", "have": ["Files"], "is": null},
+    {"say": "---", "have": ["Files", "---"], "is": null}
+  ]
+}

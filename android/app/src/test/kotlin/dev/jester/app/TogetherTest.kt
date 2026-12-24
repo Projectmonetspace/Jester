@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.jester.agent.Json
+import dev.jester.agent.Kept
 import dev.jester.agent.asMap
 import dev.jester.agent.list
 import dev.jester.agent.map
@@ -190,10 +191,12 @@ class TogetherTest {
         model(mapOf("action" to "ask_user", "question" to "Which Sam?"),
             mapOf("action" to "ask_user", "kind" to "takeover", "question" to "Type your PIN"),
             mapOf("action" to "done", "summary" to "Wrote to Sam Lee", "success" to true))
-        tell("t" to "task", "id" to "t1", "text" to "write to Sam", "done" to listOf(mapOf("did" to "Opened the chat")))
+        tell("t" to "task", "id" to "t1", "text" to "write to Sam", "done" to listOf(mapOf("did" to "Opened the chat")),
+            "kept" to mapOf("ticket" to "T-88", "password" to "hunter2"))
         var ask = hears("ask")
         assertEquals(listOf("t1", "ask", "Which Sam?"), listOf(ask.str("id"), ask.str("kind"), ask.str("prompt")))
         assertEquals("write to Sam", TaskRunner.lastTask!!.first)
+        assertEquals(mapOf("ticket" to "T-88"), Kept.restore(JesterApp.instance.tasks.current()!!["kept"]))
         tell("t" to "answer", "id" to "t1", "q" to "wrong", "kind" to "answer", "text" to "nobody")
         tell("t" to "answer", "id" to "t1", "q" to ask.str("q"), "kind" to "answer", "text" to "Sam Lee")
         ask = hears("ask")
@@ -216,7 +219,7 @@ class TogetherTest {
         assertNotNull(Together.startTapped("other"))
         model()
         assertNull(Together.startTapped("t1"))
-        assertEquals("All done", hears("state") { it.str("state") == "ended" }.str("text"))
+        assertTrue(hears("state") { it.str("state") == "ended" }.str("text").startsWith("All done"))    // nothing opened here, so it adds that it couldn't confirm it
         tell("t" to "task", "id" to "t2", "text" to "remind me in 20 minutes to stretch")
         assertTrue("remind" in hears("state") { it.str("id") == "t2" }.str("text"))
         assertEquals(1, Scheduled.schedules.items.size)
@@ -235,13 +238,14 @@ class TogetherTest {
     @Test fun goesOnOnTheComputer() {
         connectService()
         assertTrue("no task" in Together.handle("continue this on my computer")!!)
-        model(mapOf("action" to "home", "reason" to "Going to the home screen"), mapOf("action" to "ask_user", "question" to "Which one?"))
+        model(mapOf("action" to "home", "reason" to "Going to the home screen", "facts" to mapOf("table" to "T-88")), mapOf("action" to "ask_user", "question" to "Which one?"))
         assertNull(TaskRunner.start(app, "book a table", "act"))
         until("asks") { TaskRunner.pending.value != null }
         TaskRunner.handleMemory("continue this on my computer")
         val t = hears("task")
         assertEquals("book a table", t.str("text"))
         assertEquals(1, t.list("done").size)
+        assertEquals(setOf("table"), t["kept"].asMap()!!.keys)
         until("stopped here") { !TaskRunner.isRunning }
     }
 
@@ -286,7 +290,7 @@ class TogetherTest {
     @Test fun pictures() {
         fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
             val c = Robolectric.buildActivity(MainActivity::class.java).create()
-            c.get().setContent { JesterTheme(name.endsWith("dark")) { Surface { content() } } }
+            c.get().setContent { JesterTheme { Surface { content() } } }
             c.start().resume().visible()
             repeat(5) { pass(300) }
             val dir = System.getenv("JESTER_PICTURES") ?: return

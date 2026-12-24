@@ -2,10 +2,13 @@ package dev.jester.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.SearchManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Display
@@ -15,9 +18,11 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import dev.jester.agent.ActionResult
+import dev.jester.agent.Apps
 import dev.jester.agent.Device
 import dev.jester.agent.Observation
 import dev.jester.agent.Point
+import dev.jester.agent.Search
 import dev.jester.agent.list
 import dev.jester.agent.num
 import dev.jester.agent.str
@@ -232,15 +237,54 @@ class JesterService : AccessibilityService(), Device {
 
     private fun global(a: Int) = if (performGlobalAction(a)) ActionResult(true) else ActionResult(false, "the system refused the action")
 
+    private fun launchers() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+
+    /** The apps with an icon: package name and the name you see. */
+    fun apps(): List<Pair<String, String>> = launchers().map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+
+    private var named: Pair<Long, List<Pair<String, String>>> = 0L to emptyList()
+
+    /** The same, read once a minute at most: a hundred names take a moment. */
+    @Synchronized private fun known(): List<Pair<String, String>> {
+        val now = SystemClock.elapsedRealtime()
+        if (named.second.isEmpty() || now - named.first > 60_000) named = now to apps()
+        return named.second
+    }
+
+    override fun appNames(): List<String> = known().map { it.second }
+    override fun appName(app: String): String? = known().firstOrNull { it.first == app }?.second
+
+    /** Which app is in front, without a picture. Null: it can't be told. */
+    fun front(): Observation? = tree.read(0).let { if (it.app.isEmpty()) null else Observation("android", 0, 0, app = it.app, windowTitle = it.title) }
+
+    /** Open this one app and nothing else. */
+    fun openEarly(pkg: String): ActionResult = openApp(pkg, "")
+
+    /** The results for these words, in this app: its own link or search request, for the apps in spec/search.json. */
+    override fun search(app: String, query: String, inside: String): ActionResult? {
+        val have = known()
+        val pkg = have.firstOrNull { it.first == app }?.first
+            ?: (if (app == "browser") packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")), PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName else Apps.choose(app, have.map { it.second })?.let { have[it.index].first }) ?: return null
+        val link = Search.direct(pkg, query) ?: return null
+        val intent = if (link.isEmpty()) Intent(Intent.ACTION_SEARCH).putExtra(SearchManager.QUERY, query) else Intent(Intent.ACTION_VIEW, Uri.parse(link))
+        try { startActivity(intent.setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { return ActionResult(false, e.javaClass.simpleName) }
+        val end = SystemClock.uptimeMillis() + (Search.appWaitS * 1000).toLong()
+        while (tree.read(0).app != pkg) {
+            if (SystemClock.uptimeMillis() > end) return ActionResult(false, "it didn't come to the front")
+            Thread.sleep(50)
+        }
+        return ActionResult(true)
+    }
+
     private fun openApp(pkg: String, name: String): ActionResult {
         val pm = packageManager
         val intent = when {
             pkg.isNotEmpty() -> pm.getLaunchIntentForPackage(pkg)
             else -> {
                 val q = name.trim().lowercase()
-                val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                    .map { it to it.loadLabel(pm).toString().lowercase() }
-                val hit = apps.firstOrNull { it.second == q } ?: apps.firstOrNull { it.second.startsWith(q) }
+                val apps = launchers().map { it to it.loadLabel(pm).toString().lowercase() }
+                val hit = Apps.choose(name, apps.map { it.second })?.let { apps[it.index] } ?: apps.firstOrNull { it.second.startsWith(q) }
                     ?: apps.firstOrNull { q in it.second } ?: apps.firstOrNull { it.first.activityInfo.packageName.lowercase().endsWith(".$q") }
                 hit?.first?.activityInfo?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(it.packageName, it.name) }
             }

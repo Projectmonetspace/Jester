@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Generator, Literal
@@ -43,6 +44,9 @@ class Usage:
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float | None = None  # set when the provider reports it
+    cache_read: int = 0            # parts of tokens_in with a price of their own (Anthropic): 0.1 and 1.25 of the usual one
+    cache_write: int = 0
+    reasoning: int = 0             # the part of tokens_out spent on hidden thinking, when the provider says
 
 
 @dataclass
@@ -97,6 +101,7 @@ class ProviderError(Exception):
     """A provider call failed. retryable: worth trying the next provider in the chain."""
 
     retryable = True
+    wait_s: float | None = None      # AllProvidersFailed: how soon asking again could help; None: it can't
 
     def __init__(self, message: str, provider: str = "", status: int | None = None) -> None:
         super().__init__(message)
@@ -155,6 +160,10 @@ class Provider:
     def list_models(self) -> list[dict[str, Any]]:
         return []
 
+    def new_connection(self) -> None:
+        """The last call got no answer: the next one must not use the same connection."""
+        drop_connections()
+
     def decide(self, model: str, state: Any, questions: dict[str, Any], timeout_s: float | None = None) -> Decision:
         """Ask a decision model typed questions about `state` (OpenRouter's POST /decisions)."""
         raise BadRequest(f"{self.id}: no Decisions API", self.id)
@@ -170,6 +179,171 @@ def parse_retry_after(value: str | None) -> float | None:
         return max(0.0, float(value))
     except ValueError:
         return None
+
+
+_shared: Any = None
+_shared_lock = threading.Lock()
+CONNECT_S = 10.0         # a connection that isn't there after this long won't come
+NEXT_ADDRESS_S = 0.25    # so long one address may take before the next one is tried beside it (RFC 8305)
+
+
+def _in_turn(infos: list[Any]) -> list[str]:
+    """The addresses, IPv6 and IPv4 by turns, starting with the system's favourite."""
+    first = infos[0][0] if infos else None
+    a, b = ([i[4][0] for i in infos if (i[0] == first) is same] for same in (True, False))
+    pairs = [x for i in range(max(len(a), len(b))) for x in (*a[i:i + 1], *b[i:i + 1])]
+    return list(dict.fromkeys(pairs))
+
+
+def racing_backend() -> Any:
+    """Connects like a browser: a server has several addresses, and when the first doesn't answer (often IPv6 on a home network that
+    only half has it) the next is tried a quarter of a second later. Python alone waits for the first to time out: 7 to 21 s on Windows."""
+    import queue
+    import socket
+
+    import httpcore
+
+    plain = httpcore.SyncBackend()
+
+    class Racing(httpcore.NetworkBackend):
+        def __init__(self) -> None:
+            self._good: dict[str, str] = {}          # host -> the address that answered last
+
+        def connect_unix_socket(self, *args: Any, **kwargs: Any) -> Any:
+            return plain.connect_unix_socket(*args, **kwargs)
+
+        def sleep(self, seconds: float) -> None:
+            plain.sleep(seconds)
+
+        def connect_tcp(self, host: str, port: int, timeout: float | None = None, local_address: str | None = None,
+                        socket_options: Any = None) -> Any:
+            try:
+                to = _in_turn(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+            except OSError as e:
+                raise httpcore.ConnectError(str(e)) from e
+            to.sort(key=lambda ip: ip != self._good.get(host))          # stable: else as they came
+            if len(to) < 2:
+                return plain.connect_tcp(host, port, timeout, local_address, socket_options)
+            done: queue.Queue[tuple[str, Any]] = queue.Queue()
+            lock, over = threading.Lock(), False
+
+            def attempt(ip: str) -> None:
+                try:
+                    got: Any = plain.connect_tcp(ip, port, timeout, local_address, socket_options)
+                except Exception as e:  # noqa: BLE001 - raised below when no address works
+                    got = e
+                with lock:
+                    if not over:
+                        done.put((ip, got))
+                        return
+                if not isinstance(got, Exception):
+                    got.close()                       # another address was faster
+
+            end = time.monotonic() + timeout if timeout is not None else float("inf")
+            waiting, running, error = list(to), 0, None
+            try:
+                while waiting or running:
+                    if waiting:
+                        threading.Thread(target=attempt, args=(waiting.pop(0),), name="jester-connect", daemon=True).start()
+                        running += 1
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        break
+                    try:
+                        ip, got = done.get(timeout=min(NEXT_ADDRESS_S, left) if waiting else None if left == float("inf") else left)
+                    except queue.Empty:
+                        continue
+                    running -= 1
+                    if not isinstance(got, Exception):
+                        self._good[host] = ip
+                        return got
+                    error = error or got
+            finally:
+                with lock:
+                    over = True
+                while not done.empty():               # two answered at the same moment
+                    if not isinstance(late := done.get()[1], Exception):
+                        late.close()
+            raise error or httpcore.ConnectTimeout("timed out")
+
+    return Racing()
+
+
+def _race(client: Any) -> Any:
+    """Connections that go through a proxy are left to the proxy."""
+    try:
+        client._transport._pool._network_backend = racing_backend()
+    except Exception:  # noqa: BLE001 - another version of httpx: connect as it does
+        import logging
+        logging.getLogger(__name__).warning("connecting to one address at a time", exc_info=True)
+    return client
+
+
+def _one_client() -> Any:
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            from http.cookiejar import CookieJar, DefaultCookiePolicy
+
+            import httpx
+
+            _shared = _race(httpx.Client(limits=httpx.Limits(keepalive_expiry=60.0),
+                                         cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[]))))     # no cookies from anybody
+        return _shared
+
+
+def drop_connections() -> None:
+    """The next call opens a new connection. Calls that are running keep theirs."""
+    global _shared
+    with _shared_lock:
+        _shared = None
+    _warmed.clear()
+
+
+class _Client:
+    """The process's one client with a time limit of its own. Speech, the models of a task and the next task then use the same
+    connection: a new one costs DNS, TCP and TLS (three or four trips to the server) and, on a slow computer, a tenth of a
+    second of work. It is kept for a minute; httpx alone drops it after 5 s."""
+
+    def __init__(self, timeout_s: float) -> None:
+        self.timeout_s = timeout_s
+
+    def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        import httpx
+
+        t = kwargs.get("timeout", self.timeout_s)
+        kwargs["timeout"] = httpx.Timeout(t, connect=min(t, CONNECT_S)) if isinstance(t, (int, float)) else t
+        return getattr(_one_client(), name)(*args, **kwargs)
+
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("get", *args, **kwargs)
+
+    def head(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("head", *args, **kwargs)
+
+    def post(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("post", *args, **kwargs)
+
+    def stream(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("stream", *args, **kwargs)
+
+
+def http_client(timeout_s: float) -> Any:
+    return _Client(timeout_s)
+
+
+_warmed: dict[str, float] = {}
+
+
+def warm(base_url: str) -> None:
+    """Get the connection ready. Nothing but an empty request is sent, at most every 45 s."""
+    if time.monotonic() - _warmed.get(base_url, -1e9) < 45:
+        return
+    _warmed[base_url] = time.monotonic()
+    try:
+        http_client(4).head(base_url)
+    except Exception:  # noqa: BLE001 - the real request will say what is wrong
+        pass
 
 
 def raise_for_status(status: int, body: str, provider: str, retry_after: str | None = None) -> None:

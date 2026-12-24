@@ -21,5 +21,24 @@
   {"heard": "open spotify and play jazz", "spoken": "Done. I sent Sam the email about lunch.", "echo": false},
   {"heard": "no send it to Priya instead", "spoken": "Should I send it to Sam?", "echo": false},
   {"heard": "", "spoken": "Hello", "echo": false}
+ ],
+ "yours": [
+  {"heard": "I sent Sam the email about lunch", "spoken": "Done. I sent Sam the email about lunch.", "out": ""},
+  {"heard": "open spotify and play jazz", "spoken": "Done. I sent Sam the email about lunch.", "out": "open spotify and play jazz"},
+  {"heard": "I sent Sam the email open YouTube", "spoken": "Done. I sent Sam the email about lunch.", "out": "open YouTube"},
+  {"heard": "done I sent Sam the email about lunch search for Minecraft", "spoken": "Done. I sent Sam the email about lunch.", "out": "search for Minecraft"},
+  {"heard": "I opened Chrome and Jester play some music", "spoken": "I opened Chrome and searched for transformers.", "out": "Jester play some music"},
+  {"heard": "searched for transformers Jester, what's the weather", "spoken": "I opened Chrome and searched for transformers.", "out": "Jester, what's the weather"},
+  {"heard": "I opened Chrome and searched stop", "spoken": "I opened Chrome and searched for transformers.", "out": "stop"},
+  {"heard": "open YouTube I opened Chrome and searched for transformers", "spoken": "I opened Chrome and searched for transformers.", "out": "open YouTube"},
+  {"heard": "send another email to Sam about lunch and coffee tomorrow", "spoken": "Done. I sent Sam the email about lunch.", "out": "send another email to Sam about lunch and coffee tomorrow"},
+  {"heard": "I opened crumb and searched for transform us", "spoken": "I opened Chrome and searched for transformers.", "out": ""},
+  {"heard": "I opened Chrome and searched for the", "spoken": "I opened Chrome and searched for transformers.", "out": ""},
+  {"heard": "tap continue to open you tube", "spoken": "Tap continue to open YouTube.", "out": ""},
+  {"heard": "say Jester open Chrome", "spoken": "Say Jester, open Chrome.", "out": ""},
+  {"heard": "I sent Sam the email go back", "spoken": "Done. I sent Sam the email about lunch.", "out": "go back"},
+  {"heard": "stop", "spoken": "I'll stop the music now.", "out": "stop"},
+  {"heard": "मैंने अलार्म लगा दिया यूट्यूब खोलो", "spoken": "मैंने अलार्म लगा दिया है।", "out": "यूट्यूब खोलो"},
+  {"heard": "", "spoken": "Done. I sent Sam the email about lunch.", "out": ""}
  ]
 }

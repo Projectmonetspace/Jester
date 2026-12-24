@@ -43,6 +43,7 @@ POLL_S = 20.0             # one "anything to do?" waits this long (Chrome stops 
 ALIVE_S = 5.0             # no question for this long: the browser is gone, or busy
 CODE_S, CODE_TRIES = 300.0, 5
 MAX_BODY = 4_000_000
+MAX_DROP = 65_536  # the most that is read from a stranger
 SKEW_S = 120.0
 READ_CHARS = 5500
 LONG_QUERY = 200
@@ -276,12 +277,14 @@ class Link:
         try:
             h.close_connection = h.close_connection or self._stopping
             origin = h.headers.get("Origin") or ""
-            if h.headers.get("Host") != f"127.0.0.1:{self.port}" or not origin.startswith("chrome-extension://"):
-                return refuse(403, "not for you")
             try:
                 n = int(h.headers.get("Content-Length") or 0)
             except ValueError:
                 n = -1
+            if h.headers.get("Host") != f"127.0.0.1:{self.port}" or not origin.startswith("chrome-extension://"):
+                if 0 < n <= MAX_DROP:  # read and thrown away: closing on unread bytes can lose the answer
+                    h.rfile.read(n)
+                return refuse(403, "not for you")
             if not 0 <= n <= MAX_BODY:
                 return refuse(413, "too big")
             body = h.rfile.read(n).decode("utf-8", "replace")

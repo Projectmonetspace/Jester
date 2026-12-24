@@ -1,0 +1,2484 @@
+{
+ "$comment": "The model picker's rules, the same on the computer (jester_core/catalogue.py, slots.py) and the phone (Catalogue.kt). Made-up models. lists: OpenRouter's answers by kind; orders: its own sorted lists.",
+ "now": 1797900000,
+ "today": "2026-12-24",
+ "lists": {
+  "chat": [
+   {
+    "id": "big/closed",
+    "name": "Big: Closed",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.000005",
+     "completion": "0.00002"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": 65
+     }
+    },
+    "reasoning": {
+     "mandatory": true,
+     "supported_efforts": [
+      "low"
+     ]
+    }
+   },
+   {
+    "id": "deep/flash",
+    "name": "Deep: Flash",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.0000001",
+     "completion": "0.0000004"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": 44
+     }
+    },
+    "is_open_weight": true,
+    "reasoning": {
+     "default_enabled": true,
+     "supported_efforts": [
+      "none",
+      "low",
+      "high"
+     ]
+    }
+   },
+   {
+    "id": "qwen/q4",
+    "name": "Qwen: Q4",
+    "created": 1797813600,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.00000006",
+     "completion": "0.0000002"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": 30.5
+     }
+    },
+    "is_open_weight": true,
+    "hugging_face_id": "Qwen/Q4"
+   },
+   {
+    "id": "qwen/q4:free",
+    "name": "Qwen: Q4 (free)",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0",
+     "completion": "0"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    },
+    "is_open_weight": true
+   },
+   {
+    "id": "qwen/q4:batch",
+    "name": "Qwen: Q4 (batch)",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.00000003",
+     "completion": "0.0000001"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": 30
+     }
+    },
+    "endpoints": [
+     "/api/v1/batches"
+    ]
+   },
+   {
+    "id": "openrouter/auto",
+    "name": "Auto Router",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "-1",
+     "completion": "-1"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   },
+   {
+    "id": "google/song",
+    "name": "Google: Song",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0",
+     "completion": "0",
+     "request": "0.1"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   },
+   {
+    "id": "small/raw",
+    "name": "Small: Raw 24B",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.0000001",
+     "completion": "0.0000004"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    },
+    "description": "An uncensored fine-tune."
+   },
+   {
+    "id": "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "name": "Venice: Uncensored",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.0000001",
+     "completion": "0.0000004"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   },
+   {
+    "id": "mid/one",
+    "name": "Mid: One",
+    "created": 1,
+    "context_length": 32000,
+    "pricing": {
+     "prompt": "0.0000004",
+     "completion": "0.0000016"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": 51
+     }
+    },
+    "expiration_date": "2027-03-01"
+   },
+   {
+    "id": "aaa/new-thing",
+    "name": "AAA: New thing",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.0000001",
+     "completion": "0.0000004"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   },
+   {
+    "id": "zzz/new-thing",
+    "name": "ZZZ: New thing",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.0000001",
+     "completion": "0.0000004"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   }
+  ],
+  "decision": [
+   {
+    "id": "liquid/d9",
+    "name": "Liquid: D9",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.00000004",
+     "completion": "0"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   },
+   {
+    "id": "liquid/d9-ultra",
+    "name": "Liquid: D9 Ultra",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.00000009",
+     "completion": "0"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   }
+  ],
+  "stt": [
+   {
+    "id": "a/stt",
+    "name": "A: STT",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.0001",
+     "completion": "0"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   },
+   {
+    "id": "b/stt",
+    "name": "B: STT",
+    "created": 1,
+    "context_length": 200000,
+    "pricing": {
+     "prompt": "0.0000025",
+     "completion": "0.00001"
+    },
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "supported_parameters": [
+     "response_format"
+    ],
+    "benchmarks": {
+     "artificial_analysis": {
+      "intelligence_index": null
+     }
+    }
+   }
+  ]
+ },
+ "orders": {
+  "speed": [
+   "qwen/q4",
+   "big/closed",
+   "deep/flash",
+   "mid/one",
+   "qwen/q4:free",
+   "small/raw",
+   "aaa/new-thing",
+   "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+   "google/song",
+   "openrouter/auto",
+   "qwen/q4:batch",
+   "zzz/new-thing"
+  ],
+  "latency": [
+   "qwen/q4",
+   "big/closed",
+   "deep/flash",
+   "aaa/new-thing",
+   "zzz/new-thing"
+  ],
+  "intelligence": [
+   "big/closed",
+   "mid/one",
+   "deep/flash",
+   "qwen/q4",
+   "qwen/q4:batch",
+   "aaa/new-thing",
+   "google/song",
+   "zzz/new-thing"
+  ],
+  "popularity": [
+   "zzz/new-thing",
+   "qwen/q4:batch",
+   "openrouter/auto",
+   "google/song",
+   "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+   "aaa/new-thing",
+   "small/raw",
+   "qwen/q4:free",
+   "mid/one",
+   "deep/flash",
+   "big/closed",
+   "qwen/q4"
+  ]
+ },
+ "recommended": [
+  "openrouter:deep/flash"
+ ],
+ "favourites": [
+  "openrouter:mid/one",
+  "openrouter:liquid/d9"
+ ],
+ "models": [
+  {
+   "ref": "openrouter:big/closed",
+   "name": "Closed",
+   "maker": "Big",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": true,
+   "quiet": false,
+   "expires": "",
+   "ranks": {
+    "speed": 2,
+    "latency": 2,
+    "intelligence": 1
+   },
+   "cost": "$0.38 per 20-step task",
+   "intelligence": "65",
+   "speed": "Speed rank #2 on OpenRouter",
+   "badges": [
+    "Sees screen",
+    "Always thinks"
+   ]
+  },
+  {
+   "ref": "openrouter:deep/flash",
+   "name": "Flash",
+   "maker": "Deep",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": true,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "speed": 3,
+    "latency": 3,
+    "intelligence": 3,
+    "popularity": 10
+   },
+   "cost": "$0.0076 per 20-step task",
+   "intelligence": "44",
+   "speed": "Speed rank #3 on OpenRouter",
+   "badges": [
+    "Can't see screen: text mode, no screenshots sent",
+    "Open",
+    "Thinks"
+   ]
+  },
+  {
+   "ref": "openrouter:qwen/q4",
+   "name": "Q4",
+   "maker": "Qwen",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "speed": 1,
+    "latency": 1,
+    "intelligence": 4
+   },
+   "cost": "$0.0044 per 20-step task",
+   "intelligence": "30.5",
+   "speed": "Speed rank #1 on OpenRouter",
+   "badges": [
+    "Sees screen",
+    "Open"
+   ]
+  },
+  {
+   "ref": "openrouter:qwen/q4:free",
+   "name": "Q4 (free)",
+   "maker": "Qwen",
+   "kind": "chat",
+   "free": true,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "speed": 5,
+    "popularity": 8
+   },
+   "cost": "free (daily limit)",
+   "intelligence": "not rated",
+   "speed": "Speed rank #5 on OpenRouter",
+   "badges": [
+    "Sees screen",
+    "Open",
+    "Free"
+   ]
+  },
+  {
+   "ref": "openrouter:openrouter/auto",
+   "name": "Auto Router",
+   "maker": "openrouter",
+   "kind": "chat",
+   "free": false,
+   "varies": true,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "popularity": 3
+   },
+   "cost": "price varies",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": [
+    "Sees screen"
+   ]
+  },
+  {
+   "ref": "openrouter:google/song",
+   "name": "Song",
+   "maker": "Google",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "popularity": 4
+   },
+   "cost": "$2.00 per 20-step task",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": [
+    "Sees screen"
+   ]
+  },
+  {
+   "ref": "openrouter:small/raw",
+   "name": "Raw 24B",
+   "maker": "Small",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "speed": 6,
+    "popularity": 7
+   },
+   "cost": "$0.0076 per 20-step task",
+   "intelligence": "not rated",
+   "speed": "Speed rank #6 on OpenRouter",
+   "badges": [
+    "Can't see screen: text mode, no screenshots sent",
+    "Uncensored: auto-detected"
+   ]
+  },
+  {
+   "ref": "openrouter:cognitivecomputations/dolphin-mistral-24b-venice-edition",
+   "name": "Uncensored",
+   "maker": "Venice",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "popularity": 5
+   },
+   "cost": "$0.0076 per 20-step task",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": [
+    "Can't see screen: text mode, no screenshots sent",
+    "Uncensored"
+   ]
+  },
+  {
+   "ref": "openrouter:mid/one",
+   "name": "One",
+   "maker": "Mid",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "2027-03-01",
+   "ranks": {
+    "speed": 4,
+    "intelligence": 2,
+    "popularity": 9
+   },
+   "cost": "$0.0304 per 20-step task",
+   "intelligence": "51",
+   "speed": "Speed rank #4 on OpenRouter",
+   "badges": [
+    "Sees screen"
+   ]
+  },
+  {
+   "ref": "openrouter:aaa/new-thing",
+   "name": "New thing",
+   "maker": "AAA",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "popularity": 6
+   },
+   "cost": "$0.0076 per 20-step task",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": [
+    "Sees screen"
+   ]
+  },
+  {
+   "ref": "openrouter:zzz/new-thing",
+   "name": "New thing",
+   "maker": "ZZZ",
+   "kind": "chat",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {
+    "popularity": 1
+   },
+   "cost": "$0.0076 per 20-step task",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": [
+    "Sees screen"
+   ]
+  },
+  {
+   "ref": "openrouter:liquid/d9",
+   "name": "D9",
+   "maker": "Liquid",
+   "kind": "decision",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {},
+   "cost": "$0.0010 per 20-step task",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": [
+    "Decision",
+    "Can't see screen: text mode, no screenshots sent"
+   ]
+  },
+  {
+   "ref": "openrouter:liquid/d9-ultra",
+   "name": "D9 Ultra",
+   "maker": "Liquid",
+   "kind": "decision",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {},
+   "cost": "$0.0022 per 20-step task",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": [
+    "Decision",
+    "Sees screen"
+   ]
+  },
+  {
+   "ref": "openrouter:a/stt",
+   "name": "STT",
+   "maker": "A",
+   "kind": "stt",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {},
+   "cost": "$0.0060 per minute of speech",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": []
+  },
+  {
+   "ref": "openrouter:b/stt",
+   "name": "STT",
+   "maker": "B",
+   "kind": "stt",
+   "free": false,
+   "varies": false,
+   "thinks": false,
+   "quiet": true,
+   "expires": "",
+   "ranks": {},
+   "cost": "price unknown",
+   "intelligence": "not rated",
+   "speed": "speed unknown",
+   "badges": []
+  }
+ ],
+ "views": [
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "sees"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "mid/one",
+    "big/closed",
+    "openrouter/auto",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "google/song"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 4,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "deep/flash",
+    "mid/one",
+    "big/closed",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "favourites",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "liquid/d9",
+    "mid/one"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "frontier",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "big/closed",
+    "mid/one"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "open",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "deep/flash",
+    "qwen/q4",
+    "qwen/q4:free"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "uncensored",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "small/raw",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "decision",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "liquid/d9",
+    "liquid/d9-ultra"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "local",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "deep/flash",
+    "mid/one",
+    "big/closed",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "value",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "big/closed",
+    "mid/one",
+    "deep/flash",
+    "qwen/q4",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "intelligence",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "big/closed",
+    "mid/one",
+    "deep/flash",
+    "qwen/q4",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "intelligence",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "deep/flash",
+    "mid/one",
+    "big/closed",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "speed",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "big/closed",
+    "deep/flash",
+    "mid/one",
+    "qwen/q4:free",
+    "small/raw",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "speed",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "small/raw",
+    "qwen/q4:free",
+    "mid/one",
+    "deep/flash",
+    "big/closed",
+    "qwen/q4",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "latency",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "big/closed",
+    "deep/flash",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "mid/one",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "latency",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "deep/flash",
+    "big/closed",
+    "qwen/q4",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "mid/one",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "cost",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4:free",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "qwen/q4",
+    "deep/flash",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "small/raw",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "mid/one",
+    "big/closed",
+    "google/song",
+    "openrouter/auto"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "cost",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "google/song",
+    "big/closed",
+    "mid/one",
+    "deep/flash",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "small/raw",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "qwen/q4",
+    "liquid/d9-ultra",
+    "liquid/d9",
+    "qwen/q4:free",
+    "openrouter/auto"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "popularity",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "zzz/new-thing",
+    "openrouter/auto",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "aaa/new-thing",
+    "small/raw",
+    "qwen/q4:free",
+    "mid/one",
+    "deep/flash",
+    "big/closed",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "qwen/q4"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "popularity",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "deep/flash",
+    "mid/one",
+    "qwen/q4:free",
+    "small/raw",
+    "aaa/new-thing",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "google/song",
+    "openrouter/auto",
+    "zzz/new-thing",
+    "big/closed",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "qwen/q4"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "newest",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "openrouter/auto",
+    "big/closed",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "deep/flash",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "mid/one",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "newest",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "openrouter/auto",
+    "big/closed",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "deep/flash",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "mid/one",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "qwen/q4"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "openrouter/auto",
+    "big/closed",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "deep/flash",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "mid/one",
+    "qwen/q4",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "name",
+    "reverse": true
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "google/song",
+    "small/raw",
+    "qwen/q4:free",
+    "qwen/q4",
+    "mid/one",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "deep/flash",
+    "liquid/d9-ultra",
+    "liquid/d9",
+    "big/closed",
+    "openrouter/auto"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "smartest"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "big/closed"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "fastest"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "big/closed"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "cheapest"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "qwen/q4:free"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "free"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4:free"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "recommended"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "deep/flash"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "sees"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "mid/one",
+    "big/closed",
+    "openrouter/auto",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "google/song"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 4,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "quiet"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "deep/flash",
+    "mid/one",
+    "openrouter/auto",
+    "liquid/d9",
+    "liquid/d9-ultra",
+    "aaa/new-thing",
+    "zzz/new-thing",
+    "qwen/q4:free",
+    "small/raw",
+    "google/song",
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "new"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "smartest",
+     "cheapest"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": true
+  },
+  {
+   "view": {
+    "tab": "open",
+    "chips": [
+     "smartest"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "deep/flash"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "sees",
+     "quiet",
+     "new"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [
+     "sees",
+     "recommended"
+    ],
+    "query": "",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 1,
+   "drop": "recommended",
+   "drop_gives": 9,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "qwen q4",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "qwen/q4",
+    "qwen/q4:free"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "BIG/closed",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [
+    "big/closed"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "nothing like it",
+    "sort": "value",
+    "reverse": false
+   },
+   "kinds": [
+    "chat",
+    "decision"
+   ],
+   "ids": [],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "all",
+    "chips": [],
+    "query": "",
+    "sort": "cost",
+    "reverse": false
+   },
+   "kinds": [
+    "stt"
+   ],
+   "ids": [
+    "a/stt",
+    "b/stt"
+   ],
+   "counts": {
+    "all": 2,
+    "favourites": 0,
+    "frontier": 0,
+    "open": 0,
+    "uncensored": 0,
+    "decision": 0,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  },
+  {
+   "view": {
+    "tab": "decision",
+    "chips": [],
+    "query": "",
+    "sort": "cost",
+    "reverse": false
+   },
+   "kinds": [
+    "decision",
+    "chat"
+   ],
+   "ids": [
+    "liquid/d9",
+    "liquid/d9-ultra"
+   ],
+   "counts": {
+    "all": 13,
+    "favourites": 2,
+    "frontier": 2,
+    "open": 3,
+    "uncensored": 2,
+    "decision": 2,
+    "local": 0
+   },
+   "hidden": 0,
+   "drop": "",
+   "drop_gives": 0,
+   "note": false
+  }
+ ],
+ "chains": [
+  {
+   "pick": "p:new",
+   "old": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "preset": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "want": [
+    "p:new",
+    "p:one",
+    "p:two",
+    "p:three"
+   ]
+  },
+  {
+   "pick": "p:two",
+   "old": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "preset": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "want": [
+    "p:two",
+    "p:one",
+    "p:three"
+   ]
+  },
+  {
+   "pick": "p:new",
+   "old": [],
+   "preset": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "want": [
+    "p:new",
+    "p:one",
+    "p:two",
+    "p:three"
+   ]
+  },
+  {
+   "pick": "p:new",
+   "old": [
+    "p:mine",
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "preset": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "want": [
+    "p:new",
+    "p:one",
+    "p:two",
+    "p:three"
+   ]
+  },
+  {
+   "pick": "p:new",
+   "old": [
+    "p:mine",
+    "p:other"
+   ],
+   "preset": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "want": [
+    "p:new",
+    "p:other"
+   ]
+  },
+  {
+   "pick": "p:other",
+   "old": [
+    "p:mine",
+    "p:other"
+   ],
+   "preset": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "want": [
+    "p:other"
+   ]
+  },
+  {
+   "pick": "p:new",
+   "old": [
+    "p:1",
+    "p:2",
+    "p:3",
+    "p:4",
+    "p:5"
+   ],
+   "preset": [
+    "p:one",
+    "p:two",
+    "p:three"
+   ],
+   "want": [
+    "p:new",
+    "p:2",
+    "p:3",
+    "p:4",
+    "p:5"
+   ]
+  }
+ ],
+ "decision": {
+  "questions": {
+   "pick": {
+    "type": "choice",
+    "instructions": "Which?",
+    "criteria": {
+     "e2": "button 'Send'",
+     "other": "none"
+    }
+   },
+   "done": {
+    "type": "noul",
+    "instructions": "Finished?"
+   }
+  },
+  "system": "You answer questions about a screen. Reply with one JSON object and nothing else, with these keys:\n\n\"pick\": Which?\n  e2: button 'Send'\n  other: none\n  Answer: {\"choice\": one of the keys above, \"confidence\": 0 to 1}\n\n\"done\": Finished?\n  Answer: {\"probability\": 0 to 1 that it is true}\n\nBe honest about confidence: below 0.6 when you are not sure.",
+  "user": "words\n\nmore",
+  "replies": [
+   {
+    "text": "{\"pick\": {\"choice\": \"e2\", \"confidence\": 0.9}, \"done\": {\"probability\": 0.2}}",
+    "want": {
+     "pick": {
+      "type": "choice",
+      "choice": "e2",
+      "confidence": 0.9
+     },
+     "done": {
+      "type": "noul",
+      "noul": 0.2
+     }
+    }
+   },
+   {
+    "text": "Sure:\n```json\n{\"pick\": {\"choice\": \"e2\", \"confidence\": 1}}\n```",
+    "want": {
+     "pick": {
+      "type": "choice",
+      "choice": "e2",
+      "confidence": 1.0
+     }
+    }
+   },
+   {
+    "text": "I'd click Send.",
+    "want": {}
+   },
+   {
+    "text": "{\"pick\": {\"choice\": \"e9\", \"confidence\": 0.9}}",
+    "want": {}
+   },
+   {
+    "text": "{\"pick\": {\"choice\": \"e2\", \"confidence\": 7}}",
+    "want": {}
+   },
+   {
+    "text": "{\"pick\": {\"choice\": \"e2\", \"confidence\": true}}",
+    "want": {}
+   },
+   {
+    "text": "{\"pick\": \"e2\"}",
+    "want": {}
+   },
+   {
+    "text": "[]",
+    "want": {}
+   },
+   {
+    "text": "",
+    "want": {}
+   }
+  ]
+ }
+}

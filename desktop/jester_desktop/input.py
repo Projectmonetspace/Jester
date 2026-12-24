@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -117,6 +118,9 @@ class InputDriver:
     GLIDE_STEPS = 6
     GLIDE_S = 0.06
 
+    still_full: Callable[[], bool] = staticmethod(lambda: False)     # does the box show text after it was cleared?
+    cancelled: Callable[[], bool] = staticmethod(lambda: False)      # checked while a long text is typed
+
     def __init__(self, log: InjectionLog | None = None) -> None:
         from pynput import keyboard, mouse
         self.log = log or InjectionLog()
@@ -215,11 +219,17 @@ class InputDriver:
         if clear:
             self.hotkey(["mod", "a"])
             self.hotkey(["backspace"])
+            if sys.platform != "darwin" and self.still_full():      # many boxes with several lines don't know Ctrl+A
+                self.hotkey(["ctrl", "home"])
+                self.hotkey(["ctrl", "shift", "end"])
+                self.hotkey(["backspace"])
         text = text.replace("\r\n", "\n")
         for n, line in enumerate(LINE_BREAK.split(text) if shift_enter else [text]):
             if n:
                 self.hotkey(["shift", "enter"])
             for i in range(0, len(line), 32):  # chunks keep the guard's busy window fresh on long text
+                if self.cancelled():
+                    raise RuntimeError(f"interrupted after {i} of {len(line)} characters")
                 chunk = line[i:i + 32]
                 self.log.mark(hold_s=0.3 + 0.02 * len(chunk))
                 self._type(chunk)
