@@ -52,6 +52,23 @@ def _window_info(hwnd: int) -> tuple[str, str]:
     return app, buf.value
 
 
+def _behind(hwnd: int) -> int:
+    """The window that a small box in front belongs to, if you can still use it: Chrome's "Restore pages?" takes the keyboard, and
+    without this the whole browser would seem to be gone. 0: none, or it waits for the box (a real dialog)."""
+    u = ctypes.WinDLL("user32")  # type: ignore[attr-defined]
+    u.GetWindow.restype, u.GetWindow.argtypes = ctypes.c_void_p, [ctypes.c_void_p, wintypes.UINT]
+    for f in (u.IsWindowVisible, u.IsWindowEnabled, u.IsIconic):
+        f.argtypes = [ctypes.c_void_p]
+    owner = u.GetWindow(hwnd, 4)                              # GW_OWNER
+    return owner if owner and u.IsWindowVisible(owner) and u.IsWindowEnabled(owner) and not u.IsIconic(owner) else 0
+
+
+def uncovered(nodes: list[Node], box: tuple[float, float, float, float]) -> list[Node]:
+    """Without what the box in front covers: a click there would hit the box."""
+    x, y, w, h = box
+    return [n for n in nodes if not (x <= n.bounds[0] + n.bounds[2] / 2 < x + w and y <= n.bounds[1] + n.bounds[3] / 2 < y + h)]
+
+
 SLOW_MS = 6000           # with patient=False, a program that doesn't answer in this time isn't waited for
 
 
@@ -94,12 +111,21 @@ class UiaBackend:
             hwnd = ctypes.windll.user32.GetForegroundWindow()  # type: ignore[attr-defined]
             if not hwnd:
                 return Snapshot(ms=timer.ms)
-            app, title = _window_info(hwnd)
+            owner = _behind(hwnd)
+            app, title = _window_info(owner or hwnd)
             root = uia.ElementFromHandle(hwnd)
-            found = root.FindAllBuildCache(4, self._cond, self._cache)  # TreeScope_Descendants
+            nodes = self._read(root, timer, max_nodes)
+            if owner:
+                r = root.CurrentBoundingRectangle
+                nodes += uncovered(self._read(uia.ElementFromHandle(owner), timer, max_nodes),
+                                   (r.left, r.top, r.right - r.left, r.bottom - r.top))
         except Exception as e:
             log.debug("UIA snapshot failed: %s", e)
             return None
+        return Snapshot(nodes, app, title, timer.ms)
+
+    def _read(self, root: Any, timer: Timer, max_nodes: int) -> list[Node]:
+        found = root.FindAllBuildCache(4, self._cond, self._cache)  # TreeScope_Descendants
         nodes: list[Node] = []
         for i in range(min(found.Length, max_nodes)):
             if timer.over:
@@ -110,7 +136,7 @@ class UiaBackend:
                 continue
             if n:
                 nodes.append(n)
-        return Snapshot(nodes, app, title, timer.ms)
+        return nodes
 
     def _node(self, el: Any) -> Node | None:
         def get(pid: int) -> Any:
