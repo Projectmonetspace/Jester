@@ -60,6 +60,17 @@ def test_a_silent_model_is_left_for_the_next_one_and_asked_last_from_then_on():
     line.free.set()
 
 
+def test_where_every_reply_is_slow_it_waits_longer():
+    line = Line(wait=0.5)                      # as on a slow connection: no model begins within the limit
+    r = router(line, "a", "b", silence=0.2)
+    assert ask(r)[1] == "b" and line.asked == ["a", "b"]
+    r._silent.clear()
+    assert ask(r)[1] == "a" and line.asked == ["a", "b", "a"]         # it has seen how long a reply takes here
+    r = router(Line(silent=("a", "b"), wait=0.0), "a", "b", "c", "d", silence=0.2)
+    assert [r._patience(r.provider("openrouter"), r.cfg.model_info("openrouter", "a"), "planner", None)] == [0.2]
+    assert ask(r)[1] == "c" and r._in_vain == 0
+
+
 def test_the_only_model_gets_longer():
     line = Line(wait=0.5)
     assert ask(router(line, "a"))[1] == "a"

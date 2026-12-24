@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import concurrent.futures as cf
 import json
 import logging
@@ -103,6 +104,9 @@ class Router:
         self._cooldown: dict[str, float] = {}   # ref -> monotonic time when usable again
         self._disabled: dict[str, str] = {}     # provider id -> reason (bad/missing key)
         self.silence_s = SILENCE_S
+        self._began: collections.deque[float] = collections.deque(maxlen=8)      # how long the last replies took to begin, in s
+        self.silences = 0                       # how often a model said nothing at all
+        self._in_vain = 0                       # models in a row that said nothing: then it may well be the connection
         self._silent: dict[str, float] = {}     # ref -> until when it is asked last: it left you waiting
         self._clock = clock
         self._pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="jester-model")
@@ -130,6 +134,11 @@ class Router:
         now = self._clock()
         return sorted(chain, key=lambda c: self._silent.get(f"{c[0]}:{c[1]}", 0) > now)      # stable: else as you set it
 
+    def _silence(self) -> float:
+        """silence_s; longer where replies take that long to begin (a slow connection, a big picture to send), or none came."""
+        with self._counting:
+            return max(self.silence_s, min(30.0, 2 * max(self._began, default=0.0))) * 2 ** min(self._in_vain, 2)
+
     def _patience(self, provider: Provider, info: ModelInfo, role: str, chain: list[tuple[str, str]] | None) -> float | None:
         """How long a reply may show no sign of life. None: as long as the call may take, for a model on your own computer, one
         that thinks first, or a reply that comes all at once. The last one that can answer gets longer: it may just be slow."""
@@ -138,10 +147,10 @@ class Router:
                 or isinstance(extra, dict) and extra.get("effort") not in (None, "none")):
             return None
         if info.provider != "openrouter":
-            return self.silence_s * 3               # it may think first without saying so
+            return self._silence() * 3              # it may think first without saying so
         order = [f"{p}:{m}" for p, m in self._in_order(chain if chain is not None else self.cfg.chain(role))]
         rest = order[order.index(info.ref) + 1:] if info.ref in order else []
-        return self.silence_s if any(self._can_ask(ref) for ref in rest) else self.silence_s * 3
+        return self._silence() * (1 if any(self._can_ask(ref) and self._silent.get(ref, 0) <= self._clock() for ref in rest) else 3)
 
     def _can_ask(self, ref: str) -> bool:
         pid = ref.partition(":")[0]
@@ -469,6 +478,9 @@ class RoutedStream:
                 self.close(abort=True)
                 self.provider.new_connection()
                 self.router._silent[self.info.ref] = self.router._clock() + SILENT_S
+                with self.router._counting:
+                    self.router._in_vain += 1
+                    self.router.silences += 1
                 raise ProviderError(f"{self.provider.id}: no answer for {self.patience:.0f} s", self.provider.id)
             if self.cancel is not None and self.cancel.is_set():
                 self.close(abort=True)
@@ -488,6 +500,9 @@ class RoutedStream:
                 raise val
             raise ProviderError(f"{self.provider.id}: {type(val).__name__}: {val}", self.provider.id)
         self.ttft_ms = (time.monotonic() - self._t0) * 1000
+        with self.router._counting:
+            self.router._began.append(self.ttft_ms / 1000)
+            self.router._in_vain = 0
         if kind == "done":
             with self._lock:
                 self._finish(val)  # empty reply

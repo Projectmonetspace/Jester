@@ -51,6 +51,17 @@ class SilenceTest {
         line.free.countDown()
     }
 
+    @Test fun `where every reply is slow it waits longer`() {
+        val line = Line(waitMs = 500)                  // as on a slow connection: no model begins within the limit
+        val now = doubleArrayOf(0.0)
+        val r = Router(AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("openrouter:a", "openrouter:b")))),
+            providers = mapOf("openrouter" to line), clock = { now[0] }).also { it.silenceS = 0.2 }
+        assertEquals("b", ask(r).second)
+        now[0] = 200.0                                 // "a" may be asked first again
+        assertEquals("a", ask(r).second)               // it has seen how long a reply takes here
+        assertEquals(listOf("a", "b", "a"), line.asked)
+    }
+
     @Test fun `the only model gets longer`() {
         assertEquals("a", ask(router(Line(waitMs = 500), "a")).second)
         val line = Line(silent = setOf("a"))

@@ -36,6 +36,15 @@ class Router(
 
     /** Nothing at all for this long: ask the next model (a reply usually begins within one second). */
     @Volatile var silenceS = 8.0
+    private val began = ArrayDeque<Double>()            // how long the last replies took to begin, in s
+    private var inVain = 0                              // models in a row that said nothing: then it may well be the connection
+
+    /** [silenceS]; longer where replies take that long to begin (a slow connection, a big picture to send), or none came. */
+    private fun silence(): Double = synchronized(this) {
+        maxOf(silenceS, minOf(30.0, 2 * (began.maxOrNull() ?: 0.0))) * (1 shl minOf(inVain, 2))
+    }
+
+    internal fun answered(afterS: Double) = synchronized(this) { began.addLast(afterS); if (began.size > 8) began.removeFirst(); inVain = 0 }
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "jester-model").apply { isDaemon = true } }
 
     @Synchronized
@@ -70,7 +79,7 @@ class Router(
         try { return block() } finally { synchronized(this) { waitedMs += (System.nanoTime() - t0) / 1e6 } }
     }
 
-    internal fun wasSilent(ref: String) { synchronized(this) { silent[ref] = clock() + 120.0; silences++ } }
+    internal fun wasSilent(ref: String) { synchronized(this) { silent[ref] = clock() + 120.0; silences++; inVain++ } }
     @Volatile var silences = 0; private set
 
     /** How long a reply may show no sign of life. Null: as long as the call may take, for a model on your own computer, one that thinks
@@ -78,11 +87,11 @@ class Router(
     private fun patience(provider: Provider, info: ModelInfo, role: String, chain: List<Pair<String, String>>?): Double? {
         val effort = extra(info)?.get("reasoning").asMap()?.get("effort")
         if (truthy(cfg.providers[info.provider]?.get("local")) || !provider.streams || (effort != null && effort != "none")) return null
-        if (info.provider != "openrouter") return silenceS * 3          // it may think first without saying so
+        if (info.provider != "openrouter") return silence() * 3         // it may think first without saying so
         val order = inOrder(chain ?: cfg.chain(role))
         val at = order.indexOfFirst { (p, m) -> "$p:$m" == info.ref }
-        val another = order.drop(at + 1).any { (p, m) -> synchronized(this) { p !in disabled && (cooldown["$p:$m"] ?: 0.0) <= clock() } && keyPresent(p) }
-        return if (another && at >= 0) silenceS else silenceS * 3
+        val another = order.drop(at + 1).any { (p, m) -> synchronized(this) { p !in disabled && (cooldown["$p:$m"] ?: 0.0) <= clock() && (silent["$p:$m"] ?: 0.0) <= clock() } && keyPresent(p) }
+        return silence() * (if (another && at >= 0) 1 else 3)
     }
 
     private fun candidates(role: String, chain: List<Pair<String, String>>?, attempts: MutableList<Attempt>) = sequence {
@@ -341,6 +350,7 @@ class RoutedStream internal constructor(
         val (kind, v) = take()
         if (kind == "error") raise(v)
         ttftMs = (System.nanoTime() - t0) / 1e6
+        router.answered(ttftMs!! / 1000)
         if (kind == "done") synchronized(lock) { finish(v as ModelResponse) } else first = v as String
     }
 
