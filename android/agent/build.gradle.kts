@@ -38,7 +38,7 @@ dependencies {
     testImplementation("net.java.dev.jna:jna:5.18.1")
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testImplementation("com.squareup.okhttp3:mockwebserver:5.1.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
