@@ -37,7 +37,7 @@ jobs:
           cache: gradle
 
       # The computer's side of the link between phone and computer, so that both real ends are tested together.
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
           enable-cache: true
