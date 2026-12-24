@@ -2,10 +2,11 @@ package dev.jester.agent
 
 /**
  * Planner replies that carry several actions:
- *   {"thought": "...", "plan": "...", "actions": [{"action": "click", ...}, {"action": "type", ...}]}
+ *   {"thought": "...", "plan": "...", "facts": {...}, "actions": [{"action": "click", ...}, {"action": "type", ...}]}
  * A single action object is still accepted. Port of jester_core/grounding/batch.py.
  */
-class Batch(var actions: List<Map<String, Any?>>, val plan: String = "", val thought: String = "")
+class Batch(var actions: List<Map<String, Any?>>, val plan: String = "", val thought: String = "",
+    /** Exact values to keep for the rest of the task, unchecked ([Kept]). */ val facts: Any? = null)
 
 object Batches {
     /** Actions after which nothing else in the same batch may run. */
@@ -27,12 +28,13 @@ object Batches {
             if (acts is List<*>) {
                 val list = acts.mapNotNull { it.asMap() }
                 if (list.isEmpty()) throw ParseError("\"actions\" is empty; give at least one action")
-                return Batch(list, pyStrOrEmpty(obj["plan"]), pyStrOrEmpty(obj["thought"]))
+                return Batch(list, pyStrOrEmpty(obj["plan"]), pyStrOrEmpty(obj["thought"]), obj["facts"])
             }
             if (listOf("action", "type", "name").any { it in obj }) {
                 val m = LinkedHashMap(obj)
                 val plan = pyStrOrEmpty(m.remove("plan"))
-                return Batch(listOf(m), plan, pyStrOrEmpty(m["thought"]))
+                val facts = m.remove("facts")
+                return Batch(listOf(m), plan, pyStrOrEmpty(m["thought"]), facts)
             }
         }
         throw ParseError("no JSON object with an \"actions\" list found; reply with exactly one JSON object")
@@ -44,7 +46,7 @@ object Batches {
         val obj = raw.indices.firstNotNullOfOrNull { i ->
             if (raw[i] != '{') null else try { Json.decodeAt(raw, i).first.asMap() } catch (e: Json.Error) { null }
         } ?: return null
-        return Batch(emptyList(), pyStrOrEmpty(obj["plan"]), pyStrOrEmpty(obj["thought"]))
+        return Batch(emptyList(), pyStrOrEmpty(obj["plan"]), pyStrOrEmpty(obj["thought"]), obj["facts"])
     }
 
     private fun pyStrOrEmpty(v: Any?): String = if (truthy(v)) pyStr(v) else ""
@@ -73,7 +75,7 @@ class BatchStreamParser {
     private var objStart: Int? = null
     var emitted = 0
         private set
-    /** Plan and thought, known before the first action: a batch may end before the reply does. */
+    /** Plan, thought and facts, known before the first action: a batch may end before the reply does. */
     var head: Batch? = null
 
     val full: String get() = text.toString()

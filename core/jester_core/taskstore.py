@@ -2,7 +2,7 @@
 
 <data dir>/tasks.json holds:
 - "current": the task running now, with a checkpoint after every completed action (what it did, and whether
-  that action was one you approved: sent, submitted, bought, deleted…);
+  that action was one you approved: sent, submitted, bought, deleted…) and the exact values it keeps (kept.py);
 - "queue": tasks waiting their turn;
 - "interrupted": a task that was running when Jester stopped unexpectedly, and the queue it left behind.
 
@@ -86,11 +86,14 @@ class TaskStore:
             self.state["queue"] = [{"text": t, "mode": m} for t, m in queue]
             self._write()
 
-    def begin(self, text: str, mode: str | None, queue: list[tuple[str, str | None]], done: list[Any] | None = None) -> None:
-        """done: what an earlier run of it did already; cut off again, it still knows the first steps."""
+    def begin(self, text: str, mode: str | None, queue: list[tuple[str, str | None]], done: list[Any] | None = None,
+              kept: dict[str, str] | None = None) -> None:
+        """done, kept: what an earlier run of it did already, and the exact values it kept (kept.py); cut off again, it still
+        knows them."""
         with self._lock:
             self.state["current"] = {"text": text, "mode": mode, "started": time.time(),
-                                     "done": [{**d, "did": redact(str(d.get("did") or ""))[:160]} for d in done or [] if isinstance(d, dict)][-MAX_DONE:]}
+                                     "done": [{**d, "did": redact(str(d.get("did") or ""))[:160]} for d in done or [] if isinstance(d, dict)][-MAX_DONE:],
+                                     **({"kept": dict(kept)} if kept else {})}
             self.state["queue"] = [{"text": t, "mode": m} for t, m in queue]
             self._write()
 
@@ -104,6 +107,13 @@ class TaskStore:
             cur["done"] = (cur.get("done") or [])[-(MAX_DONE - 1):] + [
                 {"step": step, "did": redact(did)[:160], **({"approved": approved} if approved else {})}]
             self._write()
+
+    def keep(self, kept: dict[str, str]) -> None:
+        """The exact values the running task keeps now."""
+        with self._lock:
+            if cur := self.state.get("current"):
+                cur["kept"] = dict(kept)
+                self._write()
 
     def intent(self, step: int, did: str, approved: str) -> None:
         """Something you approved is about to happen. Written down first: after a crash right then, nobody can tell whether it

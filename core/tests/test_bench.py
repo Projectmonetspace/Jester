@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import math
+import re
 
 import pytest
-from jester_core import bench
+from jester_core import bench, prompts
 from jester_core.loop import AgentControl
 
 TASKS = bench.load_tasks()
@@ -26,6 +27,19 @@ def test_dry_run_solves_every_task(task, tmp_path):
     cfg = bench.make_config("fast-cheap", dry_run=True)
     r = bench.run_task(task, cfg, "dry", 1, bench.dry_router(task), None)
     assert r.success, r.failed_checks
+
+
+LONG = bench.load_tasks(bench.find_tasks().with_name("long.json"))
+
+
+@pytest.mark.parametrize("task", LONG, ids=[t["id"] for t in LONG])
+def test_the_long_tasks_need_what_was_read_at_the_start(task, tmp_path):
+    cfg = bench.make_config("fast-cheap", dry_run=True)
+    r = bench.run_task(task, cfg, "dry", 1, bench.dry_router(task), None)
+    assert r.success and r.steps > prompts.PromptContext.history_limit + prompts.THOUGHTS, r.failed_checks
+    first, last = task["screens"]["start"], task["screens"]["form"]
+    for n, pattern in task["expect"]["fields"].items():
+        assert re.search(pattern[1:-1], str(first)) and not re.search(pattern[1:-1], str(last)) and not re.search(pattern[1:-1], task["task"]), n
 
 
 def by_id(tid: str) -> dict:

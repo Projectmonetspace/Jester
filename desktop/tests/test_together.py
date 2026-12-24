@@ -228,12 +228,14 @@ def test_continue_this_on_my_phone(pair):
     s = pair
     on_screen(s)
     s.device.observe = _plain(s)
-    s.script += [reply({"action": "click", "target": {"element": 1}, "risk": "none", "reason": "Opening the inbox"}), reply(SEND)]
+    s.script += [reply({"action": "click", "target": {"element": 1}, "risk": "none", "reason": "Opening the inbox"},
+                       facts={"ticket": "T-88", "password": "hunter2"}), reply(SEND)]
     s.submit("reply to Sam")
     until(lambda: s.hud.shown[0] == "approval")
     s.submit("continue this on my phone")
     task = s.phone.get("task")
     assert task["text"] == "reply to Sam" and [d["did"] for d in task["done"]] == ["Opening the inbox"]
+    assert list(task["kept"]) == ["ticket"] and task["kept"]["ticket"].startswith("T-88")
     until(lambda: not s.running)
     assert s.did == ["click"]
     ended(s, task)
@@ -247,10 +249,12 @@ def test_a_task_handed_to_the_computer_knows_what_was_done(pair):
     on_screen(s)
     s.script += [reply(DONE)]
     s.phone.say({"t": "task", "id": "t1", "text": "reply to Sam", "done": [{"step": 1, "did": "Found the mail"},
-                                                                            {"step": 2, "did": "Sent it", "approved": "send"}]})
+                                                                            {"step": 2, "did": "Sent it", "approved": "send"}],
+                 "kept": {"ticket": "T-88", "password": "hunter2"}})
     s.phone.get("state", where=lambda m: m["state"] == "ended")
     prompt = s.seen[0][1].text
     assert "Found the mail" in prompt and "you approved this: send" in prompt and "began this task on their phone" in prompt
+    assert "- ticket: T-88\n" in prompt and "hunter2" not in prompt
     until(lambda: s.current == "")
     assert any(d.get("task") == "reply to Sam" for d in s.hud.docs)       # the pill shows your words, not the note
 

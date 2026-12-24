@@ -155,7 +155,7 @@ There is no account, no telemetry and no Jester server. *Settings → Privacy* s
   a promise: names, addresses, amounts and messages do go to the model you chose, a sensitive number in a photo or a large document is
   not blacked out in the picture, and codes without a word such as "code" beside them aren't recognised. A local model (Ollama) or
   *Screenshots: never* sends less.
-- **Encrypted on this computer.** Memory, the task list, schedules, skills, logs and the command history, with AES-256-GCM and a key in
+- **Encrypted on this computer.** Memory, the task list (with the exact values a long task keeps, such as an order number, until it ends), schedules, skills, logs and the command history, with AES-256-GCM and a key in
   the system's keychain (on Android: the Keystore). That protects copies, backups and other users of the computer. It does not protect
   against a program that runs as you. Without a keychain the files stay plain, and the Privacy page says so. Saved log screenshots
   (off unless you turn them on), files you had Jester make, and the settings file are not encrypted.
@@ -321,15 +321,16 @@ per step, the share of steps the chooser picked, cost per task and success per d
 | Config | Success | Avg time | Cost / task | Success per $ |
 |---|---|---|---|---|
 | harness check (`--dry-run`, scripted model) | 20/20 | n/a | n/a | n/a |
-| instant | not yet measured | | | |
+| instant (24 December 2026, each task four times) | 80/80 | 3.5 s | $0.0003 | about 3,700 |
 | fast-cheap | not yet measured | | | |
 | local-free | not yet measured | | | |
 | max-quality | not yet measured | | | |
 | gemini-free | not yet measured | | | |
 
 The dry run only shows that every task is solvable and every check works (CI runs it on each push). No
-model was called, so its time and cost mean nothing. Real numbers need API keys, or a machine with Ollama
-and 37 GB for the model, and the build environment had neither. To produce them yourself:
+model was called, so its time and cost mean nothing. The instant row used the real models, still on simulated
+screens: it says nothing about real apps, and 80 runs can't show a rare mistake. The other configs need other keys, or a
+machine with Ollama and 37 GB for the model. To produce them yourself:
 `uv run jester bench --repeat 3 --out bench/results/$(date +%F)`. Instant against fast-cheap only:
 `uv run jester bench --configs instant,fast-cheap --repeat 3`.
 

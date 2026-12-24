@@ -49,6 +49,7 @@ class PromptContext(
     val memory: List<String> = emptyList(),  // facts the user asked Jester to remember, for this task
     val skill: Map<String, Any?>? = null,    // the saved skill that guides this task
     val thoughts: List<String> = emptyList(),  // its own, from the last turns
+    val kept: Map<String, String> = emptyMap(),    // exact values it kept in this task (Kept)
     val wishes: String = "",                       // the user's own instructions (Settings, Behaviour)
     val appRules: List<String> = emptyList(),      // "WhatsApp: answer in Hindi"
     val ownPrompts: Map<String, Any?> = emptyMap(), // planner, show_me: the user's own text (Settings, Advanced)
@@ -147,7 +148,7 @@ object Prompts {
         "task" to ctx.task,
         "today_line" to todayLine(ctx.today),
         "platform_name" to (PLATFORM_NAMES[ctx.platform] ?: ctx.platform),
-        "history_block" to history(ctx),
+        "history_block" to history(ctx) + Kept.block(ctx.kept),
         "steering_block" to appBlock(ctx) + steering(ctx) + low(ctx),
         "memory_block" to Memory.block(ctx.memory) + Skills.block(ctx.skill),
         "plan_block" to if (ctx.plan.isNotBlank()) "\nPlan:\n${ctx.plan.trim()}\n" else "",

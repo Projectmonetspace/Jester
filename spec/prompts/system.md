@@ -16,5 +16,6 @@ Available actions:
 {{actions}}
 
 Reply with exactly one JSON object and nothing else:
-{"thought": "<one short sentence>", "plan": "<remaining steps, short, with the values you read and still need>", "actions": [{"action": "<name>", ...fields..., "reason": "<status text, max 6 words, e.g. Opening Chrome>", "risk": "none"}]}
+{"actions": [{"action": "<name>", ...fields..., "reason": "<status text, max 6 words, e.g. Opening Chrome>", "risk": "none"}], "thought": "<one short sentence>", "plan": "<remaining steps, short, with the values you read and still need>", "facts": {"<what it is>": "<exact value>"}}
+Leave "facts" out unless you read an exact value here (a number, code, name, address, date or price) that you need after this screen is gone: copy it character by character. Facts stay with you to the end of the task; older steps and thoughts drop out.
 Target formats: {"element": 12} or {"describe": "<what it looks like and where>"}.

@@ -36,7 +36,7 @@ The computer must be on, awake and signed in. Approvals work as at home. Turning
 |---|---|---|
 | "**on my phone**, open WhatsApp and read me Sam's message" | computer | the phone does it, with its own model and limits. The pill on the computer tells how it goes |
 | "**on my computer**, find last month's invoice" | phone | the computer does it once its screen is free |
-| "continue this on my phone", "continue this on my computer" | the one that is working | it stops here, and the other goes on from there |
+| "continue this on my phone", "continue this on my computer" | the one that is working | it stops here, and the other goes on from there, with the steps that are done and the exact values it had kept (an order number, an address) |
 | "stop it on my phone", "stop it on my computer" | the other one | stops it there |
 | "send report.pdf to my phone" | computer | Jester looks in the [folders you allowed](TOOLS.md). Or **Tools… → Phone → Send a file…**, or `jester send FILE` |
 | **Share → Your computer**, in any app | phone | sends the file. It lands in *Downloads/Jester* |

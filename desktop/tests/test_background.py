@@ -96,8 +96,8 @@ class Kit:
         return ToolBox(own_tab_tools(ask))
 
 
-def reply(*actions):
-    return json.dumps({"thought": "", "plan": "", "actions": list(actions)})
+def reply(*actions, **more):
+    return json.dumps({"thought": "", "plan": "", **more, "actions": list(actions)})
 
 
 OPEN = {"action": "tool", "name": "browser.open", "args": {"url": "https://mail.example/"}, "reason": "Opening mail"}

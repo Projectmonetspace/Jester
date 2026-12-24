@@ -71,6 +71,7 @@ uv run jester bench --only android --repeat 3    # Android tasks, three runs eac
 uv run jester bench --only d02,a05               # just the two injection tasks
 uv run jester bench --out bench/results/today    # keep report.md, results.json and step logs
 uv run jester bench --dry-run                    # scripted model, no keys: checks the harness itself
+uv run jester bench --tasks bench/long.json      # two long tasks: is a number read at the start still right at the end?
 ```
 
 Keys come from `.env` or the OS keychain, as for `jester` itself. Screenshots are not written to the
@@ -94,6 +95,17 @@ For each config the report gives:
   least once, this is shown as *free*.
 
 Models are not deterministic, so use `--repeat` before you compare close results.
+
+## What it has decided
+
+Both on 24 December 2026, with the instant profile and real models, on simulated screens, the versions taking turns in the same run.
+
+- **Exact values are kept for the whole task** (`facts` in the planner's reply, [`kept.py`](../core/jester_core/kept.py)). The long
+  tasks need three values from the first screen some twelve screens later. With the list 8 of 8 runs filled them in right; with that
+  part of the prompt taken out, 1 of 8. In the other 7 it had lost them and asked the user.
+- **The planner writes its actions first**, then its thought and plan, so the first step starts while the rest is still being written.
+  80 of 80 runs passed in either order. The first action was there 0.72 s after the request instead of 0.86 s (median).
+  A whole task took 3.5 s on average instead of 4.0 s, but 12 of the 20 tasks were faster and 8 slower, so that part may be chance.
 
 ## The dry run
 

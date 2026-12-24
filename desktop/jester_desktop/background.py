@@ -323,6 +323,7 @@ class Job:
     results: list[Any] = field(default_factory=list)                     # information that comes with it (new files)
     phone: str = ""                                                      # it runs on this paired phone (together.py)
     done: list[Any] = field(default_factory=list)                        # what was already done, if you passed it on
+    kept: dict[str, str] = field(default_factory=dict)                   # and the exact values it had kept (kept.py)
     window: int = 0                                                      # it works in this open window (native.py)
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
 
@@ -538,6 +539,7 @@ class Background:
 
         agent.on_checkpoint = checkpoint
         agent.on_intent = self.store.intent if self.store is not None else None
+        agent.on_kept = self.store.keep if self.store is not None else None
         try:
             res = agent.run(job.text, mode="act")
             if isinstance(device, BackgroundDevice):

@@ -37,9 +37,16 @@ class TaskStore(private val file: File) {
         return rec
     }
 
-    /** [done]: what an earlier run of it did already; cut off again, it still knows the first steps. */
-    @Synchronized fun begin(text: String, mode: String, done: List<Map<String, Any?>> = emptyList()) {
-        state["current"] = mapOf("text" to text, "mode" to mode, "done" to done.takeLast(MAX_DONE).map { it + ("did" to Redact.apply(it.str("did")).take(160)) })
+    /** [done], [kept]: what an earlier run of it did already, and the exact values it kept; cut off again, it still knows them. */
+    @Synchronized fun begin(text: String, mode: String, done: List<Map<String, Any?>> = emptyList(), kept: Map<String, String> = emptyMap()) {
+        state["current"] = mapOf("text" to text, "mode" to mode, "done" to done.takeLast(MAX_DONE).map { it + ("did" to Redact.apply(it.str("did")).take(160)) }) +
+            (if (kept.isEmpty()) emptyMap() else mapOf("kept" to kept))
+        write()
+    }
+
+    /** The exact values the running task keeps now ([Kept]). */
+    @Synchronized fun keep(kept: Map<String, String>) {
+        state["current"] = (state["current"].asMap() ?: return) + ("kept" to kept)
         write()
     }
 

@@ -20,6 +20,7 @@ import dev.jester.agent.EarlyListener
 import dev.jester.agent.FakeProvider
 import dev.jester.agent.Interaction
 import dev.jester.agent.Json
+import dev.jester.agent.Kept
 import dev.jester.agent.Memory
 import dev.jester.agent.Moments
 import dev.jester.agent.Observation
@@ -84,9 +85,9 @@ object TaskRunner {
     fun startScheduled(context: Context, task: String, onEnd: (TaskResult?, Boolean) -> Unit): String? =
         launch(context, task, "act", false, null, onEnd)
 
-    /** A task from your computer. [done]: what was already done there; [remote]: the computer sees and may answer too. */
-    fun startFromComputer(context: Context, text: String, done: List<Map<String, Any?>>, remote: Together.Remote, onEnd: (TaskResult?) -> Unit): String? {
-        val rec = mapOf("text" to text, "done" to done)
+    /** A task from your computer. [done], [kept]: what was already done there, and the exact values it had kept; [remote]: the computer sees and may answer too. */
+    fun startFromComputer(context: Context, text: String, done: List<Map<String, Any?>>, kept: Map<String, String>, remote: Together.Remote, onEnd: (TaskResult?) -> Unit): String? {
+        val rec = mapOf("text" to text, "done" to done, "kept" to kept)
         return launch(context, TaskStore.handoverText(rec, "computer"), "act", false, rec, { res, _ -> onEnd(res) }, remote)
     }
 
@@ -160,12 +161,13 @@ object TaskRunner {
         val store = if (demo) null else app.tasks
         store?.takeInterrupted()  // you moved on to something else: the unfinished task is no longer offered
         val before = resumed?.let(TaskStore::doneSteps).orEmpty()       // a second crash still knows the first steps
-        store?.begin(words, mode, before)
+        val kept = Kept.restore(resumed?.get("kept"))
+        store?.begin(words, mode, before, kept)
         val device = if (demo) SimDevice("android") else service!!
         val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, ui, router, control = ctl,
             settleS = if (demo) 0.2 else app.prefs.num("planner.settle_s"), logDir = logDir, logKeepDays = app.prefs.num("log.keep_days"), memory = if (app.prefs.memoryOn && !demo) memory else null,
-            onCheckpoint = store?.let { it::checkpoint }, onIntent = store?.let { it::intent }, earlier = before, skills = if (demo) null else skills)
+            onCheckpoint = store?.let { it::checkpoint }, onIntent = store?.let { it::intent }, earlier = before, kept = kept, onKept = store?.let { it::keep }, skills = if (demo) null else skills)
         service?.overlay?.taskStarted(ctl)
         notify(context, words)
         readyOpen = false; readySeq++; shown = false

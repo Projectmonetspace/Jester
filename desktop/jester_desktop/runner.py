@@ -424,13 +424,13 @@ class Session:
         self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": buttons, "steps": []})
 
     def start_scheduled(self, text: str, given: list[Any], on_end: Callable[[TaskResult | None, bool], None],
-                        remote: RemoteAsk | None = None, done: list[Any] | None = None) -> bool:
+                        remote: RemoteAsk | None = None, done: list[Any] | None = None, kept: dict[str, str] | None = None) -> bool:
         """A scheduled task, or one from your phone, takes the screen now. False if something else was quicker."""
         with self._lock:
             if not self.free():
                 return False
             task = handover_text({"text": text, "done": done}, "phone") if done else text
-            return self._launch(task, "act", given, on_end, remote, done)
+            return self._launch(task, "act", given, on_end, remote, done, kept)
 
     def _memory_command(self, text: str) -> str | None:
         """ "remember …", "save this as a skill called …", "what do you remember": answered here, never run as a
@@ -578,7 +578,7 @@ class Session:
             self._persist()
             return self._start_next()
         mode = ((rec.get("task") or {}).get("mode")) or None
-        return self._launch(text, mode, done=done_steps(rec.get("task") or {}))
+        return self._launch(text, mode, done=done_steps(rec.get("task") or {}), kept=(rec.get("task") or {}).get("kept"))
 
     def recovery_note(self) -> str:
         """What to say at start-up about work a crash cut off ("" if nothing)."""
@@ -637,9 +637,9 @@ class Session:
 
     def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
                 on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
-                done: list[Any] | None = None) -> bool:
+                done: list[Any] | None = None, kept: dict[str, str] | None = None) -> bool:
         """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
-        something you approved was done. done: the steps of an earlier run that `task` tells about."""
+        something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept."""
         words = task.partition(MARK)[0]
         with self._lock:
             begun = self._take_early(task)
@@ -666,6 +666,7 @@ class Session:
             agent.done_hide_ms = 0
         agent.moments = task.moments if isinstance(task, Said) else None
         agent.given = list(given or [])
+        agent.kept = dict(kept or {})
         agent.earlier = [d for d in done or [] if isinstance(d, dict)]
         driver = getattr(self.device, "input", None)
         if driver is not None:           # Stop, or your own mouse, also ends a long text half-way
@@ -676,7 +677,7 @@ class Session:
                 waiting = list(self.queue)
             with self._lock:
                 opening = f"Opening {begun[0].app}" if begun else ""
-                store.begin(words, mode, waiting, [*(done or []), {"step": 1, "did": opening}] if begun and begun[0].ok else done)
+                store.begin(words, mode, waiting, [*(done or []), {"step": 1, "did": opening}] if begun and begun[0].ok else done, kept)
                 if begun and begun[0].ok is None:
                     store.intent(1, opening, "")
 
@@ -688,6 +689,7 @@ class Session:
 
         agent.on_checkpoint = checkpoint
         agent.on_intent = store.intent if store is not None else None
+        agent.on_kept = store.keep if store is not None else None
         with self._lock:
             self.current = words
             self._gen += 1

@@ -169,7 +169,7 @@ class Memory(private val file: File) {
         /** The same for the same words, as in memory.py. */
         fun factId(text: String): String = Devices.tokenKey(words(text).joinToString(" ")).take(32)
 
-        private fun wordy(c: Char): Boolean = WORD.matches(c.toString())
+        internal fun wordy(c: Char): Boolean = WORD.matches(c.toString())
 
         internal fun keyword(w: String, stop: Set<String>): Boolean = w !in stop && (w.length > 1 || w.all { it.isDigit() })
 

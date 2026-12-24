@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, privacy, prompts, search, slots, spec, taskstore, tools, voice
+from . import chooser, fastpath, kept, privacy, prompts, search, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -303,6 +303,7 @@ class _State:
     history: list[prompts.Step] = field(default_factory=list)
     plan: str = ""
     thoughts: list[str] = field(default_factory=list)  # of the last turns: what it read on screens that are gone
+    kept: dict[str, str] = field(default_factory=dict)  # exact values for the rest of the task (kept.py)
     steering: list[str] = field(default_factory=list)
     failures: int = 0
     step: int = 0
@@ -399,6 +400,8 @@ class Agent:
         # TaskStore can checkpoint it; a crash then never repeats a finished step.
         self.on_checkpoint: Callable[[int, str, str], None] | None = None
         self.on_intent: Callable[[int, str, str], None] | None = None      # the same, before something you approved is done
+        self.kept: dict[str, str] = {}               # exact values it had kept by then (kept.py)
+        self.on_kept: Callable[[dict[str, str]], None] | None = None      # the list changed
         self.earlier: list[dict[str, Any]] = []      # what this task did before it was cut off (TaskStore's "done")
         self.model_waits = (2.0, 5.0, 10.0)          # how long to wait before asking again when no model answers
         self.control = control or AgentControl()
@@ -511,6 +514,7 @@ class Agent:
         st = _State(logger, Limits.from_config(self.cfg.limits, self.clock), mode)
         for r in self.given:
             st.results.add(r)
+        st.kept = kept.restore(self.kept)
         self.frames.reset()
 
         # Your words are the scope of what this task may do (a resumed task: the original words only, not the
@@ -878,7 +882,7 @@ class Agent:
                                     st.plan, st.steering, st.mode, send_image,
                                     int(self.cfg.observation.get("max_elements", 150)), max_batch=self.max_batch,
                                     memory=self._facts, skill=self._skill, tools=self._tools, results=st.results,
-                                    thoughts=st.thoughts, wishes=self.wishes, app_rules=self.app_rules,
+                                    thoughts=st.thoughts, kept=st.kept, wishes=self.wishes, app_rules=self.app_rules,
                                     own_prompts=self.own_prompts, low=st.low)
         images: list[Image] = []
         if send_image:
@@ -930,7 +934,7 @@ class Agent:
         if not stream:
             resp = routed.response
             self._log_model(st, "planner", resp, routed.cost_usd, None)
-            items = self._parse_complete(st, resp.text, info, size)
+            items = self._parse_complete(st, obs, resp.text, info, size)
             if items is None:
                 return None
             return self._run_batch(st, obs, capture_ms, iter(items), {"t_req": t_req, "ttft": resp.latency_ms})
@@ -938,17 +942,16 @@ class Agent:
         parser = BatchStreamParser()
         timing = {"t_req": t_req, "ttft": rs.ttft_ms}
         logged = False
+        noted: Batch | None = Batch()              # what was remembered of this reply so far; None: all of it
 
         def actions() -> Any:
-            nonlocal logged
-            remembered = False
+            nonlocal logged, noted
             try:
                 for delta in rs:
                     for raw in parser.feed(delta):
                         if parser.emitted and parser.head is not None:  # now: the batch may end before the reply does
-                            self._remember(st, parser.head)
-                            parser.head = None
-                            remembered = True
+                            self._remember(st, obs, parser.head)
+                            noted, parser.head = parser.head, None
                         yield raw, False
             except Cancelled:
                 return
@@ -969,8 +972,8 @@ class Agent:
                     st.history.append(prompts.Step({"action": "invalid"}, f"your reply was invalid: {e}"[:300]))
                     st.logger.write(st.step, "error", message=f"parse: {e}")
                 return
-            if not remembered:
-                self._remember(st, rest)
+            self._remember(st, obs, rest, noted)
+            noted = None
             for raw in rest.actions:
                 yield raw, False
 
@@ -980,20 +983,39 @@ class Agent:
             rs.close(abort=self.control.stopped)
             if not logged and rs.response is not None:  # batch ended before the reply did
                 self._log_model(st, "planner", rs.response, rs.cost_usd, rs.ttft_ms)
+            if noted is not None and rs.response is not None and rs.response.text:   # its last words, after the actions
+                try:
+                    self._remember(st, obs, parse_batch(rs.response.text), noted)
+                except ParseError:
+                    pass
 
-    @staticmethod
-    def _remember(st: _State, b: Batch) -> None:
+    def _remember(self, st: _State, obs: Observation, b: Batch, noted: Batch | None = None) -> None:
+        """noted: what is remembered of this reply already."""
+        if noted is not None:
+            b = Batch([], *(new if not old else type(new)() for new, old in
+                            ((b.plan, noted.plan), (b.thought, noted.thought), (b.facts, noted.facts))))
         if b.plan:
             st.plan = b.plan[:600]
         if b.thought:
             st.thoughts = [*st.thoughts, " ".join(b.thought.split())[:240]][-prompts.THOUGHTS:]
+        if b.facts:
+            said = [obs.window_title, *(t for e in obs.elements for t in (e.name, e.value, e.description)), self._task,
+                    *(s.outcome for s in st.history), *(r.text for r in st.results.items)]
+            now = kept.add(st.kept, b.facts, said)
+            if now != st.kept:
+                st.kept = now
+                if self.on_kept is not None:
+                    try:
+                        self.on_kept(dict(now))
+                    except Exception:  # a full disk must not stop the task
+                        log.warning("couldn't save what was kept", exc_info=True)
 
-    def _parse_complete(self, st: _State, text: str, info: ModelInfo, size: tuple[int, int]
+    def _parse_complete(self, st: _State, obs: Observation, text: str, info: ModelInfo, size: tuple[int, int]
                         ) -> list[tuple[dict[str, Any], bool]] | None:
         try:
             if info.prompt_style == "json":
                 b = parse_batch(text)
-                self._remember(st, b)
+                self._remember(st, obs, b)
                 return [(a, False) for a in b.actions]
             act = parse_action(text, platform=self.platform, prompt_style=info.prompt_style,
                                convention=info.coords, image_size=size)

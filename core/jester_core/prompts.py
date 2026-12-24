@@ -6,7 +6,7 @@ import datetime
 import re
 from dataclasses import dataclass, field
 
-from . import memory, skills, spec
+from . import kept, memory, skills, spec
 from . import tools as toolbox
 from .datatypes import Observation
 from .grounding import som
@@ -86,6 +86,7 @@ class PromptContext:
     tools: dict[str, toolbox.Tool] = field(default_factory=dict)  # offered in this task (see tools/)
     results: toolbox.Results = field(default_factory=toolbox.Results)
     thoughts: list[str] = field(default_factory=list)  # its own, from the last turns
+    kept: dict[str, str] = field(default_factory=dict)    # exact values it kept in this task (kept.py)
     wishes: str = ""                                  # the user's own instructions (Settings, Behaviour)
     app_rules: list[str] = field(default_factory=list)    # "Gmail: never archive"
     own_prompts: dict[str, str] = field(default_factory=dict)  # planner, show_me: the user's own text (Settings, Advanced)
@@ -159,7 +160,7 @@ def _common(ctx: PromptContext) -> dict[str, str]:
         "task": ctx.task,
         "today_line": today_line(ctx.today or datetime.date.today()),
         "platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
-        "history_block": _history(ctx) + ctx.results.block(),
+        "history_block": _history(ctx) + kept.block(ctx.kept) + ctx.results.block(),
         "steering_block": _app_block(ctx) + _steering(ctx) + _low(ctx),
         "memory_block": memory.block(ctx.memory) + skills.block(ctx.skill),
         "plan_block": f"\nPlan:\n{ctx.plan.strip()}\n" if ctx.plan.strip() else "",

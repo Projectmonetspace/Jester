@@ -116,10 +116,14 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var plan = ""
     /** Of the last turns: what it read on screens that are gone. */
     var thoughts = listOf<String>()
-    fun remember(b: Batch) {
+    /** [noted]: what is remembered of this reply already. */
+    fun remember(b0: Batch, noted: Batch?) {
+        val b = if (noted == null) b0 else Batch(emptyList(), if (noted.plan.isEmpty()) b0.plan else "", if (noted.thought.isEmpty()) b0.thought else "")
         if (b.plan.isNotEmpty()) plan = b.plan.take(600)
         if (b.thought.isNotEmpty()) thoughts = (thoughts + b.thought.trim().split(Rx.u("\\s+")).joinToString(" ").take(240)).takeLast(Prompts.THOUGHTS)
     }
+    /** Exact values for the rest of the task. */
+    var kept = mapOf<String, String>()
     var steering = mutableListOf<String>()
     var failures = 0
     var step = 0
@@ -178,6 +182,10 @@ class Agent(
     private val onIntent: ((Int, String, String) -> Unit)? = null,
     /** What this task did before it was cut off ([TaskStore.doneSteps]). */
     private val earlier: List<Map<String, Any?>> = emptyList(),
+    /** The exact values it had kept by then ([Kept]). */
+    private val kept: Map<String, String> = emptyMap(),
+    /** That list changed ([TaskStore.keep]). */
+    private val onKept: ((Map<String, String>) -> Unit)? = null,
     /** How long to wait before asking again when no model answers. */
     private val modelWaits: List<Double> = listOf(2.0, 5.0, 10.0),
     /** Tasks you saved under a name: saying the name runs the words it was saved with. */
@@ -266,6 +274,7 @@ class Agent(
         hudSteps = mutableListOf()
         val log = StepLog(id, logDir, logScreenshots, logDir != null, logKeepDays)
         val st = LoopState(log, Limits.from(cfg.limits, clock), m)
+        st.kept = Kept.restore(kept)
         frames.reset()
         // Your words are the scope. A resumed task: the original words only, not the recovery note, which names
         // send/delete to forbid repeating them.
@@ -595,7 +604,7 @@ class Agent(
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
             (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill,
-            thoughts = st.thoughts, wishes = wishes, appRules = appRules, ownPrompts = cfg.prompts, low = st.low)
+            thoughts = st.thoughts, kept = st.kept, wishes = wishes, appRules = appRules, ownPrompts = cfg.prompts, low = st.low)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)
@@ -646,18 +655,18 @@ class Agent(
         if (routed != null) {
             val resp = routed.response
             logModel(st, "planner", resp, routed.costUsd, null)
-            val items = parseComplete(st, resp.text, info, size) ?: return null
+            val items = parseComplete(st, obs, resp.text, info, size) ?: return null
             return runBatch(st, obs, captureMs, items.iterator(), mapOf("t_req" to tReq, "ttft" to resp.latencyMs)) as? Finish
         }
 
         val s = rs!!
         val parser = BatchStreamParser()
         var logged = false
+        var noted: Batch? = Batch(emptyList())        // what was remembered of this reply so far; null: all of it
         val actions = iterator<Pair<Map<String, Any?>, Boolean>> {
-            var remembered = false
             try {
                 for (delta in s) for (raw in parser.feed(delta)) {
-                    parser.head?.let { st.remember(it); parser.head = null; remembered = true }  // the batch may end before the reply does
+                    parser.head?.let { remember(st, obs, it); noted = it; parser.head = null }  // the batch may end before the reply does
                     yield(raw to false)
                 }
             } catch (e: Cancelled) {
@@ -679,7 +688,8 @@ class Agent(
                 }
                 return@iterator
             }
-            if (!remembered) st.remember(rest)
+            remember(st, obs, rest, noted)
+            noted = null
             for (raw in rest.actions) yield(raw to false)
         }
         try {
@@ -687,14 +697,27 @@ class Agent(
         } finally {
             s.close(abort = control.stopped)
             if (!logged) s.response?.let { logModel(st, "planner", it, s.costUsd, s.ttftMs) }
+            val last = s.response?.text.orEmpty()
+            if (noted != null && last.isNotEmpty())      // its last words, after the actions
+                try { remember(st, obs, Batches.parse(last), noted) } catch (e: ParseError) { /* cut off */ }
         }
     }
 
-    private fun parseComplete(st: LoopState, text: String, info: ModelInfo, size: Pair<Int, Int>): List<Pair<Map<String, Any?>, Boolean>>? =
+    private fun remember(st: LoopState, obs: Observation, b: Batch, noted: Batch? = null) {
+        st.remember(b, noted)
+        if (!truthy(b.facts) || truthy(noted?.facts)) return
+        val now = Kept.add(st.kept, b.facts, listOf(obs.windowTitle) + obs.elements.flatMap { listOf(it.name, it.value, it.description) } +
+            task + st.history.map { it.outcome })
+        if (now == st.kept) return
+        st.kept = now
+        try { onKept?.invoke(now) } catch (e: Exception) { /* a full disk must not stop the task */ }
+    }
+
+    private fun parseComplete(st: LoopState, obs: Observation, text: String, info: ModelInfo, size: Pair<Int, Int>): List<Pair<Map<String, Any?>, Boolean>>? =
         try {
             if (info.promptStyle == "json") {
                 val b = Batches.parse(text)
-                st.remember(b)
+                remember(st, obs, b)
                 b.actions.map { it to false }
             } else {
                 listOf(Parse.parseAction(text, platform, info.promptStyle, info.coords, size) to true)
