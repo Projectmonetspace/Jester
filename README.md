@@ -355,7 +355,9 @@ machine with Ollama and 37 GB for the model. To produce them yourself:
   written but untried. No run with a live model used these yet ([details](docs/BACKGROUND.md#what-has-been-tried)).
 - **New in 0.6:** the phone link is tested with the real Android app on a simulated phone against the real desktop code, on one
   machine. Not yet with a real phone, over a real Wi-Fi, or with a live model ([details](docs/DEVICES.md#what-has-been-tried)).
-- **New in 0.7:** whole tasks are tested on a real Windows screen with a scripted model, not yet with a live one. Background work in a
+- **New in 0.7:** whole tasks are tested on a real Windows screen with a scripted model, not yet with a live one. That includes
+  buttons that change places while the model thinks or while the question is on your phone: Jester never pressed the wrong one, and
+  looked or asked again when it couldn't be sure. Background work in a
   Windows program is tested with one ordinary program (WinForms); modern apps (Office, Store apps) may offer less. Use away from
   home is tested between the two programs, not over a real VPN. On macOS the tests run; nobody has used Jester on a Mac yet.
 - **Safety rules are rules:** of 184 risky buttons they had never seen, 9 passed unless the model itself said they were risky (such as

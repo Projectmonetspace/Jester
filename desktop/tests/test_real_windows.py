@@ -112,6 +112,8 @@ def test_fill_in_and_press(book):
 
 
 # ------------------------------------------------------------------ the screen changes after it was read
+# A button that moved with what stands beside it is followed. One that now stands beside something else might be another one with
+# the same name ("Delete", in a list), so Jester doesn't guess: it looks again, and asks you again.
 
 def child(form, text="", kind=""):
     import ctypes
@@ -168,8 +170,8 @@ def test_the_old_place_is_the_wrong_button(book):
 
 
 def test_the_buttons_change_places_while_the_model_thinks(book):
-    res, _, dev = run("add Asha Rao to the list of people", [[NAME], lambda: (change_places(book), ADD)[1], [{**DONE, "evidence": "Asha Rao"}]])
-    assert res.success and people(book) == 41 and shown(dev, "Asha Rao") and shown(dev, "Nothing sent"), res.history
+    res, _, dev = run("add Asha Rao to the list of people", [[NAME], lambda: (change_places(book), ADD)[1], ADD, [{**DONE, "evidence": "Asha Rao"}]])
+    assert "not done" in res.history[1].outcome and res.success and people(book) == 41 and shown(dev, "Asha Rao") and shown(dev, "Nothing sent"), res.history
 
 
 def test_the_window_moves_while_the_model_thinks(book):
@@ -179,7 +181,7 @@ def test_the_window_moves_while_the_model_thinks(book):
         time.sleep(0.4)
         return ADD
     res, _, dev = run("add Asha Rao to the list of people", [[NAME], moved, [{**DONE, "evidence": "Asha Rao"}]])
-    assert res.success and people(book) == 41 and shown(dev, "Asha Rao") and shown(dev, "Nothing sent"), res.history
+    assert [s.outcome for s in res.history] == ["ok", "ok"] and res.success and people(book) == 41 and shown(dev, "Asha Rao") and shown(dev, "Nothing sent"), res.history
 
 
 class Slow(You):
@@ -190,14 +192,15 @@ class Slow(You):
         self.then = then
 
     def approve(self, *args):
-        self.then()
+        if not self.asked:
+            self.then()
         return super().approve(*args)
 
 
 def test_the_buttons_change_places_while_you_decide(book):
     you = Slow(lambda: change_places(book))
-    res, _, dev = run("send the note", [SEND, [{**DONE, "evidence": "Sent 1"}]], you)
-    assert res.success and res.verified is True and len(you.asked) == 1 and shown(dev, "Sent 1") and people(book) == 40, res.history
+    res, _, dev = run("send the note", [SEND, SEND, [{**DONE, "evidence": "Sent 1"}]], you)
+    assert "not done" in res.history[0].outcome and res.success and res.verified is True and len(you.asked) == 2 and shown(dev, "Sent 1") and people(book) == 40, res.history
 
 
 def test_what_you_said_yes_to_is_gone(book):
@@ -218,7 +221,7 @@ def test_your_phone_says_yes_and_the_screen_has_changed(book, tmp_path, monkeypa
     from jester_desktop.together import Together
     from test_background import Hud, Kit, Tab, until
     monkeypatch.setattr(scheduler, "screen_locked", lambda: False)
-    turns = [lambda: (change_places(book), SEND)[1], [{**DONE, "evidence": "Sent 1"}]]
+    turns = [lambda: (change_places(book), SEND)[1], SEND, SEND, [{**DONE, "evidence": "Sent 1"}]]
 
     def model(req):
         now = turns.pop(0)
@@ -243,6 +246,9 @@ def test_your_phone_says_yes_and_the_screen_has_changed(book, tmp_path, monkeypa
         assert ask["category"] == "send" and shown(DesktopDevice(cfg.desktop), "Nothing sent")
         change_places(book)
         phone.say({"t": "answer", "id": "t1", "q": ask["q"], "kind": "approve"})
+        again = phone.get("ask", timeout=40)                    # that yes was for the screen as it was
+        assert again["q"] != ask["q"] and shown(DesktopDevice(cfg.desktop), "Nothing sent") and people(book) == 40
+        phone.say({"t": "answer", "id": "t1", "q": again["q"], "kind": "approve"})
         end = phone.get("state", timeout=40, where=lambda m: m["state"] == "ended")
         assert end["ok"] and shown(DesktopDevice(cfg.desktop), "Sent 1") and people(book) == 40, end
     finally:
