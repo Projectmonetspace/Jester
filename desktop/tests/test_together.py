@@ -167,6 +167,33 @@ def test_sending_can_be_approved_on_the_phone(pair):
     assert s.ui.answers.empty()
 
 
+@pytest.mark.parametrize("then, did", [(["Send to all", "Send"], ["Send"]), (["Send to all"], [])], ids=["moved", "gone"])
+def test_the_screen_changes_while_the_phone_decides(pair, then, did):
+    """A yes from the phone can take a minute, and nobody looks at the computer. It counts for that button, wherever it is now."""
+    from jester_core.datatypes import ActionResult, Element, Observation
+    from PIL import Image
+    s = pair
+    s.names, hit = ["Send", "Send to all"], []
+
+    def look():
+        return Observation("desktop", 640, 480, [Element(i, "button", (10, 60 * i, 200, 40), n, clickable=True) for i, n in enumerate(s.names, 1)],
+                           0.0, "Mail", "Inbox", True, Image.new("RGB", (640, 480)))
+
+    def press(action, points):
+        x, y = points["target"]
+        hit.extend(e.name for e in look().elements if e.bounds[1] <= y < e.bounds[1] + 40)
+        return ActionResult(True)
+    s.device.observe, s.device.perform = look, press
+    failed = {**DONE, "success": False, "summary": "It is gone"}
+    s.script += [reply(SEND)] + ([reply(DONE), reply(DONE)] if did else [reply(failed)])
+    s.phone.say({"t": "task", "id": "t1", "text": "send the draft"})
+    q = s.phone.get("ask")["q"]
+    s.names = then
+    s.phone.say({"t": "answer", "id": "t1", "q": q, "kind": "approve"})
+    got = s.phone.get("state", where=lambda m: m["state"] == "ended")
+    assert hit == did and got["ok"] is bool(did)
+
+
 def test_answered_here_before_the_phone_says_it_got_the_question(pair, monkeypatch):
     s = pair
     on_screen(s)

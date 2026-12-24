@@ -64,11 +64,12 @@ class You(NullInteraction):
 
 
 def run(task, turns, you=None, control=None, hook=None, **attrs):
-    """turns: per reply a list of actions; "@Name" as a target is looked up in the prompt."""
+    """turns: per reply a list of actions (or a function that gives it); "@Name" as a target is looked up in the prompt."""
     left = list(turns)
 
     def model(req):
         now = left.pop(0)
+        now = now() if callable(now) else now             # something happens while the model is thinking
         if isinstance(now, Exception):
             raise now
         text = req.messages[-1].text
@@ -108,6 +109,147 @@ def test_fill_in_and_press(book):
         [{**DONE, "evidence": "Asha Rao"}]])
     assert res.success and res.verified is True, (res, res.history)
     assert shown(dev, "Asha Rao")
+
+
+# ------------------------------------------------------------------ the screen changes after it was read
+
+def child(form, text="", kind=""):
+    import ctypes
+    u = ctypes.WinDLL("user32")
+    u.FindWindowExW.restype, u.FindWindowExW.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    h = u.FindWindowExW(form, None, None, text or None)
+    while h and kind:
+        name = ctypes.create_unicode_buffer(200)
+        native._win()[0].GetClassNameW(h, name, 200)
+        if kind in name.value.upper():
+            break
+        h = u.FindWindowExW(form, h, None, None)
+    assert h, f"no {text or kind}"
+    return h
+
+
+def people(form):
+    import ctypes
+    n = ctypes.c_size_t()
+    assert native._win()[0].SendMessageTimeoutW(child(form, kind="LISTBOX"), 0x018B, 0, None, 2, 5000, ctypes.byref(n))      # LB_GETCOUNT
+    return n.value
+
+
+def change_places(form, a="Add", b="Send"):
+    """What a program does when it lays itself out again. The two buttons are the same size."""
+    import ctypes
+    from ctypes import wintypes
+    u, corner = ctypes.WinDLL("user32"), wintypes.POINT(0, 0)
+    u.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.POINT)]
+    u.ClientToScreen(form, ctypes.byref(corner))
+    a, b = child(form, a), child(form, b)
+    at = {b: native._rect(a), a: native._rect(b)}
+    for h, r in at.items():
+        native._win()[0].SetWindowPos(h, None, r[0] - corner.x, r[1] - corner.y, 0, 0, 0x0015)      # keep size, order and focus
+    time.sleep(0.4)
+    assert all(native._rect(h)[:2] == r[:2] for h, r in at.items())
+
+
+ADD = [{"action": "click", "target": "@Add", "reason": "Adding her"}]
+NAME = {"action": "type", "target": "@Name", "text": "Asha Rao", "clear": True, "reason": "Her name"}
+SEND = [{"action": "click", "target": "@Send", "reason": "Sending it"}]
+
+
+def test_the_old_place_is_the_wrong_button(book):
+    """So that the next tests mean something: whoever presses where "Add" was, sends."""
+    from pynput.mouse import Button, Controller
+    x0, y0, x1, y1 = native._rect(child(book, "Add"))
+    change_places(book)
+    m = Controller()
+    m.position = ((x0 + x1) // 2, (y0 + y1) // 2)
+    m.click(Button.left)
+    time.sleep(0.5)
+    assert shown(DesktopDevice(load(None).desktop), "Sent 1") and people(book) == 40
+
+
+def test_the_buttons_change_places_while_the_model_thinks(book):
+    res, _, dev = run("add Asha Rao to the list of people", [[NAME], lambda: (change_places(book), ADD)[1], [{**DONE, "evidence": "Asha Rao"}]])
+    assert res.success and people(book) == 41 and shown(dev, "Asha Rao") and shown(dev, "Nothing sent"), res.history
+
+
+def test_the_window_moves_while_the_model_thinks(book):
+    def moved():
+        x, y = native._rect(book)[:2]
+        native._win()[0].SetWindowPos(book, None, x + 230, y + 90, 0, 0, 0x0015)
+        time.sleep(0.4)
+        return ADD
+    res, _, dev = run("add Asha Rao to the list of people", [[NAME], moved, [{**DONE, "evidence": "Asha Rao"}]])
+    assert res.success and people(book) == 41 and shown(dev, "Asha Rao") and shown(dev, "Nothing sent"), res.history
+
+
+class Slow(You):
+    """While you read the question, something happens."""
+
+    def __init__(self, then):
+        super().__init__()
+        self.then = then
+
+    def approve(self, *args):
+        self.then()
+        return super().approve(*args)
+
+
+def test_the_buttons_change_places_while_you_decide(book):
+    you = Slow(lambda: change_places(book))
+    res, _, dev = run("send the note", [SEND, [{**DONE, "evidence": "Sent 1"}]], you)
+    assert res.success and res.verified is True and len(you.asked) == 1 and shown(dev, "Sent 1") and people(book) == 40, res.history
+
+
+def test_what_you_said_yes_to_is_gone(book):
+    def gone():
+        change_places(book)
+        native._win()[0].ShowWindow(child(book, "Send"), 0)
+        time.sleep(0.3)
+    res, _, dev = run("send the note", [SEND, [{**DONE, "success": False, "summary": "The button is gone"}]], Slow(gone))
+    assert not res.success and any("not done" in s.outcome for s in res.history) and shown(dev, "Nothing sent") and people(book) == 40, res.history
+
+
+def test_your_phone_says_yes_and_the_screen_has_changed(book, tmp_path, monkeypatch):
+    """The whole computer side with its real screen, mouse and keyboard, and a pretend phone over a real encrypted connection. The buttons
+    change places twice: while the model thinks, and while the question is on the phone."""
+    from fake_phone import Phone
+    from jester_desktop import runner, scheduler
+    from jester_desktop.peer import Peers
+    from jester_desktop.together import Together
+    from test_background import Hud, Kit, Tab, until
+    monkeypatch.setattr(scheduler, "screen_locked", lambda: False)
+    turns = [lambda: (change_places(book), SEND)[1], [{**DONE, "evidence": "Sent 1"}]]
+
+    def model(req):
+        now = turns.pop(0)
+        text = req.messages[-1].text                          # read before anything moves
+        out = [dict(a) for a in (now() if callable(now) else now)]
+        for a in out:
+            if "target" in a:
+                a["target"] = {"element": int(re.search(r"\[(\d+)\][^\n]*Send", text)[1])}
+        return json.dumps({"actions": out})
+    cfg = load(None, {"roles": {"planner": ["fake:m"]}, "planner": {"stream": False, "chooser": False}})
+    s = runner.Session(cfg, Hud(), router=Router(cfg, providers={"fake": FakeProvider("fake", responder=model)}), resident=True, kit=Kit(Tab()))
+    t = Together(s, Peers(port=0, folder=tmp_path / "link", name="My PC"))
+    phone = Phone(0)
+    try:
+        code = t.peers.open_pairing()
+        phone.port = t.peers.port
+        assert phone.pair(code) == "" and phone.connect() == ""
+        t.start()
+        until(t.peers.connected)
+        phone.say({"t": "task", "id": "t1", "text": "send the note"})
+        ask = phone.get("ask", timeout=40)
+        assert ask["category"] == "send" and shown(DesktopDevice(cfg.desktop), "Nothing sent")
+        change_places(book)
+        phone.say({"t": "answer", "id": "t1", "q": ask["q"], "kind": "approve"})
+        end = phone.get("state", timeout=40, where=lambda m: m["state"] == "ended")
+        assert end["ok"] and shown(DesktopDevice(cfg.desktop), "Sent 1") and people(book) == 40, end
+    finally:
+        phone.close()
+        t.close()
+        s.stop()
+        s.background.stop()
 
 
 def test_nothing_is_sent_without_your_yes_and_not_twice_unseen(book):
