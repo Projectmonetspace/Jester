@@ -93,6 +93,7 @@ def warm_models(cfg: Config) -> None:
 
 SILENCE_S = 8.0       # nothing at all for this long: ask the next model (a reply usually begins within one second)
 SILENT_S = 120.0      # a model that left you waiting is asked last for this long
+SECOND_S = 2.5        # nothing yet after this long: ask the next model as well, and take whichever begins first
 
 
 class Router:
@@ -108,6 +109,8 @@ class Router:
         self.silences = 0                       # how often a model said nothing at all
         self._in_vain = 0                       # models in a row that said nothing: then it may well be the connection
         self._silent: dict[str, float] = {}     # ref -> until when it is asked last: it left you waiting
+        self.second_s = SECOND_S if (cfg.planner or {}).get("second_model", True) else None
+        self._no_gain = 0                       # second models in a row that were no quicker: it is the connection, so wait longer
         self._clock = clock
         self._pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="jester-model")
         self.think: str | None = None           # one task's thinking for the planner (jester run --think low)
@@ -127,6 +130,10 @@ class Router:
                 continue
             return self.cfg.model_info(pid, model)
         return None
+
+    def resting(self, role: str) -> bool:
+        """Every model of the role left you waiting a moment ago."""
+        return all(self._silent.get(f"{p}:{m}", 0) > self._clock() for p, m in self.cfg.chain(role))
 
     # ------------------------------------------------------------------ shared chain walking
 
@@ -357,21 +364,80 @@ class Router:
         an error ends the stream (the caller re-plans on its next turn)."""
         attempts: list[Attempt] = []
         texts, images = _sizes(messages)
-        for ref, info, provider in self._candidates(role, chain, attempts):
+        bell = threading.Event()
+
+        def begin(ref: str, info: ModelInfo, provider: Provider) -> RoutedStream:
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             est = self._estimate(info, texts, images, req.max_tokens)
             hold = self._reserve(role, ref, est)
             st = RoutedStream(self, provider, req, info, attempts, cancel,
                               info.vision and any(m.images for m in messages))
-            st.estimate, st.role, st.hold, st.patience = est, role, hold, self._patience(provider, info, role, chain)
-            try:
-                st.start()
-            except ProviderError as e:
-                self._failed(ref, info.provider, e, attempts)
-                continue
-            attempts.append(Attempt(ref, "ok"))
+            st.estimate, st.role, st.hold, st.patience, st.bell = est, role, hold, self._patience(provider, info, role, chain), bell
+            st.begin()
             return st
-        raise self._all_failed(role, attempts)
+
+        left, later = self._candidates(role, chain, attempts), []      # later: not fit to be asked alongside another one
+        running: list[RoutedStream] = []
+        try:
+            while True:
+                if not running:
+                    one = later.pop(0) if later else next(left, None)
+                    if one is None:
+                        raise self._all_failed(role, attempts)
+                    running.append(begin(*one))
+                for st in list(running):
+                    try:
+                        if not st.began():
+                            continue
+                    except ProviderError as e:
+                        running.remove(st)
+                        self._failed(st.info.ref, st.info.provider, e, attempts)
+                        continue
+                    running.remove(st)
+                    self._beaten(running, st, attempts)
+                    attempts.append(Attempt(st.info.ref, "ok"))
+                    return st
+                if len(running) == 1 and self._too_slow(running[0]):
+                    while (one := next(left, None)) is not None:
+                        info = one[1]
+                        if info.prompt_style == running[0].info.prompt_style and self._patience(one[2], info, role, chain) is not None:
+                            break
+                        later.append(one)
+                    if one is not None:
+                        try:
+                            running.append(begin(*one))
+                            running[-1].second = True
+                            log.info("%s is slow to begin: asking %s as well", running[0].info.ref, one[0])
+                        except jbudget.BudgetExceeded:
+                            later.append(one)
+                            running[0].alone = True
+                    else:
+                        running[0].alone = True
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                if running:
+                    bell.wait(0.05)
+                    bell.clear()
+        except BaseException:
+            for st in running:
+                st.close(abort=True)
+            raise
+
+    def _too_slow(self, st: "RoutedStream") -> bool:
+        """Time to ask a second model as well? Not for one on your computer or one that thinks first, and later where that never helps."""
+        if self.second_s is None or st.patience is None or st.alone:
+            return False
+        after = self.second_s * 2 ** min(self._no_gain, 2) * (1 if st.info.provider == "openrouter" else 3)
+        return st.waited() > after
+
+    def _beaten(self, others: list["RoutedStream"], winner: "RoutedStream", attempts: list[Attempt]) -> None:
+        for st in others:
+            st.close(abort=True)                 # what it may have cost is counted
+            attempts.append(Attempt(st.info.ref, "slow to begin; another model was quicker"))
+            if winner.second and not st.second:
+                self._silent[st.info.ref] = self._clock() + SILENT_S
+        with self._counting:
+            self._no_gain = 0 if winner.second else self._no_gain + bool(others)
 
     # ------------------------------------------------------------------ decisions
 
@@ -399,6 +465,8 @@ class Router:
             except ProviderError as e:
                 self._lost(e, info, hold)
                 self._failed(ref, info.provider, e, attempts)
+                if e.status is None and not isinstance(e, BadRequest):      # no answer in time: not every step waits for it again
+                    self._silent[ref] = self._clock() + SILENT_S
                 continue
             resp = Response(text="", provider=d.provider, model=d.model, usage=d.usage, latency_ms=d.latency_ms,
                             served_by=d.served_by)
@@ -442,6 +510,8 @@ class RoutedStream:
         self._thread: threading.Thread | None = None
         self._first: str | None = None
         self._t0 = 0.0
+        self.bell = threading.Event()      # rings when something arrived
+        self.second = self.alone = False   # asked because another was slow; there is no other to ask
 
     def _produce(self) -> None:
         gen = self.provider.stream(self.req)
@@ -458,6 +528,7 @@ class RoutedStream:
                     return
                 if not self._detached:
                     self._q.put(("delta", delta))
+                    self.bell.set()
             gen.close()
             with self._lock:
                 if self.response is None:
@@ -470,18 +541,23 @@ class RoutedStream:
         except BaseException as e:  # noqa: BLE001 - handed to the consumer thread
             self.router._lost(e, self.info, self.hold)
             self._q.put(("error", e))
+        finally:
+            self.bell.set()
+
+    def _give_up(self) -> None:
+        self.close(abort=True)
+        self.provider.new_connection()
+        self.router._silent[self.info.ref] = self.router._clock() + SILENT_S
+        with self.router._counting:
+            self.router._in_vain += 1
+            self.router.silences += 1
+        raise ProviderError(f"{self.provider.id}: no answer for {self.patience:.0f} s", self.provider.id)
 
     def _get(self) -> tuple[str, object]:
         began = time.monotonic()
         while True:
             if self.patience is not None and time.monotonic() - began > self.patience and self._q.empty():
-                self.close(abort=True)
-                self.provider.new_connection()
-                self.router._silent[self.info.ref] = self.router._clock() + SILENT_S
-                with self.router._counting:
-                    self.router._in_vain += 1
-                    self.router.silences += 1
-                raise ProviderError(f"{self.provider.id}: no answer for {self.patience:.0f} s", self.provider.id)
+                self._give_up()
             if self.cancel is not None and self.cancel.is_set():
                 self.close(abort=True)
                 raise Cancelled()
@@ -490,16 +566,27 @@ class RoutedStream:
             except queue.Empty:
                 continue
 
-    def start(self) -> None:
+    def begin(self) -> None:
         self._t0 = time.monotonic()
         self._thread = threading.Thread(target=self._produce, name="jester-stream", daemon=True)
         self._thread.start()
-        kind, val = self._get()
+
+    def waited(self) -> float:
+        return time.monotonic() - self._t0
+
+    def began(self) -> bool:
+        """Has the reply begun? Raises what went wrong, also when it has said nothing for too long. Doesn't wait."""
+        try:
+            kind, val = self._q.get_nowait()
+        except queue.Empty:
+            if self.patience is not None and self.waited() > self.patience:
+                self._give_up()
+            return False
         if kind == "error":
             if isinstance(val, ProviderError):
                 raise val
             raise ProviderError(f"{self.provider.id}: {type(val).__name__}: {val}", self.provider.id)
-        self.ttft_ms = (time.monotonic() - self._t0) * 1000
+        self.ttft_ms = self.waited() * 1000
         with self.router._counting:
             self.router._began.append(self.ttft_ms / 1000)
             self.router._in_vain = 0
@@ -508,6 +595,7 @@ class RoutedStream:
                 self._finish(val)  # empty reply
         else:
             self._first = str(val)
+        return True
 
     def __iter__(self) -> Iterator[str]:
         if self._first is not None:

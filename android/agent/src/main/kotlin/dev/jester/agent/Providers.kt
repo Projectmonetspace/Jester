@@ -27,7 +27,10 @@ class ModelRequest(
     val routing: Map<String, Any?>? = null,
     val cacheControl: Boolean = false,
     val extraBody: Map<String, Any?>? = null,
-)
+) {
+    /** Ends this call and no other one of the provider. Null: not on its way, or the provider can't. */
+    @Volatile var abort: (() -> Unit)? = null
+}
 
 /** [reasoning]: hidden thinking, billed as output (part of [tokensOut]). */
 /** [cacheRead], [cacheWrite]: parts of [tokensIn] with a price of their own (Anthropic): 0.1 and 1.25 of the usual one. */
@@ -176,6 +179,7 @@ abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, header
         requestHeaders().forEach { (k, v) -> builder.header(k, v) }
         val call = http.newBuilder().callTimeout((req.timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build().newCall(builder.build())
         calls += call
+        req.abort = { call.cancel() }
         try {
             return call.execute().use { r ->
                 if (r.code >= 400) raiseForStatus(r.code, r.body?.string() ?: "", id, r.header("retry-after"))

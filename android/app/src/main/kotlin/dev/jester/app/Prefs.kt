@@ -232,7 +232,7 @@ class Prefs(context: Context) {
                 "max_minutes" to value("limits.max_minutes"), "max_consecutive_failures" to value("limits.max_consecutive_failures"),
                 "model_timeout_s" to value("limits.model_timeout_s")),
             "observation" to mapOf("send_image" to sendImage) + section("observation", "max_edge", "quality", "max_elements", "zoom", "change_threshold", "hide_sensitive"),
-            "planner" to section("planner", "max_batch", "stream"),
+            "planner" to section("planner", "max_batch", "stream", "second_model"),
             "instructions" to section("instructions", "text", "apps"),
             "prompts" to section("prompts", "planner", "show_me"),
             "safety" to mapOf("approval_timeout_s" to (approvalS ?: value("safety.approval_timeout_s")), "never" to value("safety.never"),

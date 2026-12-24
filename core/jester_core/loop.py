@@ -273,6 +273,7 @@ def _changed(before: Observation, after: Observation, threshold: int) -> bool:
 
 
 ZOOM_MIN_SHRINK = 2.0  # auto zoom when the screenshot was sent at half size or less
+CHOOSER_S = 2.5        # a decision model answers in half a second; the planner can do its step too
 ZOOM_FACTOR = 2.5      # the crop is this many times smaller than the screen in each direction
 
 
@@ -922,7 +923,7 @@ class Agent:
 
     def _chooser_ready(self, st: _State, obs: Observation) -> bool:
         """Only plain "what to click next" steps go to the decision model; anything unusual goes to the planner."""
-        return (st.mode == "act" and self.router.first_available("chooser") is not None
+        return (st.mode == "act" and self.router.first_available("chooser") is not None and not self.router.resting("chooser")
                 and bool(st.history)                  # the planner reads the task and makes the plan first
                 and st.history[-1].action.get("action") != "tool"  # it can't read what a tool returned
                 and st.failures == 0 and not st.look and not st.steering and (st.low_told or not st.low)
@@ -962,7 +963,7 @@ class Agent:
         self._hud("thinking", "Looking…")
         t_req = time.monotonic()
         try:
-            routed = self.router.decide(role, state, qs, cancel=self.control.disturbed_event, timeout_s=5.0)
+            routed = self.router.decide(role, state, qs, cancel=self.control.disturbed_event, timeout_s=CHOOSER_S)
         except Cancelled:
             return None
         except Exception as e:  # a failed chooser is never a failed task: the planner takes over

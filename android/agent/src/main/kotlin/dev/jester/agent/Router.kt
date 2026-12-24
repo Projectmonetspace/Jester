@@ -210,17 +210,76 @@ class Router(
     fun stream(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,
                cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedStream {
         val attempts = mutableListOf<Attempt>()
-        for ((ref, info, provider) in candidates(role, chain, attempts)) {
+        val bell = java.util.concurrent.Semaphore(0)
+        fun begin(c: Triple<String, ModelInfo, Provider>): RoutedStream {
+            val (ref, info, provider) = c
             val hold = reserve(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
-            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, hold, role,
-                patience(provider, info, role, chain))
-            try { st.start() } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
-            attempts += Attempt(ref, "ok")
-            return st
+            return RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, hold, role,
+                patience(provider, info, role, chain), bell).also { it.begin() }
         }
-        throw allFailed(role, attempts)
+
+        val left = candidates(role, chain, attempts).iterator()
+        val later = ArrayDeque<Triple<String, ModelInfo, Provider>>()      // not fit to be asked alongside another one
+        val running = mutableListOf<RoutedStream>()
+        try {
+            while (true) {
+                if (running.isEmpty()) {
+                    running += begin(later.removeFirstOrNull() ?: (if (left.hasNext()) left.next() else throw allFailed(role, attempts)))
+                }
+                for (st in running.toList()) {
+                    val began = try { st.began() } catch (e: ProviderError) {
+                        running -= st
+                        failed(st.info.ref, st.info.provider, e, attempts)
+                        continue
+                    }
+                    if (!began) continue
+                    running -= st
+                    beaten(running, st, attempts)
+                    attempts += Attempt(st.info.ref, "ok")
+                    return st
+                }
+                if (running.size == 1 && tooSlow(running[0])) {
+                    var one: Triple<String, ModelInfo, Provider>? = null
+                    while (one == null && left.hasNext()) {
+                        val c = left.next()
+                        if (c.second.promptStyle == running[0].info.promptStyle && patience(c.third, c.second, role, chain) != null) one = c else later += c
+                    }
+                    if (one == null) running[0].alone = true
+                    else try { running += begin(one).also { it.second = true } }
+                    catch (e: BudgetExceeded) { later += one; running[0].alone = true }
+                }
+                if (cancel?.invoke() == true) throw Cancelled()
+                if (running.isNotEmpty()) waiting { if (bell.tryAcquire(50, TimeUnit.MILLISECONDS)) bell.drainPermits() }
+            }
+        } catch (e: Throwable) {
+            running.forEach { it.close(abort = true) }
+            throw e
+        }
     }
+
+    /** Nothing yet after this long: ask the next model as well, and take whichever begins first. Null: never. */
+    @Volatile var secondS: Double? = if (cfg.planner["second_model"] as? Boolean ?: true) 2.5 else null
+    private var noGain = 0                              // second models in a row that were no quicker: it is the connection, so wait longer
+
+    /** Time to ask a second model as well? Not for one on your computer or one that thinks first, and later where that never helps. */
+    private fun tooSlow(st: RoutedStream): Boolean {
+        val s = secondS
+        if (s == null || st.patienceS == null || st.alone) return false
+        return st.waitedS() > s * (1 shl minOf(synchronized(this) { noGain }, 2)) * (if (st.info.provider == "openrouter") 1 else 3)
+    }
+
+    private fun beaten(others: List<RoutedStream>, winner: RoutedStream, attempts: MutableList<Attempt>) {
+        for (st in others) {
+            st.leave()                                  // what it may have cost is counted
+            attempts += Attempt(st.info.ref, "slow to begin; another model was quicker")
+            if (winner.second && !st.second) synchronized(this) { silent[st.info.ref] = clock() + 120.0 }
+        }
+        synchronized(this) { noGain = if (winner.second) 0 else noGain + (if (others.isEmpty()) 0 else 1) }
+    }
+
+    /** Every model of the role left you waiting a moment ago. */
+    fun resting(role: String): Boolean = synchronized(this) { cfg.chain(role).all { (p, m) -> (silent["$p:$m"] ?: 0.0) > clock() } }
 
     /** Ask the role's decision models (OpenRouter Decisions API) in order. [state] is text, or a list of text and image
      *  parts; images are left out for a model that can't see. */
@@ -235,7 +294,11 @@ class Router(
             val d = try {
                 waiting { wait(provider, cancel, { it.let { d -> late(ModelResponse("", d.provider, d.model, d.usage), info, hold, role) } }) {
                     provider.decide(info.model, sent, questions, timeoutS) } }
-            } catch (e: ProviderError) { lost(e, info, hold); failed(ref, info.provider, e, attempts); continue }
+            } catch (e: ProviderError) {
+                lost(e, info, hold); failed(ref, info.provider, e, attempts)
+                if (e.status == null && e !is BadRequest) synchronized(this) { silent[ref] = clock() + 120.0 }   // no answer in time: not every step waits for it again
+                continue
+            }
             val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info, hold.usd, role = role, attempts = attempts, hold = hold)
             attempts += Attempt(ref, "ok")
             return RoutedDecision(d, info, c, attempts, hasImages && info.vision)
@@ -283,8 +346,10 @@ class Router(
 class RoutedStream internal constructor(
     private val router: Router, val provider: Provider, val req: ModelRequest, val info: ModelInfo,
     val attempts: MutableList<Attempt>, private val cancel: (() -> Boolean)?, val sentImages: Boolean,
-    private val hold: Hold = Hold(), private val role: String = "", private val patienceS: Double? = null,
+    private val hold: Hold = Hold(), private val role: String = "", internal val patienceS: Double? = null,
+    private val bell: java.util.concurrent.Semaphore = java.util.concurrent.Semaphore(0),
 ) : Iterable<String> {
+    internal var second = false; internal var alone = false     // asked because another was slow; there is no other to ask
     @Volatile var response: ModelResponse? = null; private set
     var costUsd: Double? = null; private set
     var ttftMs: Double? = null; private set
@@ -300,7 +365,7 @@ class RoutedStream internal constructor(
         try {
             val resp = provider.stream(req) { delta ->
                 if (closed) throw Cancelled()
-                if (!detached) q.put("delta" to delta)
+                if (!detached) { q.put("delta" to delta); bell.release() }
             }
             synchronized(lock) {
                 if (detached && response == null) finish(resp) else q.put("done" to resp)
@@ -318,9 +383,20 @@ class RoutedStream internal constructor(
             router.lost(e, info, hold)
             q.put("error" to e)
         } finally {
+            bell.release()
             done.countDown()
         }
     }
+
+    private fun giveUp(): Nothing {
+        leave()
+        provider.newConnection()
+        router.wasSilent(info.ref)
+        throw ProviderError("${provider.id}: no answer for ${Math.round(patienceS!!)} s", provider.id)
+    }
+
+    /** Stop this one; other calls to the same provider go on. */
+    internal fun leave() { closed = true; req.abort?.invoke() }
 
     private fun take(): Pair<String, Any?> = router.waiting(::next)
 
@@ -328,10 +404,7 @@ class RoutedStream internal constructor(
         val began = System.nanoTime()
         while (true) {
             if (patienceS != null && (System.nanoTime() - began) / 1e9 > patienceS && q.isEmpty()) {
-                close(abort = true)
-                provider.newConnection()
-                router.wasSilent(info.ref)
-                throw ProviderError("${provider.id}: no answer for ${Math.round(patienceS)} s", provider.id)
+                giveUp()
             }
             if (cancel?.invoke() == true) { close(abort = true); throw Cancelled() }
             q.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
@@ -344,14 +417,21 @@ class RoutedStream internal constructor(
         throw ProviderError("${provider.id}: ${t.javaClass.simpleName}: ${t.message}", provider.id)
     }
 
-    internal fun start() {
+    internal fun begin() {
         t0 = System.nanoTime()
         router.startThread("jester-stream") { produce() }
-        val (kind, v) = take()
+    }
+
+    internal fun waitedS() = (System.nanoTime() - t0) / 1e9
+
+    /** Has the reply begun? Throws what went wrong, also when it has said nothing for too long. Doesn't wait. */
+    internal fun began(): Boolean {
+        val (kind, v) = q.poll() ?: run { if (patienceS != null && waitedS() > patienceS) giveUp(); return false }
         if (kind == "error") raise(v)
-        ttftMs = (System.nanoTime() - t0) / 1e6
-        router.answered(ttftMs!! / 1000)
+        ttftMs = waitedS() * 1000
+        router.answered(waitedS())
         if (kind == "done") synchronized(lock) { finish(v as ModelResponse) } else first = v as String
+        return true
     }
 
     override fun iterator(): Iterator<String> = iterator {

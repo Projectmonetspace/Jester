@@ -372,6 +372,10 @@
           "type": "boolean",
           "description": "Stream replies and run each action as soon as it is parsed."
         },
+        "second_model": {
+          "type": "boolean",
+          "description": "When a model hasn't begun its reply after 2.5 s, ask the next one in the list as well and go on with the quicker one."
+        },
         "reasoning_effort": {
           "enum": [
             "off",

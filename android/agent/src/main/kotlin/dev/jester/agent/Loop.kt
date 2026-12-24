@@ -624,7 +624,7 @@ class Agent(
 
     /** Only plain "what to tap next" steps go to the decision model; anything unusual goes to the planner. */
     private fun chooserReady(st: LoopState, obs: Observation): Boolean =
-        st.mode == "act" && router.firstAvailable("chooser") != null &&
+        st.mode == "act" && router.firstAvailable("chooser") != null && !router.resting("chooser") &&
             st.history.isNotEmpty() &&                 // the planner reads the task and makes the plan first
             st.failures == 0 && !st.look && st.steering.isEmpty() && (st.lowTold || st.low.isEmpty()) &&
             st.chooserStreak < chooserMaxStreak &&
@@ -659,7 +659,7 @@ class Agent(
         hud("thinking", "Looking…")
         val tReq = nowMs()
         val routed = try {
-            router.decide(role, state, qs, cancel = disturbed, timeoutS = 5.0)
+            router.decide(role, state, qs, cancel = disturbed, timeoutS = 2.5)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) { // a failed chooser is never a failed task: the planner takes over

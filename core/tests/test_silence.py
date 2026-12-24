@@ -8,7 +8,7 @@ from jester_core import config
 from jester_core.providers import base
 from jester_core.providers.base import AllProvidersFailed, Message, ProviderError
 from jester_core.providers.fake import FakeProvider
-from jester_core.providers.router import Router
+from jester_core.providers.router import Cancelled, Router
 
 MSGS = [Message("user", "hi")]
 
@@ -109,3 +109,68 @@ def test_the_pause_is_measured_between_the_words_not_over_the_whole_reply():
                 yield w
             return base.Response("abcdef", self.id, req.model)
     assert ask(router(Steady(), "a", "b"))[0] == "abcdef"
+
+
+# ---------------------------------------------------------------- a second model beside a slow one
+
+def test_a_model_that_is_slow_to_begin_gets_company_and_the_quicker_one_answers():
+    line = Line(silent=("a",))
+    r = router(line, "a", "b", silence=8)
+    r.second_s = 0.2
+    text, model, took = ask(r)
+    assert (text, model) == ("one two", "b") and 0.2 <= took < 1.5 and line.asked == ["a", "b"]
+    assert ask(r)[1] == "b" and line.asked == ["a", "b", "b"]         # "a" is asked last for a while
+    line.free.set()
+
+
+def test_the_first_one_still_answers_if_it_is_quicker_and_then_the_second_comes_later():
+    class Slow(Line):
+        def stream(self, req):
+            self.asked.append(req.model)
+            time.sleep(0.4 if req.model == "a" else 1.5)
+            yield "x"
+            return base.Response("x", self.id, req.model)
+    line = Slow()
+    r = router(line, "a", "b", silence=8)
+    r.second_s = 0.2
+    assert ask(r)[1] == "a" and line.asked == ["a", "b"] and "openrouter:a" not in r._silent
+    r.second_s = 0.25
+    assert ask(r)[1] == "a" and line.asked == ["a", "b", "a"]         # it didn't help the last time: 0.5 s now
+
+
+def test_the_beaten_one_is_counted_and_a_limit_stops_only_the_second():
+    line = Line(silent=("a",))
+    r = router(line, "a", "b", silence=8, limits={"unknown_price_per_m": [1.0, 1.0]})
+    r.second_s = 0.1
+    ask(r)
+    one = r.usage.cost_usd
+    line.free.set()
+    end = time.monotonic() + 3
+    while r.usage.cost_usd <= one and time.monotonic() < end:
+        time.sleep(0.02)
+    assert r.usage.cost_usd > one and r.budget._held == 0
+    line = Line(wait=0.5)
+    r = router(line, "a", "b", silence=8, limits={"unknown_price_per_m": [1.0, 1.0], "max_cost_usd": 0.0009})
+    r.budget.task_limited, r.second_s = True, 0.1
+    assert ask(r)[1] == "a" and line.asked == ["a"]
+
+
+@pytest.mark.parametrize("model,local", [("a", True), ("thinks-a", False)])
+def test_no_company_for_your_own_computer_or_a_model_that_thinks(model, local):
+    line = Line(wait=0.5)
+    r = router(line, model, "b", local=local)
+    r.second_s = 0.1
+    assert ask(r)[1] == model and line.asked == [model]
+
+
+def test_the_setting_turns_the_second_one_off_and_stop_ends_both():
+    assert router(Line(), "a", planner={"second_model": False}).second_s is None
+    line, stop = Line(silent=("a", "b")), threading.Event()
+    r = router(line, "a", "b", silence=8)
+    r.second_s = 0.1
+    threading.Timer(0.4, stop.set).start()
+    t0 = time.monotonic()
+    with pytest.raises(Cancelled):
+        r.stream("planner", MSGS, cancel=stop)
+    assert time.monotonic() - t0 < 1.5 and line.asked == ["a", "b"]
+    line.free.set()

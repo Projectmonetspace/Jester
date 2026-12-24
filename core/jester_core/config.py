@@ -25,7 +25,7 @@ DEFAULTS: dict[str, Any] = {
                "max_consecutive_failures": 4, "model_timeout_s": 60},
     "observation": {"max_edge": 1280, "format": "jpeg", "quality": 70, "change_threshold": 6,
                     "max_elements": 150, "send_image": "auto", "zoom": "auto", "hide_sensitive": True},
-    "planner": {"max_batch": 5, "stream": True, "settle_s": 0.35},
+    "planner": {"max_batch": 5, "stream": True, "second_model": True, "settle_s": 0.35},
     "safety": {"approval_timeout_s": 10, "background_approval_timeout_s": 600, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
@@ -402,6 +402,7 @@ max_minutes = 15
 [planner]
 max_batch = 5          # actions per model turn (e.g. click field, type, Enter)
 stream = true          # run each action as soon as it is parsed
+second_model = true    # a model that is slow to begin gets company from the next one; the quicker one goes on
 # chooser_confidence = 0.6   # below this, the decision model's pick goes to the planner instead
 
 [observation]
