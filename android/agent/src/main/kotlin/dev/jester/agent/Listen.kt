@@ -348,8 +348,10 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
  * Speech to text in the cloud with a key from Settings: OpenRouter (Gemini Flash-Lite first, about $0.0001 for ten
  * seconds), then Gemini, then Groq. Silence never reaches it: only sentences the [Segmenter] found.
  */
-class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient = Net.client(30.0),
+class CloudSpeech(private val cfg: AgentConfig, private val given: OkHttpClient? = null,
                   private val budget: Budget? = null) {
+
+    private val client: OkHttpClient get() = given ?: Net.client(30.0)
 
     /** The speech models in order: yours, else Jester's. Only the first provider with a key is ever sent anything. */
     val chain: List<String> = (cfg.roles["stt"]?.filter { it.substringBefore(":") in ENGINES }?.ifEmpty { null } ?: DEFAULTS)

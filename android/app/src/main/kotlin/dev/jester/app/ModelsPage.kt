@@ -217,8 +217,8 @@ internal fun ModelList(slot: String, voice: () -> Unit = {}, back: () -> Unit) {
         testing = m.ref; told = ""
         scope.launch {
             val s = withContext(Dispatchers.IO) { Slots.test(Router(cfg, budget = budget), m.ref) }
-            prefs.speeds = prefs.speeds + (m.ref.removePrefix("openrouter:") to (s to System.currentTimeMillis()))
-            speeds = prefs.speeds; testing = ""
+            prefs.speeds = prefs.speeds + (m.ref.removePrefix("openrouter:") to (s?.modelS to System.currentTimeMillis()))
+            speeds = prefs.speeds; testing = ""; told = s?.let { Slots.connection(it.connectS) }.orEmpty()
         }
     }
 

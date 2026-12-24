@@ -3,6 +3,8 @@ package dev.jester.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.net.ConnectivityManager
+import android.net.Network
 import dev.jester.agent.AgentConfig
 import dev.jester.agent.Budget
 import dev.jester.agent.Ledger
@@ -51,6 +53,17 @@ class JesterApp : Application() {
         // Which OpenRouter models can turn reasoning off: read once per run, in the background, from the first model call on.
         Reasoning.loader = { Picks.fetchModels(OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()) }
         Reasoning.background = true
+        // Another network (Wi-Fi to mobile data, a new Wi-Fi): connections kept open on the old one are dead, so none is used again.
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                private var on: Network? = null
+                override fun onAvailable(network: Network) {
+                    val was = on
+                    on = network
+                    if (was != null && was != network) dev.jester.agent.Net.fresh()
+                }
+            })
+        }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_TASK, "Running task", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while Jester is working, with a Stop button."

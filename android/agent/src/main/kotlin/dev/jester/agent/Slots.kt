@@ -104,17 +104,25 @@ object Slots {
     fun testCost(m: CatModel): Double? = if (m.free) 0.0 else if (m.varies || m.priceIn == null || m.priceOut == null) null
         else Picks.TEST_IN * m.priceIn + (if (m.kind == "decision") 0 else Picks.TEST_OUT) * m.priceOut + m.priceRequest
 
-    /** One tiny request, thinking off, only when you press "Test": seconds until its answer, or null when it gave none in 20 s. */
-    fun test(router: Router, ref: String): Double? {
+    /** [modelS]: from the request to its answer. [connectS]: what it took to get the request on its way. */
+    data class Took(val modelS: Double, val connectS: Double)
+
+    /** One tiny request, thinking off, only when you press "Test". Null when there was no answer in 20 s. */
+    fun test(router: Router, ref: String): Took? {
         val one = listOf(AgentConfig.splitRef(ref))
         val t0 = System.nanoTime()
         fun took() = (System.nanoTime() - t0) / 1e9
         return try {
             if (router.cfg.modelInfo(one[0].first, one[0].second).decisions) router.decide("speed test", "Task: send the message.", QUESTION, { took() > 20 }, one, 20.0)
             else router.complete("speed test", listOf(Message("user", "Reply with the single word OK.")), Picks.TEST_OUT, cancel = { took() > 20 }, temperature = 0.0, chain = one)
-            took()
+            val all = took()
+            val ready = Net.last?.readyS?.coerceIn(0.0, all) ?: 0.0
+            Took(all - ready, ready)
         } catch (_: Cancelled) { null } catch (_: ProviderError) { null }
     }
+
+    /** Said after a test when the connection, not the model, was what took long. */
+    fun connection(s: Double): String = if (s < 1.0) "" else String.format(Locale.US, "Connecting took another %.1f s. That is your network, not the model.", s)
 
     /** "Qwen4 35B A3B" for openrouter:qwen/qwen4-35b-a3b once the list is loaded, else the id itself. */
     fun display(ref: String): String {

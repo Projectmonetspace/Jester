@@ -154,22 +154,57 @@ abstract class Provider(val id: String, baseUrl: String = "", val apiKey: String
 /** One pool of connections for the whole app: speech, the models of a task and the next task use the same one. A new connection
  *  costs DNS, TCP and TLS, three or four trips to the server. */
 object Net {
-    /** The ping notices a connection that died without a word (the phone changed networks): without it, every call on it waits for its
-     *  whole time limit. */
-    private fun make() = OkHttpClient.Builder().pingInterval(4, TimeUnit.SECONDS).connectTimeout(6, TimeUnit.SECONDS).build()
+    /** After a pause this long the connection may have died without a word (the phone slept or changed networks). Finding that out takes
+     *  8 s of unanswered pings, a new connection a few tenths of a second. */
+    const val IDLE_MS = 20_000L
+
+    /** How one request went: seconds until it was on its way over a working connection, and from then to the first byte of the answer. */
+    class Times(val readyS: Double, val answerS: Double)
+
+    internal var dns: okhttp3.Dns = okhttp3.Dns.SYSTEM
+        set(v) { field = v; base = make() }
+    internal var clock: () -> Long = System::currentTimeMillis       // goes on while the phone sleeps
+    @Volatile private var used = 0L
+
+    /** The last request that was answered. */
+    @Volatile var last: Times? = null; private set
+
+    /** Several addresses are tried a quarter of a second apart (fastFallback), as a browser does: home networks with half-working IPv6
+     *  are common. The ping notices a connection that dies while it is in use. */
+    private fun make() = OkHttpClient.Builder().pingInterval(4, TimeUnit.SECONDS).connectTimeout(6, TimeUnit.SECONDS).fastFallback(true)
+        .connectionPool(pool()).dns(dns).eventListenerFactory { Watch() }.build()
+    private fun pool() = okhttp3.ConnectionPool(5, 1, TimeUnit.MINUTES)
     @Volatile private var base: OkHttpClient = make()
 
+    private class Watch : okhttp3.EventListener() {
+        private var began = 0L; private var sent = 0L
+        override fun callStart(call: Call) { began = System.nanoTime() }
+        override fun requestHeadersStart(call: Call) { sent = System.nanoTime(); used = clock() }
+        override fun responseHeadersStart(call: Call) { last = Times((sent - began) / 1e9, (System.nanoTime() - sent) / 1e9) }
+        override fun callEnd(call: Call) { used = clock() }
+    }
+
     /** The next call opens a new connection. Calls that are running keep theirs. */
-    fun fresh() { base = base.newBuilder().connectionPool(okhttp3.ConnectionPool()).build() }
-    fun client(timeoutS: Double): OkHttpClient = base.newBuilder().callTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS)
-        .readTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+    @Synchronized fun fresh() {
+        val old = base.connectionPool
+        base = base.newBuilder().connectionPool(pool()).build()
+        old.evictAll()                      // the idle ones: nobody will use them again
+    }
+
+    /** For the next request: after a pause, with a new connection. */
+    fun client(timeoutS: Double): OkHttpClient {
+        synchronized(this) { if (used != 0L && clock() - used > IDLE_MS) { fresh(); used = clock() } }
+        return base.newBuilder().callTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).readTimeout((timeoutS * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+    }
+
+    internal fun reset() { clock = System::currentTimeMillis; used = 0L; last = null; dns = okhttp3.Dns.SYSTEM }
 }
 
 /** Shared OkHttp plumbing for the HTTP providers. */
 abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, headers: Map<String, String>, timeoutS: Double,
                             client: OkHttpClient?) : Provider(id, baseUrl, apiKey, headers, timeoutS) {
-    private val given = client
-    @Volatile protected var http: OkHttpClient = client ?: Net.client(timeoutS); private set
+    @Volatile private var given = client
+    protected val http: OkHttpClient get() = given ?: Net.client(timeoutS)
     private val calls = ConcurrentHashMap.newKeySet<Call>()
 
     protected abstract fun requestHeaders(): Map<String, String>
@@ -208,7 +243,7 @@ abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, header
     override val streams get() = true
 
     override fun newConnection() {
-        http = if (given != null) given.newBuilder().connectionPool(okhttp3.ConnectionPool()).build() else { Net.fresh(); Net.client(timeoutS) }
+        given?.let { given = it.newBuilder().connectionPool(okhttp3.ConnectionPool()).build() } ?: Net.fresh()
     }
 
     companion object { val JSON = "application/json".toMediaType() }
