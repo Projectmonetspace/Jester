@@ -174,7 +174,7 @@ jobs:
           uv build --package jester-core --wheel --out-dir out
           uv build --package jester --wheel --out-dir out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.name }}
           path: out/
