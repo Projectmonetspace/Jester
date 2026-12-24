@@ -27,6 +27,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The on-device wake word: the same words and rules as the desktop (core/tests/test_wake.py), by the shared fixture. */
@@ -174,6 +175,43 @@ class WakeTest {
         assertEquals(0 to 1, speak(emptyList()) to looks.size)                  // it broke: the end of the sentence decides
         assertEquals(0 to 0, speak(listOf(true), free = true) to looks.size)    // no wake word needed: you already see "Listening…"
         assertEquals(0, sent)
+    }
+
+    @Test fun itsNameEndsItsVoiceAndOnlyWhatFollowsIsYourSentence() {
+        val given = mutableListOf<Int>(); val looks = mutableListOf<Int>()
+        fun speak(saying: String, at: Double?): Pair<Int, Int> {
+            given.clear(); looks.clear()
+            val r = Room()
+            val over = object : Ears {
+                override fun hear(pcm: ByteArray): Heard { given.add(pcm.size); return Heard("wake", 0.0, true) }
+                override fun within(pcm: ByteArray): Double? { looks.add(pcm.size); return at.takeIf { looks.size >= 3 } }
+                override fun close() {}
+            }
+            val ears = PrivateListener(PrivateGate(over, r.rules, { false }) { error("no") }, r.rules, CloudSpeech(AgentConfig.load(emptyMap())))
+            val seg = Segmenter()
+            var called = 0; var kept = 0
+            for (b in (Segmenter.tone(0.6, 40) + Segmenter.tone(3.0, 4000) + Segmenter.tone(1.0, 40)).toList().chunked(960)) {
+                val sentence = seg.feed(b.toByteArray())
+                if (seg.speaking && called == 0 && ears.calledOver(seg, saying)) { called++; kept = seg.size }
+                if (sentence != null) return called to sentence.size
+            }
+            return called to kept
+        }
+        val alarm = "Your alarm is set for seven thirty."
+        val (called, size) = speak(alarm, 0.5)
+        assertEquals(1, called); assertEquals(3, looks.size); assertTrue(looks.max() <= 41_700)
+        assertTrue(size / 32000.0 in 2.4..3.6, "$size")                           // of about 4 seconds
+        assertEquals(0, speak(alarm, null).first); assertTrue(looks.size > 5)
+        assertEquals(0, speak("Say Jester, and what you want.", 0.5).first); assertEquals(0, looks.size)
+    }
+
+    @Test fun itsNameAnywhereUnderItsOwnVoice() {
+        for ((said, at) in listOf("[unk] set for seven jester open" to 2.0, "jester" to 0.0, "your tester is here" to null, "" to null)) {
+            val ears = LocalEars(engine = Guesses(heard = said.split(" ").filter { it.isNotEmpty() }.mapIndexed { i, w -> w to i * 0.5 }))
+            assertEquals(at, ears.within(ByteArray(0)))
+            ears.close()
+            assertNull(ears.within(ByteArray(0)))
+        }
     }
 
     @Test fun aFalseWakeSendsThatOneSentenceAndNothingAfterIt() {

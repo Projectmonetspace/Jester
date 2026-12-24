@@ -165,7 +165,7 @@ def test_talk_that_is_not_for_jester_lets_the_task_go_on_and_stops_holding_after
     holds: list[bool] = []
     hf.on_hold = holds.append
     for _ in range(3):
-        hf._holding = True
+        hf.holding = True
         hf._release(hf.hear("so what are we having for dinner") == "command")
     assert holds == [False, False, False] and hf._no_hold_until > clock[0]
 

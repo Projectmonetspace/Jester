@@ -321,7 +321,7 @@ object TaskRunner {
         main.post { Talker.say(text) }
     }
 
-    private fun note(text: String) { publish(_hud.value + ("note" to mapOf("text" to text.take(120), "ttl_ms" to 2600L))) }
+    internal fun note(text: String) { publish(_hud.value + ("note" to mapOf("text" to text.take(120), "ttl_ms" to 2600L))) }
 
     private fun overlay() = JesterService.instance?.overlay
 
@@ -446,10 +446,10 @@ object TaskRunner {
     }
 
     /** You started (or stopped) talking while a task runs: it waits up to 6 s before its next tap. Any thread. */
-    fun hold(on: Boolean) {
+    fun hold(on: Boolean, seconds: Double = HOLD_S) {
         val c = control ?: return
         if (!isRunning) return
-        if (on) c.hold(6.0) else c.release()
+        if (on) c.hold(seconds) else c.release()
     }
 
     fun stop(reason: String = "Stopped by you") {
@@ -539,6 +539,8 @@ object TaskRunner {
     // ------------------------------------------------------------------ notification with Stop
 
     private const val NOTIFICATION_ID = 7
+    /** How long a task waits at most for the end of what you are saying. */
+    const val HOLD_S = 6.0
 
     private val DEMO_SCRIPT = listOf(
         mapOf("action" to "tap", "target" to mapOf("element" to 1), "reason" to "Opening Mail"),

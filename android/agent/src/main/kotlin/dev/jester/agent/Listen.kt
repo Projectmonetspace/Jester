@@ -209,6 +209,12 @@ class Segmenter(private val rate: Int = 16000, private val pauseS: Double = 0.7,
     val size: Int get() = if (speaking) (dur * rate).toInt() * 2 else 0
     fun soFar(): ByteArray = concat(buf)
 
+    /** Forget all but the last [seconds] of the sentence that is going on. */
+    fun keep(seconds: Double) {
+        while (buf.size > 1 && dur - secs(buf[0]) >= seconds) { dur -= secs(buf.removeAt(0)); levels.removeAt(0) }
+        loud = minOf(loud, dur)
+    }
+
     fun reset() { speaking = false; buf.clear(); levels.clear(); run = 0.0; dur = 0.0; loud = 0.0; quiet = 0.0 }
 
     companion object {
@@ -289,7 +295,12 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
                      private val clock: () -> Double = { System.nanoTime() / 1e9 },
                      private val engaged: () -> Boolean = { false }, private val busy: () -> Boolean = { false },
                      /** Your own spellings of the wake word and stop words, besides the built-in ones. */
-                     private val spellings: List<String> = emptyList(), private val stops: List<String> = emptyList()) {
+                     private val spellings: List<String> = emptyList(), private val stops: List<String> = emptyList(),
+                     /**
+                      * While a task runs: an order so clear that it needs no wake word ("open YouTube", and YouTube is on the phone).
+                      * Only for the phone's own recogniser, which writes down what it hears anyway: nothing more is recorded or sent for it.
+                      */
+                     private val clear: (String) -> Boolean = { false }) {
     data class Heard(val kind: String, val text: String = "")
 
     @Volatile var openUntil = 0.0; private set
@@ -321,6 +332,7 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
         if (busy() && Wake.isHalt(rest ?: text, more = stops)) { closeWindow(); return Heard("stop", "stop") }
         if (rest == null && !(free ?: listeningFreely())) {
             if (busy() && text.split(" ").size <= 3 && Wake.isStop(text)) return Heard("stop", "stop")
+            if (busy() && clear(text)) return Heard("command", text)
             return Heard("ignored", text)
         }
         val said = rest ?: text

@@ -313,6 +313,7 @@ class Speaker:
         """Stop talking now (you started speaking, or a new task began)."""
         with self._lock:
             p, self._proc = self._proc, None
+            self._until = min(self._until, self.clock() + speech.rules()["echo_after_s"])   # a moment later all that is heard is you
         if p is not None and p.poll() is None:
             try:
                 p.terminate()
@@ -321,10 +322,14 @@ class Speaker:
             if sys.platform.startswith("linux") and shutil.which("spd-say"):
                 subprocess.run(["spd-say", "-C"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
+    def said(self) -> str:
+        """What it is saying or has just said ("": nothing that the microphone could still have in it)."""
+        with self._lock:
+            return self._said if self.clock() < self._until else ""
+
     def is_echo(self, heard: str) -> bool:
         """Is this transcript Jester's own voice, picked up by the microphone while (or just after) it spoke?"""
-        with self._lock:
-            recent = self._said if self.clock() < self._until else ""
+        recent = self.said()
         return bool(recent) and speech.is_echo(heard, recent)
 
     def _mac(self) -> tuple[str, ...]:

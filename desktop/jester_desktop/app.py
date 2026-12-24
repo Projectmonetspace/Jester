@@ -380,7 +380,7 @@ class DesktopApp:
                          on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
                          on_sending=b.hfSending.emit, on_called=b.hfCalled.emit,
                          on_early=self._hf_early, apps=_app_names,
-                         on_barge=self.speaker.stop, echo=self.speaker.is_echo,
+                         on_barge=self.speaker.stop, said=self.speaker.said, speaking=lambda: self.speaker.speaking,
                          engaged=self._hf_engaged, busy=lambda: self.session.running)
 
     def _say(self, text: str) -> None:
@@ -406,13 +406,14 @@ class DesktopApp:
         if not self.speaker.is_echo(f"open {app}"):
             self.session.begin_early(app, _app_names())
 
-    def _hf_hold(self, on: bool) -> None:
-        """You started talking while Jester works: it waits (up to 6 s) before its next click. Any thread."""
+    def _hf_hold(self, on: bool, called: bool = False) -> None:
+        """Somebody started talking while Jester works: it waits before its next click, long enough for a "stop" (2 s). Once it is
+        clear that you mean Jester, until you have finished (6 s at most). Any thread."""
         control = self.session.control
         if control is None or not self.session.running:
             return
         if on:
-            control.hold(6.0)
+            control.hold(6.0 if called or self.handsfree.listening_freely() else 2.0)
         else:
             control.release()
 
@@ -540,6 +541,8 @@ class DesktopApp:
 
     def _hf_called(self) -> None:
         """You are still speaking, and it began with "Jester": show at once that you are heard."""
+        if self.handsfree.holding:
+            self._hf_hold(True, called=True)
         if not (self.ptt.active or self.session.running or self.speaker.speaking):
             self._hf_listening()
 

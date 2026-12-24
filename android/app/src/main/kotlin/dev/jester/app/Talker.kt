@@ -44,18 +44,24 @@ object Talker : TextToSpeech.OnInitListener {
         }
         e.setSpeechRate(1.0f + JesterApp.instance.prefs.speakRate / 20f)
         said = t
-        until = SystemClock.elapsedRealtime() + (t.length * 1000L / 12) +
-            ((Speech.rules()["echo_after_s"] as? Number)?.toDouble() ?: 2.5).times(1000).toLong()
+        until = SystemClock.elapsedRealtime() + (t.length * 1000L / 12) + echoMs()
         e.speak(t, TextToSpeech.QUEUE_FLUSH, null, "jester")
         return true
     }
+
+    /** How long after it spoke the microphone may still give its words. */
+    private fun echoMs() = ((Speech.rules()["echo_after_s"] as? Number)?.toDouble() ?: 2.5).times(1000).toLong()
 
     /** Stop talking now (you started speaking, a new task began, or Stop). */
     fun stop() {
         pending = null
         tts?.stop()
+        until = minOf(until, SystemClock.elapsedRealtime() + echoMs())      // a moment later all that is heard is you
     }
 
+    /** What it is saying or has just said ("": nothing that the microphone could still have in it). */
+    val saying: String get() = if (SystemClock.elapsedRealtime() < until) said else ""
+
     /** Is this transcript Jester's own voice, heard while (or just after) it spoke? */
-    fun isEcho(heard: String): Boolean = SystemClock.elapsedRealtime() < until && Speech.isEcho(heard, said)
+    fun isEcho(heard: String): Boolean = saying.let { it.isNotEmpty() && Speech.isEcho(heard, it) }
 }

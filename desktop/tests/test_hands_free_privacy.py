@@ -297,6 +297,76 @@ def test_it_looks_three_times_at_most_and_a_broken_look_does_no_harm(run):
         assert len(ears.looks) == looks
 
 
+class Over(Ears):
+    """While Jester speaks: the wake word begins `at` seconds into the piece it is given, from the third look on."""
+
+    def __init__(self, at: float | None, *heard: Heard) -> None:
+        super().__init__(*heard)
+        self.at, self.looks = at, []
+
+    def spot(self, pcm: bytes) -> bool:
+        return len(self.looks) >= 3
+
+    def within(self, pcm: bytes) -> float | None:
+        self.looks.append(len(pcm) / 32000)
+        return self.at if len(self.looks) >= 3 else None
+
+
+@pytest.mark.parametrize("says", ["Your alarm is set for seven thirty.", "Say Jester, and what you want."])
+def test_its_name_ends_its_voice_and_only_what_follows_is_your_sentence(run, says):
+    cloud, ears = Cloud("Jester, open YouTube"), Over(0.5, Heard("wake", 0.0, True))
+    mic, talks, order = _FakeMic([]), [True], []
+    hf = run(ears, cloud, mic=mic)
+    hf.said, hf.speaking = (lambda: says), (lambda: talks[0])
+    hf.on_called = lambda: order.append("called")
+
+    def hush():
+        if talks[0]:
+            order.append("hush")
+        talks[0] = False
+
+    hf.on_barge = hush
+    for b in _long_blocks(3.0):
+        mic.q.put(b)
+    assert hf.events.get(timeout=5)[0] == "sending" and hf.events.get(timeout=5) == ("command", "open YouTube")
+    whole = 3.0 + 1.0                                       # with the lead-in and the pause that ended it
+    if "Jester" in says:                                    # it says the word itself: hearing it means nothing
+        assert ears.looks == [] and order == ["hush"] and ears.got[0] / 32000 > whole - 0.2
+    else:
+        assert order[:2] == ["hush", "called"] and len(ears.looks) == 3 and max(ears.looks) <= 1.31
+        assert whole - 1.6 < ears.got[0] / 32000 < whole - 0.4       # what it said itself before that went nowhere
+        assert ears.got[0] == len(cloud.sent[0])
+
+
+def test_its_own_voice_alone_goes_nowhere(run):
+    cloud, ears = Cloud("Your alarm is set"), Over(None)
+    mic = _FakeMic([])
+    hf = run(ears, cloud, mic=mic)
+    hf.said, hf.speaking = (lambda: "Your alarm is set for seven thirty."), (lambda: True)
+    for b in _long_blocks(3.0):
+        mic.q.put(b)
+    assert hf.events.get(timeout=5) == ("ignored", "")
+    assert cloud.sent == [] and len(ears.looks) > 5
+
+
+def test_a_task_waits_briefly_for_anybody_and_longer_for_you():
+    from jester_desktop.app import DesktopApp, ensure_qapp
+    ensure_qapp()
+    app = DesktopApp(load(None))
+    held = []
+    app.session.control = SimpleNamespace(hold=held.append, release=lambda: held.append(0))
+    app.session.thread = SimpleNamespace(is_alive=lambda: True)
+    app._hf_hold(True)                                     # a TV, or the beginning of a "stop"
+    app.handsfree.holding = True
+    app._hf_called()                                       # it began with "Jester"
+    app._hf_hold(False)
+    app.handsfree.holding = False
+    app._hf_called()                                       # that sentence is over already
+    app.handsfree.open_window()
+    app._hf_hold(True)                                     # in the follow-up time it is you
+    assert held == [2.0, 6.0, 0, 6.0]
+
+
 def test_the_app_shows_listening_when_it_hears_its_name():
     from jester_desktop.app import DesktopApp, ensure_qapp
     qapp = ensure_qapp()

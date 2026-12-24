@@ -66,6 +66,14 @@ def test_a_sentence_that_is_still_going_on(c):
     assert ears.spot(b"") is False
 
 
+@pytest.mark.parametrize("said, at", [("[unk] set for seven jester open", 2.0), ("jester", 0.0), ("your tester is here", None), ("", None)])
+def test_its_name_anywhere_under_its_own_voice(said, at):
+    ears = wake.LocalEars(engine=Guesses(heard=said))
+    assert ears.within(b"") == at
+    ears.close()
+    assert ears.within(b"") is None
+
+
 @pytest.mark.parametrize("c", CASES["short_stop"], ids=lambda c: c["name"])
 def test_a_short_stop(c):
     ears = wake.LocalEars(engine=Guesses(c["en"]), hindi_engine=Guesses(c["hi"], c["twice"]) if c["hindi"] else None)

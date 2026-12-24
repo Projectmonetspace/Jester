@@ -25,6 +25,8 @@ interface Ears : Closeable {
     fun hear(pcm: ByteArray): LocalEars.Heard
     /** Does a sentence that is still going on begin with the wake word? Only for showing at once that Jester heard you. */
     fun spot(pcm: ByteArray): Boolean = false
+    /** Where the wake word begins, anywhere in this sound, in seconds. For the moments that Jester's own voice is in it too. */
+    fun within(pcm: ByteArray): Double? = null
 }
 
 class WakeUnavailable(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -73,6 +75,14 @@ class LocalEars(word: String = "jester", private val engine: WakeEngine, private
 
     override fun spot(pcm: ByteArray): Boolean = synchronized(spotLock) {
         open && begins(engine.words(spotRec, pcm).map { it.first }, word, near)
+    }
+
+    /** Names that only sound like it don't count here. */
+    override fun within(pcm: ByteArray): Double? = synchronized(spotLock) {
+        if (!open) return null
+        val got = engine.words(spotRec, pcm)
+        val first = word.split(" ")
+        got.indices.firstOrNull { i -> got.drop(i).take(first.size).map { it.first } == first }?.let { got[it].second }
     }
 
     /** "Jester, stop", heard as "Jester, talk": is a stop word right behind the first guess? */
@@ -271,6 +281,7 @@ class PrivateGate(@Volatile private var ears: Ears, private val rules: HandsFree
 
     /** While you are still speaking (not locked: an earlier sentence may still be checked). It decides nothing. */
     fun spot(pcm: ByteArray): Boolean = ears.spot(pcm)
+    fun within(pcm: ByteArray): Double? = ears.within(pcm)
 
     /** One finished sentence. [began] null: a sound too short for a sentence, which can only be a quick "stop". */
     @Synchronized fun check(pcm: ByteArray, began: Began?): Answer {
@@ -320,8 +331,26 @@ class PrivateListener(private val gate: PrivateGate, private val rules: HandsFre
         return named
     }
 
+    private var next = 0
+
+    /**
+     * One more block while Jester itself speaks: both voices are in one sound, so its name can be anywhere in it. True when it was just
+     * said: stop talking. Then [seg] keeps only what comes from the name on, as if you had just begun. [saying]: what Jester says.
+     */
+    fun calledOver(seg: Segmenter, saying: String): Boolean {
+        val name = Memory.words(rules.wakeWord).firstOrNull() ?: return false
+        if (name in Memory.words(saying)) return false             // "Say Jester, …": hearing it means nothing
+        if (seg.size < next - WINDOW) next = 0                     // a new sentence
+        if (seg.size < maxOf(next, STEP * 2)) return false
+        next = seg.size + STEP
+        val pcm = seg.soFar().let { it.copyOfRange(maxOf(0, it.size - WINDOW), it.size) }
+        val at = try { gate.within(pcm) } catch (e: Throwable) { null } ?: return false     // it is checked at its end anyway
+        seg.keep(pcm.size / 2 / LocalEars.RATE - at + 0.25)
+        return true
+    }
+
     /** kind: as in [HandsFreeRules.hear], or "private" (it stayed on the phone) or "broken" (stop listening). */
-    fun hear(pcm: ByteArray, began: PrivateGate.Began?, echo: (String) -> Boolean = { false }): HandsFreeRules.Heard {
+    fun hear(pcm: ByteArray, began: PrivateGate.Began?, yours: (String) -> String = { it }): HandsFreeRules.Heard {
         val go = when (val a = gate.check(pcm, began)) {
             PrivateGate.Answer.Stop -> return HandsFreeRules.Heard("stop", "stop")
             PrivateGate.Answer.Stay -> return HandsFreeRules.Heard("private")
@@ -330,8 +359,9 @@ class PrivateListener(private val gate: PrivateGate, private val rules: HandsFre
         }
         onSending(go.pcm)
         val text = speech.transcribe(go.pcm)
-        val heard = if (echo(text)) HandsFreeRules.Heard("echo", text)
-            else rules.hear(text, go.pcm.size / 2 / LocalEars.RATE, called = go.named, free = !go.asked)
+        val mine = yours(text)
+        val heard = if (mine.isEmpty() && text.isNotBlank()) HandsFreeRules.Heard("echo", text)
+            else rules.hear(mine, go.pcm.size / 2 / LocalEars.RATE, called = go.named, free = !go.asked)
         gate.answered(go, heard.kind)
         return heard
     }
@@ -341,6 +371,9 @@ class PrivateListener(private val gate: PrivateGate, private val rules: HandsFre
     private companion object {
         /** When to look, in bytes from the start of the sentence: a few times, at the first seconds. */
         val LOOKS = listOf(0.9, 1.4, 2.0).map { (it * LocalEars.RATE).toInt() * 2 }
+        /** While Jester speaks: the last seconds, again and again. */
+        val WINDOW = (1.3 * LocalEars.RATE).toInt() * 2
+        val STEP = (0.36 * LocalEars.RATE).toInt() * 2
     }
 }
 

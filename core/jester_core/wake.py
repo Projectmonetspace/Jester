@@ -421,6 +421,14 @@ class LocalEars:
         n = named_at([w for w, _, _ in got], self.word, self.near)
         return None if n is None else got[n - 1][2]
 
+    def within(self, pcm16: bytes) -> float | None:
+        """Where the wake word begins, anywhere in this sound, in seconds. Only for the moments that Jester's own voice is in it too:
+        there it has no place of its own at the start of a sentence. Names that only sound like it don't count."""
+        first = self.word.split()
+        with self._spot_lock:
+            got = self.engine.words(self._spot_rec, pcm16) if self._recs else []
+        return next((at for i, (_, at) in enumerate(got) if [w for w, _ in got[i:i + len(first)]] == first), None)
+
     def streams(self, commands: Iterable[str]) -> tuple[Stream, Stream] | None:
         """(the small grammar with these commands, free dictation), for one sentence. None once closed."""
         with self._spot_lock:
