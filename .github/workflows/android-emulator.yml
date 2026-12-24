@@ -23,7 +23,7 @@ jobs:
       IMAGE: system-images;android-34;default;x86_64
       ANDROID_AVD_HOME: /home/runner/avd        # avdmanager and the emulator look in different places by themselves
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

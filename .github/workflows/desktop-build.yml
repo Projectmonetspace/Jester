@@ -35,7 +35,7 @@ jobs:
       PYTHONUTF8: "1"
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Linux libraries (Qt, X11)
         if: runner.os == 'Linux'
@@ -193,7 +193,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: packaging
       - uses: actions/download-artifact@v4
