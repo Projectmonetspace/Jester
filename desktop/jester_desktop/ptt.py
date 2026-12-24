@@ -18,8 +18,10 @@ from typing import Any
 
 from jester_core.config import Config
 from jester_core.providers.base import ProviderError
-from jester_core.stats import Moments, Said
+from jester_core.stats import Moments, Said, new_sentence
 from jester_core.voice import SAMPLE_RATE, Transcriber, engine_for, make_transcriber, trim_silence
+
+from .early import EarlyListener
 
 log = logging.getLogger(__name__)
 
@@ -134,7 +136,8 @@ class PushToTalk:
     def __init__(self, cfg: Config, *, on_level: Callable[[float], None], on_partial: Callable[[str], None],
                  on_final: Callable[[str], None], on_error: Callable[[str], None],
                  on_status: Callable[[str], None] | None = None, recorder: Recorder | None = None,
-                 transcriber: Transcriber | None = None, partial_every_s: float = 0.8) -> None:
+                 transcriber: Transcriber | None = None, partial_every_s: float = 0.8,
+                 early: EarlyListener | None = None, ears: Callable[[], Any] = lambda: None) -> None:
         self.cfg = cfg
         self.on_level, self.on_partial, self.on_final, self.on_error = on_level, on_partial, on_final, on_error
         self.on_status = on_status or (lambda s: None)
@@ -143,6 +146,8 @@ class PushToTalk:
         self._transcriber = transcriber
         self.partial_every_s = partial_every_s
         self.local = engine_for(cfg) == "local"
+        self.early, self.ears = early, ears      # commands that begin while you speak; the detector that hears them, or None
+        self._id = 0                             # of what you are saying now
         self.active = False
         self._released = 0.0
         self._gen = 0
@@ -183,6 +188,7 @@ class PushToTalk:
         self.active = True
         self._gen += 1
         gen = self._gen
+        self._id = new_sentence()
         threading.Thread(target=self._monitor, args=(gen,), name="jester-ptt", daemon=True).start()
         # While you speak: load the local model, or open the connection to the cloud one.
         threading.Thread(target=self._warm, name="jester-ptt-load", daemon=True).start()
@@ -200,8 +206,18 @@ class PushToTalk:
     def _monitor(self, gen: int) -> None:
         last_partial = time.monotonic()
         busy = threading.Event()
+        ready: list[Any] = []
+        seen = 0
+        threading.Thread(target=lambda: ready.append(self._ears()), name="jester-ptt-early", daemon=True).start()
         while self.active and gen == self._gen:
             self.on_level(self.recorder.level)
+            ahead = ready[0] if ready else None
+            if ahead is not None and self.early is not None and len(said := self.recorder.pcm()) > seen:
+                if seen == 0:
+                    self.early.begin(ahead, self._id, said)
+                else:
+                    self.early.feed(said[seen:])
+                seen = len(said)
             if self.recorder.full:
                 self.on_status(f"That's {self.recorder.max_bytes / 2 / self.recorder.rate:.0f} seconds: transcribing")
                 self.stop()
@@ -213,6 +229,16 @@ class PushToTalk:
                 busy.set()
                 threading.Thread(target=self._partial, args=(gen, self.recorder.pcm(), busy), daemon=True).start()
             time.sleep(0.05)
+        if self.early is not None and not self.active:
+            self.early.drop()             # if it began in the moment you let go
+
+    def _ears(self) -> Any:
+        try:
+            ears = self.ears() if self.early is not None else None
+            return ears if getattr(ears, "early", False) else None
+        except Exception:  # noqa: BLE001 - the whole sentence is still to come
+            log.debug("no early commands", exc_info=True)
+            return None
 
     def _partial(self, gen: int, pcm: bytes, busy: threading.Event) -> None:
         try:
@@ -231,17 +257,21 @@ class PushToTalk:
         self.active = False
         self._released = time.monotonic()
         gen = self._gen
+        if self.early is not None:
+            self.early.end()
         pcm = self.recorder.stop()
         self.on_level(0.0)
-        threading.Thread(target=self._final, args=(gen, pcm), name="jester-ptt-final", daemon=True).start()
+        threading.Thread(target=self._final, args=(gen, pcm, self._id), name="jester-ptt-final", daemon=True).start()
 
     def cancel(self) -> None:
         self.active = False
         self._gen += 1
+        if self.early is not None:
+            self.early.drop()
         self.recorder.stop()
         self.on_level(0.0)
 
-    def _final(self, gen: int, pcm: bytes) -> None:
+    def _final(self, gen: int, pcm: bytes, sentence: int = 0) -> None:
         if len(pcm) / 2 / SAMPLE_RATE < MIN_SECONDS:
             self.on_error("Hold the talk key while you speak")
             return
@@ -262,6 +292,6 @@ class PushToTalk:
         if gen != self._gen:
             return
         if text:
-            self.on_final(Said(text, moments=Moments(spoken=self._released, text=time.monotonic())))
+            self.on_final(Said(text, sentence, moments=Moments(spoken=self._released, text=time.monotonic())))
         else:
             self.on_error("I didn't catch that")

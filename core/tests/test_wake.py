@@ -319,7 +319,7 @@ def test_the_files_for_early_commands_are_the_same_model_with_its_graph(small, m
     pack, body, client = small
     monkeypatch.setitem(wake.SPEC["early"], "graph", hashlib.sha256(_fst([b"<eps>", b"jester", b"stop"])).hexdigest())
     d = wake.fetch_model(lang="early", client=client)
-    assert d.name == "wake-model-early" and wake.checked_model("early") == d and wake.model_dir("en") is None
+    assert d.name == "wake-model-early" and wake.checked_model("early") == d and wake.checked_model("en") == d      # they serve for both
     assert sorted(p.name for p in (d / "graph").iterdir()) == ["Gr.fst", "HCLr.fst"]
     monkeypatch.setattr(wake, "lib_path", lambda: Path("lib"))
     (d / "graph" / "Gr.fst").write_bytes(b"something else")

@@ -25,6 +25,7 @@ from jester_core.config import Config
 from jester_core.loop import TaskResult
 from jester_core.tools.kit import Kit
 from jester_core.stats import Said
+from jester_core.wake import LocalEars
 from jester_core.voice import clouds, engine_for, listening_text
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import launcher, look
 from .commandbar import CommandBar, hotkey_label
+from .early import EarlyListener
 from .guard import DEFAULT_HOTKEYS
 from .hud import platform as plat
 from .hud.window import HudWindow
@@ -168,7 +170,9 @@ class DesktopApp:
         b.voiceError.connect(self._voice_error)
         b.voiceStatus.connect(self._voice_status)
         self.ptt = PushToTalk(cfg, on_level=b.voiceLevel.emit, on_partial=b.voicePartial.emit,
-                              on_final=b.voiceFinal.emit, on_error=b.voiceError.emit, on_status=b.voiceStatus.emit)
+                              on_final=b.voiceFinal.emit, on_error=b.voiceError.emit, on_status=b.voiceStatus.emit,
+                              early=EarlyListener(_app_names, self._hf_early), ears=self._talk_ears)
+        self._own_ears: LocalEars | None = None      # for the talk key, while hands-free is off
         self._voice_to = "hud"        # "hud" (hotkey: run what you said) or "bar" (dictate into the field)
         self._paused_for_voice = False
         self._level = 0.0
@@ -386,6 +390,17 @@ class DesktopApp:
             return
         self.speaker.say(text)
 
+    def _talk_ears(self) -> LocalEars | None:
+        """What listens ahead while you hold the talk key: hands-free's own detector, or one like it. Not the window's thread."""
+        if self._voice_to != "hud" or self.cfg.mode != "act" or not _on((self.cfg.voice or {}).get("early", False)):
+            return None
+        ears = self.handsfree.ears
+        if ears is not None and getattr(ears, "early", False):
+            return ears
+        if self._own_ears is None and wake.lib_path() is not None and wake.model_dir("early") is not None:
+            self._own_ears = LocalEars(early=True)
+        return self._own_ears
+
     def _hf_early(self, app: Said) -> None:
         """You are still speaking, and it began with "open <app> and …". Any thread; not the window's, which may be busy."""
         if not self.speaker.is_echo(f"open {app}"):
@@ -426,12 +441,14 @@ class DesktopApp:
             later = (f"When the pill asks for it, or it's tucked away, start with “{word.capitalize()}, …”. "
                      if word else "")
             self.session.show_ready()
+            sooner = (f"Apps can open while you are still speaking: Settings, Voice ({wake.megabytes('early')} MB, once). "
+                      if self.handsfree.clouds and self.handsfree.early is not None and wake.model_dir("early") is None else "")
             if self.handsfree.clouds:
                 hello = (f"Say “{word.capitalize()}, …” and what you want. I listen for that word on this computer; until I "
                          f"hear it, no sound goes to {names(self.handsfree.clouds)}. ")
             else:
                 hello = f"I'm listening. Just say what you want. {later}"
-            self.hud.post({"_keep": True, "reply": f"{hello}Say “{word.capitalize() + ', ' if word else ''}stop listening” "
+            self.hud.post({"_keep": True, "reply": f"{hello}{sooner}Say “{word.capitalize() + ', ' if word else ''}stop listening” "
                                                    "to turn the microphone off."})
         return True
 

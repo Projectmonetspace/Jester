@@ -6,6 +6,10 @@ name: desktop-build
 on:
   workflow_call:
     inputs:
+      early:
+        description: Put the files for early commands in it (about 14 MB more)
+        type: boolean
+        default: false
       systems:
         description: 'JSON list of {"os": runner, "name": system in the file names}'
         type: string
@@ -61,7 +65,7 @@ jobs:
         shell: bash
         run: |
           uv run python packaging/make_icons.py build/icons
-          uv run python packaging/fetch_wake_model.py build/wake-model
+          uv run python packaging/fetch_wake_model.py build/wake-model ${{ inputs.early && '--early' || '' }}
           ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run pyinstaller packaging/jester.spec --noconfirm --distpath dist --workpath build/pyi
 
       - name: Self-test both programs in the build

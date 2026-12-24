@@ -35,7 +35,7 @@ from jester_core import conductor
 from jester_core.config import Config
 from jester_core.providers.base import ProviderError
 from jester_core.providers.router import warm_models
-from jester_core.stats import Moments, Said
+from jester_core.stats import Moments, Said, new_sentence
 from jester_core.voice import (
     SAMPLE_RATE,
     Transcriber,
@@ -494,7 +494,7 @@ class HandsFree:
             if speaking != was:
                 was = speaking
                 if speaking:
-                    self._id += 1
+                    self._id = new_sentence()
                     free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
                     began = self.clock()
                     call = self._calls if self._called and not self.engaged() else 0

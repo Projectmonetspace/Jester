@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import time
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,14 @@ class Moments:
     def line(self) -> str:
         got = list(self.ms().items())
         return "; ".join(f"{MOMENTS[k]}: {'+' if v >= 0 else '-'}{abs(v) / 1000:.2f} s" for k, v in got[1:])
+
+
+_sentences = itertools.count(1)
+
+
+def new_sentence() -> int:
+    """The number of the next thing you say. One count for the whole program: new settings make a new listener, not a new count."""
+    return next(_sentences)
 
 
 class Said(str):

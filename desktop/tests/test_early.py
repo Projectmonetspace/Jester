@@ -290,7 +290,7 @@ def test_the_app_is_named_before_the_sentence_is_over_and_nothing_is_sent_for_it
     ears = Ears()
     hf, cloud, got, heard = mic(ears, blocks=[*_blocks(0.3, 0), *_blocks(2.6, 3000)])          # you are still speaking
     until(lambda: got)
-    assert got[0][0] == "Google Chrome" and got[0][0].id == 1 and cloud.sent == [] and heard == []
+    assert got[0][0] == "Google Chrome" and got[0][0].id == hf._id and cloud.sent == [] and heard == []
     for b in _blocks(1.2, 0):
         hf.mic.q.put(b)
     until(lambda: heard)
@@ -325,10 +325,10 @@ def test_a_name_that_is_heard_late_in_the_follow_up_time_starts_the_command_agai
     ears = Ears()
     looks = iter([None, 0.4])
     ears.name_ends = lambda pcm: next(looks)
-    _, _, got, _ = mic(ears, engaged=True, blocks=[*_blocks(0.3, 0), *_blocks(4, 3000), *_blocks(1.2, 0)])
+    hf, _, got, _ = mic(ears, engaged=True, blocks=[*_blocks(0.3, 0), *_blocks(4, 3000), *_blocks(1.2, 0)])
     until(lambda: got)
     time.sleep(0.2)
-    assert {a.id for a, _ in got} == {1} and ears.open == 0
+    assert {a.id for a, _ in got} == {hf._id} and ears.open == 0
 
 
 def test_listening_ahead_that_breaks_costs_nothing(mic):
@@ -337,6 +337,69 @@ def test_listening_ahead_that_breaks_costs_nothing(mic):
     _, _, got, heard = mic(ears)
     until(lambda: heard)
     assert got == [] and heard == ["open Chrome and search about cats"]
+
+
+def test_open_chrome_and_no_more_opens_before_the_sentence_is_over(mic):
+    hf, cloud, got, heard = mic(Ears("open chrome"), blocks=[*_blocks(0.3, 0), *_blocks(1.0, 3000), *_blocks(0.6, 0)])
+    until(lambda: got)
+    assert got[0][0] == "Google Chrome" and cloud.sent == [] and heard == []
+
+
+def test_or_when_it_ends_there():
+    got = []
+    e = EarlyListener(lambda: APPS, got.append)
+    e.begin(Ears("open chrome", name_ends=None), 1, b"\1\0" * int(16000 * 0.6))
+    time.sleep(0.1)
+    assert got == []
+    e.end()
+    until(lambda: got)
+    e.begin(Ears("open chrome", name_ends=None), 2, b"\1\0" * int(16000 * 0.6))
+    e.begin(Ears("jester open", name_ends=None), 3, b"\1\0" * 16000)       # the name came after all: that one begins again
+    e.end()
+    time.sleep(0.2)
+    assert [a.id for a in got] == [1]
+
+
+class Talk:
+    """The microphone of the talk key: what you said so far."""
+
+    def __init__(self):
+        self.level, self.full, self.seconds, self.said, self.rate, self.max_bytes = 0.0, False, 1.0, b"", 16000, 1 << 30
+
+    def start(self):
+        pass
+
+    def pcm(self):
+        return self.said
+
+    def stop(self):
+        return self.said
+
+
+def test_with_the_talk_key_too(monkeypatch):
+    from jester_desktop.ptt import PushToTalk
+    opened, final = [], []
+    mic, ears = Talk(), Ears()
+    cloud = Cloud()
+    ptt = PushToTalk(load(None), on_level=lambda x: None, on_partial=lambda t: None, on_final=final.append, on_error=final.append,
+                     recorder=mic, transcriber=cloud, early=EarlyListener(lambda: APPS, opened.append), ears=lambda: ears)
+    ptt.local = False
+    assert ptt.start()
+    for b in _blocks(2.6, 3000):
+        mic.said += b
+        time.sleep(0.002)
+    until(lambda: opened)
+    assert opened[0] == "Google Chrome" and cloud.sent == [] and final == []
+    ptt.stop()
+    until(lambda: final)
+    assert final == ["Jester, open Chrome and search about cats"] and final[0].id == opened[0].id > 0 and len(opened) == 1
+    until(lambda: ears.open == 0)
+    mic.said = b"".join(_blocks(0.6, 3000))
+    ptt.start()                       # "open chrome", and then given up: nothing opens for it
+    time.sleep(0.1)
+    ptt.cancel()
+    time.sleep(0.2)
+    assert len(opened) == 1
 
 
 def test_a_question_is_never_an_order():

@@ -158,6 +158,7 @@ class ConformanceTest {
                 for (more in listOf(0.3, 0.6)) assertEquals(null, e.feed(suggested.last(), dictated.last(), dictated.size * clauses.num("every_s")!! + more))
             }
             assertEquals(c["over"] ?: true, e.over)
+            if ("ends" in c) assertEquals(c["ends"], e.end()?.let { have[it] })
         }
     }
 

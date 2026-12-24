@@ -26,6 +26,9 @@ object Clauses {
     /** The app must have been the same for this much more sound: two looks in a row. */
     const val STEADY_S = 0.1
 
+    /** "Open Chrome" and then nothing new for so long: that was all of it, or enough of it. */
+    const val STILL_S = 0.5
+
     /** "opening" may become "open Excel" in the next steps. */
     const val PATIENCE_S = 0.5
 
@@ -121,6 +124,9 @@ object Clauses {
             private set
         private var last: Int? = null
         private var since = 0.0
+        private var words: List<String> = emptyList()
+        private var still = 0.0                // since when dictation has heard nothing new
+        private var all: Int? = null           // the app, if the words so far are "open <app>" and no more
         private var not: Double? = null        // since when it hasn't been an order to open an app; the next look may correct that
 
         /** [suggested]: what a grammar of such orders has heard so far, [dictated]: what free dictation has; both without the wake
@@ -129,9 +135,15 @@ object Clauses {
             if (over) return null
             val app = suggests(heard(suggested), have)
             if (app != last) { last = app; since = at }
-            val words = heard(dictated)
+            val now = heard(dictated)
+            if (now != words) { words = now; still = at }
             val order = command(words)
             var fits = order != null
+            all = null
+            if (order != null && !order.joined && app != null && whole(order.name, have) == app) {
+                all = app
+                if (at - maxOf(still, since) >= STILL_S) { over = true; return app }
+            }
             if (order != null && order.joined) {
                 val said = whole(order.name, have)
                     ?: app?.takeIf { words.none { w -> w in articles } && alike(order.name, Apps.bare(have[it])) }
@@ -142,6 +154,9 @@ object Clauses {
             if (fits) not = null else if (began == null) not = at else if (at - began >= PATIENCE_S) over = true
             return null
         }
+
+        /** The sentence is over, and it was "open <app>": the app to open, unless that has happened. */
+        fun end(): Int? { val done = over; over = true; return if (done) null else all }
     }
 
     private val WORD = Regex("[^\\s,.;:!?।؟…–—]+")

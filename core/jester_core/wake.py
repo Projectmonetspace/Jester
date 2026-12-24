@@ -29,7 +29,7 @@ import tempfile
 import threading
 import zipfile
 from array import array
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -108,19 +108,26 @@ def _complete(d: Path | None, files: Iterable[str]) -> bool:
 
 def model_dir(lang: str = "en") -> Path | None:
     """The slimmed model: inside the downloads, or fetched once into Jester's data folder."""
-    m = _model(lang)
-    return next((d for d in (_bundled(m["folder"]), data_dir() / m["folder"]) if _complete(d, m["files"])), None)
+    return next((d for d, _ in _found(lang)), None)
+
+
+def _found(lang: str) -> Iterator[tuple[Path, dict[str, Any]]]:
+    """Where the files are, and which they are: those for early commands can do all that the slimmed ones can."""
+    for m in (_model(lang), *([_model("early")] if lang == "en" else [])):
+        for d in (_bundled(m["folder"]), data_dir() / m["folder"]):
+            if d is not None and _complete(d, m["files"]):
+                yield d, m
 
 
 def checked_model(lang: str = "en") -> Path:
     """The model's folder, after checking every file in it. Changed files are never loaded; a downloaded copy is thrown away."""
-    d = model_dir(lang)
+    d, m = next(_found(lang), (None, {}))
     if d is None:
         raise WakeUnavailable(f"Hands-free needs its {_FILES[lang]} files "
                               f"({megabytes(lang)} MB, once).")
-    if intact(d, _model(lang)["files"]):
+    if intact(d, m["files"]):
         return d
-    if d == data_dir() / _model(lang)["folder"]:
+    if d == data_dir() / m["folder"]:
         shutil.rmtree(d, ignore_errors=True)
         raise WakeUnavailable("The wake word files on this computer were changed or damaged, so Jester deleted them. "
                               "Get them again in Setup → Voice.")

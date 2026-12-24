@@ -8,6 +8,11 @@ on:
     tags: ["v*"]
     paths: ["packaging/**", ".github/workflows/desktop.yml", ".github/workflows/desktop-build.yml"]
   workflow_dispatch:
+    inputs:
+      early:
+        description: Put the files for early commands in it (about 14 MB more)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,4 +26,5 @@ jobs:
     uses: ./.github/workflows/desktop-build.yml
     with:
       systems: '[{"os": "windows-latest", "name": "windows-x64"}, {"os": "ubuntu-22.04", "name": "linux-x64"}]'
+      early: ${{ inputs.early || false }}
       checksums: SHA256SUMS-desktop.txt

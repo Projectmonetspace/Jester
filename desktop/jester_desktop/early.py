@@ -1,4 +1,5 @@
-"""Commands that begin while you are still speaking: "Jester, open Chrome and …" opens Chrome at the "and".
+"""Commands that begin while you are still speaking: "Jester, open Chrome and …" opens Chrome at the "and", and "Jester, open
+Chrome" as soon as you have said it, before any speech model was asked.
 
 Only this computer listens (jester_core.wake); no sound is sent for it. What may begin is decided by jester_core.clauses, and
 again by the safety rules in Session.begin_early. Everything here can fail without harm: the whole sentence comes afterwards.
@@ -34,7 +35,7 @@ class EarlyListener:
 
     def begin(self, ears: Any, sentence: int, pcm16: bytes) -> None:
         """pcm16: the sentence so far, from where the wake word ended."""
-        self.end()
+        self.drop()                               # this one starts the command again: what the other heard no longer counts
         self._blocks = blocks = queue.Queue()
         blocks.put(pcm16)
         threading.Thread(target=self._run, args=(ears, sentence, blocks), name="jester-early", daemon=True).start()
@@ -49,6 +50,12 @@ class EarlyListener:
         if blocks is not None:
             blocks.put(None)
 
+    def drop(self) -> None:
+        """It was not a command after all."""
+        blocks, self._blocks = self._blocks, None
+        if blocks is not None:
+            blocks.put(b"")
+
     def _run(self, ears: Any, sentence: int, blocks: queue.Queue[bytes | None]) -> None:
         both: tuple[Any, ...] = ()
         try:
@@ -57,20 +64,24 @@ class EarlyListener:
             if not both:
                 return
             early, at, waiting = clauses.Early(have), 0, b""
+
+            def go(app: int | None) -> None:
+                if app is not None:
+                    log.info("early: opening %s", have[app])
+                    now = time.monotonic()
+                    self.on_app(Said(have[app], sentence, Moments(heard=now, text=now)))
             while not early.over and at / 2 / SAMPLE_RATE < LONGEST_S:
                 if not waiting:
                     block = blocks.get()
                     if block is None:
+                        go(early.end())
+                    if not block:
                         return
                     waiting = block
                 piece, waiting = waiting[:PIECE], waiting[PIECE:]
                 at += len(piece)
                 suggested, dictated = (s.feed(piece) for s in both)
-                app = early.feed(suggested, dictated, at / 2 / SAMPLE_RATE)
-                if app is not None:
-                    log.info("early: opening %s", have[app])
-                    now = time.monotonic()
-                    self.on_app(Said(have[app], sentence, Moments(heard=now, text=now)))
+                go(early.feed(suggested, dictated, at / 2 / SAMPLE_RATE))
         except Exception:  # noqa: BLE001 - the whole sentence is still to come
             log.warning("listening ahead failed", exc_info=True)
         finally:

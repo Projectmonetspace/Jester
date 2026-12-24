@@ -2,7 +2,7 @@
 
 Two questions, both answered by fixed rules (spec/clauses.json, fixtures/clauses.json), never by a model:
 - Early: may an app be opened now? Only opening an app may ever begin early. It must be the very first thing you say, name one
-  app you have by its whole name, and be followed by "and" or "then". The small grammar (which only knows such commands)
+  app you have by its whole name, and be followed by "and" or "then", or by a silence ("open Chrome", and no more). The small grammar (which only knows such commands)
   suggests it; free dictation, which can hear anything, must have heard the same order, and the same name or one that sounds
   like it ("open grown and"). Dictation writes the nouns that sound like an app with their article: "open the crown and".
 - rest(): once the whole sentence is there, what is left of it after that app was opened.
@@ -28,6 +28,7 @@ _MOST = int(_S["most_words"])
 _ARTICLES = set(_S["articles"])
 _SAID_AS = {tuple(p.split()): name for name, ps in _S["said_as"].items() for p in ps}
 STEADY_S = 0.1             # the app must have been the same for this much more sound: two looks in a row
+STILL_S = 0.5              # "open Chrome" and then nothing new for so long: that was all of it, or enough of it
 PATIENCE_S = 0.5           # "opening" may become "open Excel" in the next steps
 
 
@@ -147,6 +148,9 @@ class Early:
         self.over = False
         self._app: int | None = None
         self._since = 0.0
+        self._words: list[str] = []
+        self._still = 0.0                      # since when dictation has heard nothing new
+        self._whole: int | None = None         # the app, if the words so far are "open <app>" and no more
         self._not: float | None = None         # since when it hasn't been an order to open an app; the next look may correct that
 
     def feed(self, suggested: str, dictated: str, at: float) -> int | None:
@@ -158,8 +162,15 @@ class Early:
         if app != self._app:
             self._app, self._since = app, at
         words = heard(dictated)
+        if words != self._words:
+            self._words, self._still = words, at
         order = command(words)
-        fits = order is not None
+        fits, self._whole = order is not None, None
+        if order is not None and not order[1] and app is not None and whole(order[0], self.have) == app:
+            self._whole = app
+            if at - max(self._still, self._since) >= STILL_S:
+                self.over = True
+                return app
         if order is not None and order[1]:
             said = whole(order[0], self.have)
             if said is None and app is not None and _ARTICLES.isdisjoint(words) and alike(order[0], apps.bare(self.have[app])):
@@ -175,6 +186,12 @@ class Early:
         elif at - self._not >= PATIENCE_S:
             self.over = True
         return None
+
+
+    def end(self) -> int | None:
+        """The sentence is over, and it was "open <app>": the app to open, unless that has happened."""
+        app, done, self.over = self._whole, self.over, True
+        return None if done else app
 
 
 @dataclass(frozen=True)

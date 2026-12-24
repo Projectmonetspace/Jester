@@ -19,7 +19,7 @@ class Moments(vararg at: Pair<String, Double>) {
 }
 
 /**
- * "Jester, open Chrome and …" may open Chrome at the "and". This follows one sentence through the unfinished texts of the phone's
+ * "Jester, open Chrome and …" may open Chrome at the "and", and "Jester, open Chrome" when nothing follows. This follows one sentence through the unfinished texts of the phone's
  * own speech recogniser; [Clauses.Early] decides. Nothing more is recorded or sent for it: they are texts of what it hears anyway.
  */
 class EarlyListener(private val rules: HandsFreeRules, private val apps: () -> List<String>, private val clock: () -> Double = { System.nanoTime() / 1e9 }) {
@@ -42,6 +42,13 @@ class EarlyListener(private val rules: HandsFreeRules, private val apps: () -> L
         val found = e.feed(said, said, clock() - began)
         done = e.over
         return found?.let { Found(it, have) }
+    }
+
+    /** You stopped speaking: was that "open <app>" and no more? */
+    fun end(): Found? {
+        if (done) return null
+        done = true
+        return early?.end()?.let { Found(it, have) }
     }
 
     companion object {

@@ -26,6 +26,20 @@ class EarlyTest {
         assertEquals("WhatsApp", say("jester zara whatsapp kholo", "jester zara whatsapp kholo aur"))
     }
 
+    @Test fun `open Chrome and no more`() {
+        assertEquals("Chrome", say("Jester open Chrome", "Jester open Chrome", "Jester open Chrome"))       // looked at again after a while
+        fun ended(vararg texts: String): String? {
+            val e = EarlyListener(rules, { have }, { now })
+            e.begin()
+            for (t in texts) { now += 0.3; assertNull(e.partial(t)) }
+            return e.end()?.app.also { assertNull(e.end()) }
+        }
+        assertEquals("Chrome", ended("Jester open Chrome"))
+        assertNull(ended("Jester open Chrome", "Jester open Chrome settings"))
+        assertNull(ended("open Chrome"))
+        assertNull(ended())
+    }
+
     @Test fun `only for Jester and only when nothing else runs`() {
         assertNull(say("open Chrome", "open Chrome and", "open Chrome and search"))
         free = true

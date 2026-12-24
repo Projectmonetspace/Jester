@@ -33,9 +33,10 @@ datas += [(str(ROOT / "LICENSE"), "."), (str(ROOT / "NOTICE.md"), ".")]      # t
 vosk = Path(importlib.util.find_spec("vosk").submodule_search_locations[0])
 binaries = [(str(p), "vosk") for p in vosk.iterdir() if p.suffix in (".dll", ".so", ".dyld")]
 MODEL = ROOT / "build" / "wake-model"
-if not (MODEL / "graph" / "words.txt").is_file():
+if not (MODEL / "graph" / "Gr.fst").is_file():
     raise SystemExit("No wake word files: run  python packaging/fetch_wake_model.py build/wake-model  first.")
-datas += [(str(p), str(Path("wake-model") / p.parent.relative_to(MODEL))) for p in MODEL.rglob("*") if p.is_file()]
+FOLDER = "wake-model" if (MODEL / "graph" / "words.txt").is_file() else "wake-model-early"       # fetched with --early
+datas += [(str(p), str(Path(FOLDER) / p.parent.relative_to(MODEL))) for p in MODEL.rglob("*") if p.is_file()]
 
 hidden = collect_submodules("jester_core") + collect_submodules("jester_desktop") + collect_submodules("keyring.backends")
 hidden += ["sounddevice", "_cffi_backend", "docx", "openpyxl", "pptx", "pypdf", "lxml._elementpath"]  # the microphone (PortAudio ships inside on Windows and macOS)

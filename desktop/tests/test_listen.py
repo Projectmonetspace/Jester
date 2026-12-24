@@ -323,6 +323,6 @@ def test_a_sentence_knows_when_it_was_said_and_the_task_logs_it(tmp_path):
         one, two = got.get(timeout=5), got.get(timeout=5)
     finally:
         hf.stop()
-    assert one == "open the settings" and (one.id, two.id) == (1, 2) and one.moments is not two.moments
+    assert one == "open the settings" and two.id > one.id > 0 and one.moments is not two.moments
     ms = one.moments.ms()
     assert ms["spoken"] == 0.0 and 690 <= ms["heard"] <= 760 and ms["text"] >= ms["heard"]

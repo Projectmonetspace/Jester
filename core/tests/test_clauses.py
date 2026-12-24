@@ -17,6 +17,9 @@ def test_when_an_app_may_open_early(c):
         s, d = (c.get("suggested") or c["dictated"])[-1], c["dictated"][-1]
         assert [e.feed(s, d, len(c["dictated"]) * F["every_s"] + after) for after in (0.3, 0.6)] == [None, None]
     assert e.over is c.get("over", True)
+    if "ends" in c:
+        i = e.end()
+        assert (i if i is None else HAVE[i]) == c["ends"]
 
 
 @pytest.mark.parametrize("c", F["rest"], ids=lambda c: f"{c['opened']}: {c['text']}")

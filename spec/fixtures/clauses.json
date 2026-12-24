@@ -1,5 +1,5 @@
 {
- "$comment": "clauses.Early and clauses.rest(). early: what dictation (and the grammar; the same words if not given) heard at each look; opens: the app that may open early; over: after the last look nothing can come any more.",
+ "$comment": "clauses.Early and clauses.rest(). early: what dictation (and the grammar; the same words if not given) heard at each look; opens: the app that may open early; over: after the last look nothing can come any more. ends: what opens when the sentence ends there.",
  "every_s": 0.3,
  "have": [
   "Google Chrome",
@@ -498,6 +498,93 @@
     "open spotify and"
    ],
    "opens": null
+  },
+  {
+   "dictated": [
+    "open",
+    "open chrome",
+    "open chrome",
+    "open chrome"
+   ],
+   "opens": "Google Chrome",
+   "ends": null
+  },
+  {
+   "dictated": [
+    "open",
+    "open chrome"
+   ],
+   "opens": null,
+   "over": false,
+   "ends": "Google Chrome"
+  },
+  {
+   "dictated": [
+    "open chrome",
+    "open chrome",
+    "open chrome settings"
+   ],
+   "opens": null,
+   "over": false,
+   "ends": null
+  },
+  {
+   "dictated": [
+    "open the page",
+    "open the page about chrome"
+   ],
+   "opens": null,
+   "over": false,
+   "ends": null
+  },
+  {
+   "dictated": [
+    "open paint",
+    "open paint",
+    "open paint three"
+   ],
+   "suggested": [
+    "open paint",
+    "open paint",
+    "open paint 3d"
+   ],
+   "opens": null,
+   "over": false,
+   "ends": null
+  },
+  {
+   "dictated": [
+    "open chrome",
+    "open chrome no",
+    "open chrome no wait"
+   ],
+   "opens": null,
+   "over": false,
+   "ends": null
+  },
+  {
+   "dictated": [
+    "chrome kholo",
+    "chrome kholo",
+    "chrome kholo"
+   ],
+   "opens": "Google Chrome",
+   "ends": null
+  },
+  {
+   "dictated": [
+    "open grown",
+    "open grown",
+    "open grown"
+   ],
+   "suggested": [
+    "open chrome",
+    "open chrome",
+    "open chrome"
+   ],
+   "opens": null,
+   "over": false,
+   "ends": null
   }
  ],
  "rest": [
