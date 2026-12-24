@@ -1,0 +1,305 @@
+{
+ "$comment": "What a message means while a task runs, decided without a model (jester_core.conductor.quick, Conductor.quick). intent null: not clear, so a model is asked; fallback: what it is taken for if none answers. text: what is left as the task.",
+ "cases": [
+  {
+   "message": "stop",
+   "intent": "stop"
+  },
+  {
+   "message": "Stop!",
+   "intent": "stop"
+  },
+  {
+   "message": "don't do that",
+   "intent": "stop"
+  },
+  {
+   "message": "never mind",
+   "intent": "stop"
+  },
+  {
+   "message": "ruko",
+   "intent": "stop"
+  },
+  {
+   "message": "mat karo",
+   "intent": "stop"
+  },
+  {
+   "message": "no",
+   "intent": "stop"
+  },
+  {
+   "message": "stop everything",
+   "intent": "clear"
+  },
+  {
+   "message": "cancel all tasks",
+   "intent": "clear"
+  },
+  {
+   "message": "clear the queue",
+   "intent": "clear"
+  },
+  {
+   "message": "open YouTube",
+   "intent": "queue"
+  },
+  {
+   "message": "open my calendar",
+   "intent": "queue"
+  },
+  {
+   "message": "Open Play Store.",
+   "intent": "queue"
+  },
+  {
+   "message": "launch Spotify",
+   "intent": "queue"
+  },
+  {
+   "message": "play Despacito on YouTube",
+   "intent": "queue"
+  },
+  {
+   "message": "search for transformers in LLMs",
+   "intent": "queue"
+  },
+  {
+   "message": "search Minecraft",
+   "intent": "queue"
+  },
+  {
+   "message": "google cheap flights to Goa",
+   "intent": "queue"
+  },
+  {
+   "message": "call Mum",
+   "intent": "queue"
+  },
+  {
+   "message": "message Sam I am late",
+   "intent": "queue"
+  },
+  {
+   "message": "remind me at 6 to call Sam",
+   "intent": "queue"
+  },
+  {
+   "message": "turn off the lights",
+   "intent": "queue"
+  },
+  {
+   "message": "turn on Bluetooth",
+   "intent": "queue"
+  },
+  {
+   "message": "set an alarm for 7",
+   "intent": "queue"
+  },
+  {
+   "message": "take a screenshot",
+   "intent": "queue"
+  },
+  {
+   "message": "open the camera",
+   "intent": "queue"
+  },
+  {
+   "message": "navigate to the airport",
+   "intent": "queue"
+  },
+  {
+   "message": "youtube kholo",
+   "intent": "queue"
+  },
+  {
+   "message": "arijit singh ke gaane bajao",
+   "intent": "queue"
+  },
+  {
+   "message": "यूट्यूब खोलो",
+   "intent": "queue"
+  },
+  {
+   "message": "then email it to Sam",
+   "intent": "queue",
+   "text": "email it to Sam"
+  },
+  {
+   "message": "after that open Spotify",
+   "intent": "queue",
+   "text": "open Spotify"
+  },
+  {
+   "message": "phir music chalao",
+   "intent": "queue",
+   "text": "music chalao"
+  },
+  {
+   "message": "and also open Chrome",
+   "intent": "queue",
+   "text": "open Chrome"
+  },
+  {
+   "message": "Jester, open Chrome and search for cats",
+   "intent": "queue",
+   "text": "open Chrome and search for cats"
+  },
+  {
+   "message": "no, open Spotify instead",
+   "intent": "replace",
+   "text": "open Spotify"
+  },
+  {
+   "message": "no, open Spotify",
+   "intent": "replace",
+   "text": "open Spotify"
+  },
+  {
+   "message": "nope play some jazz",
+   "intent": "replace",
+   "text": "play some jazz"
+  },
+  {
+   "message": "use the cheaper one",
+   "intent": "steer"
+  },
+  {
+   "message": "I meant the blue one",
+   "intent": "steer"
+  },
+  {
+   "message": "not that file",
+   "intent": "steer"
+  },
+  {
+   "message": "make it shorter",
+   "intent": "steer"
+  },
+  {
+   "message": "only the first page",
+   "intent": "steer"
+  },
+  {
+   "message": "go back",
+   "intent": "steer"
+  },
+  {
+   "message": "scroll down",
+   "intent": "steer"
+  },
+  {
+   "message": "open YouTube",
+   "intent": "same",
+   "current": "open youtube"
+  },
+  {
+   "message": "Open YouTube.",
+   "intent": "same",
+   "current": "open youtube"
+  },
+  {
+   "message": "search for cats",
+   "intent": "same",
+   "queued": [
+    "Search for cats"
+   ]
+  },
+  {
+   "message": "open Chrome",
+   "intent": "same",
+   "current": "Open Chrome and search for cats"
+  },
+  {
+   "message": "open it",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "open the first result",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "open the second one",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "play the next one",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "search for the red one instead",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "email it to Sam and Priya",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "open the link",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "usko kholo",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "download the PDF from the second page",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "the total must include the tax",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "just open YouTube",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "wait",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "what are you doing right now",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "click the blue button",
+   "intent": null,
+   "fallback": "queue"
+  },
+  {
+   "message": "start over",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "send it",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "search",
+   "intent": null,
+   "fallback": "steer"
+  },
+  {
+   "message": "इसे खोलो",
+   "intent": null,
+   "fallback": "steer"
+  }
+ ]
+}

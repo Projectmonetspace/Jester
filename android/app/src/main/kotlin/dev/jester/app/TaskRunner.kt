@@ -16,14 +16,15 @@ import dev.jester.agent.AgentControl
 import dev.jester.agent.Begun
 import dev.jester.agent.Budget
 import dev.jester.agent.Clauses
+import dev.jester.agent.Conductor
 import dev.jester.agent.EarlyListener
 import dev.jester.agent.FakeProvider
-import dev.jester.agent.Fastpath
 import dev.jester.agent.Interaction
 import dev.jester.agent.Json
 import dev.jester.agent.Kept
 import dev.jester.agent.Memory
 import dev.jester.agent.Moments
+import dev.jester.agent.NextTasks
 import dev.jester.agent.Observation
 import dev.jester.agent.Point
 import dev.jester.agent.Router
@@ -32,7 +33,6 @@ import dev.jester.agent.Skills
 import dev.jester.agent.Step
 import dev.jester.agent.TaskResult
 import dev.jester.agent.TaskStore
-import dev.jester.agent.Wake
 import dev.jester.agent.asMap
 import dev.jester.agent.list
 import dev.jester.agent.num
@@ -62,7 +62,8 @@ object TaskRunner {
     val lastResult: StateFlow<TaskResult?> = _last
 
     @Volatile private var control: AgentControl? = null
-    @Volatile private var instead: String? = null     // what you said to do in place of the task that is being stopped
+    private val next = NextTasks()                    // what you said to do after this task, or in its place. Main thread
+    private val deciding = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "jester-conductor").apply { isDaemon = true } }
     @Volatile private var thread: Thread? = null
     @Volatile private var answer: CompletableFuture<Any?>? = null
     @Volatile var lastTask: Pair<String, String>? = null; private set
@@ -73,7 +74,10 @@ object TaskRunner {
      * Start a task. mode is "act" (do it) or "point" (show me). demo = true runs on the built-in pretend phone
      * instead of the real screen, so people can see how it works without giving it a real app.
      */
-    fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? = launch(context, task, mode, demo, null)
+    fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? {
+        if (isRunning && !demo) { meanwhile(context, task.trim(), mode); return null }
+        return launch(context, task, mode, demo, null)
+    }
 
     /** Finish the task a crash cut off, told what was already done. */
     fun resumeInterrupted(context: Context): String? {
@@ -155,7 +159,6 @@ object TaskRunner {
         }
         val ctl = AgentControl()
         control = ctl
-        instead = null
         val words = task.substringBefore(TaskStore.RESUME_MARK)  // your own words, without the note a resumed task carries
         lastTask = words to mode
         if (onEnd == null) app.prefs.remember(words)
@@ -171,6 +174,7 @@ object TaskRunner {
         val agent = Agent(cfg, device, ui, router, control = ctl,
             settleS = if (demo) 0.2 else app.prefs.num("planner.settle_s"), logDir = logDir, logKeepDays = app.prefs.num("log.keep_days"), memory = if (app.prefs.memoryOn && !demo) memory else null,
             onCheckpoint = store?.let { it::checkpoint }, onIntent = store?.let { it::intent }, earlier = before, kept = kept, onKept = store?.let { it::keep }, skills = if (demo) null else skills)
+        waitsShown()
         service?.overlay?.taskStarted(ctl)
         notify(context, words)
         readyOpen = false; readySeq++; shown = false
@@ -196,9 +200,11 @@ object TaskRunner {
                 cancelNotification(context)
                 val r = res
                 if (r != null) ListenService.event(r.whereTheTimeWent())
+                val me = Thread.currentThread()
                 main.post {
-                    afterTask(r)
-                    instead?.let { startInstead(context, it) }
+                    val more = if (demo || thread !== me) null else next.ended(r?.status)      // another one that has begun already: after that
+                    if (more != null && r != null && !r.success && r.status != "stopped") publish(mapOf("note" to mapOf("text" to "Didn't finish: ${r.summary}".take(120))))
+                    if (more != null) startNext(context, more) else afterTask(r)
                     onEnd?.invoke(r, ui.approved)
                     Scheduled.taskEnded()
                     Together.taskEnded()
@@ -209,13 +215,52 @@ object TaskRunner {
         return null
     }
 
-    /** The stopped task's thread needs a moment to end. */
-    private fun startInstead(context: Context, text: String, tries: Int = 50) {
-        if (instead != text) return                    // you said something else since, or it has begun
-        if (isRunning && tries > 0) { main.postDelayed({ startInstead(context, text, tries - 1) }, 20); return }
-        instead = null
-        launch(context, text, "act", false, null)?.let { message(it) }
+    @Volatile private var starting = false            // the next task is about to begin: the last one's thread needs a moment to end
+
+    private fun startNext(context: Context, task: Pair<String, String>, tries: Int = 50) {
+        starting = true
+        if (isRunning && tries > 0) { main.postDelayed({ startNext(context, task, tries - 1) }, 20); return }
+        starting = false
+        ListenService.instance?.openWindow()          // you are in the middle of saying things
+        launch(context, task.first, task.second, false, null)?.let { message(it) }
     }
+
+    /** You said or typed something while a task runs. Clear messages are filed at once; one short model call decides about the others. */
+    private fun meanwhile(context: Context, text: String, mode: String) {
+        val quick = Conductor.quick(text, next.texts, lastTask?.first ?: "")
+        if (quick != null) { apply(context, quick, mode); return }
+        note("Got it: $text")
+        val app = JesterApp.instance
+        val current = lastTask?.first ?: ""
+        val waiting = next.texts
+        deciding.execute {
+            val r = try {
+                val cfg = app.prefs.agentConfig(app.keys)
+                val router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
+                try { Conductor.route(text, current, waiting, router.takeIf { it.firstAvailable("planner") != null }) } finally { router.close() }
+            } catch (e: Exception) { Conductor.fallback(text) }
+            main.post { apply(context, r, mode) }
+        }
+    }
+
+    private fun apply(context: Context, r: Conductor.Route, mode: String) {
+        val running = isRunning || starting
+        val what = next.take(r, mode, running)
+        ListenService.event("while busy: ${r.intent}${if (r.source == "model") " (asked a model)" else ""} “${r.text.take(50)}”")
+        when (what.todo) {
+            NextTasks.Do.STEER -> steer(what.text)
+            NextTasks.Do.START -> next.next()?.let { startNext(context, it) }
+            NextTasks.Do.STOP -> { Talker.stop(); control?.stop(); answer?.complete(null) }
+            NextTasks.Do.NOTHING -> {}
+        }
+        if (what.note.isNotEmpty()) { if (running) note(what.note) else if (what.todo == NextTasks.Do.NOTHING) message(what.note, "done") }
+        waitsShown()
+    }
+
+    private val _waiting = MutableStateFlow<List<String>>(emptyList())
+    /** What Jester does after this task, for the pill. */
+    val waiting: StateFlow<List<String>> = _waiting
+    private fun waitsShown() { _waiting.value = next.texts }
 
     // ------------------------------------------------------------------ hands-free (ListenService)
 
@@ -246,16 +291,7 @@ object TaskRunner {
             if (TaskStore.isResume(t)) return resumeInterrupted(context)
             if (TaskStore.isForget(t)) { JesterApp.instance.tasks.takeInterrupted(); message("Forgot the unfinished task", "done"); return null }
         }
-        if (isRunning) {
-            when {
-                Wake.isStop(t) -> { instead = null; stop() }
-                instead != null -> instead = t             // the task is ending already
-                // "Go to the home screen": that ends the task, and is done at once.
-                Fastpath.whileBusy(t, "android") == "replace" -> { instead = t; stop() }
-                else -> { steer(t); note("Noted: $t") }
-            }
-            return null
-        }
+        if (isRunning || starting) { meanwhile(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act"); return null }
         return launch(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act", false, null, begun = begun)
     }
 
@@ -349,7 +385,7 @@ object TaskRunner {
                 val err = submit(app, text, begun)
                 if (err != null) message(err) else if (isRunning) MainActivity.current?.moveTaskToBack(true) // let it see your app
             }
-            "stop" -> stop()
+            "stop" -> if (isRunning) apply(app, Conductor.Route("stop"), "act") else stop()      // what waits after it goes on, as on the computer
             "wake" -> if (isRunning) note("I'm listening") else {
                 shown = true
                 publish(mapOf("state" to "listening", "text" to "Yes? I'm listening", "buttons" to listOf("hide")))
@@ -418,7 +454,7 @@ object TaskRunner {
 
     fun stop(reason: String = "Stopped by you") {
         main.post { Scheduled.skip() }  // only if a scheduled task is counting down
-        main.post { Talker.stop() }
+        main.post { Talker.stop(); next.drop(); waitsShown() }      // before the task's thread can end and start the next one
         control?.stop()
         answer?.complete(null)
     }

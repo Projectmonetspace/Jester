@@ -113,6 +113,11 @@ private fun Pill(state: Map<String, Any?>, pending: Pending?, look: Look) {
                 }
             }
         }
+        val next by TaskRunner.waiting.collectAsState()
+        if (next.isNotEmpty() && pending == null && s in setOf("thinking", "acting", "paused")) {
+            Spacer(Modifier.height(4.dp))
+            Text("Next: ${next[0]}" + if (next.size > 1) " (and ${next.size - 1} more)" else "", color = JColors.support, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         // While the microphone is open for you: who gets what you say, if it can leave the phone.
         val where by ListenService.where.collectAsState()
         where?.short?.takeIf { it.isNotEmpty() && pending == null && s in setOf("ready", "listening") }?.let {

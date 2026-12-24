@@ -520,6 +520,11 @@ class Session:
         """Carry out a conductor decision."""
         with self._lock:
             running = self.running
+            if r.intent == "same":
+                if running:
+                    self._toast("I'm on it" if r.text not in self.queued_texts() else f"Already on the list: {r.text}")
+                    return
+                r = conductor.Route("queue", r.text)
             if r.intent == "steer" and running:
                 self.control.steer(r.text)  # type: ignore[union-attr]
                 self._toast(f"Noted: {r.text}")

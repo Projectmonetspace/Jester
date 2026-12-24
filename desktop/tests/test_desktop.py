@@ -833,6 +833,30 @@ def test_session_queues_new_tasks_while_one_runs(monkeypatch):
     assert launched[-1] == "play some music" and s.queued_texts() == []
 
 
+def test_a_task_said_during_another_is_on_the_list_at_once_without_a_model(monkeypatch):
+    from jester_core import conductor
+    s, hud, launched = _idle_session(monkeypatch)
+    monkeypatch.setattr(conductor, "classify", lambda *a, **k: pytest.fail("no model is needed for this"))
+    assert s.submit("open the downloads folder") == "start"
+    _busy(s)
+
+    def say(text):
+        assert s.submit(text) == "routing"
+        for t in threading.enumerate():
+            if t.name == "jester-conductor":
+                t.join(5)
+
+    say("open YouTube")
+    assert s.queued_texts() == ["open YouTube"]
+    say("open YouTube")                             # said again: it is on the list once
+    assert s.queued_texts() == ["open YouTube"] and "Already on the list" in str(hud.docs[-1])
+    say("open the downloads folder")                # what it is doing now
+    assert s.queued_texts() == ["open YouTube"] and "on it" in str(hud.docs[-1])
+    s.thread.join()
+    s._after(None, s._gen)
+    assert launched[-1] == "open YouTube" and s.queued_texts() == []
+
+
 def test_session_keeps_its_queue_on_disk_and_offers_a_cut_off_task_back(monkeypatch):
     from jester_core.conductor import Route
     from jester_core.taskstore import TaskStore
