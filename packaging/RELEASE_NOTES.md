@@ -1,4 +1,81 @@
-Jester is an open-source assistant that sees your screen and does what you ask, with the AI model you choose.
+Jester 0.7.0 is faster, listens for its name on your own device, hides sensitive text, and has a new look and a settings page for
+everything. Jester is a free, open-source assistant that sees your screen and does what you ask, with the AI model you choose.
+
+![Settings: the model for each job, top picks and the list of models](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.7.0/docs/images/settings/models.png)
+
+[Every settings page in pictures](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/SETTINGS.md) ·
+[test results](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/RESULTS.md) ·
+[setup guide](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/SETUP.md)
+
+## What's new in 0.7.0
+
+- **One model does every step**, instead of a small one that clicks and a larger one that plans. In our own benchmark on simulated
+  screens, 60 of 60 runs passed, in 4 seconds and for $0.0002 a task on average (0.6.2: 49 of 60, 5.5 s, $0.0003; the benchmark was
+  corrected in a few places between the two).
+- **Your device listens for "Jester" itself.** Up to 0.6.2, hands-free on the desktop sent every sentence to your speech model to look for the
+  name. Now a small detector on your computer does that, and no sound leaves it before "Jester". The pill, the tray and the
+  notification say when sound can go out and to whom. On Android the same detector is a download you can choose (55 MB).
+- **Hands-free is your choice.** A new install starts with a key to hold, and setup asks. If you used Jester before, it stays on.
+- **It shows "Listening…" while you still speak**, as soon as it hears its name, and gets the connection ready meanwhile.
+- **Preset "Jester 0.5.0 (fast)"** on the Models page and in the phone's settings: exactly the models that version used, voice included.
+- **Setup asks whether you also speak Hindi.** With *Yes* (44 MB, once), "ruko" and "ruk jao" are heard better.
+- **To stop, say "ruko" or "stop", or press Esc twice.** "bas" works too, but about one in five is missed.
+- **A new look**, the same on the desktop, the phone and in the browser: near-black, white and silver, with three silver balls as the
+  icon. Each state has its own sign, motion and words; amber, green and red only mean "asks you", "done" and "error". It is always
+  dark: the old light theme is gone, and `theme` in your config file does nothing. Your keys and other settings stay.
+- **Settings for everything**, on their own pages: Behaviour, Appearance, Shortcuts, Privacy, Safety and Advanced, and more on Voice.
+  Each has one line that explains it, a way back to the default, and a search over all of them. Changes wait for *Save*. New: your own
+  instructions and rules per app, extra stop words and spellings of your wake word, microphone and speaker, where the pill sits and
+  how big it is, *No limit*, start with the computer, a daily look for updates (off), and export and import without keys.
+  `jester config list`, `get`, `set` and `reset` do the same in a terminal. The safety rules are shown there with a lock: nothing,
+  your own instructions included, turns them off.
+- **You have 10 seconds to answer an approval**, not 5, and 20 when there is a text to read. No answer still means no.
+- **Test my voice** (setup → *Voice*) counts how many of your own "Jester" and stop words are heard. Nothing is sent or saved.
+- **More buttons ask before they are pressed.** Of 184 risky buttons the old rules didn't know, 95 passed unless the AI model itself
+  said they were risky; now 9 do. New: buttons that are only a picture ("🗑"), that programs call `ic_delete` or `btnPay`, and everyday
+  words such as "Withdraw", "Close account" or "Deploy". A button without any name is looked at first, or you are asked.
+- **Text that gives orders to AI assistants** is recognised in 13 languages, also with hidden or look-alike letters. Approval cards then
+  warn you, and a web address you never named needs your OK.
+- **Sensitive text is hidden before it goes to an AI model:** card and ID numbers, one-time codes, PINs, written passwords and keys, in
+  the words and on the picture. *Settings → Privacy* turns it off. A filter, not a promise: see the README.
+- **Memory, tasks, schedules, skills, logs and the command history are encrypted** with a key in your keychain or the Android Keystore.
+  What you have is taken over at the first start. Before you go back to an older version, turn it off in *Settings → Privacy*.
+- **Jester checks for itself.** It reads back what it typed and doesn't press Enter if the box shows something else. "Done" needs
+  words on the screen that weren't there before; after a send, purchase or deletion it tells you when it couldn't confirm it.
+- **Nothing you approved happens twice by accident.** An approved step is written down before it is done, so after a crash Jester knows
+  it may have happened. If the same step comes up again, the card says you already approved it.
+- **Spending limits hold with several tasks at once.** The most a call could cost is set aside before it is sent, for all tasks and
+  programs together, and replaced by the real cost afterwards. Calls you stopped, replies that got lost and replies without a token
+  count are no longer counted as free.
+- **Your phone reaches your computer away from home**, if you turn it on (*Settings → Behaviour*). It goes through your own private
+  network, such as Tailscale, or your own address; there is no Jester server ([how](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/DEVICES.md#away-from-home)).
+- **Word, Excel, PowerPoint and PDF files:** Jester makes them, reads them and changes them inside the folders you allow. It asks
+  before it changes a file, and the old one stays in its bin for 30 days. Workbooks with charts, pivot tables, macros or pictures are
+  read but not changed, because those would be lost; the words of an existing PDF can't be changed.
+- **Background work in Windows programs:** "in the background, in Notepad, …" works in a program that is open, without your mouse,
+  keyboard or the window in front ([what it can and can't do](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/BACKGROUND.md#in-a-windows-program)).
+- **Faster start of each task.** Speech, the models and the next task use one connection that stays open for a minute, and it is made
+  while you are still talking or typing. `jester measure` shows how fast Jester starts on your computer and what it uses while it waits.
+- **A busy model or a dropped connection** is tried again after 2, 5 and 10 seconds instead of ending the task. Stop, or your own mouse,
+  now also ends a long text half-way.
+- **Windows: text boxes with several lines are really cleared.** Many ignore Ctrl+A, so new text landed behind the old. If a box still
+  shows the old text, Jester now notices.
+- **A rare crash** at the start of a task is fixed.
+- **Linux: clicks no longer get lost under the pill.** On Xfce, Jester's own window could swallow a click, so a text landed in the field
+  before. Clicks go through now, and on every system that lists its fields Jester checks which one the text landed in.
+- **Linux: apps made with GTK 4 work**, such as GNOME's Calculator. They report every button at the corner of the screen; Jester now
+  works out where the window is.
+- **Settings no longer keep memory** each time you open and close them (about 37 MB a time before).
+- **Your own server without a key** works as soon as you name it, and counts as free.
+- **Long links that delete or buy ask first**, in all seven languages.
+- **Likely passwords and keys in a Linux terminal are hidden** in the text that goes to your model. A screenshot still shows them.
+
+How well it hears you, and what goes where: [docs/PRIVACY.md](https://github.com/Projectmonetspace/Jester/blob/main/docs/PRIVACY.md).
+
+### Known limits of hands-free
+
+- In recordings of real voices "Jester" was heard about 19 times in 20. Voices with an Indian accent were not in them: please use *Test my voice*.
+- Ordinary talk woke it about twice an hour. That one sentence is then sent, and ignored.
 
 ## What's new in 0.6.2
 
@@ -220,10 +297,11 @@ these tools with a live model.
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.6.2/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/SETUP.md).
 
 ## Downloads
 
+<!-- files:downloads -->
 | File | For |
 |---|---|
 | `jester-<version>.apk` | Android 11 or later. Open it on the phone; if Play Protect blocks it, run `adb install jester-<version>.apk` from a computer |
@@ -233,6 +311,7 @@ these tools with a live model.
 | `jester_<version>_amd64.deb` | Ubuntu 22.04 or later, Debian 12, Mint 21, with X11: `sudo apt install ./jester_<version>_amd64.deb` |
 | `jester-<version>-linux-x64.tar.gz` | other Linux with X11. Unpack, then run `Jester/Jester` |
 | `jester-*.whl`, `jester_core-*.whl` | Python 3.11+: `pip install jester_core-*.whl jester-*.whl`, then `jester setup` |
+<!-- /files:downloads -->
 
 ## First run
 
@@ -247,16 +326,18 @@ same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
 
 ## These builds are not signed yet
 
-- **Windows:** SmartScreen may warn. Choose *More info* → *Run anyway*.
+<!-- files:first_run -->
+- **Windows:** SmartScreen may warn. Choose *More info* → *Run anyway*. <!-- needs: jester-<version>-windows-x64.zip -->
 - **macOS:** the first open is blocked. Open System Settings → Privacy & Security → *Open Anyway*, or run
   `xattr -dr com.apple.quarantine /Applications/Jester.app`. Then allow Jester under *Accessibility*,
-  *Screen Recording* and *Input Monitoring*.
+  *Screen Recording* and *Input Monitoring*. <!-- needs: jester-<version>-macos-arm64.dmg -->
 - **Linux:** if Qt reports a missing `xcb` plugin, install `libxcb-cursor0`; for voice, `libportaudio2`. Wayland sessions are limited;
-  use an X11 session.
+  use an X11 session. <!-- needs: jester-<version>-linux-x64.tar.gz -->
 - **Android:** if it says *App not installed*, the Jester on your phone was signed with another key (every version up to
-  0.5.0 was signed with a throwaway one). Uninstall it first; that also deletes its saved key and settings. Not on Google Play by design (it restricts Accessibility apps).
+  0.5.0 was signed with a throwaway one). Uninstall it first; that also deletes its saved key and settings. Not on Google Play by design (it restricts Accessibility apps). <!-- needs: jester-<version>.apk -->
+<!-- /files:first_run -->
 
 Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
 to turn it into text. To keep audio on your computer, install from Python with local speech-to-text
-(`pip install 'jester[voice]'`). Earlier versions are in use on Windows and on Android phones; macOS has not
+([how](https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md#install-with-python)). Earlier versions are in use on Windows and on Android phones; macOS has not
 been tried by hand yet. Please report what you find.

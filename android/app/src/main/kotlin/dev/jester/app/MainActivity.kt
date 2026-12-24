@@ -8,14 +8,16 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +26,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -58,12 +62,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.jester.agent.AgentConfig
+import dev.jester.agent.HearsWhere
 import dev.jester.agent.Spec
 import dev.jester.agent.Updates
 import dev.jester.agent.asMap
@@ -79,10 +86,10 @@ import okhttp3.OkHttpClient
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))      // light signs on the bars: Jester is always dark
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) startTapped(intent)
-        setContent { JesterTheme(isSystemInDarkTheme()) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() } } }
+        setContent { JesterTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() } } }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); startTapped(intent) }
@@ -135,7 +142,10 @@ private fun Root() {
     androidx.compose.runtime.LaunchedEffect(wanted) { wanted?.let { screen = it; MainActivity.wanted.value = null } }
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         when {
-            !onboarded -> Onboarding { prefs.onboarded = true; onboarded = true }
+            !onboarded -> {
+                val context = LocalContext.current
+                Onboarding { prefs.onboarded = true; onboarded = true; if (prefs.handsFree) ListenService.start(context) }
+            }
             screen == "settings" -> { BackHandler { screen = "home" }; SettingsScreen { screen = "home" } }
             screen == "computer" -> { BackHandler { screen = "home" }; ComputerScreen { screen = "home" } }
             else -> Home(onSettings = { screen = "settings" }, onComputer = { screen = "computer" })
@@ -152,7 +162,7 @@ private fun Onboarding(onDone: () -> Unit) {
     val connected by JesterService.connected.collectAsState()
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { step++ }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-        Mark(56)
+        if (step == 0) Image(painterResource(R.drawable.project_monet_mark_white), "Project Monet", Modifier.size(56.dp)) else Mark(56)
         Spacer(Modifier.height(20.dp))
         when (step) {
             0 -> {
@@ -190,6 +200,12 @@ private fun Onboarding(onDone: () -> Unit) {
                 KeyAndModels()
                 Note("You can also point Jester at Ollama or LM Studio on your computer in Settings.")
                 Next("Next") { step++ }
+            }
+            4 -> {
+                Title("How do you want to talk to Jester?")
+                var remind by remember { mutableStateOf(false) }
+                VoiceChoice(remind)
+                Next("Next") { if (hindiOpen()) remind = true else step++ }
             }
             else -> {
                 Title("You're set")
@@ -231,18 +247,19 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
     val last by TaskRunner.lastResult.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(prefs.history) }
-    val dark = isSystemInDarkTheme()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Mark(36)
             Spacer(Modifier.width(12.dp))
-            Text("Jester", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Jester", fontSize = 26.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         Spacer(Modifier.height(8.dp))
-        StatusLine(connected, if (connected) "Ready · " + prefs.plannerChain.split(",").first().trim().substringAfter(":").ifEmpty { prefs.profile } else "Accessibility is off: Jester can't see the screen")
+        val listening by ListenService.active.collectAsState()
+        val roles = remember(listening) { rolesLine(JesterApp.instance) }
+        StatusLine(connected, if (connected) "Ready · " + roles else "Accessibility is off: Jester can't see the screen")
         if (!connected) TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Turn it on") }
         Spacer(Modifier.height(16.dp))
         CommandBox { text, mode -> error = activity.run(text, mode); history = prefs.history }
@@ -258,16 +275,17 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
         // A task running on the pretend phone (or seen from here) shows its HUD inline; the buttons work here too.
         if (TaskRunner.isRunning || hud.str("state") !in setOf("hidden", "")) {
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HudPill(hud, pending, dark) }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { HudPill(hud, pending) }
         }
 
         last?.let { r ->
             Spacer(Modifier.height(16.dp))
             Card {
                 Text(when (r.status) { "done" -> "Done"; "stopped" -> "Stopped"; "cancelled" -> "Cancelled"; "limit" -> "Hit a limit"; else -> "Didn't finish" },
-                    fontWeight = FontWeight.SemiBold, color = if (r.success) JColors.stateColor("done") else MaterialTheme.colorScheme.onSurface)
+                    fontWeight = FontWeight.SemiBold, color = if (r.success) JColors.ok else MaterialTheme.colorScheme.onSurface)
                 if (r.summary.isNotEmpty()) Text(r.summary, fontSize = 14.sp)
                 Text("${r.steps} steps · ${r.usage.summary()}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                r.models.forEach { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
 
@@ -281,7 +299,7 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
             Text("Recent", fontWeight = FontWeight.SemiBold)
             history.take(8).forEach { h ->
                 Text(h, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { error = activity.run(h, if (prefs.showMode) "point" else "act") }
-                    .padding(vertical = 10.dp, horizontal = 4.dp), fontSize = 15.sp)
+                    .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 4.dp), fontSize = 15.sp)
             }
         }
     }
@@ -325,6 +343,43 @@ private fun UnfinishedCard(onResume: () -> Unit) {
     }
 }
 
+/** Setup: tap to talk (the default), or hands-free, with what each one means for your privacy. */
+@Composable
+internal fun VoiceChoice(remind: Boolean = false) {
+    val context = LocalContext.current
+    val prefs = JesterApp.instance.prefs
+    var hands by rememberSaveable { mutableStateOf(prefs.handsFree) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun set(on: Boolean) { hands = on; prefs.handsFree = on }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        set(ok); problem = if (ok) null else "Hands-free needs the microphone permission"
+    }
+    var changed by remember { mutableIntStateOf(0) }
+    val where = remember(changed) { ListenService.hearsWhere(context) }
+    val word = prefs.wakeWord.ifEmpty { "jester" }.replaceFirstChar { it.uppercase() }
+    @Composable fun option(title: String, text: String, on: Boolean, enabled: Boolean, pick: () -> Unit) =
+        Row(Modifier.fillMaxWidth().selectable(on, enabled, Role.RadioButton, onClick = pick).padding(vertical = 10.dp)) {
+            RadioButton(on, null, enabled = enabled)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(text, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    option("Tap to talk", "Tap the microphone and speak. It is off the rest of the time.", !hands, true) { problem = null; set(false) }
+    option("Hands-free", "The microphone stays open while Jester runs. Say “$word, …” and what you want. " + where.long,
+        hands, where.where != HearsWhere.Where.NOBODY) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { problem = null; set(true) }
+        else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+    if (!ListenService.hasRecogniser(context)) HandsFreeEngine(remind) {
+        changed++
+        if (ListenService.hearsWhere(context).where == HearsWhere.Where.NOBODY) set(false)
+    }
+    Note("You can change this on Jester's home screen at any time.")
+}
+
 /** The hands-free switch: the microphone stays open and every sentence you say is a task. */
 @Composable
 private fun HandsFreeCard() {
@@ -350,7 +405,11 @@ private fun HandsFreeCard() {
             }
             Switch(active, { on -> if (on) turnOn() else { prefs.handsFree = false; ListenService.stop(context); problem = null } })
         }
-        problem?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+        val now by ListenService.where.collectAsState()
+        val who = remember(now, active) { (now ?: ListenService.hearsWhere(context)).long }
+        Text(who, fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        problem?.takeIf { it != who }?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
         val blocked by ListenService.blocked.collectAsState()
         if (active && blocked) Text("Jester can't hear you right now: another app has the microphone, or Android paused it. " +
             "It comes back by itself when the microphone is free.", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
@@ -361,7 +420,7 @@ private fun HandsFreeCard() {
             TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide what Jester heard" else "What Jester heard") }
             if (showLog) Column {
                 if (ListenService.lastSentence != null)
-                    TextButton(onClick = { ListenService.playLast() }) { Text("▶ Play the last sentence Jester sent") }
+                    TextButton(onClick = { ListenService.playLast() }) { Text("Play the last sentence Jester sent") }
                 log.take(12).forEach { Text(it, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -370,186 +429,6 @@ private fun HandsFreeCard() {
 }
 
 // ---------------------------------------------------------------------------------------------- settings
-
-@Composable
-internal fun SettingsScreen(onBack: () -> Unit) {
-    val app = JesterApp.instance
-    val prefs = app.prefs
-    val keys = app.keys
-    val context = LocalContext.current
-    var profile by remember { mutableStateOf(prefs.profile) }
-    var editing by remember { mutableStateOf<String?>(null) }
-    var refresh by remember { mutableIntStateOf(0) }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back") }
-            Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        }
-
-        Section("Model")
-        Note("Paste a key and Jester loads OpenRouter's models and picks one. Tap another to switch.")
-        KeyAndModels()
-
-        Section("Profile")
-        AgentConfig.profiles().forEach { (name, p) ->
-            Row(Modifier.fillMaxWidth().clickable { profile = name; prefs.profile = name }.padding(vertical = 4.dp)) {
-                RadioButton(selected = profile == name, onClick = { profile = name; prefs.profile = name })
-                Column { Text(name, fontWeight = FontWeight.Medium); Text(p.asMap()?.str("description") ?: "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-        }
-
-        Section("API keys")
-        Note("Encrypted with the Android Keystore, kept out of backups, never logged.")
-        val providers = Spec.catalog().map("providers")
-        val envs = providers.values.mapNotNull { it.asMap()?.get("key_env") as? String }.distinct()
-            .sortedBy { listOf("OPENROUTER_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY").indexOf(it).let { i -> if (i < 0) 99 else i } }
-        key(refresh) {
-            envs.forEach { env ->
-                Row(Modifier.fillMaxWidth().clickable { editing = env }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(env, Modifier.weight(1f), fontSize = 14.sp)
-                    Text(keys.hint(env) ?: "not set", fontSize = 13.sp, color = if (keys.has(env)) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        Section("Local model server")
-        var local by remember { mutableStateOf(prefs.localServer) }
-        OutlinedTextField(local, { local = it; prefs.localServer = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("http://192.168.1.20:11434/v1") })
-        Note("Ollama or LM Studio on your computer (same Wi-Fi). Used by the local-free profile.")
-
-        Section("Custom planner chain")
-        var chain by remember(prefs.plannerChain) { mutableStateOf(prefs.plannerChain) }
-        OutlinedTextField(chain, { chain = it; prefs.plannerChain = it }, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("openrouter:deepseek/deepseek-v4.1-flash-1214, gemini:@free-flash") })
-        Note("Optional. provider:model, comma separated, tried in order. Empty uses the profile.")
-
-        Section("Limits per task")
-        var steps by remember { mutableIntStateOf(prefs.maxSteps) }
-        Text("Up to $steps steps")
-        Slider(steps.toFloat(), { steps = it.toInt(); prefs.maxSteps = steps }, valueRange = 5f..100f)
-        var cost by remember { mutableStateOf(prefs.maxCostUsd) }
-        Text("Up to $" + "%.2f".format(cost))
-        Slider(cost, { cost = (it * 100).toInt() / 100f; prefs.maxCostUsd = cost }, valueRange = 0.01f..0.5f)
-
-        Section("Limit per day")
-        var daily by remember { mutableStateOf(prefs.maxDailyUsd) }
-        val spent = remember { app.ledger.spentToday() }
-        Text(if (daily > 0) "Up to $" + "%.2f".format(daily) + " a day" else "No daily limit")
-        Slider(daily, { daily = (it * 10).toInt() / 10f; prefs.maxDailyUsd = daily }, valueRange = 0f..5f)
-        Note("Tasks and cloud speech together, checked before every request. Spent today: $" + "%.4f".format(spent) + ".")
-
-        Section("Screenshots to the model")
-        var send by remember { mutableStateOf(prefs.sendImage) }
-        listOf("auto" to "Only when the screen reader view isn't enough (fastest, cheapest)", "on_change" to "When the screen changes",
-            "always" to "Every step", "never" to "Never (text only)").forEach { (v, label) ->
-            Row(Modifier.fillMaxWidth().clickable { send = v; prefs.sendImage = v }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(send == v, { send = v; prefs.sendImage = v }); Text(label, fontSize = 14.sp)
-            }
-        }
-
-        Section("Voice")
-        var engine by remember { mutableStateOf(prefs.voiceEngine) }
-        listOf("system" to "Phone's speech recogniser (on-device when available)", "groq" to "Groq Whisper (needs GROQ_API_KEY)").forEach { (v, label) ->
-            Row(Modifier.fillMaxWidth().clickable { engine = v; prefs.voiceEngine = v }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(engine == v, { engine = v; prefs.voiceEngine = v }); Text(label, fontSize = 14.sp)
-            }
-        }
-
-        Section("Hands-free")
-        var wake by remember { mutableStateOf(prefs.wakeWord.isNotEmpty()) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Start with “Jester” when the pill isn't waiting for me (recommended)", Modifier.weight(1f), fontSize = 14.sp)
-            Switch(wake, { on ->
-                wake = on; prefs.wakeWord = if (on) "jester" else ""
-                if (ListenService.active.value) { ListenService.stop(context); ListenService.start(context) }
-            })
-        }
-        var phoneEars by remember { mutableStateOf(prefs.handsFreeEngine == "phone") }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Use the phone's own speech recognition (free, like Voice Access; recommended)", Modifier.weight(1f), fontSize = 14.sp)
-            Switch(phoneEars, { on ->
-                phoneEars = on; prefs.handsFreeEngine = if (on) "phone" else "cloud"
-                if (ListenService.active.value) { ListenService.stop(context); ListenService.start(context) }
-            })
-        }
-        Note("After a task the pill takes your next sentence for 30 seconds without the wake word. A short “stop” always " +
-            "works, “thanks” puts the pill away, and “stop listening” turns the microphone off. With the phone's speech " +
-            "recognition, Android turns speech into text (on the phone where it can, otherwise Google's service). Turned off, " +
-            "Jester finds your sentences itself and sends only those to your OpenRouter, Gemini or Groq key: silence never " +
-            "leaves the phone. Approvals still need a tap, so a video or a call can't approve anything.")
-
-        Section("Step log")
-        var logs by remember { mutableStateOf(prefs.keepLogs) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Keep a text log of every step on this phone for 7 days (no screenshots)", Modifier.weight(1f), fontSize = 14.sp)
-            Switch(logs, { logs = it; prefs.keepLogs = it })
-        }
-        TextButton(onClick = { File(context.filesDir, "logs").deleteRecursively() }) { Text("Delete logs") }
-
-        Section("Voice replies")
-        var speak by remember { mutableStateOf(prefs.speak) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Read replies and questions aloud while hands-free is on (the phone's own voice, free). Talk over it to stop it.",
-                Modifier.weight(1f), fontSize = 14.sp)
-            Switch(speak != "never", { speak = if (it) "auto" else "never"; prefs.speak = speak })
-        }
-        if (speak != "never") Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Also when hands-free is off", Modifier.weight(1f), fontSize = 14.sp)
-            Switch(speak == "always", { speak = if (it) "always" else "auto"; prefs.speak = speak })
-        }
-
-        Section("Memory")
-        var mem by remember { mutableStateOf(prefs.memoryOn) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Remember what I ask (say “remember that …”), on this phone only. Never passwords, PINs or card numbers.",
-                Modifier.weight(1f), fontSize = 14.sp)
-            Switch(mem, { mem = it; prefs.memoryOn = it })
-        }
-        var memCount by remember { mutableStateOf(TaskRunner.memory.facts.size) }
-        TextButton(onClick = { TaskRunner.memory.clear(); memCount = 0 }, enabled = memCount > 0) {
-            Text(if (memCount > 0) "Forget all ($memCount)" else "Nothing remembered yet")
-        }
-
-        Section("Skills")
-        Note("When a task went well, say “save this as a skill called morning music”. Then just say “morning music”. " +
-            "Sending, buying and deleting still ask you every time.")
-        var skillList by remember { mutableStateOf(TaskRunner.skills.items) }
-        skillList.forEach { s ->
-            val name = s["name"].toString()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(name, fontSize = 14.sp)
-                    Text(s["task"].toString(), fontSize = 12.sp, maxLines = 2)
-                }
-                TextButton(onClick = { TaskRunner.skills.forget(name); skillList = TaskRunner.skills.items }) { Text("Delete") }
-            }
-        }
-
-        Section("Schedules")
-        SchedulesList()
-
-        Section("About")
-        Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
-        UpdateCheck()
-        Spacer(Modifier.height(40.dp))
-    }
-
-    editing?.let { env ->
-        var value by remember(env) { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text(env) },
-            text = { OutlinedTextField(value, { value = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                placeholder = { Text(if (keys.has(env)) "Replace the saved key" else "Paste the key") }) },
-            confirmButton = { TextButton(onClick = { keys.set(env, value); editing = null; refresh++ }, enabled = value.isNotBlank()) { Text("Save") } },
-            dismissButton = {
-                Row {
-                    if (keys.has(env)) TextButton(onClick = { keys.remove(env); editing = null; refresh++ }) { Text("Remove") }
-                    TextButton(onClick = { editing = null }) { Text("Cancel") }
-                }
-            })
-    }
-}
 
 /** Your schedules and reminders: on/off, delete, pause all. */
 @Composable
@@ -589,11 +468,11 @@ internal fun SchedulesList() {
 
 // ---------------------------------------------------------------------------------------------- bits
 
-@Composable private fun Title(t: String) { Text(t, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp); Spacer(Modifier.height(12.dp)) }
+@Composable private fun Title(t: String) { Text(t, fontSize = 26.sp, fontWeight = FontWeight.Medium, lineHeight = 32.sp); Spacer(Modifier.height(12.dp)) }
 @Composable private fun Body(t: String) { Text(t, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(bottom = 10.dp)) }
 @Composable internal fun Note(t: String) { Text(t, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
 /** Asks GitHub when you tap it. Jester never looks, downloads or installs by itself. */
-@Composable private fun UpdateCheck() {
+@Composable internal fun UpdateCheck() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var told by remember { mutableStateOf("") }
@@ -623,14 +502,15 @@ private fun Next(label: String, onClick: () -> Unit) {
 
 @Composable
 internal fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JColors.surface)
+        .border(1.dp, JColors.line, RoundedCornerShape(16.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
 }
 
 @Composable
 internal fun StatusLine(ok: Boolean, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(if (ok) JColors.stateColor("done") else JColors.stateColor("approval"), CircleShape))
+        Sign(if (ok) Icons.check else Icons.alert, if (ok) JColors.ok else JColors.warn, 18.dp)
         Spacer(Modifier.width(8.dp))
         Text(text, fontSize = 14.sp)
     }

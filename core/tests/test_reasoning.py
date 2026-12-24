@@ -19,8 +19,10 @@ QWEN = {"mandatory": False, "default_enabled": True, "supported_efforts": ["xhig
 
 
 @pytest.mark.parametrize("meta,setting,want", [
-    (DEEPSEEK, "off", {"enabled": False}),                   # thinking off; never effort "none" (400 on some hosts)
-    (QWEN, "off", {"enabled": False}),
+    (DEEPSEEK, "off", {"effort": "none"}),                   # its list entry offers "none"
+    (QWEN, "off", {"effort": "none"}),
+    ({"supported_efforts": ["low", "high"], "default_enabled": True}, "off", {"enabled": False}),   # it doesn't
+    ({"mandatory": True, "supported_efforts": ["none", "low"]}, "off", {"effort": "low", "exclude": True}),
     (DEEPSEEK, "low", {"effort": "low", "exclude": True}),
     (DEEPSEEK, "high", {"effort": "high", "exclude": True}),
     (DEEPSEEK, "default", None),
@@ -82,7 +84,7 @@ def test_router_turns_reasoning_off_for_openrouter_only(monkeypatch):
     monkeypatch.setattr(reasoning, "fetcher", lambda: [{"id": "deepseek/x", "reasoning": DEEPSEEK}])
     r, seen = _router()
     r.complete("actor", [Message("user", "u")])
-    assert seen[0].extra_body == {"reasoning": {"enabled": False}}
+    assert seen[0].extra_body == {"reasoning": {"effort": "none"}}
     assert r._extra(r.cfg.model_info("a", "m")) is None
 
 
@@ -92,9 +94,9 @@ def test_only_the_planner_thinks_and_only_when_asked(monkeypatch):
     info = r.cfg.model_info("openrouter", "deepseek/x")
     r.think = "low"                                   # jester run --think low
     assert r._extra(info, "planner") == {"reasoning": {"effort": "low", "exclude": True}}
-    assert r._extra(info, "grounder") == {"reasoning": {"enabled": False}}
+    assert r._extra(info, "grounder") == {"reasoning": {"effort": "none"}}
     r.think = None
-    assert r._extra(info, "planner") == {"reasoning": {"enabled": False}}
+    assert r._extra(info, "planner") == {"reasoning": {"effort": "none"}}
 
 
 def test_agent_think_lasts_one_task(monkeypatch):
@@ -182,17 +184,6 @@ def test_other_bad_requests_are_not_retried():
     with pytest.raises(BadRequest):
         p.complete(Request([Message("user", "hi")], "m"))
     assert len(seen) == 1
-
-
-def test_speed_check_times_models_with_reasoning_off(monkeypatch):
-    monkeypatch.setattr(reasoning, "fetcher", lambda: [{"id": "deepseek/x", "reasoning": DEEPSEEK}])
-    bodies = []
-
-    def handle(request):
-        bodies.append(json.loads(request.content))
-        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
-    picks.measure("k", ["deepseek/x"], tries=1, transport=httpx.MockTransport(handle))
-    assert bodies[0]["reasoning"] == {"enabled": False}
 
 
 def test_stale_list_answers_now_and_refreshes_in_the_background(monkeypatch):

@@ -1,0 +1,331 @@
+{
+ "$comment": "search.match(): what is searched for without a model, null means the model does it. opened: the app just opened for the first part of what you said. inside: the app (not a browser) whose own search is used; it must be one of `have`. bars: is this field, in this app, the address bar? steps: what is done on this screen: a press on [id], typing into [id], or null (not there yet).",
+ "have": ["Chrome", "Play Store", "Spotify", "YouTube", "Settings", "WhatsApp", "Files", "Google Maps"],
+ "cases": [
+  {
+   "command": "Open Chrome and search about transformers in LLM",
+   "app": "Chrome",
+   "query": "transformers in LLM"
+  },
+  {
+   "command": "open chrome and search about transformer in llm.",
+   "app": "chrome",
+   "query": "transformer in llm"
+  },
+  {
+   "command": "Please open Firefox, then search for cheap flights to Goa",
+   "app": "Firefox",
+   "query": "cheap flights to Goa"
+  },
+  {
+   "command": "Open the browser and google weather in Delhi",
+   "app": "browser",
+   "query": "weather in Delhi"
+  },
+  {
+   "command": "open Microsoft Edge and look up the capital of Peru",
+   "app": "Microsoft Edge",
+   "query": "the capital of Peru"
+  },
+  {
+   "command": "Launch Chrome. Search black holes",
+   "app": "Chrome",
+   "query": "black holes"
+  },
+  {
+   "command": "search the web for black holes",
+   "app": "",
+   "query": "black holes"
+  },
+  {
+   "command": "Google how tall is Mount Everest?",
+   "app": "",
+   "query": "how tall is Mount Everest"
+  },
+  {
+   "command": "Chrome kholo aur mausam search karo",
+   "app": "Chrome",
+   "query": "mausam"
+  },
+  {
+   "command": "Chrome kholo aur black hole ke baare mein search karo",
+   "app": "Chrome",
+   "query": "black hole"
+  },
+  {
+   "command": "क्रोम खोलो और ब्लैक होल के बारे में सर्च करो",
+   "app": "Chrome",
+   "query": "ब्लैक होल"
+  },
+  {
+   "command": "search for cats",
+   "query": null
+  },
+  {
+   "command": "search for my photos",
+   "query": null
+  },
+  {
+   "command": "Open Chrome and search for cats and open the first result",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for cats on YouTube",
+   "query": null
+  },
+  {
+   "command": "open Spotify and search for Arijit Singh",
+   "app": "Spotify",
+   "inside": "Spotify",
+   "query": "Arijit Singh"
+  },
+  {
+   "command": "Open Play Store and search Minecraft",
+   "app": "Play Store",
+   "inside": "Play Store",
+   "query": "Minecraft"
+  },
+  {
+   "command": "open the Play Store app, then look up chess",
+   "app": "Play Store",
+   "inside": "Play Store",
+   "query": "chess"
+  },
+  {
+   "command": "open maps and search for petrol pumps",
+   "app": "Google Maps",
+   "inside": "Google Maps",
+   "query": "petrol pumps"
+  },
+  {
+   "command": "Play Store kholo aur Minecraft search karo",
+   "app": "Play Store",
+   "inside": "Play Store",
+   "query": "Minecraft"
+  },
+  {
+   "command": "यूट्यूब खोलो और अरिजीत सिंह सर्च करो",
+   "app": "YouTube",
+   "inside": "YouTube",
+   "query": "अरिजीत सिंह"
+  },
+  {
+   "command": "open Telegram and search for Sam",
+   "query": null
+  },
+  {
+   "command": "open a new tab and search for cats",
+   "query": null
+  },
+  {
+   "command": "open Play Store and google Minecraft",
+   "query": null
+  },
+  {
+   "command": "open Play Store and search the web for Minecraft",
+   "query": null
+  },
+  {
+   "command": "open Play Store and search for Minecraft and install it",
+   "query": null
+  },
+  {
+   "command": "open Files and search for my photos",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for it",
+   "query": null
+  },
+  {
+   "command": "open Chrome and go to Gmail",
+   "query": null
+  },
+  {
+   "command": "open Chrome",
+   "query": null
+  },
+  {
+   "command": "google cats, then dogs",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for example.org",
+   "query": null
+  },
+  {
+   "command": "open Chrome and search for https://example.org/a b",
+   "query": null
+  },
+  {
+   "command": "google my name",
+   "query": null
+  },
+  {
+   "command": "don't open Chrome and search for cats",
+   "query": null
+  },
+  {
+   "command": "what happens if I open Chrome and search for cats",
+   "query": null
+  },
+  {
+   "command": "open the Chrome settings and search for privacy",
+   "query": null
+  },
+  {
+   "command": "search about transformers",
+   "opened": "Google Chrome",
+   "app": "",
+   "query": "transformers"
+  },
+  {
+   "command": "search about cats",
+   "opened": "com.android.chrome",
+   "app": "",
+   "query": "cats"
+  },
+  {
+   "command": "search for Arijit Singh",
+   "opened": "Spotify",
+   "app": "",
+   "inside": "Spotify",
+   "query": "Arijit Singh"
+  },
+  {
+   "command": "search Minecraft",
+   "opened": "Play Store",
+   "app": "",
+   "inside": "Play Store",
+   "query": "Minecraft"
+  },
+  {
+   "command": "install Minecraft",
+   "opened": "Play Store",
+   "query": null
+  }
+ ],
+ "bars": [
+  {
+   "app": "Google Chrome",
+   "bar": "Address and search bar",
+   "ok": true
+  },
+  {
+   "app": "com.android.chrome",
+   "bar": "Search or type URL",
+   "ok": true
+  },
+  {
+   "app": "Firefox",
+   "bar": "Search with Google or enter address",
+   "ok": true
+  },
+  {
+   "app": "Spotify",
+   "bar": "Address and search bar",
+   "ok": false
+  },
+  {
+   "app": "Google Chrome",
+   "bar": "Search Amazon",
+   "ok": false
+  },
+  {
+   "app": "com.android.chrome",
+   "bar": "Search Google or type URL",
+   "ok": true
+  },
+  {
+   "app": "com.android.chrome",
+   "bar": "Search or type web address",
+   "ok": true
+  }
+ ],
+ "steps": [
+  {
+   "why": "Chrome's start page: its box only brings up the real one, so it is pressed first",
+   "inside": "", "app": "com.android.chrome",
+   "screen": [{"id": 1, "name": "Search Google or type URL", "native_id": "com.android.chrome:id/search_box_text", "editable": true}, {"id": 2, "name": "Voice search", "clickable": true}],
+   "press": 1
+  },
+  {
+   "why": "the same box, but only a button",
+   "inside": "", "app": "com.android.chrome",
+   "screen": [{"id": 1, "name": "Search Google or type URL", "clickable": true}],
+   "press": 1
+  },
+  {
+   "why": "now it has the keyboard",
+   "inside": "", "app": "com.android.chrome", "tapped": ["Search Google or type URL"],
+   "screen": [{"id": 1, "name": "Search Google or type URL", "native_id": "com.android.chrome:id/url_bar", "editable": true, "focused": true}],
+   "type": 1
+  },
+  {
+   "why": "the address bar of a page takes text as it is",
+   "inside": "", "app": "com.android.chrome",
+   "screen": [{"id": 1, "name": "Search or type URL", "native_id": "com.android.chrome:id/url_bar", "editable": true}, {"id": 2, "name": "Search Amazon", "editable": true}],
+   "type": 1
+  },
+  {
+   "why": "on a computer a field takes text without a click first",
+   "inside": "", "app": "Google Chrome", "platform": "desktop",
+   "screen": [{"id": 1, "name": "Address and search bar", "editable": true}],
+   "type": 1
+  },
+  {
+   "why": "Play Store: the box is better than the tab",
+   "inside": "Play Store",
+   "screen": [{"id": 1, "name": "Search apps & games", "clickable": true}, {"id": 2, "name": "Voice search", "clickable": true}, {"id": 3, "name": "Games", "clickable": true}, {"id": 4, "name": "Search", "clickable": true}],
+   "press": 1
+  },
+  {
+   "why": "Play Store: only the tab at the bottom",
+   "inside": "Play Store",
+   "screen": [{"id": 1, "name": "Games", "clickable": true}, {"id": 2, "name": "Search", "clickable": true}],
+   "press": 2
+  },
+  {
+   "why": "after the tab, the box",
+   "inside": "Play Store", "tapped": ["Search"],
+   "screen": [{"id": 1, "name": "Search apps & games", "clickable": true}, {"id": 2, "name": "Search", "clickable": true}],
+   "press": 1
+  },
+  {
+   "why": "the field is there",
+   "inside": "Play Store", "tapped": ["Search", "Search apps & games"],
+   "screen": [{"id": 1, "name": "Navigate up", "clickable": true}, {"id": 2, "name": "Search apps & games", "editable": true, "focused": true}, {"id": 3, "name": "Voice search", "clickable": true}],
+   "type": 2
+  },
+  {
+   "why": "a button without words is known by its id",
+   "inside": "YouTube",
+   "screen": [{"id": 1, "name": "", "native_id": "com.example:id/menu_item_search", "clickable": true}],
+   "press": 1
+  },
+  {
+   "why": "still loading",
+   "inside": "Play Store",
+   "screen": [{"id": 1, "name": "Loading", "clickable": false}],
+   "press": null
+  },
+  {
+   "why": "not into a message",
+   "inside": "WhatsApp",
+   "screen": [{"id": 1, "name": "Message", "editable": true}, {"id": 2, "name": "Search history", "clickable": true}, {"id": 3, "name": "Research notes", "clickable": true}],
+   "press": null
+  },
+  {
+   "why": "never the same button twice, and not more than two",
+   "inside": "Play Store", "tapped": ["Search"],
+   "screen": [{"id": 1, "name": "Search", "clickable": true}],
+   "press": null
+  },
+  {
+   "why": "never a password",
+   "inside": "Settings",
+   "screen": [{"id": 1, "name": "Search password", "editable": true, "password": true}],
+   "press": null
+  }
+ ]
+}

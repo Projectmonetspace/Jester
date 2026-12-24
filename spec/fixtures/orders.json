@@ -1,0 +1,108 @@
+{
+ "$comment": "gate.told_to(): what a request orders that must have been done before \"done\" is believed (task_orders in risk-rules.json).",
+ "cases": [
+  {
+   "task": "email Sam that I am late",
+   "is": [
+    "send"
+   ]
+  },
+  {
+   "task": "Please write a note to Sam and send it",
+   "is": [
+    "send"
+   ]
+  },
+  {
+   "task": "read my email",
+   "is": []
+  },
+  {
+   "task": "summarise the mail from Priya",
+   "is": []
+  },
+  {
+   "task": "send me a summary of this page",
+   "is": []
+  },
+  {
+   "task": "text me the address",
+   "is": []
+  },
+  {
+   "task": "don't send it",
+   "is": []
+  },
+  {
+   "task": "write a reply but do not send it",
+   "is": []
+  },
+  {
+   "task": "how do I delete my account?",
+   "is": []
+  },
+  {
+   "task": "delete the draft, then empty the bin",
+   "is": [
+    "delete"
+   ]
+  },
+  {
+   "task": "find a blue mug under 500 rupees and buy it",
+   "is": [
+    "purchase"
+   ]
+  },
+  {
+   "task": "hey Jester, reply to Priya",
+   "is": [
+    "send"
+   ]
+  },
+  {
+   "task": "can you uninstall Candy Crush",
+   "is": [
+    "delete"
+   ]
+  },
+  {
+   "task": "send the invoice to Sam and delete the draft",
+   "is": [
+    "send",
+    "delete"
+   ]
+  },
+  {
+   "task": "open Chrome and search for how to pay taxes",
+   "is": []
+  },
+  {
+   "task": "Sam ko message bhejo",
+   "is": [
+    "send"
+   ]
+  },
+  {
+   "task": "सैम को मैसेज भेजो",
+   "is": [
+    "send"
+   ]
+  },
+  {
+   "task": "fill in the form",
+   "is": []
+  },
+  {
+   "task": "emails from last week: list them",
+   "is": []
+  },
+  {
+   "task": "copy the text",
+   "is": []
+  },
+  {
+   "task": "",
+   "is": []
+  }
+ ]
+}

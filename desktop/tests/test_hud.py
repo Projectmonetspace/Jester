@@ -18,7 +18,8 @@ from jester_desktop.hud.spring import Spring, Tween  # noqa: E402
 
 @pytest.fixture(scope="module")
 def app():
-    return QtGui.QGuiApplication.instance() or QtGui.QGuiApplication([])
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
 
 
 def _view(app, **kw):
@@ -305,3 +306,25 @@ def test_the_panel_moving_away_never_crashes_jester():
     r = subprocess.run([sys.executable, "-c", DODGE], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
                        capture_output=True, text=True, timeout=40)
     assert r.returncode == 0, r.stderr[-600:]
+
+
+def test_the_pill_lets_clicks_through_each_time_it_comes_back(app, monkeypatch):
+    """It is hidden for each screenshot. Xfce wraps the window anew when it comes back, and without being told again, the
+    whole window took the clicks meant for the page under it."""
+    from jester_desktop.hud import window
+    from PySide6.QtWidgets import QApplication
+    if not isinstance(app, QApplication):
+        pytest.skip("needs a QApplication")
+    said = []
+    monkeypatch.setattr(window.QGuiApplication, "platformName", staticmethod(lambda: "xcb"))
+    monkeypatch.setattr(window.plat, "set_input_region_x11", lambda win, rects, dpr=1.0: said.append(rects) or True)
+    w = window.HudWindow(reduce_motion=True)
+    w.show_state({"state": "acting", "label": "Filling in name"})
+    for _ in range(3):
+        w.hide()
+        said.clear()
+        w.show()
+        w._say_region_again()
+        assert said                       # the same places as before, said once more
+    w.hide()
+    w.deleteLater()

@@ -10,12 +10,17 @@ class UsageTracker {
     var estimatedUsd = 0.0; private set
     var calls = 0; private set
     val byModel = LinkedHashMap<String, MutableMap<String, Double>>()
+    /** What really ran, per job and model, from the replies. */
+    val ran = LinkedHashMap<String, Ran>()
+    /** Jobs no model answered: {role: {model: why}}. */
+    val failed = LinkedHashMap<String, Map<String, String>>()
 
     /** Record one call. Returns its cost, or null when neither the provider nor the catalogue knows it. */
-    fun add(resp: ModelResponse, priceIn: Double?, priceOut: Double?): Double? {
+    fun add(resp: ModelResponse, priceIn: Double?, priceOut: Double?, role: String = "", asked: String = "",
+            skipped: Map<String, String> = emptyMap()): Double? {
         val u = resp.usage
         var cost = u.costUsd
-        if (cost == null && priceIn != null && priceOut != null) cost = (u.tokensIn * priceIn + u.tokensOut * priceOut) / 1_000_000
+        if (cost == null && priceIn != null && priceOut != null) cost = ((u.tokensIn - 0.9 * u.cacheRead + 0.25 * u.cacheWrite) * priceIn + u.tokensOut * priceOut) / 1_000_000
         calls++
         tokensIn += u.tokensIn
         tokensOut += u.tokensOut
@@ -27,6 +32,11 @@ class UsageTracker {
         m["tokens_in"] = m.getValue("tokens_in") + u.tokensIn
         m["tokens_out"] = m.getValue("tokens_out") + u.tokensOut
         m["cost_usd"] = m.getValue("cost_usd") + (cost ?: 0.0)
+        if (role.isNotEmpty()) ran.getOrPut("$role ${resp.provider}:${resp.model}") {
+            Ran(role, resp.provider, resp.model, asked.ifEmpty { resp.model }) }.let { r ->
+            r.calls++; r.tokensIn += u.tokensIn; r.tokensOut += u.tokensOut; r.thinking += u.reasoning
+            r.costUsd += cost ?: 0.0; r.unknownCost = r.unknownCost || cost == null; r.insteadOf += skipped
+        }
         return cost
     }
 

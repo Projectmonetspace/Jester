@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Common questions
+    url: https://github.com/Projectmonetspace/Jester/blob/main/docs/FAQ.md
+    about: Keys, local models, limits and safety
+  - name: Setup guide and troubleshooting
+    url: https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md#9-troubleshooting
+    about: The usual problems and what to try
+  - name: Report a security problem privately
+    url: https://github.com/Projectmonetspace/Jester/security
+    about: Please don't open a public issue for it

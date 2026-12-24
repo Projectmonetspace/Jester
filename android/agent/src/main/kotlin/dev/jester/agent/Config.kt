@@ -20,6 +20,8 @@ data class ModelInfo(
     var cache: String = "none",
     var extraBody: Map<String, Any?>? = null,
     var alias: String? = null,
+    /** A decision model: answers typed questions (OpenRouter's Decisions API), never chats. */
+    var decisions: Boolean = false,
 ) {
     val ref: String get() = "$provider:$model"
 
@@ -72,6 +74,9 @@ class AgentConfig(
     val observation: Map<String, Any?> = DEFAULTS.map("observation"),
     val safety: Map<String, Any?> = DEFAULTS.map("safety"),
     val planner: Map<String, Any?> = DEFAULTS.map("planner"),
+    /** Your wishes for every task and per app, and your own prompts. The planner reads them; the safety rules don't. */
+    val instructions: Map<String, Any?> = emptyMap(),
+    val prompts: Map<String, Any?> = emptyMap(),
     val mode: String = "act",
     val profile: String = DEFAULT_PROFILE,
     val modelCache: Map<String, Map<String, Any?>> = emptyMap(),
@@ -123,6 +128,8 @@ class AgentConfig(
         if (has("routing")) info.routing = entry.map("routing")
         if (has("cache")) info.cache = entry.str("cache")
         if (has("extra_body")) info.extraBody = entry.map("extra_body")
+        if (has("decisions")) info.decisions = entry["decisions"] as Boolean
+        if (info.coords == "none") cached.str("points").takeIf { it in Coords.CONVENTIONS }?.let { info.coords = it }   // what its own test showed ([Pointing])
         info.alias = alias
         if (truthy(p["local"])) {
             info.priceIn = info.priceIn ?: 0.0
@@ -142,7 +149,7 @@ class AgentConfig(
         if (keyEnv != null && key == null) throw AuthError("$providerId: no key (add $keyEnv in Settings)", providerId)
         val url = expandUrl(p.str("base_url"))
         val headers = p.map("headers").mapValues { it.value.toString() }
-        val timeout = p.num("timeout_s") ?: 60.0
+        val timeout = p.num("timeout_s") ?: limits.num("model_timeout_s") ?: 60.0
         return when (val kind = p.str("kind", "openai")) {
             "openai" -> OpenAICompatProvider(providerId, url, key, headers, timeout, client)
             "gemini" -> GeminiProvider(providerId, url, key, headers, timeout, client)
@@ -157,15 +164,17 @@ class AgentConfig(
     companion object {
         const val DEFAULT_PROFILE = "instant"
         const val FREE_FLASH = "@free-flash"
+        private val OFF_OK = setOf("chooser", "chooser_vision", "grounder")       // an empty list turns these jobs off
+        private val DECIDERS = Regex("liquid/d1|/jev-\\d|decider|decision")
         private val FLASH_RE = Regex("^gemini-(\\d+(?:\\.\\d+)*)-flash$")
 
         val DEFAULTS: Map<String, Any?> = mapOf(
             "limits" to mapOf("max_steps" to 40L, "max_cost_usd" to 0.05, "cost_warn_usd" to 0.03, "max_minutes" to 15L,
                 "max_consecutive_failures" to 4L, "max_daily_usd" to 1.0, "unknown_price_per_m" to listOf(5.0, 15.0)),
             "observation" to mapOf("max_edge" to 1280L, "format" to "jpeg", "quality" to 70L, "change_threshold" to 6L,
-                "max_elements" to 150L, "send_image" to "auto"),
-            "planner" to mapOf("max_batch" to 5L, "stream" to true),
-            "safety" to mapOf("approval_timeout_s" to 5L, "approval_default" to "cancel", "extra_risk_words" to emptyMap<String, Any?>()),
+                "max_elements" to 150L, "send_image" to "auto", "hide_sensitive" to true),
+            "planner" to mapOf("max_batch" to 5L, "stream" to true, "second_model" to true, "side_by_side" to true),
+            "safety" to mapOf("approval_timeout_s" to 10L, "approval_default" to "cancel", "extra_risk_words" to emptyMap<String, Any?>()),
         )
 
         fun profiles(): Map<String, Any?> = Spec.catalog().map("profiles")
@@ -184,7 +193,7 @@ class AgentConfig(
             val userRoles = user.map("roles").toMutableMap()
             if (userRoles["actor"] != null && userRoles["planner"] == null) userRoles["planner"] = userRoles["actor"]
             userRoles.remove("actor")
-            for ((r, refs) in userRoles) { val l = refs.asList(); if (!l.isNullOrEmpty()) roles[r] = l.map { it.toString() } }
+            for ((r, refs) in userRoles) { val l = refs.asList(); if (l != null && (l.isNotEmpty() || r in OFF_OK)) roles[r] = l.map { it.toString() } }
             @Suppress("UNCHECKED_CAST")
             val providers = (deepCopy(Spec.catalog().map("providers")) as Map<String, Any?>).mapValues { it.value.asMap()!! }.toMutableMap()
             for ((pid, pover0) in user.map("providers")) {
@@ -197,7 +206,7 @@ class AgentConfig(
             }
             fun section(k: String) = merge(DEFAULTS.map(k), user.map(k))
             return AgentConfig(providers, roles, section("limits"), section("observation"), section("safety"), section("planner"),
-                user["mode"] as? String ?: "act", name, modelCache, keys)
+                user.map("instructions"), user.map("prompts"), user["mode"] as? String ?: "act", name, modelCache, keys)
         }
 
         fun splitRef(ref: String): Pair<String, String> {
@@ -227,6 +236,7 @@ class AgentConfig(
         fun heuristics(provider: String, model: String, kind: String): ModelInfo {
             val m = model.lowercase()
             val i = ModelInfo(provider, model)
+            if (provider == "openrouter" && DECIDERS.containsMatchIn(m)) return i.apply { decisions = true; vision = "ultra" in m }
             when {
                 "ui-tars" in m || "uitars" in m -> {
                     i.vision = true; i.promptStyle = "uitars"

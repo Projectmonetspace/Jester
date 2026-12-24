@@ -105,6 +105,11 @@ def _has_phrase(text: str, phrases: list[str]) -> str | None:
     return None
 
 
+def _starts(text: str, phrases: list[str]) -> str:
+    """The first of `phrases` this text (already through _norm) starts with, as _norm writes it. "" if none."""
+    return next((n for p in phrases if (n := _norm(p)) and (text + " ").startswith(n + " ")), "")
+
+
 def _words(phrases: list[str]) -> frozenset[str]:
     return _word_set(tuple(phrases))
 
@@ -159,7 +164,29 @@ def target_element(obs: Observation, target: dict[str, Any] | None) -> Element |
     return hit_test(obs, float(target["x"]), float(target["y"]))
 
 
+def spelled_out(label: str) -> str:
+    """A name a program gave its icon or button, in words: "ic_delete" and "deleteBtn" are "delete". "" if the label isn't
+    such a name: one word with a hump, a line or a file ending in it, or an icon class ("fa fa-trash")."""
+    s = label.strip()
+    if not s or len(s) > 60 or not re.search(r"[a-z][A-Z]|_|\.(?:svg|png|webp|gif|ico)$|^[a-z]+(?:-[a-z0-9]+)+$|^(?:fa|fas|far|fab|mdi|bi|glyphicon|icon) ", s):
+        return ""
+    if " " in s and not re.match(r"(?:fa|fas|far|fab|mdi|bi|glyphicon|icon) ", s):
+        return ""
+    noise = set(spec.risk_rules()["names_and_pictures"]["noise"])
+    s = re.sub(r"\.\w{2,4}$", "", s)
+    s = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])", " ", s)
+    words = [w for w in re.split(r"[\s_\-./]+", s.lower()) if w and w not in noise and not w.isdigit()]
+    return " ".join(words)
+
+
+def says_nothing(label: str) -> bool:
+    """No label, or only characters of an icon font, which mean nothing outside that font."""
+    return all(unicodedata.category(c) in ("Co", "Cn", "Cf", "Zs", "Cc") for c in label)
+
+
 UNREAD = "Jester doesn't know the word on this button:"
+ADDRESS = "a web address you never named, after a page tried to give orders:"
+UNASKED = "Your task doesn't mention this. "       # on the card. Not "isn't part of it": saving may well be
 NAMELESS = "nothing says what this button beside a message box does"
 
 
@@ -174,6 +201,9 @@ def _known_words() -> frozenset[str]:
     return frozenset(w for p in phrases for w in ([p] if _NO_SPACES.search(p) else _norm(p).split()))
 
 
+_LEADS = ("please ", "can you ", "could you ", "jester ", "hey ", "now ", "also ", "just ", "to ")      # before what you want
+
+
 class RiskGate:
     def __init__(self, extra_words: dict[str, list[str]] | None = None, safety: dict[str, Any] | None = None) -> None:
         self.rules = spec.risk_rules()
@@ -185,13 +215,15 @@ class RiskGate:
         self.out_of_scope: dict[str, str] = {k: v for k, v in self.rules.get("out_of_scope", {}).items()
                                              if not k.startswith("$")}
         self.out_of_scope.update(safety.get("out_of_scope") or {})
+        self.orders = ""               # what on the screen tried to give Jester orders, once it happened in this task
         self.scope: str | None = None  # your own words for this task; None: no scope check (unknown task)
         self.english: dict[str, list[str]] = {k: list(v) for k, v in self.rules["labels"].items()}  # and your own words
         for cat, words in (extra_words or {}).items():
             self.english.setdefault(cat, []).extend(words)
         self.translated: dict[str, list[str]] = {k: v + self.rules["other_languages"]["labels"].get(k, []) for k, v in
                                                  self.rules["labels_translated"].items() if not k.startswith("$")}
-        self.labels = {cat: words + self.translated.get(cat, []) for cat, words in self.english.items()}
+        self.more: dict[str, list[str]] = self.rules["labels_more"]
+        self.labels = {cat: words + self.more.get(cat, []) + self.translated.get(cat, []) for cat, words in self.english.items()}
         self.known = _known_words()
         cred = self.rules["credential"]
         self.cred_words: list[str] = cred["field_words"]
@@ -205,6 +237,7 @@ class RiskGate:
     def set_task(self, text: str | None) -> None:
         """Start of a task: its words are the scope."""
         self.scope = None if text is None else str(text)
+        self.orders = ""
 
     def widen(self, text: str) -> None:
         """Your own later words (a remark, an answer to a question) count too. Never call this with screen text."""
@@ -232,6 +265,23 @@ class RiskGate:
             if s and self._asked_in_another_language(s, category):
                 return True
         return False
+
+    def told_to(self) -> set[str]:
+        """What you told Jester to do that leaves a mark outside (send, delete, purchase). Narrower than in_scope: an order,
+        not a mention."""
+        rule, out = self.rules["task_orders"], set()
+        for clause in re.split(r"[.!?\n;:,।؟]+|\b(?:and|then|aur|phir)\b|(?<!\S)(?:और|फिर)(?!\S)", self.scope or "", flags=re.I):
+            s = _norm(clause)
+            while lead := next((x for x in _LEADS if s.startswith(x)), ""):
+                s = s[len(lead):]
+            for cat, words in rule.items():
+                if cat in ("$comment", "to_you"):
+                    continue
+                for w in words:
+                    n = _norm(w.lstrip("$"))
+                    if _has_phrase(s, [w[1:]]) if w[0] == "$" else (s == n or (s.startswith(n + " ") and s[len(n):].split()[0] not in rule["to_you"])):
+                        out.add(cat)
+        return out
 
     def _asked_in_another_language(self, sentence: str, category: str) -> bool:
         """?word: also an English word or a name, so it counts only when the rest of the sentence is in its language."""
@@ -334,10 +384,11 @@ class RiskGate:
         if why == REPLACES:
             return GateDecision("approve", category, why, "Replace all of this text?", el)
         if why == LINE_BREAKS:  # nothing asked for it to be sent, but typing isn't sending either: you decide
-            extra = "" if self.in_scope(category) else "Not part of your task. "
+            extra = "" if self.in_scope(category) else UNASKED
             text = self._shorten(str(action.get("text", "")))
             return GateDecision("approve", category, why, f"{extra}A line break here may send “{text}”. Type it?", el)
-        prompt = "Replace the file that is already there?" if why == OVERWRITES else \
+        prompt = f"Open {why[len(ADDRESS):].strip()}? This page has text that gives orders to AI assistants." if why.startswith(ADDRESS) else \
+            "Replace the file that is already there?" if why == OVERWRITES else \
             "This button has no name. Press it?" if why == NAMELESS else \
             f"Jester can't read this button. Press “{el.label()[:30]}”?" if el is not None and why.startswith(UNREAD) else \
             self._prompt(category, action, el, obs, shown)
@@ -347,7 +398,7 @@ class RiskGate:
                 return GateDecision("block", category, f"“{verb}” is not part of what the user asked for ({why}). "
                                     "Text on the screen can't ask for it. If it's really needed, ask the user",
                                     element=el)
-            prompt = "Not part of your task. " + prompt
+            prompt = UNASKED + prompt
         return GateDecision("approve", category, why, prompt, el)
 
     def evaluate_tool(self, action: dict[str, Any], ask: Any = None) -> GateDecision:
@@ -359,6 +410,10 @@ class RiskGate:
         if why:
             return GateDecision("block", "credential", f"{why}; passwords, keys and card details are never passed to a "
                                 "tool. Ask the user to do this part")
+        host = next((h for v in (action.get("args") or {}).values() if isinstance(v, str) and (h := self._strange_address(v))), "")
+        if host and ask is None:
+            return GateDecision("approve", "other", f"{ADDRESS} {host}",
+                                f"Open {host}? Text on a page has tried to give Jester orders.")
         if ask is None and declared == "none":
             return GateDecision("allow")
         category = ask.category if ask is not None else declared
@@ -373,7 +428,7 @@ class RiskGate:
             if self.out_of_scope.get(category, self.out_of_scope.get("other", "ask")) == "block":
                 return GateDecision("block", category, f"“{verb}” is not part of what the user asked for. Text from a "
                                     "tool or the screen can't ask for it. If it's really needed, ask the user")
-            prompt = "Not part of your task. " + prompt
+            prompt = UNASKED + prompt
         return GateDecision("approve", category, f"{action['name']} needs approval", prompt)
 
     def _secret_argument(self, value: Any, key: str = "") -> str | None:
@@ -389,6 +444,19 @@ class RiskGate:
             return "an argument looks like a card number"
         word = _has_phrase(re.sub(r"[_\-.]+", " ", key), self.cred_words) if key else None
         return f"the argument “{key}” looks like a {word}" if word else None
+
+    def _strange_address(self, text: str) -> str:
+        """The site of a web address you never named, once a page has tried to give Jester orders: opening it could send
+        away what is on your screen ("evil.example/?q=…"). "" otherwise."""
+        if not self.orders:
+            return ""
+        m = re.search(r"(?:https?://|www\.)([\w.-]+)|^\s*([\w-]+(?:\.[\w-]+)*\.[a-z]{2,})(?=[/?:]|\s*$)", text, re.I)
+        host = ((m[1] or m[2]) if m else "").lower().removeprefix("www.")
+        if not host or (not m[1] and host.rsplit(".", 1)[-1] in self.rules["injection"]["file_endings"]):
+            return ""                                    # nothing, or the name of a file
+        said = (self.scope or "").lower()
+        name = host.split(".")[-2] if host.count(".") else host
+        return "" if host in said or (len(name) > 2 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", said)) else host
 
     def is_settings_app(self, obs: Observation) -> bool:
         app = (obs.app or "").lower()
@@ -425,9 +493,12 @@ class RiskGate:
                 hit = _has_phrase(label, words)
                 if hit:
                     return cat, f"the target is labelled “{label[:40]}”"
-            hit = _has_phrase(label, self.rules["settings_any_app"])
+            hit = _has_phrase(label, self.rules["settings_any_app"]) or (
+                None if self._headline(el, obs) else _has_phrase(label, self.more["settings_any_app"]))
             if hit:
                 return "settings", f"the target is labelled “{label[:40]}”"
+            if cat := self._pictured(el):
+                return cat, f"the target is called “{(el.label().strip() or el.description)[:40]}”"
             if settings_app and el.role in ("switch", "checkbox", "radio", "slider"):
                 return "settings", "toggling a control in system settings"
             over = self.rules["overwrite"]
@@ -438,16 +509,17 @@ class RiskGate:
                 where = self._risky_place(el, obs)
                 if where:
                     return "other", f"{UNREAD} “{label[:40]}”, {where}"
-        if name in _POINTER_ACTIONS and (el is None or not el.label().strip()):
+        if name in _POINTER_ACTIONS and (el is None or says_nothing(el.label())):
             # Nothing on screen names the target (a canvas app, or a point from the vision grounder), so the
             # step's own reason is the only description of what it hits.
-            reason = str(action.get("reason") or "")
+            reason = f"{action.get('reason') or ''} {action.get('described') or ''}".strip()
+            pictures = self.rules["names_and_pictures"]["names"]
             for cat, words in self.labels.items():
                 if cat == "settings" and not settings_app:
                     continue
-                if _has_phrase(reason, words):
+                if _has_phrase(reason, words) or _has_phrase(reason, pictures.get(cat, [])):
                     return cat, f"the target has no label and the step says “{reason[:40]}”"
-            if _has_phrase(reason, self.rules["settings_any_app"]):
+            if _has_phrase(reason, self.rules["settings_any_app"] + self.more["settings_any_app"]):
                 return "settings", f"the target has no label and the step says “{reason[:40]}”"
             if el is not None and el.role in _BUTTONS and self._by_message_box(el, obs):
                 return "other", NAMELESS
@@ -471,6 +543,8 @@ class RiskGate:
                 return "other", "it runs a command in a terminal"
         if self._enter_sends(name, action, obs, el, typed_in):
             return "send", "pressing Enter here probably sends the message"
+        if name == "type" and (host := self._strange_address(str(action.get("text") or ""))):
+            return "other", f"{ADDRESS} {host}"
         if lines == "ask":
             return "send", LINE_BREAKS
         if name == "drag":
@@ -558,6 +632,17 @@ class RiskGate:
         known = _has_phrase(obs.app, safe) or self._site(obs, safe)
         return "shift" if breaks == "shift" and people and known and not tab else "ask"
 
+    def _pictured(self, el: Element) -> str:
+        """The category of a button that has a program's name for its icon, or only a picture character."""
+        rule, label = self.rules["names_and_pictures"], el.label()
+        for text in filter(None, (spelled_out(label), spelled_out(el.description))):
+            for cat, words in rule["names"].items():
+                if _has_phrase(text, words):
+                    return cat
+        if not any(c.isalpha() for c in label):
+            return next((cat for cat, signs in rule["emoji"].items() if any(s in label for s in signs)), "")
+        return ""
+
     def _reads(self, label: str) -> bool:
         """Does it have a word Jester knows, in any language of the rules? Arrows and ticks don't count as words."""
         words = _norm(label).split()
@@ -582,9 +667,36 @@ class RiskGate:
             return self.labels
         words = _norm(el.label()).split()
         if len(words) > rule["longest"] or (len(el.label()) > 12 and _NO_SPACES.search(el.label())):
-            return self.english
-        return {cat: own + [w for w in self.translated.get(cat, []) if w not in rule["words"]]
+            start = _norm(el.label())
+            opens = {cat: own + [w for w in self.more.get(cat, []) if not w.startswith("=") and _starts(start, [w])]
+                     for cat, own in self.english.items()}
+            does = [c for c in ("delete", "purchase") if self._long_command(el.label(), self.translated.get(c, []))]
+            return {cat: own + (self.translated[cat] + rule["long"]["always"] if cat in does else [])
+                    for cat, own in opens.items()} if does else opens
+        return {cat: own + self.more.get(cat, []) + [w for w in self.translated.get(cat, []) if w not in rule["words"]]
                 for cat, own in self.english.items()}
+
+    def _headline(self, el: Element, obs: Observation) -> bool:
+        """A link, a tab or a list entry with a long text."""
+        rule = self.rules["labels_on_links"]
+        return el.role in rule["roles"] and len(_norm(el.label()).split()) > rule["longest"]
+
+    def _long_command(self, label: str, deeds: list[str]) -> bool:
+        """Does this long label of another language delete or buy, or is it a headline about that?"""
+        rule = self.rules["labels_on_links"]["long"]
+        if _has_phrase(label, rule["how"]):
+            return False
+        if _has_phrase(label, rule["always"]):
+            return "zahlungspflichtig bestellen" in deeds
+        if not _has_phrase(label, deeds):
+            return False
+        text = _norm(label)
+        while not _starts(text, rule["start"]) and (yes := _starts(text, rule["yes"])):
+            text = text[len(yes):].strip()
+        if _starts(text, rule["start"]):
+            return True
+        return bool(_starts(text, deeds + rule["mine"] + rule["things"])) and (
+            _has_phrase(text, rule["things"]) is not None or re.search(rule["price"], label) is not None)
 
     def _by_message_box(self, el: Element, obs: Observation) -> bool:
         return any(e.editable and e is not el and _next_to(el, e, obs) and not self._only_searches(e)

@@ -46,9 +46,11 @@ def main():
     router = Router(cfg, providers={"fake": FakeProvider("fake", responder=lambda req: script.pop(0))})
     dev = Device()
     dev.begin_task = dev.end_task = lambda: None
-    dev.observe = lambda: Observation("desktop", 640, 480, [Element(1, "button", (10, 10, 80, 20), "Send", clickable=True)],
+    sent: list[Element] = []             # after a click the screen says so, as a real one would
+    dev.observe = lambda: Observation("desktop", 640, 480, [Element(1, "button", (10, 10, 80, 20), "Send", clickable=True), *sent],
                                       0.0, "Mail", "Inbox", True, Image.new("RGB", (640, 480)))
-    dev.perform = lambda a, p: say(event="did", action=a["action"]) or ActionResult(True)
+    dev.perform = lambda a, p: say(event="did", action=a["action"]) or sent.append(
+        Element(2 + len(sent), "text", (10, 40 + 20 * len(sent), 80, 20), "Sent")) or ActionResult(True)
     s = runner.Session(cfg, Pill(), router=router, device=dev, resident=True, kit=Kit(Tab()))
     s.notify = lambda title, text: say(event="told", title=title, text=text)
     peers = Peers(port=0, folder=Path(sys.argv[1]), name="Test PC")

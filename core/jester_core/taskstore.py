@@ -2,7 +2,7 @@
 
 <data dir>/tasks.json holds:
 - "current": the task running now, with a checkpoint after every completed action (what it did, and whether
-  that action was one you approved: sent, submitted, bought, deleted…);
+  that action was one you approved: sent, submitted, bought, deleted…) and the exact values it keeps (kept.py);
 - "queue": tasks waiting their turn;
 - "interrupted": a task that was running when Jester stopped unexpectedly, and the queue it left behind.
 
@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import vault
 from .paths import data_dir
 from .secrets import redact
 
@@ -37,7 +38,7 @@ class TaskStore:
 
     def _read(self) -> dict[str, Any]:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(vault.read(self.path))
             if isinstance(data, dict):
                 return {"current": data.get("current"), "queue": list(data.get("queue") or []),
                         "interrupted": data.get("interrupted")}
@@ -47,10 +48,7 @@ class TaskStore:
 
     def _write(self) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.state, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.path)
+            vault.write(self.path, json.dumps(self.state, ensure_ascii=False, indent=1))
         except OSError:
             log.warning("couldn't save the task list to %s", self.path)
 
@@ -88,9 +86,14 @@ class TaskStore:
             self.state["queue"] = [{"text": t, "mode": m} for t, m in queue]
             self._write()
 
-    def begin(self, text: str, mode: str | None, queue: list[tuple[str, str | None]]) -> None:
+    def begin(self, text: str, mode: str | None, queue: list[tuple[str, str | None]], done: list[Any] | None = None,
+              kept: dict[str, str] | None = None) -> None:
+        """done, kept: what an earlier run of it did already, and the exact values it kept (kept.py); cut off again, it still
+        knows them."""
         with self._lock:
-            self.state["current"] = {"text": text, "mode": mode, "started": time.time(), "done": []}
+            self.state["current"] = {"text": text, "mode": mode, "started": time.time(),
+                                     "done": [{**d, "did": redact(str(d.get("did") or ""))[:160]} for d in done or [] if isinstance(d, dict)][-MAX_DONE:],
+                                     **({"kept": dict(kept)} if kept else {})}
             self.state["queue"] = [{"text": t, "mode": m} for t, m in queue]
             self._write()
 
@@ -100,9 +103,34 @@ class TaskStore:
             cur = self.state.get("current")
             if not cur:
                 return
+            self._settle(cur, step)
             cur["done"] = (cur.get("done") or [])[-(MAX_DONE - 1):] + [
                 {"step": step, "did": redact(did)[:160], **({"approved": approved} if approved else {})}]
             self._write()
+
+    def keep(self, kept: dict[str, str]) -> None:
+        """The exact values the running task keeps now."""
+        with self._lock:
+            if cur := self.state.get("current"):
+                cur["kept"] = dict(kept)
+                self._write()
+
+    def intent(self, step: int, did: str, approved: str) -> None:
+        """Something you approved is about to happen. Written down first: after a crash right then, nobody can tell whether it
+        did, and it must not simply be done again."""
+        with self._lock:
+            cur = self.state.get("current")
+            if cur:
+                self._settle(cur, step)
+                cur["doing"] = {"step": step, "did": redact(did)[:160], "approved": approved}
+                self._write()
+
+    @staticmethod
+    def _settle(cur: dict[str, Any], step: int) -> None:
+        """What was about to happen before this: the same step has happened now; an earlier one failed, and may have worked."""
+        doing = cur.pop("doing", None)
+        if isinstance(doing, dict) and doing.get("step") != step:
+            cur["done"] = (cur.get("done") or [])[-(MAX_DONE - 1):] + [{**doing, "unsure": True}]
 
     def current(self) -> dict[str, Any] | None:
         """The running task so far."""
@@ -119,18 +147,25 @@ class TaskStore:
 MARK = "\n\n(Resuming:"     # splits your own words from the note: only your words set what a task may do
 
 
+def done_steps(task: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a cut-off task did, with the step it was cut off in at the end ("unsure")."""
+    doing = task.get("doing")
+    return [d for d in task.get("done") or [] if isinstance(d, dict)] + ([{**doing, "unsure": True}] if isinstance(doing, dict) else [])
+
+
 def _steps(done: list[Any]) -> str:
     return "\n".join(f"- {d.get('did', '')}" + (f"  [you approved this: {d['approved']}]" if d.get("approved") else "")
+                     + ("  [it is not known whether this worked. Look, or ask]" if d.get("unsure") else "")
                      for d in done if isinstance(d, dict))
 
 
 def handover_text(rec: dict[str, Any], device: str) -> str:
     """A task that was begun on your phone (or computer) and goes on here."""
     text = str(rec.get("text") or "").strip()
-    if not rec.get("done"):
+    if not done_steps(rec):
         return text
     return (f"{text}{MARK} the user began this task on their {device} and wants it finished here. These steps were already "
-            f"done there:\n{_steps(rec['done'])}\nThis is another screen: apps, pages and drafts that were open on the {device} "
+            f"done there:\n{_steps(done_steps(rec))}\nThis is another screen: apps, pages and drafts that were open on the {device} "
             "aren't open here. Look first, and carry on from what was already achieved. Never send, submit, buy or delete "
             "anything a second time. If you can't tell whether a step happened, ask.)")
 
@@ -141,7 +176,7 @@ def resume_text(rec: dict[str, Any]) -> str | None:
     text = str(task.get("text") or "").strip()
     if not text:
         return None
-    done = task.get("done") or []
+    done = done_steps(task)
     if not done:
         return text
     return (f"{text}{MARK} Jester stopped unexpectedly part-way through this task. These steps were "

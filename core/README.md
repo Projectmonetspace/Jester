@@ -1,6 +1,7 @@
 # jester-core
 
-The brain shared by every Jester front end. It has no GUI and no OS code:
+The agent behind [Jester](https://github.com/Projectmonetspace/Jester), the open-source AI assistant that operates your computer or
+Android phone. It has no GUI and no OS code:
 
 - `loop.py`: observe → decide → gate → act → verify, with stop, pause/takeover, steering and limits.
 - `providers/`: OpenAI-compatible (Ollama, LM Studio, Groq, OpenRouter, Cerebras, Mistral, GitHub Models,

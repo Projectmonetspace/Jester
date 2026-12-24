@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
+from itertools import pairwise
 from typing import Any
 
-from . import spec
+from . import conductor, spec
 from .memory import words
+from .voice import strip_wake
 
 
 def rules() -> dict[str, Any]:
@@ -56,3 +59,38 @@ def is_echo(heard: str, spoken: str) -> bool:
     if len(hw) == 1:
         return hw[0] in sw and hw[0] not in r["never_echo"]
     return sum(1 for w in hw if w in sw) / len(hw) >= r["echo_share"]
+
+
+def yours(heard: str, spoken: str, wake: str = "jester", spellings: Sequence[str] = (), platform: str = "desktop") -> str:
+    """What you said, without Jester's own voice in front of it or behind it; "" if it was only its own voice.
+
+    Its voice and yours often end up in one recording. Your part is taken out only where it is plain: from the wake word on, or a
+    command that needs no thinking ("open YouTube", "stop"). Else a word it misheard of itself could become a task."""
+    toks, own = heard.split(), words(spoken)
+    if not own:
+        return heard
+    runs = set(pairwise(own))
+
+    def its(part: list[str]) -> bool:
+        return len(part) > 1 and is_echo(" ".join(part), spoken)
+
+    def run(a: str, b: str) -> bool:
+        w = words(f"{a} {b}")
+        return len(w) > 1 and all(p in runs for p in pairwise(w))
+
+    def plain(part: list[str]) -> bool:
+        text = " ".join(part)
+        return "".join(words(text)) not in "".join(own) and conductor.plain(text, platform) or text.casefold() in rules()["never_echo"]
+
+    name = words(wake)
+    if name and name[0] not in own:
+        for i in range(1, len(toks)):
+            if its(toks[:i] if i > 1 else toks[:1] * 2) and strip_wake(" ".join(toks[i:]), wake, spellings) is not None:
+                return " ".join(toks[i:])
+    for i in range(len(toks) - 1, 1, -1):
+        if run(toks[i - 2], toks[i - 1]) and its(toks[:i]) and plain(toks[i:]):
+            return " ".join(toks[i:])
+    for i in range(1, len(toks) - 1):
+        if run(toks[i], toks[i + 1]) and its(toks[i:]) and plain(toks[:i]):
+            return " ".join(toks[:i])
+    return "" if is_echo(heard, spoken) else heard

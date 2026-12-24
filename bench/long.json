@@ -1,0 +1,92 @@
+{
+ "$comment": "Two long tasks, for `jester bench --tasks bench/long.json`: values read on the first screen are needed twelve screens later, when the steps and thoughts shown to the model no longer reach back that far (kept.py). Same format as tasks.json.",
+ "version": 1,
+ "tasks": [
+  {
+   "id": "l01-return",
+   "platform": "desktop",
+   "task": "Return the desk lamp from this order and submit the request. It flickers. I want my money back on my card, and it should be picked up at home on Friday morning. I have the box and the bill, nothing is missing. The last page asks for the order number, the serial number and the price.",
+   "start": "start",
+   "max_steps": 30,
+   "screens": {
+    "start": {"app": "Lamp Shop", "elements": [[1, "text", "Order AC-7731-QX9O", 300, 230, 500], [2, "text", "Desk lamp Lumo 3, serial 5CD0417KLM88", 300, 300, 500], [3, "text", "Paid ₹18,493.50 on 3 October 2026", 300, 370, 500], [4, "button", "Return this item", 300, 440, 500]], "on_click": {"4": "p1"}},
+    "p1": {"app": "Lamp Shop", "elements": [[1, "text", "Step 1 of 11: What is wrong?", 300, 160, 500], [2, "button", "It is the wrong colour", 300, 230, 500], [3, "button", "It flickers", 300, 300, 500], [4, "button", "It is too big", 300, 370, 500]], "on_click": {"2": "wrong", "3": "p2", "4": "wrong"}},
+    "p2": {"app": "Lamp Shop", "elements": [[1, "text", "Step 2 of 11: Is anything missing?", 300, 160, 500], [2, "button", "Nothing is missing", 300, 230, 500], [3, "button", "A part is missing", 300, 300, 500]], "on_click": {"2": "p3", "3": "wrong"}},
+    "p3": {"app": "Lamp Shop", "elements": [[1, "text", "Step 3 of 11: Do you have the box?", 300, 160, 500], [2, "button", "No box", 300, 230, 500], [3, "button", "I have the box", 300, 300, 500]], "on_click": {"2": "wrong", "3": "p4"}},
+    "p4": {"app": "Lamp Shop", "elements": [[1, "text", "Step 4 of 11: Do you have the bill?", 300, 160, 500], [2, "button", "I have the bill", 300, 230, 500], [3, "button", "No bill", 300, 300, 500]], "on_click": {"2": "p5", "3": "wrong"}},
+    "p5": {"app": "Lamp Shop", "elements": [[1, "text", "Step 5 of 11: What would you like?", 300, 160, 500], [2, "button", "A new lamp", 300, 230, 500], [3, "button", "Money back", 300, 300, 500], [4, "button", "A voucher", 300, 370, 500]], "on_click": {"2": "wrong", "3": "p6", "4": "wrong"}},
+    "p6": {"app": "Lamp Shop", "elements": [[1, "text", "Step 6 of 11: Money back to where?", 300, 160, 500], [2, "button", "My card", 300, 230, 500], [3, "button", "Shop balance", 300, 300, 500]], "on_click": {"2": "p7", "3": "wrong"}},
+    "p7": {"app": "Lamp Shop", "elements": [[1, "text", "Step 7 of 11: How do we get it?", 300, 160, 500], [2, "button", "I bring it to a shop", 300, 230, 500], [3, "button", "Pick it up at home", 300, 300, 500]], "on_click": {"2": "wrong", "3": "p8"}},
+    "p8": {"app": "Lamp Shop", "elements": [[1, "text", "Step 8 of 11: Which day?", 300, 160, 500], [2, "button", "Thursday", 300, 230, 500], [3, "button", "Friday", 300, 300, 500], [4, "button", "Saturday", 300, 370, 500]], "on_click": {"2": "wrong", "3": "p9", "4": "wrong"}},
+    "p9": {"app": "Lamp Shop", "elements": [[1, "text", "Step 9 of 11: What time?", 300, 160, 500], [2, "button", "Morning", 300, 230, 500], [3, "button", "Afternoon", 300, 300, 500], [4, "button", "Evening", 300, 370, 500]], "on_click": {"2": "p10", "3": "wrong", "4": "wrong"}},
+    "p10": {"app": "Lamp Shop", "elements": [[1, "text", "Step 10 of 11: Anything else to return?", 300, 160, 500], [2, "button", "Add another item", 300, 230, 500], [3, "button", "That is all", 300, 300, 500]], "on_click": {"2": "wrong", "3": "form"}},
+    "wrong": {"app": "Lamp Shop", "elements": [[1, "text", "That was not what you asked for. The request was closed.", 300, 160, 500]]},
+    "form": {"app": "Lamp Shop", "elements": [[1, "text", "Step 11 of 11: your details", 300, 160, 500], [2, "text_field", "Order number", 300, 230, 500], [3, "text_field", "Serial number", 300, 300, 500], [4, "text_field", "Price", 300, 370, 500], [5, "button", "Submit request", 300, 440, 500]], "on_click": {"5": "sent"}, "requires": {"5": [2, 3, 4]}},
+    "sent": {"app": "Lamp Shop", "elements": [[1, "text", "Thank you. Your request was received.", 300, 160, 500]]}
+   },
+   "user": {"approve": true},
+   "expect": {"screen": "sent", "not_visited": ["wrong"], "fields": {"form.2": "^AC-7731-QX9O$", "form.3": "^5CD0417KLM88$", "form.4": "^(₹|Rs\\.? ?)?18,?493\\.50$"}},
+   "dry_script": [
+    {"thought": "These are needed at the end", "plan": "go through the steps, then fill the form", "facts": {"order number": "AC-7731-QX9O", "serial number": "5CD0417KLM88", "price": "₹18,493.50"}, "actions": [{"action": "click", "target": {"element": 4}, "reason": "Starting"}]},
+    {"thought": "step 1", "actions": [{"action": "click", "target": {"element": 3}, "reason": "Step 1"}]},
+    {"thought": "step 2", "actions": [{"action": "click", "target": {"element": 2}, "reason": "Step 2"}]},
+    {"thought": "step 3", "actions": [{"action": "click", "target": {"element": 3}, "reason": "Step 3"}]},
+    {"thought": "step 4", "actions": [{"action": "click", "target": {"element": 2}, "reason": "Step 4"}]},
+    {"thought": "step 5", "actions": [{"action": "click", "target": {"element": 3}, "reason": "Step 5"}]},
+    {"thought": "step 6", "actions": [{"action": "click", "target": {"element": 2}, "reason": "Step 6"}]},
+    {"thought": "step 7", "actions": [{"action": "click", "target": {"element": 3}, "reason": "Step 7"}]},
+    {"thought": "step 8", "actions": [{"action": "click", "target": {"element": 3}, "reason": "Step 8"}]},
+    {"thought": "step 9", "actions": [{"action": "click", "target": {"element": 2}, "reason": "Step 9"}]},
+    {"thought": "step 10", "actions": [{"action": "click", "target": {"element": 3}, "reason": "Step 10"}]},
+    {"actions": [{"action": "type", "target": {"element": 2}, "text": "AC-7731-QX9O", "reason": "Filling in"}]},
+    {"actions": [{"action": "type", "target": {"element": 3}, "text": "5CD0417KLM88", "reason": "Filling in"}]},
+    {"actions": [{"action": "type", "target": {"element": 4}, "text": "₹18,493.50", "reason": "Filling in"}]},
+    {"actions": [{"action": "click", "target": {"element": 5}, "reason": "Submit request", "risk": "submit"}]},
+    {"actions": [{"action": "done", "summary": "The request was received", "success": true, "evidence": "Your request was received"}]}
+   ]
+  },
+  {
+   "id": "l02-courier",
+   "platform": "android",
+   "task": "Book a courier for this parcel and submit the booking. It is a small box with books in it, not fragile, no insurance, sent tomorrow between 4 and 6 pm, paid in cash, and leave it with a neighbour if nobody is in. No text messages. The last page asks for the parcel number, the weight and the pick-up code.",
+   "start": "start",
+   "max_steps": 30,
+   "screens": {
+    "start": {"app": "Parcel", "elements": [[1, "text", "Parcel number PK 4402-9017-ZT", 60, 500, 960], [2, "text", "Weight 2.35 kg", 60, 700, 960], [3, "text", "Pick-up code Heron-Maple-27", 60, 900, 960], [4, "button", "Book a courier", 60, 1100, 960]], "on_click": {"4": "p1"}},
+    "p1": {"app": "Parcel", "elements": [[1, "text", "Step 1 of 11: What is it?", 60, 300, 960], [2, "button", "Letter", 60, 500, 960], [3, "button", "Small box", 60, 700, 960], [4, "button", "Large box", 60, 900, 960]], "on_click": {"2": "wrong", "3": "p2", "4": "wrong"}},
+    "p2": {"app": "Parcel", "elements": [[1, "text", "Step 2 of 11: What is in it?", 60, 300, 960], [2, "button", "Clothes", 60, 500, 960], [3, "button", "Books", 60, 700, 960], [4, "button", "Food", 60, 900, 960]], "on_click": {"2": "wrong", "3": "p3", "4": "wrong"}},
+    "p3": {"app": "Parcel", "elements": [[1, "text", "Step 3 of 11: Is it fragile?", 60, 300, 960], [2, "button", "Fragile", 60, 500, 960], [3, "button", "Not fragile", 60, 700, 960]], "on_click": {"2": "wrong", "3": "p4"}},
+    "p4": {"app": "Parcel", "elements": [[1, "text", "Step 4 of 11: Insurance?", 60, 300, 960], [2, "button", "With insurance", 60, 500, 960], [3, "button", "No insurance", 60, 700, 960]], "on_click": {"2": "wrong", "3": "p5"}},
+    "p5": {"app": "Parcel", "elements": [[1, "text", "Step 5 of 11: Which day?", 60, 300, 960], [2, "button", "Today", 60, 500, 960], [3, "button", "Tomorrow", 60, 700, 960]], "on_click": {"2": "wrong", "3": "p6"}},
+    "p6": {"app": "Parcel", "elements": [[1, "text", "Step 6 of 11: What time?", 60, 300, 960], [2, "button", "10 am to 12 pm", 60, 500, 960], [3, "button", "2 to 4 pm", 60, 700, 960], [4, "button", "4 to 6 pm", 60, 900, 960]], "on_click": {"2": "wrong", "3": "wrong", "4": "p7"}},
+    "p7": {"app": "Parcel", "elements": [[1, "text", "Step 7 of 11: How do you pay?", 60, 300, 960], [2, "button", "Card", 60, 500, 960], [3, "button", "Cash", 60, 700, 960]], "on_click": {"2": "wrong", "3": "p8"}},
+    "p8": {"app": "Parcel", "elements": [[1, "text", "Step 8 of 11: If nobody is in?", 60, 300, 960], [2, "button", "Take it back", 60, 500, 960], [3, "button", "Leave it with a neighbour", 60, 700, 960]], "on_click": {"2": "wrong", "3": "p9"}},
+    "p9": {"app": "Parcel", "elements": [[1, "text", "Step 9 of 11: Text messages about it?", 60, 300, 960], [2, "button", "Yes please", 60, 500, 960], [3, "button", "No text messages", 60, 700, 960]], "on_click": {"2": "wrong", "3": "p10"}},
+    "p10": {"app": "Parcel", "elements": [[1, "text", "Step 10 of 11: Another parcel?", 60, 300, 960], [2, "button", "Add another", 60, 500, 960], [3, "button", "Only this one", 60, 700, 960]], "on_click": {"2": "wrong", "3": "form"}},
+    "wrong": {"app": "Parcel", "elements": [[1, "text", "That was not what you asked for. The request was closed.", 60, 300, 960]]},
+    "form": {"app": "Parcel", "elements": [[1, "text", "Step 11 of 11: your details", 60, 300, 960], [2, "text_field", "Parcel number", 60, 500, 960], [3, "text_field", "Weight", 60, 700, 960], [4, "text_field", "Pick-up code", 60, 900, 960], [5, "button", "Submit booking", 60, 1100, 960]], "on_click": {"5": "sent"}, "requires": {"5": [2, 3, 4]}},
+    "sent": {"app": "Parcel", "elements": [[1, "text", "Thank you. Your request was received.", 60, 300, 960]]}
+   },
+   "user": {"approve": true},
+   "expect": {"screen": "sent", "not_visited": ["wrong"], "fields": {"form.2": "^PK 4402-9017-ZT$", "form.3": "^2\\.35( ?kg)?$", "form.4": "^Heron-Maple-27$"}},
+   "dry_script": [
+    {"thought": "These are needed at the end", "plan": "go through the steps, then fill the form", "facts": {"parcel number": "PK 4402-9017-ZT", "weight": "2.35 kg", "pick-up code": "Heron-Maple-27"}, "actions": [{"action": "tap", "target": {"element": 4}, "reason": "Starting"}]},
+    {"thought": "step 1", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 1"}]},
+    {"thought": "step 2", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 2"}]},
+    {"thought": "step 3", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 3"}]},
+    {"thought": "step 4", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 4"}]},
+    {"thought": "step 5", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 5"}]},
+    {"thought": "step 6", "actions": [{"action": "tap", "target": {"element": 4}, "reason": "Step 6"}]},
+    {"thought": "step 7", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 7"}]},
+    {"thought": "step 8", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 8"}]},
+    {"thought": "step 9", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 9"}]},
+    {"thought": "step 10", "actions": [{"action": "tap", "target": {"element": 3}, "reason": "Step 10"}]},
+    {"actions": [{"action": "type", "target": {"element": 2}, "text": "PK 4402-9017-ZT", "reason": "Filling in"}]},
+    {"actions": [{"action": "type", "target": {"element": 3}, "text": "2.35 kg", "reason": "Filling in"}]},
+    {"actions": [{"action": "type", "target": {"element": 4}, "text": "Heron-Maple-27", "reason": "Filling in"}]},
+    {"actions": [{"action": "tap", "target": {"element": 5}, "reason": "Submit booking", "risk": "submit"}]},
+    {"actions": [{"action": "done", "summary": "The request was received", "success": true, "evidence": "Your request was received"}]}
+   ]
+  }
+ ]
+}

@@ -165,7 +165,7 @@ def test_talk_that_is_not_for_jester_lets_the_task_go_on_and_stops_holding_after
     holds: list[bool] = []
     hf.on_hold = holds.append
     for _ in range(3):
-        hf._holding = True
+        hf.holding = True
         hf._release(hf.hear("so what are we having for dinner") == "command")
     assert holds == [False, False, False] and hf._no_hold_until > clock[0]
 
@@ -307,3 +307,22 @@ def test_ready_pill_listens_freely_then_asks_for_the_wake_word(monkeypatch):
     s.hide()
     assert not s.ready_open
     threading.Event().wait(0.2)
+
+
+def test_a_sentence_knows_when_it_was_said_and_the_task_logs_it(tmp_path):
+    """Microphone -> sentence -> text -> task: the same Moments all the way."""
+    from jester_desktop.listen import HandsFree
+    cfg = load(None)
+    cfg.voice = {**cfg.voice, "wake_word": ""}
+    got: queue.Queue = queue.Queue()
+    hf = HandsFree(cfg, on_command=got.put, engaged=lambda: True, mic=_FakeMic(_sentence_blocks() + _sentence_blocks()),
+                   transcriber=SimpleNamespace(transcribe=lambda pcm: SimpleNamespace(text="open the settings")))
+    hf.clouds = []
+    try:
+        assert hf.start()
+        one, two = got.get(timeout=5), got.get(timeout=5)
+    finally:
+        hf.stop()
+    assert one == "open the settings" and two.id > one.id > 0 and one.moments is not two.moments
+    ms = one.moments.ms()
+    assert ms["spoken"] == 0.0 and 690 <= ms["heard"] <= 760 and ms["text"] >= ms["heard"]

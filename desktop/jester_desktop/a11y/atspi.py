@@ -10,6 +10,8 @@ import logging
 from collections import deque
 from typing import Any
 
+from jester_core.secrets import hide_secrets
+
 from . import Node, Snapshot, Timer
 
 log = logging.getLogger(__name__)
@@ -68,8 +70,29 @@ def in_front() -> tuple[str, str]:
         return "", ""
 
 
+def window_box() -> tuple[int, int, int, int] | None:
+    """Where the window in front is on the screen (x, y, w, h), without the shadow some draw around themselves."""
+    try:
+        from Xlib import X
+        from Xlib.display import Display
+        d = Display()
+        try:
+            root = d.screen().root
+            got = root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType)
+            win = d.create_resource_object("window", int(got.value[0]))
+            size, at = win.get_geometry(), root.translate_coords(win, 0, 0)
+            edge = win.get_full_property(d.intern_atom("_GTK_FRAME_EXTENTS"), X.AnyPropertyType)
+            left, right, top, bottom = list(edge.value)[:4] if edge is not None else (0, 0, 0, 0)
+            return at.x + left, at.y + top, size.width - left - right, size.height - top - bottom
+        finally:
+            d.close()
+    except Exception:
+        return None
+
+
 class AtspiBackend:
     name = "at-spi"
+    _shift: tuple[int, int] | None = None      # where the window is, for an app that only knows places inside it
 
     def __init__(self) -> None:
         from jeepney import DBusAddress, new_method_call  # noqa: F401  (import check)
@@ -120,17 +143,28 @@ class AtspiBackend:
 
     def _extents(self, ref: tuple[str, str]) -> tuple[float, float, float, float] | None:
         try:
-            x, y, w, h = self._call(ref[0], ref[1], COMP, "GetExtents", "u", (0,))[0]  # 0 = screen coords
-            return float(x), float(y), float(w), float(h)
+            if self._shift is None:
+                x, y, w, h = self._call(ref[0], ref[1], COMP, "GetExtents", "u", (0,))[0]  # 0 = screen coords
+                return float(x), float(y), float(w), float(h)
+            x, y, w, h = self._call(ref[0], ref[1], COMP, "GetExtents", "u", (1,))[0]      # 1 = from the window's corner
+            return float(x + self._shift[0]), float(y + self._shift[1]), float(w), float(h)
         except Exception:
             return None
 
-    def _text(self, ref: tuple[str, str], end: bool = False) -> str:
+    def _text(self, ref: tuple[str, str], end: int = 0) -> str:
+        """Its first 400 characters, or its last `end`."""
         try:
             text = str(self._call(ref[0], ref[1], TEXT, "GetText", "ii", (0, -1))[0])
-            return text.rstrip("\r\n")[-400:] if end else text[:400]
+            return text.rstrip("\r\n")[-end:] if end else text[:400]
         except Exception:
             return ""
+
+    def _has_text(self, ref: tuple[str, str]) -> bool:
+        """For a password field: whether there is something in it. Its text is never asked for."""
+        try:
+            return int(self._prop(ref[0], ref[1], TEXT, "CharacterCount")) > 0
+        except Exception:
+            return False
 
     def _value(self, ref: tuple[str, str]) -> str:
         try:
@@ -144,7 +178,9 @@ class AtspiBackend:
         """(window ref, app name, window title) of the active top-level window.
 
         A browser that was already in front when something first read it never says it is active; then the window
-        manager's word counts, by the window's title."""
+        manager's word counts, by the window's title. Some window managers (Xfce's) have an active window of their own, always and
+        without a name: it counts only when nothing better is found."""
+        nameless: tuple[tuple[str, str], str, str] | None = None
         showing: list[tuple[tuple[str, str], tuple[str, str]]] = []
         for app in self._children(("org.a11y.atspi.Registry", ROOT)):
             if app[1] == NULL:
@@ -157,7 +193,11 @@ class AtspiBackend:
                 try:
                     bits = self._state(w)
                     if _has(bits, S_ACTIVE):
-                        return w, self._name(app), self._name(w)
+                        found = w, self._name(app), self._name(w)
+                        if found[2]:
+                            return found
+                        nameless = nameless or found
+                        continue
                     if _has(bits, S_SHOWING):
                         showing.append((app, w))
                 except Exception:
@@ -170,7 +210,7 @@ class AtspiBackend:
                         return w, self._name(app), title
                 except Exception:
                     continue
-        return None
+        return nameless
 
     def snapshot(self, max_nodes: int = 3000, budget_s: float = 0.8) -> Snapshot | None:
         timer = Timer(budget_s)
@@ -184,10 +224,26 @@ class AtspiBackend:
             app, title = in_front()     # an app without accessibility still has a name (a terminal, say)
             return Snapshot(app=app, title=title, ms=timer.ms)
         win, app, title = found
+        self._shift = self._window_corner(win)
         nodes = self._from_cache(win, timer, max_nodes)
         if nodes is None:
             nodes = self._walk(win, timer, max_nodes)
+        if any(n.shown is not None for n in nodes):      # a terminal's tab is often named after the command in it
+            for n in nodes:
+                n.name, n.description = hide_secrets(n.name), hide_secrets(n.description)
         return Snapshot(nodes, app, title, timer.ms)
+
+    def _window_corner(self, win: tuple[str, str]) -> tuple[int, int] | None:
+        """GTK 4 apps (GNOME's Calculator, Files, Settings…) don't know where they are on the screen: they say every part
+        is at 0, 0, and clicks went beside the window. Then its place comes from the window manager."""
+        self._shift = None
+        said = self._extents(win)
+        if said is None or said[:2] != (0.0, 0.0):
+            return None
+        box = window_box()
+        if box is None or abs(box[2] - said[2]) > 4 or abs(box[3] - said[3]) > 4:
+            return None
+        return box[0], box[1]
 
     def _node(self, ref: tuple[str, str], role_n: int, bits: int, name: str, desc: str = "") -> Node | None:
         role = ROLE.get(role_n)
@@ -197,11 +253,12 @@ class AtspiBackend:
         if ext is None or ext[2] <= 0 or ext[3] <= 0:
             return None
         editable = _has(bits, S_EDITABLE) or role == "text_field"
-        value = ""
+        value, shown = "", None
         if role == "text_field" and role_n != PASSWORD_ROLE:
             value = self._text(ref)
         elif role_n == TERMINAL_ROLE:   # its last lines: the command that waits there is on the approval card
-            value = self._text(ref, end=True)
+            text = self._text(ref, 8000)
+            value, shown = text[-400:], hide_secrets(text)[-400:]     # hidden before it is cut: half a key can't be told
         elif role == "slider":
             value = self._value(ref)
         checked = None
@@ -210,7 +267,8 @@ class AtspiBackend:
         return Node(role=role, bounds=ext, name=name, value=value, description=desc,
                     enabled=_has(bits, S_ENABLED) and _has(bits, S_SENSITIVE), focused=_has(bits, S_FOCUSED),
                     editable=editable, checked=checked, password=role_n == PASSWORD_ROLE,
-                    selected=_has(bits, S_SELECTED), native_id=ref[1])
+                    filled=role_n == PASSWORD_ROLE and self._has_text(ref),
+                    selected=_has(bits, S_SELECTED), native_id=ref[1], shown=shown)
 
     def _walk(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node]:
         out: list[Node] = []

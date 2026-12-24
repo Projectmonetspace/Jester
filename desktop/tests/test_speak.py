@@ -68,6 +68,12 @@ def test_speaker_says_one_thing_at_a_time_and_knows_its_own_echo(monkeypatch):
     assert s.say("Next one") and started[0].killed            # a new reply cuts off the old one
     s.stop()
     assert started[1].killed and not s.speaking
+    assert s.say("I found forty flights to Goa and the cheapest one leaves on Friday morning at six.") and s.said()
+    now[0] += 1
+    s.stop()
+    assert s.said()                                           # its last words may still arrive
+    now[0] += 3
+    assert not s.said() and not s.is_echo("the cheapest one")  # it was cut off long before their end: from now on that's you
     now[0] += 60
     assert not s.is_echo("next one")                          # long after it spoke: that's you
     assert not s.say("   ")
@@ -78,10 +84,13 @@ def test_hands_free_ignores_its_own_voice_and_stops_talking_when_you_speak():
     said = "Done. I sent Sam the email about lunch."
     ev, barged = [], []
     hf = HandsFree(load(None), on_command=ev.append, engaged=lambda: True,
-                   echo=lambda t: speak.speech.is_echo(t, said), on_barge=lambda: barged.append(1),
+                   said=lambda: said, on_barge=lambda: barged.append(1),
                    transcriber=SimpleNamespace(transcribe=lambda pcm: SimpleNamespace(text="")))
     assert hf.hear("I sent Sam the email about lunch") == "echo" and ev == [] and barged == []
     assert hf.hear("open spotify") == "command" and ev == ["open spotify"] and barged == [1]
+    # its voice and yours in one recording: your part counts
+    assert hf.hear("I sent Sam the email open YouTube") == "command" and ev[-1] == "open YouTube"
+    assert hf.hear("I sent Sam the email about Jester, what's the weather") == "command" and ev[-1] == "what's the weather"
 
 
 @pytest.mark.skipif(sys.platform not in ("win32", "darwin"), reason="renders real speech with the system voice")

@@ -3,6 +3,7 @@ Jester can run yet. The desktop setup window and `jester setup --text` are thin 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tomllib
@@ -11,11 +12,12 @@ from typing import Any
 
 from . import config as jconfig
 from . import spec
-from .paths import config_dir
-from .secrets import get_secret, register
+from .paths import config_dir, data_dir
+from .secrets import _write_dotenv, get_secret, register
 
 KEY_PREFIXES = (("sk-or-", "OPENROUTER_API_KEY"), ("AIza", "GEMINI_API_KEY"), ("gsk_", "GROQ_API_KEY"),
-                ("sk-ant-", "ANTHROPIC_API_KEY"), ("csk-", "CEREBRAS_API_KEY"), ("xai-", "XAI_API_KEY"))
+                ("sk-ant-", "ANTHROPIC_API_KEY"), ("sk-proj-", "OPENAI_API_KEY"), ("csk-", "CEREBRAS_API_KEY"),
+                ("xai-", "XAI_API_KEY"), ("nvapi-", "NVIDIA_API_KEY"), ("hf_", "HF_TOKEN"))
 
 
 def detect_key(value: str) -> str | None:
@@ -89,11 +91,7 @@ def _write_private(path: Path, lines: list[str]) -> None:
 
 def _save_to_file(name: str, value: str) -> str:
     path = config_dir() / ".env"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    lines = [ln for ln in lines if ln.split("=", 1)[0].strip().removeprefix("export ").strip() != name]
-    lines.append(f"{name}={value}")
-    _write_private(path, lines)
+    _write_dotenv(path, name, value)
     return str(path)
 
 
@@ -101,14 +99,19 @@ def _toml_list(refs: list[str]) -> str:
     return "[" + ", ".join('"' + r.replace("\\", "\\\\").replace('"', '\\"') + '"' for r in refs) + "]"
 
 
-def _save_table(table: str, comment: str, values: dict[str, str | None], path: str | Path | None = None
-                ) -> tuple[Path, str, dict[str, Any]]:
+def _save_table(table: str, comment: str, values: dict[str, str | None], path: str | Path | None = None,
+                text: str | None = None) -> tuple[Path, str, dict[str, Any]]:
     """config.toml with `key = value` set under [table] (None removes the line) and every other line and comment
     kept. Values are TOML text. Returns (path, new text, parsed); the caller checks it, then writes it."""
     p = Path(path) if path else jconfig.default_path()
-    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    if text is None:
+        text = p.read_text(encoding="utf-8") if p.exists() else ""
     lines = text.splitlines()
-    head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{table}\]\s*(#.*)?$", ln)), None)
+    head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{re.escape(table)}\]\s*(#.*)?$", ln)), None)
+    if head is None and all(v is None for v in values.values()):
+        doc = tomllib.loads(text)
+        spec.validate("model-config", doc)
+        return p, text, doc
     if head is None:
         if lines and lines[-1].strip():
             lines.append("")
@@ -151,6 +154,76 @@ def save_roles(roles: dict[str, list[str] | None], path: str | Path | None = Non
     return _write(p, out)
 
 
+def save_values(table: str, values: dict[str, Any], path: str | Path | None = None, comment: str = "") -> Path:
+    """Set plain settings (text, numbers, true/false, lists of text; None removes the line) under [table]."""
+    p, out, _ = _save_table(table, comment or f"# Set in Jester's settings: {table}.",
+                            {k: _toml(v) for k, v in values.items()}, path)
+    return _write(p, out)
+
+
+def _toml(v: Any) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(json.dumps(str(x), ensure_ascii=False) for x in v) + "]"
+    return json.dumps(str(v), ensure_ascii=False)         # the escapes of JSON are all TOML's too
+
+
+def save_tables(tables: dict[str, dict[str, Any]], path: str | Path | None = None) -> Path:
+    """Several tables, and top-level values under "", in one write: all of it or nothing."""
+    p = Path(path) if path else jconfig.default_path()
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    for table, values in tables.items():
+        if not table:
+            for k, v in values.items():
+                text = _set_top(text, k, _toml(v))
+            continue
+        parent, _, name = table.rpartition(".")
+        inline: Any = tomllib.loads(text)
+        for part in table.split("."):
+            inline = inline.get(part) if isinstance(inline, dict) else None
+        if parent and isinstance(inline, dict) and not re.search(rf"^\s*\[{re.escape(table)}\]", text, re.M):
+            values = {**inline, **values}                 # written as { … } on one line: give it a table of its own
+            _, text, _ = _save_table(parent, "", {name: None}, p, text)
+        _, text, _ = _save_table(table, f"# Set in Jester's settings: {table}.", {k: _toml(v) for k, v in values.items()}, p, text)
+    spec.validate("model-config", tomllib.loads(text))
+    return _write(p, text)
+
+
+def _set_top(text: str, key: str, value: str | None) -> str:
+    """`key = value` above the first table."""
+    lines = text.splitlines()
+    first = next((i for i, ln in enumerate(lines) if re.match(r"^\s*\[", ln)), len(lines))
+    at = next((i for i in range(first) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])), None)
+    new = [f"{key} = {value}"] if value is not None else []
+    if at is not None:
+        lines[at:at + 1] = new
+    elif new:
+        lines[first:first] = [*new, ""] if first < len(lines) else new
+    return "\n".join(lines) + "\n"
+
+
+def drop_table(table: str, path: str | Path | None = None) -> Path:
+    """Remove [table] and its lines from config.toml, keeping the rest."""
+    p = Path(path) if path else jconfig.default_path()
+    lines = p.read_text(encoding="utf-8").splitlines()
+    head = next((i for i, ln in enumerate(lines) if re.match(rf"^\s*\[{re.escape(table)}\]\s*(#.*)?$", ln)), None)
+    if head is not None:
+        end = next((i for i in range(head + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+        while end > head + 1 and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
+            end -= 1                         # blank lines and comments above the next table belong to it
+        if head and lines[head - 1].startswith("# A provider you added."):
+            head -= 1
+        del lines[head:end]
+    out = "\n".join(lines) + "\n"
+    spec.validate("model-config", tomllib.loads(out))
+    return _write(p, out)
+
+
 def save_folders(folders: list[str], path: str | Path | None = None) -> Path:
     """Set the folders the file tools may use."""
     p, out, doc = _save_table("files", "# Folders Jester may read and tidy files in, and nowhere else.",
@@ -172,9 +245,9 @@ def save_devices(path: str | Path | None = None, **values: bool) -> Path:
 _OLD_DEFAULT = ('# fast-cheap (default): DeepSeek V4.1 Flash on OpenRouter plans and picks elements, Qwen4 grounds pixels.\n'
                 '# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.\n'
                 'profile = "fast-cheap"\n')
-_NEW_DEFAULT = ('# instant (default): a decision model picks each click in one short call; DeepSeek V4.1 Flash, thinking\n'
-                '#   off, plans and types. fast-cheap: DeepSeek does every step.  instant-free: free models, for testing.\n'
-                '# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.\n'
+_NEW_DEFAULT = ('# instant (default): one chat model, thinking off, does every step.  jester-0.5: a small decision model\n'
+                '#   picks clicks beside it.  instant-free: free models, for testing.\n'
+                '# local-free: Ollama only, $0.  max-quality: a stronger planner, ~10x the cost.\n'
                 f'profile = "{jconfig.DEFAULT_PROFILE}"\n')
 
 
@@ -192,6 +265,38 @@ def upgrade_old_default(path: str | Path | None = None) -> bool:
     spec.validate("model-config", tomllib.loads(out))
     p.write_text(out, encoding="utf-8")
     return True
+
+
+# Files that show Jester ran here before.
+_USED = (".env", "logs", "spend.json", "tasks.json", "background.json", "schedules.json", "memory.json", "last-models.json",
+         "picker.json", "model-catalogue.json", "openrouter-models.json", "models-cache.json", "browser-extension")
+
+
+def used_before() -> bool:
+    """Did Jester run here before, going by what it left behind? (config.toml aside)"""
+    return any((d / n).exists() for f in _USED for n in (f, f + ".enc") for d in (config_dir(), data_dir()))
+
+
+def ask_voice(cfg: jconfig.Config) -> bool:
+    """Hands-free is off, and nobody was ever asked: a new install that found a key on this computer. Without the
+    question Jester would sit there and not say why it doesn't answer to its name."""
+    v = cfg.voice or {}
+    return not needs_setup(cfg) and not v.get("hands_free") and not v.get("asked")
+
+
+def settle_hands_free(path: str | Path | None = None) -> bool | None:
+    """Write down whether hands-free is on, once. It was on by default up to 0.6.2 and is off for new installs, so an
+    install from before keeps it on and a fresh one gets "off". Returns what was written, None when it was there."""
+    p = Path(path) if path else jconfig.default_path()
+    try:
+        doc = tomllib.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except (OSError, ValueError):
+        return None                                       # a broken file is reported when it is loaded
+    if doc is not None and "hands_free" in (doc.get("voice") or {}):
+        return None
+    used = doc is not None or used_before()
+    save_values("voice", {"hands_free": used}, p, "# Speech. Hands-free: the microphone stays open while Jester runs.")
+    return used
 
 
 def save_profile(name: str, path: str | Path | None = None) -> Path:
@@ -234,7 +339,7 @@ def usable_planner(cfg: jconfig.Config) -> str | None:
     """The first planner ref Jester could call now (key present, or a local server), else None."""
     for pid, model in cfg.chain("planner"):
         p = cfg.providers.get(pid, {})
-        if pid == "fake" or p.get("local") or (p.get("key_env") and get_secret(p["key_env"])):
+        if pid == "fake" or p.get("local") or (p.get("base_url") and not p.get("key_env")) or (p.get("key_env") and get_secret(p["key_env"])):
             return f"{pid}:{model}"
     return None
 

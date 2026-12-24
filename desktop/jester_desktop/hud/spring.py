@@ -97,7 +97,7 @@ class Tween:
     @property
     def eased(self) -> float:
         x = self.linear
-        return 1 - (1 - x) ** 3
+        return 1 - (1 - x) ** 5      # the look's one curve, cubic-bezier(.22, 1, .36, 1)
 
     @property
     def done(self) -> bool:

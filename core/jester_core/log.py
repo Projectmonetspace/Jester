@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from . import vault
 from .paths import log_dir
 from .secrets import redact
 
@@ -68,6 +69,17 @@ def mask(image: Any, rects: list[tuple[float, float, float, float]]) -> Any:
     return out
 
 
+def read(folder: str | Path) -> list[dict[str, Any]]:
+    """The steps of one task, encrypted or not. Lines that can't be read are left out."""
+    d, out = Path(folder), []
+    for line in (d / "steps.jsonl").read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(vault.open_line(line, d.name)))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
 def new_task_id() -> str:
     return time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
@@ -80,6 +92,7 @@ class StepLogger:
         self.screenshots = screenshots
         self.dir = Path(directory or log_dir()) / task_id
         self.records: list[dict[str, Any]] = []
+        self._sealed = not directory          # a folder of your own holds logs you want to read
         root = str(self.dir.parent)
         if enabled and keep_days and root not in _pruned:  # once per run is enough
             _pruned.add(root)
@@ -95,7 +108,8 @@ class StepLogger:
         rec.update({k: _clean(v) for k, v in fields.items() if v is not None})
         self.records.append(rec)
         if self._fh:
-            self._fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            self._fh.write((vault.seal_line(json.dumps(rec, ensure_ascii=False), self.task_id) if self._sealed else
+                            json.dumps(rec, ensure_ascii=False)) + "\n")
             self._fh.flush()
         return rec
 

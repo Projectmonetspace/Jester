@@ -1,4 +1,6 @@
 """The whole app, started the way you start it. Only the microphone and the global keys are left out."""
+import json
+import sys
 import time
 
 import pytest
@@ -45,6 +47,24 @@ def test_the_app_starts_and_quits(cfg, monkeypatch):
     assert seen == [True]
 
 
+def test_closed_settings_windows_do_not_pile_up_in_memory(cfg):
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+    app = appmod.DesktopApp(cfg, resident=True)
+    try:
+        app.open_setup()
+        first = app._setup
+        app.open_setup()
+        assert app._setup is first                          # still open: the same one
+        first.close()
+        app.open_setup()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert app._setup is not first and not shiboken6.isValid(first)
+        app._setup.close()
+    finally:
+        app.quit()
+
+
 def test_checking_for_updates_only_tells(cfg, monkeypatch):
     from jester_core import updates
     opened = []
@@ -79,3 +99,101 @@ def test_one_task_and_out(cfg, monkeypatch):
     router = Router(cfg, providers={"fake": FakeProvider("fake", script=[done] * 3)})
     res = appmod.run_once(cfg, "look at the inbox", router=router, warn=lambda text: None)
     assert res is not None and res.success and res.summary.startswith("Nothing to do")
+
+
+def test_no_timer_outlives_the_app(cfg):
+    """A timer that fired after the app was gone called into freed memory: a crash, about once in twenty runs."""
+    from PySide6.QtCore import QObject
+    app = appmod.DesktopApp(cfg, resident=True)
+    ran = []
+    app.later(5, lambda: ran.append("late"))
+    app._mic_timer.start()
+    app.quit()
+    assert not [t for t in app.bridge.findChildren(QTimer) if t.isActive()]
+    for _ in range(20):
+        app.qapp.processEvents()
+        time.sleep(0.002)
+    assert ran == [] and not issubclass(appmod.DesktopApp, QObject)
+
+
+def test_timers_never_hold_a_method_weakly():
+    """`timeout.connect(self.method)` and `singleShot(ms, x.method)` are only safe when the object is a QObject."""
+    import re
+    from pathlib import Path
+    src = (Path(appmod.__file__)).read_text(encoding="utf-8")
+    assert not re.findall(r"(timeout\.connect|singleShot\([^,]+,\s*)\(?(self|app)\.[\w.]+\)", src)
+
+
+def test_stop_ends_a_long_text_half_way():
+    from jester_desktop.input import InputDriver
+    typed: list[str] = []
+
+    class Quiet(InputDriver):
+        def __init__(self):
+            from jester_desktop.input import InjectionLog
+            self.log = InjectionLog()
+
+        def _type(self, text):
+            typed.append(text)
+
+    d = Quiet()
+    d.cancelled = lambda: len(typed) == 2
+    with pytest.raises(RuntimeError, match="interrupted after 64 of 500"):
+        d.type_text("x" * 500)
+    assert len(typed) == 2
+
+
+def test_measure_says_how_fast_it_is_and_leaves_your_files_alone(capsys, tmp_path):
+    from jester_desktop import cli
+    assert cli.main(["measure", "--idle", "0.5", "--out", str(tmp_path / "m.txt")]) == 0
+    got = json.loads((tmp_path / "m.txt").read_text(encoding="utf-8").strip().splitlines()[-1])
+    assert got["idle_mb"] > 20 and got["idle_cpu"] < 60 and got["bar_ms"] < 2000 and (sys.platform == "darwin" or got["ready_s"] > 0)
+    assert "from the click to the pill" in capsys.readouterr().out or sys.platform == "darwin"
+
+
+def test_python_tidies_up_only_in_the_thread_of_the_windows():
+    import gc
+    import threading
+
+    qapp = appmod.ensure_qapp()
+    assert not gc.isenabled()                                # no thread does it by chance
+    seen = []
+
+    class Loop:
+        def __init__(self):
+            self.me = self
+
+        def __del__(self):
+            seen.append(threading.current_thread() is threading.main_thread())
+
+    def busy():
+        for _ in range(5000):
+            Loop()
+    t = threading.Thread(target=busy)
+    t.start()
+    t.join()
+    assert seen == []
+    appmod.tidy()
+    qapp.processEvents()
+    assert len(seen) >= 4000 and all(seen)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="Cmd+A works in every Mac text box")
+@pytest.mark.parametrize("full,keys", [(False, ["mod+a", "backspace"]), (True, ["mod+a", "backspace", "ctrl+home", "ctrl+shift+end", "backspace"])])
+def test_a_box_that_ignores_ctrl_a_is_cleared_all_the_same(full, keys):
+    from jester_desktop.input import InjectionLog, InputDriver
+    did = []
+
+    class Quiet(InputDriver):
+        def __init__(self):
+            self.log = InjectionLog()
+
+        def hotkey(self, keys):
+            did.append("+".join(keys))
+
+        def _type(self, text):
+            did.append(text)
+    d = Quiet()
+    d.still_full = lambda: full
+    d.type_text("new", clear=True)
+    assert did == [*keys, "new"]

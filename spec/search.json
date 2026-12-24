@@ -1,0 +1,36 @@
+{
+ "$comment": "\"Open Chrome and search about X\" and \"search the web for X\" need no model: X goes into the browser's own address bar, so your own search engine answers. The patterns are matched on one line with single spaces, small and capital letters alike. \"Open Play Store and search Minecraft\" is the same in an app you have by that name: its own search field, or the button that brings it up. Shared by the Python and Kotlin cores (fixtures/search.json).",
+ "open_and": [
+  "^(?:please )?(?:open|launch|start)(?: up)? (?:the |my )?([^,.]{1,30}?)(?: app)?(?:,? (?:and then|and|then)|[,.]) (.+)$",
+  "^(?:please |zara |ज़रा )?([^,.]{1,30}?)(?: app| ऐप)?(?: ko| को)? (?:kholo|khol do|kholiye|open karo|open kar do|start karo|खोलो|खोल दो|खोलिए|ओपन करो|ओपन कर दो) (?:aur phir|aur|phir|fir|और फिर|और|फिर) (.+)$"
+ ],
+ "web": [
+  "^(?:please )?google(?: for)? (.+)$",
+  "^(?:please )?search (?:the web|the internet|the net|online|google|on google|on the web|on the internet)(?: for| about)? (.+)$",
+  "^(.+?)(?: ke baare mein| ke bare mein| के बारे में| ko| को)? (?:google|गूगल) (?:karo|kar do|kijiye|करो|कर दो|कीजिए)$"
+ ],
+ "search": [
+  "^(?:please )?search(?: for| about| up)? (.+)$",
+  "^(?:please )?look up (.+)$",
+  "^(.+?)(?: ke baare mein| ke bare mein| के बारे में| ko| को)? (?:search|सर्च) (?:karo|kar do|kijiye|करो|कर दो|कीजिए)$"
+ ],
+ "more_than_a_search": "(?:^| )(?:and|then|aur|phir|fir|और|फिर|on|my|mera|meri|mere|मेरा|मेरी|मेरे)(?: |$)|^(?:for|about|it|this|that|these|those|them|him|her|yeh|ye|यह|ये)(?: |$)|,|://|^[^ ]+[.][^ ]+$",
+ "longest": 120,
+ "browsers": ["chrome", "chromium", "firefox", "brave", "edge", "msedge", "emmx", "safari", "opera", "vivaldi", "librewolf", "epiphany", "falkon", "browser", "sbrowser", "duckduckgo"],
+ "address_bar": "address (?:and search )?bar|enter address|location bar|search (?:[^ ]+ )?or type (?:a )?(?:url|web address)|type a url",
+ "$fields": "In an app: a field or button is its search if its name, or the end of its id, says so (is_search) and nothing says it is another kind (not_search). At most `most_taps` buttons are pressed on the way to the field.",
+ "is_search": "(?:^|[^a-z])search|^find(?: |$)|खोज|सर्च",
+ "not_search": "voice|mic|speak|image|photo|picture|lens|camera|histor|recent|filter|clear|close|cancel|delete|remove|result|setting|message|suggest|बोल|आवाज़",
+ "longest_name": 60,
+ "most_taps": 2,
+ "types_at_once": ["url_bar"],
+ "$android_direct": "Apps on a phone that take the words themselves, so nothing has to be found, pressed or typed. view: a link that this app opens; {q}: the words. search: Android's own SEARCH request.",
+ "android_direct": {
+  "com.android.chrome": {"view": "https://www.google.com/search?q={q}"},
+  "com.android.vending": {"view": "market://search?q={q}&c=apps"},
+  "com.google.android.youtube": {"search": true}
+ },
+ "$waits": "An app that was just opened may still be loading: how long to wait until it is in front, and then for its search. After that the model takes over.",
+ "app_wait_s": 5,
+ "field_wait_s": 1.5
+}

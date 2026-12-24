@@ -113,6 +113,7 @@ def test_pairing_then_everything_a_task_needs(rig):
     assert "Covered" not in names and "Far below" not in names and "The last line of the page: order 4417." not in names
     assert not el(obs, "Sold out").enabled
     pw, cc = el(obs, "Password"), el(obs, "Card number")
+    assert pw.filled and cc.filled                             # that much is told, and nothing of what is in them
     assert pw.password and cc.password and "hunter2" not in str(obs.to_dict()) and "4111" not in str(obs.to_dict())
     assert "127.0.0.1" in obs.window_title
 

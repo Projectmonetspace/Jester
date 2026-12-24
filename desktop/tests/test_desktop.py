@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -343,7 +345,8 @@ def test_an_app_that_is_not_there_names_those_that_are(tmp_path, monkeypatch):
         (apps / f"{stem}.desktop").write_text(f"[Desktop Entry]\nType=Application\nExec={stem}\n{extra}\n", encoding="utf-8")
     monkeypatch.setattr(launcher, "_desktop_dirs", lambda: [apps])
     monkeypatch.setattr(launcher.shutil, "which", lambda name: None)
-    assert launcher._open_linux("calculator") == (False, "no app called “calculator” found. Installed: Galculator")
+    monkeypatch.setattr(launcher, "_list", lambda: [])          # whatever is open on this computer
+    assert launcher._otherwise_linux("calculator", None) == (False, "no app called “calculator” found. Installed: Galculator")
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="X11")
@@ -419,6 +422,22 @@ def test_typed_landed_detects_lost_focus():
     assert _bare_device(_FakeA11y("", password=True)).typed_landed()   # can't tell: don't guess
     assert _bare_device(a11y.NoBackend()).typed_landed()
     assert _bare_device(_FakeA11y(""), {"verify_typing": False}).typed_landed()
+
+
+def test_text_that_went_into_another_field_is_noticed():
+    """A click on "Email" was lost, so the address went behind the name that had just been typed."""
+    def field(name, y, value="", focused=False):
+        return Node("text_field", (0, y, 100, 20), name=name, value=value, focused=focused, editable=True)
+
+    d, email = _bare_device(a11y.NoBackend()), "test@example.com"
+    said = d._landed_wrong(email, (50, 50), [field("Your name", 0, "Test Customer" + email, True), field("Email", 40)])
+    assert "'Your name'" in said and "'Email'" in said
+    for fine in ([field("Your name", 0, "Test Customer"), field("Email", 40, email, True)],
+                 [field("Your name", 0, "Test Customer" + email, True), field("Email", 40, email)],
+                 [field("Search everywhere", 0, email, True)],        # a search button that opened a box of its own
+                 [field("Your name", 0, "Test Customer", True), field("Email", 40)],   # a field that hides its value
+                 []):
+        assert d._landed_wrong(email, (50, 50), fine) == ""
 
 
 @pytest.mark.parametrize("name,value,clear,dropped", [
@@ -734,7 +753,20 @@ def test_ptt_reports_missing_voice_extra(monkeypatch):
     p = ptt.PushToTalk(load(None), on_level=lambda lv: None, on_partial=lambda t: None, on_final=lambda t: None,
                        on_error=errors.append)
     assert p.start() is False
-    assert "pip install" in errors[0]
+    assert "#install-with-python" in errors[0]
+
+
+def test_nothing_sends_people_to_the_other_jester_on_pypi():
+    """`jester` on PyPI is somebody else's package, so no message or guide may say `pip install jester`."""
+    root = Path(__file__).resolve().parents[2]
+    files = [f for d in ("core/jester_core", "desktop/jester_desktop", "docs", "packaging", "bench", ".github")
+             for f in (root / d).rglob("*") if f.suffix in (".py", ".md", ".yml", ".txt")]
+    files += [*root.glob("*.md"), *root.glob("llms.txt")]
+    wrong = re.compile(r"""pip install\s+(?:-\S+\s+)*['"]?jester(?:\[\w+\])?['"]?(?=[\s`.,;:)]|$)""")
+    allowed = "Never"  # the notes that explain why
+    hits = [f"{f.relative_to(root)}: {line.strip()[:80]}" for f in files
+            for line in f.read_text(encoding="utf-8").splitlines() if wrong.search(line) and allowed not in line]
+    assert len(files) > 40 and hits == []
 
 
 # --------------------------------------------------------------------------- command bar (offscreen Qt)
@@ -832,6 +864,30 @@ def test_session_queues_new_tasks_while_one_runs(monkeypatch):
     assert launched[-1] == "play some music" and s.queued_texts() == []
 
 
+def test_a_task_said_during_another_is_on_the_list_at_once_without_a_model(monkeypatch):
+    from jester_core import conductor
+    s, hud, launched = _idle_session(monkeypatch)
+    monkeypatch.setattr(conductor, "classify", lambda *a, **k: pytest.fail("no model is needed for this"))
+    assert s.submit("open the downloads folder") == "start"
+    _busy(s)
+
+    def say(text):
+        assert s.submit(text) == "routing"
+        for t in threading.enumerate():
+            if t.name == "jester-conductor":
+                t.join(5)
+
+    say("open YouTube")
+    assert s.queued_texts() == ["open YouTube"]
+    say("open YouTube")                             # said again: it is on the list once
+    assert s.queued_texts() == ["open YouTube"] and "Already on the list" in str(hud.docs[-1])
+    say("open the downloads folder")                # what it is doing now
+    assert s.queued_texts() == ["open YouTube"] and "on it" in str(hud.docs[-1])
+    s.thread.join()
+    s._after(None, s._gen)
+    assert launched[-1] == "open YouTube" and s.queued_texts() == []
+
+
 def test_session_keeps_its_queue_on_disk_and_offers_a_cut_off_task_back(monkeypatch):
     from jester_core.conductor import Route
     from jester_core.taskstore import TaskStore
@@ -880,8 +936,8 @@ def test_session_waits_in_ready_state_after_a_task(monkeypatch):
     from jester_core.loop import TaskResult
     from jester_core.usage import UsageTracker
     from jester_desktop import runner
-    monkeypatch.setattr(runner, "READY_AFTER_S", 0.0)
     s, hud, _launched = _idle_session(monkeypatch)
+    s.cfg.appearance = {**s.cfg.appearance, "done_s": 0.01}
     res = TaskResult("t", "done", "Hi! What can I do for you?", True, 1, UsageTracker(), "", [], [])
     s._after(res, s._gen)
     for _ in range(100):
@@ -978,4 +1034,4 @@ def test_the_session_hands_its_tools_to_the_agent(monkeypatch):
     s = runner.Session(cfg, _FakeHud(), device=dev, kit=kit)
     s.start("play lofi")
     s.wait(5)
-    assert seen["tools"] is kit.box and s._last_good == ("play lofi", ["h"])
+    assert seen["tools"] is kit.box and s._last_good == ("play lofi", ["h"], "")

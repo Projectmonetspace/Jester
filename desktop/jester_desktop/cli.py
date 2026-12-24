@@ -7,7 +7,7 @@
   jester --android "open the clock"       drive a phone over ADB (USB debugging on, nothing installed on it)
   jester run --sim "email Sam"            run against the simulated screens with your configured model
   jester run --dry-run --stats "email Sam" fully offline (scripted fake model); --stats shows where time went
-  jester --profile local-free run ...     pick a model profile: instant (default), fast-cheap, instant-free, local-free, max-quality
+  jester --profile local-free run ...     pick a model profile: instant (default), jester-0.5, fast-cheap, instant-free, local-free, max-quality
   jester doctor [--profile P] [--all]     test every key and model (never prints keys)
   jester bench [--configs instant,fast-cheap]  benchmark: 20 simulated tasks, success, time per step, cost
   jester models [--refresh] [--vision] [--free] [--provider openrouter]
@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from jester_core import __version__
 from jester_core import config as jconfig
 from jester_core import doctor, memory, models, onboard, schedule, stats
 from jester_core.memory import Memory
@@ -41,11 +42,10 @@ from jester_core.skills import Skills
 from jester_core.secrets import (
     get_secret,
     install_log_redaction,
-    secret_source,
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "bench", "-h", "--help", "--version"}
+COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -184,6 +184,16 @@ class AdbInteraction(TerminalInteraction):
 
 # --------------------------------------------------------------------------- commands
 
+def _settle(args: argparse.Namespace) -> None:
+    """New installs start with hands-free off; one from before keeps what it had."""
+    from jester_core import onboard
+
+    try:
+        onboard.settle_hands_free(getattr(args, "config", None))
+    except Exception:
+        logging.getLogger(__name__).debug("couldn't write the hands-free setting", exc_info=True)
+
+
 def _load(args: argparse.Namespace) -> jconfig.Config:
     overrides: dict[str, Any] = {}
     planner = (getattr(args, "model", None) or []) + (getattr(args, "planner", None) or [])
@@ -206,7 +216,11 @@ def _load(args: argparse.Namespace) -> jconfig.Config:
             logging.getLogger(__name__).info("config.toml: moved from v0.1's default profile (fast-cheap) to %s", jconfig.DEFAULT_PROFILE)
     except Exception:
         logging.getLogger(__name__).debug("couldn't upgrade the default profile", exc_info=True)
-    return jconfig.load(getattr(args, "config", None), overrides or None, profile=getattr(args, "profile", None))
+    cfg = jconfig.load(getattr(args, "config", None), overrides or None, profile=getattr(args, "profile", None))
+    from jester_core import vault
+
+    vault.use(bool(cfg.log.get("encrypt", True)))
+    return cfg
 
 
 # The offline demo: batched replies, as the real planner sends them.
@@ -282,10 +296,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         agent.router.close()
         kit.close()
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    print("Models: " + "\n        ".join(res.models))
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
-        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+        _times(res)
     return 0 if res.success else 1
 
 
@@ -319,6 +334,11 @@ def _hud_printer(quiet: bool) -> Any:
     return tee
 
 
+# Never "pip install jester": that name on PyPI is another project.
+MISSING_PARTS = ("some parts are missing. In a clone of Jester run: uv sync --all-packages. "
+                 "Other ways to install: https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md")
+
+
 def _gui_args(args: argparse.Namespace) -> dict[str, Any]:
     return {"theme": getattr(args, "theme", None), "reduce_motion": getattr(args, "reduce_motion", None)}
 
@@ -327,7 +347,7 @@ def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
     try:
         from .app import run_once
     except ImportError as e:
-        print(f"Desktop control needs the desktop extras: pip install jester ({e})", file=sys.stderr)
+        print(f"Desktop control can't start: {MISSING_PARTS} ({e})", file=sys.stderr)
         return 1
     mode = args.mode or None
     print(f"Jester │ {task}  (this desktop, profile {cfg.profile}, mode {mode or cfg.mode})")
@@ -339,10 +359,11 @@ def _run_desktop(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
         print("\nStopped.")
         return 130
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    print("Models: " + "\n        ".join(res.models))
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
-        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+        _times(res)
     return 0 if res.success else 1
 
 
@@ -392,10 +413,11 @@ def _run_android(args: argparse.Namespace, cfg: jconfig.Config, task: str, route
         device.close()
         agent.router.close()
     print(f"\nResult: {res.status} — {res.summary}\nSteps: {res.steps} │ {res.usage.summary()}")
+    print("Models: " + "\n        ".join(res.models))
     if res.log_dir:
         print(f"Log:    {res.log_dir}")
     if args.stats:
-        print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+        _times(res)
     return 0 if res.success else 1
 
 
@@ -421,7 +443,7 @@ def cmd_app(args: argparse.Namespace) -> int:
     try:
         from .app import run_resident
     except ImportError as e:
-        print(f"The desktop app needs PySide6: pip install jester ({e})", file=sys.stderr)
+        print(f"The desktop app can't start: {MISSING_PARTS} ({e})", file=sys.stderr)
         return 1
     cfg = _load(args)
     router = _fake_router(args, cfg)
@@ -544,28 +566,33 @@ def cmd_setup(args: argparse.Namespace) -> int:
             print(f"The setup window needs PySide6 ({e}); using the terminal instead.")
         else:
             return run_setup(cfg)
-    return _setup_text(cfg)
+    return _setup_text(cfg, args.measure)
 
 
-def _setup_text(cfg: jconfig.Config) -> int:
-    from jester_core import onboard, picks
+def _setup_text(cfg: jconfig.Config, measure: bool = False) -> int:
+    """Paste a key, then choose the planner from the top picks. Only --measure asks models to answer."""
+    from jester_core import catalogue, onboard, picks, slots, speedtest
 
     key = get_secret("OPENROUTER_API_KEY")
     if key:
-        print(f"OpenRouter key saved (…{key[-4:]}). Press Enter to keep it, or paste a new one.")
-    value = getpass.getpass("Paste an OpenRouter (sk-or-…) or Gemini (AIza…) key, input hidden: ").strip()
+        print(f"OpenRouter key saved (…{key[-4:]}). Press Enter to keep it, or paste a key (any provider).")
+    value = getpass.getpass("Paste an API key, input hidden: ").strip()
     if value:
         name = onboard.detect_key(value)
-        if name == "GEMINI_API_KEY":
-            where = _store_key(name, value)
-            if not key:
-                onboard.save_roles(onboard.gemini_only_roles(), cfg.source or None)
-            print(f"Saved to {where}. Jester will use Gemini Flash on the free tier." if not key
-                  else f"Saved to {where}, as the last fallback.")
-            return 0
-        if name != "OPENROUTER_API_KEY":
-            print("That doesn't look like an OpenRouter key (sk-or-…) or a Gemini key (AIza…).")
+        if name is None:
+            print("I can't tell which provider that key is for. Use:  jester keys set NAME_API_KEY  (jester keys list shows the names).")
             return 1
+        pid = next((p for p, d in cfg.providers.items() if d.get("key_env") == name), "")
+        label = catalogue.provider_name(pid, cfg.providers.get(pid))
+        if sys.stdin.isatty() and input(f"It looks like a key for {label}. Save it for {label}? [Y/n] ").strip().lower() in ("n", "no"):
+            print("Nothing saved. Use:  jester keys set NAME_API_KEY")
+            return 1
+        if name != "OPENROUTER_API_KEY":
+            print(f"Saved {label}'s key ({_store_key(name, value)}). Your other keys are unchanged.")
+            if name == "GEMINI_API_KEY" and not key:
+                onboard.save_roles(onboard.gemini_only_roles(), cfg.source or None)
+            print(slots.line(jconfig.load(cfg.source or None)))
+            return 0
         key = value
     if not key:
         print("No key entered.")
@@ -576,25 +603,73 @@ def _setup_text(cfg: jconfig.Config) -> int:
         return 1
     if value:
         print(f"Key saved ({_store_key('OPENROUTER_API_KEY', key)}).")
-    print("Loading OpenRouter's model list…")
-    models = picks.fetch_models()
-    sugg = picks.suggest(models)
-    ids = picks.candidates(sugg, models=models)
-    print(f"Measuring speed: one tiny request to each of {len(ids)} models…")
-    sugg = picks.suggest(models, latency=picks.measure(key, ids))
-    default = picks.default_choice(sugg, info["has_credits"])
+    print("Loading the model lists (free: no model is asked to answer)…")
+    cat = catalogue.refresh(cfg)
+    top = catalogue.top_picks(cat.models, speedtest.saved(), info["has_credits"])
+    if not top:
+        print("No usable model found." + (f" ({cat.problems})" if cat.problems else ""))
+        return 1
+    if measure:
+        ms = [m for _, m in top]
+        print(f"Measuring speed: one tiny request to each of {len(ms)} models ({speedtest.estimate_text(ms)})…")
+        speedtest.run(cfg, [m.ref for m in ms])
+        top = catalogue.top_picks(cat.models, speedtest.saved(), info["has_credits"])
     if not info["has_credits"]:
         print("This account has no credits, so only free models work (daily request limit). "
               "Add credits at https://openrouter.ai/credits for the others.")
-    for i, s in enumerate(sugg, 1):
-        print(f"  {i}. {picks.describe(s)}{'   ← default' if s['id'] == default else ''}")
-    ans = input(f"Choose 1-{len(sugg)} (Enter = default): ").strip() if sys.stdin.isatty() else ""
-    choice = sugg[int(ans) - 1]["id"] if ans.isdigit() and 1 <= int(ans) <= len(sugg) else default
-    if not choice:
-        print("No usable model found.")
-        return 1
-    path = onboard.save_roles(onboard.roles_to_save(choice, info["has_credits"]), cfg.source or None)
-    print(f"Jester will use {choice} (saved in {path}). Try:  jester \"open the downloads folder\"")
+    want = "recommended" if info["has_credits"] else "free"
+    default = next((i for i, (labels, _) in enumerate(top) if want in labels), 0)
+    took = speedtest.saved()
+    for i, (labels, m) in enumerate(top, 1):
+        print(f"  {i}. {m.maker} {m.name}: {', '.join(labels)}; {catalogue.cost_text(m)}; {catalogue.speed_text(m, took)}"
+              f"{'   ← default' if i - 1 == default else ''}")
+    ans = input(f"Choose the planner, 1-{len(top)} (Enter = default): ").strip() if sys.stdin.isatty() else ""
+    m = top[int(ans) - 1 if ans.isdigit() and 1 <= int(ans) <= len(top) else default][1]
+    path = slots.choose(cfg, "planner", m.ref)
+    print(f"{slots.line(jconfig.load(path))}\n(saved in {path}). Try:  jester \"open the downloads folder\"")
+    if not (cfg.voice or {}).get("hands_free"):
+        print("Hands-free is off. To talk without a key: jester app, then tray icon → Hands-free listening.")
+    return 0
+
+
+def _times(res: Any) -> None:
+    print("\n" + stats.table(res.timings) if res.timings else "\nNo action steps to time.")
+    if line := res.moments.line():
+        print(f"From the task to the screen: {line}")
+
+
+def cmd_measure(args: argparse.Namespace) -> int:
+    """How fast Jester starts here and what it uses while it waits. No model is called."""
+    import tempfile
+
+    from jester_core import vault
+
+    from . import measure
+
+    vault.leave_alone()
+    cfg = _load(args)
+    lines: list[str] = []
+
+    def say(text: str) -> None:
+        lines.append(text)
+        if sys.stdout is not None:
+            print(text, flush=True)
+    before = os.environ.get("JESTER_HOME")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:      # your memory and tasks are left alone
+        os.environ["JESTER_HOME"] = d
+        cfg.browser["port"] = 0
+        try:
+            got = measure.run(cfg, args.idle, say)
+        finally:
+            os.environ.pop("JESTER_HOME") if before is None else os.environ.update(JESTER_HOME=before)
+    if args.hear and (ears := measure.hear(args.hear)) is not None:
+        got["hear_cpu"] = round(ears, 2)
+        say(f"listening    {ears:.1f}% of one core while somebody speaks")
+    if args.open:
+        got.update(measure.opening(args.open, say))
+    say(json.dumps(got))
+    if args.out:
+        Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 0
 
 
@@ -611,7 +686,9 @@ def cmd_selftest(args: argparse.Namespace) -> int:
             lines.append(f"{'FAIL' if critical else 'warn'}  {name}: {type(e).__name__}: {e}")
             failed += critical
 
-    from jester_core import onboard, picks, spec, voice
+    from jester_core import onboard, picks, spec, vault, voice
+
+    vault.leave_alone()
 
     check("spec", lambda: f"{len(spec.actions())} actions from {spec.spec_dir()}")
     check("catalogue", lambda: f"{len(spec.catalog()['providers'])} providers, picks for {picks.rules()['profile']}")
@@ -623,10 +700,36 @@ def cmd_selftest(args: argparse.Namespace) -> int:
           critical=False)
     check("voice", lambda: voice.describe(jconfig.load()), critical=False)
 
+    def wake_word() -> str:
+        import wave
+
+        from jester_core import wake
+        ears, heard = wake.LocalEars(), []
+        for f in getattr(args, "hear", []):
+            with wave.open(f) as w:
+                heard.append(ears.hear(w.readframes(w.getnframes())).kind or "nothing")
+        ears.close()
+        return "ready, on this computer" + (f"; heard {', '.join(heard)}" if heard else "")
+    check("wake word", wake_word, critical=bool(getattr(sys, "frozen", False)))
+
     def accessibility() -> str:
         from . import a11y
         return type(a11y.backend()).__name__
     check("accessibility", accessibility, critical=False)
+
+    def office() -> str:
+        import tempfile
+
+        from jester_core.tools.files import Files
+
+        from . import runner  # noqa: F401 - it says how PDFs are drawn
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            f = Files([d], Path(d) / "bin")
+            for kind in ("docx", "xlsx", "pptx", "pdf"):
+                f.make_doc({"path": f"{d}/a.{kind}", "text": "# नमस्ते\n\nHello"})
+                assert "Hello" in f.read({"path": f"{d}/a.{kind}"}), kind
+        return "Word, Excel, PowerPoint and PDF files made and read back"
+    check("documents", office)
 
     def windows() -> str:
         from .app import ensure_qapp
@@ -752,8 +855,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"No working planner for profile {cfg.profile} yet. Options:\n"
           "  • instant (default) and fast-cheap: an OpenRouter key at openrouter.ai/keys, then  jester keys set OPENROUTER_API_KEY\n"
           "  • Gemini free tier:     a key at aistudio.google.com, then  jester keys set GEMINI_API_KEY\n"
-          "  • local-free:           install Ollama, then  ollama pull qwen4:35b-a3b  and  jester --profile local-free ...")
+          f"  • local-free:           install Ollama, then  ollama pull {_local_model()}  and  jester --profile local-free ...")
     return 1
+
+
+def _local_model() -> str:
+    return str(jconfig.profiles()["local-free"]["roles"]["planner"][0]).split(":", 1)[1]
 
 
 def cmd_bench(args: argparse.Namespace) -> int:
@@ -783,6 +890,25 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 def cmd_models(args: argparse.Namespace) -> int:
     cfg = _load(args)
+    from jester_core import slots
+    if args.preset:
+        from jester_core import config as jconf
+        known = [*jconf.profiles(), *slots.saved_presets()]
+        if args.preset not in known:
+            print(f"Unknown preset {args.preset!r}. Choose one of: {', '.join(known)}", file=sys.stderr)
+            return 2
+        cfg = jconf.load(slots.use_preset(cfg, args.preset))
+    if args.slots or args.preset:
+        print(f"Preset: {slots.current_preset(cfg)}")
+        for name in slots.SLOTS:
+            s = slots.now(cfg, name)
+            rest = [r for r in s.chain if r != s.ref]
+            print(f"  {s.title:<15} {s.name}" + (f"  ({s.ref})" if s.ref else "")
+                  + (f"\n{'':<18}then {', '.join(rest)}" if rest else ""))
+        last = slots.last()
+        if last is not None:
+            print("Last task:\n  " + "\n  ".join(slots.ran_lines(last) or ["No model was needed."]))
+        return 0
     if args.refresh:
         models.refresh(cfg, [args.provider] if args.provider else None,
                        progress=lambda pid, msg: print(f"  {pid}: {msg}"))
@@ -837,21 +963,52 @@ def _store_key(name: str, value: str, to_file: bool = False) -> str:
 
 
 def cmd_keys(args: argparse.Namespace) -> int:
+    """One key per provider: list, set, test or remove. A key is only ever sent to its own provider."""
+    from jester_core import catalogue, keys, slots
+
     cfg = _load(args)
-    names = sorted({p["key_env"] for p in cfg.providers.values() if p.get("key_env")})
     if args.action == "list":
-        for n in names:
-            print(f"  {n:<24} {secret_source(n) or '-'}")
+        main, more = keys.rows(cfg)
+        for r in main + [r for r in more if r.source]:
+            print(f"  {r.id:<18} {r.key_env or '-':<24} {r.status}")
+        print("\n  Others: " + ", ".join(r.id for r in more if not r.source))
         return 0
-    name = args.name
-    if not name:
-        print("Usage: jester keys set GROQ_API_KEY")
+    if not args.name:
+        print(f"Usage: jester keys {args.action} groq")
         return 2
-    value = getpass.getpass(f"Paste {name} (input hidden): ").strip()
+    want = args.name.strip()
+    pid = want.lower() if want.lower() in cfg.providers else next(
+        (k for k, p in cfg.providers.items() if p.get("key_env") == want), "")
+    if not pid or not cfg.providers[pid].get("key_env") and args.action != "test":
+        print(f"There is no provider or key called {want!r}. See: jester keys list")
+        return 2
+    name, env = catalogue.provider_name(pid, cfg.providers[pid]), str(cfg.providers[pid].get("key_env") or "")
+    if args.action == "test":
+        got = keys.test(cfg, pid)
+        print(f"{name}: {got.text}")
+        return 0 if got.ok else 1
+    if args.action == "remove":
+        uses = {s: refs for s, refs in slots.uses_of(cfg, pid).items() if slots.now(cfg, s).ref in refs}
+        for s in uses:
+            then = slots.replacements(cfg, s, pid, catalogue.cached())
+            print(f"  {slots.TITLES[s]} uses it now. Afterwards: {then[0][1] if then and not then[0][0] else 'nothing, until you choose a model'}")
+        if input(f"Remove the {name} key? [y/N] ").strip().lower() != "y":
+            print("Kept it.")
+            return 1
+        left = keys.remove(cfg, pid)
+        print(f"A copy remains in {left}: remove it there." if left else f"{name} key removed.")
+        return 1 if left else 0
+    value = getpass.getpass(f"Paste your {name} key (input hidden): ").strip()
     if not value:
         print("Nothing entered.")
         return 1
-    print(f"Saved {name}: {_store_key(name, value, bool(getattr(args, 'file', False)))}.")
+    other = keys.suggest(cfg, value)
+    if other and other != pid:
+        theirs = catalogue.provider_name(other, cfg.providers[other])
+        if input(f"This looks like a key for {theirs}. Save it for {name} anyway? [y/N] ").strip().lower() != "y":
+            print(f"Not saved. Use: jester keys set {other}")
+            return 1
+    print(f"Saved the {name} key: {_store_key(env, value, bool(getattr(args, 'file', False)))}.")
     return 0
 
 
@@ -971,7 +1128,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
     store, rest = Skills(), args.args
     if args.action == "list":
         for s in store.items:
-            how = f"{len(s.get('steps') or [])} steps" + (", from a file" if s.get("guide") else "")
+            how = f"{len(s.get('steps') or [])} steps" + (", from a file" if s.get("guide") else "") + (", with a check" if s.get("check") else "")
             print(f"  {s['name']:<28} {(s.get('task') or '(asks for nothing by itself)')[:70]}  ({how})")
         print(f"{'' if store.items else store._names()}\n  File: {store.path}")
         return 0
@@ -980,7 +1137,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
               .get(args.action, "NAME"))
         return 2
     if args.action == "add":
-        ok, msg = store.save(rest[0], " ".join(rest[1:]))
+        ok, msg = store.save(rest[0], " ".join(rest[1:]), check=args.check)
     elif args.action == "import":
         p = Path(rest[0]).expanduser()
         p = p / "SKILL.md" if p.is_dir() else p
@@ -989,7 +1146,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
         except (OSError, UnicodeDecodeError) as e:
             print(f"Couldn't read {p}: {e}")
             return 1
-        ok, msg = store.save(d["name"] or p.parent.name, "", guide=d["body"])
+        ok, msg = store.save(d["name"] or p.parent.name, "", guide=d["body"], check=d["check"])
         msg += (" It came from a file, so it only guides Jester: say what you want along with its name"
                 f" (“run the {d['name'] or p.parent.name} skill and email Sam the result”).") if ok else ""
     elif args.action == "export":
@@ -1055,6 +1212,7 @@ def cmd_tools(args: argparse.Namespace) -> int:
             else:
                 servers[rest[0]]["readOnly"] = rest[1:]
             mcp.save(servers)
+            mcp.forget_pins(rest[0])
             print(f"Removed {rest[0]}." if act == "remove" else
                   f"{rest[0]}: " + (f"{', '.join(rest[1:])} may run without asking." if rest[1:] else "every tool asks you first."))
             return 0
@@ -1078,26 +1236,123 @@ def cmd_tools(args: argparse.Namespace) -> int:
                 continue
             print(f"  {ICONS['ok' if s.state == 'on' else 'fail']} {name}: "
                   + (f"{len(s.raw_tools)} tools" if s.state == "on" else s.error or s.state))
-            free = {str(x).lower() for x in sv.get("readOnly") or []}
             for t in s.raw_tools:
-                asks = "runs without asking" if "*" in free or t["name"].lower() in free else "asks you"
+                asks = "runs without asking" if t["name"] in s.free else "asks you"
                 claim = " (the server says it only reads)" if mcp.says_read_only(t) and asks == "asks you" else ""
+                if t["name"] in s.changed:
+                    claim = f" (it changed since you let it run without asking; if that is fine: jester tools readonly {name} …)"
                 print(f"      {t['name']:<28} {asks}{claim}")
         kit.close()
     print(f"\n  File: {mcp.path()}")
     return 0
 
 
+def cmd_log(args: argparse.Namespace) -> int:
+    """The logs are encrypted on disk; this shows one."""
+    from jester_core import log
+
+    cfg = _load(args)
+    root = Path(cfg.log.get("dir") or log.log_dir())
+    tasks = sorted((d for d in root.iterdir() if (d / "steps.jsonl").is_file()), reverse=True) if root.is_dir() else []
+    if args.task:
+        tasks = [d for d in tasks if d.name.startswith(args.task)] if args.task != "last" else tasks[:1]
+        if not tasks:
+            print("No such task. `jester log` lists them.", file=sys.stderr)
+            return 1
+        for rec in log.read(tasks[0]):
+            print(json.dumps(rec, ensure_ascii=False))
+        return 0
+    for d in tasks[:30]:
+        first = next((r for r in log.read(d) if r.get("task") or r.get("message")), {})
+        print(f"{d.name}  {str(first.get('task') or first.get('message') or '')[:80]}")
+    print("`jester log last`, or the start of a name, shows every step." if tasks else "No logs are kept.")
+    return 0
+
+
+def _settings_cli(args: argparse.Namespace) -> int:
+    """`jester config …`: the same settings, checks and file as the window."""
+    from jester_core import settings
+
+    from . import autostart
+
+    settings.external["startup.autostart"] = (autostart.enabled, autostart.turn)
+    cfg = _load(args)
+    name, words = args.name or "", " ".join(args.value or [])
+    try:
+        if args.action == "list":
+            items = settings.search(name + " " + words) if name else settings.all_settings()
+            page = ""
+            for s in items:
+                if s["page"] != page:
+                    page = s["page"]
+                    print(f"\n{next(p['title'] for p in settings.pages() if p['id'] == page)}")
+                star = "*" if settings.changed(cfg, s["key"]) else " "
+                print(f"{star} {s['key']:<36} {settings.show(s, settings.value(cfg, s['key'])):<24} {s['label']}")
+            print("\n* changed by you. `jester config get NAME` explains one." if items else "No setting has these words.")
+            return 0 if items else 1
+        if args.action == "export":
+            text = json.dumps(settings.export(cfg), indent=1, ensure_ascii=False) + "\n"
+            if name:
+                Path(name).write_text(text, encoding="utf-8")
+                print(f"Wrote {name}. Keys, folders and devices are not in it.")
+            else:
+                print(text, end="")
+            return 0
+        if args.action == "import":
+            if not name:
+                raise settings.SettingError("Which file? jester config import FILE")
+            good, left = settings.read_export(Path(name).read_text(encoding="utf-8"))
+            for k, v in good.items():
+                print(f"{k} = {settings.show(settings.find(k), v)}")
+            for line in left:
+                print(f"left out  {line}")
+            settings.save(cfg, good)
+            print(f"{len(good)} settings taken over.")
+            return 0
+        if not name:
+            raise settings.SettingError(f"Which setting? `jester config list` shows them; then: jester config {args.action} NAME")
+        s = settings.find(name)
+        if args.action == "set":
+            value: Any = " ".join(args.value or [])
+            if s["type"] == "map":
+                value = {**settings.value(cfg, name), **dict(p.split("=", 1) for p in args.value if "=" in p)}
+            elif s.get("no_limit") and str(value).lower() in ("none", "no limit", "off"):
+                value = None
+            settings.save(cfg, {name: value})
+        elif args.action == "reset":
+            settings.reset(cfg, [name])
+        cfg = _load(args)
+        print(f"{name} = {settings.show(s, settings.value(cfg, name))}")
+        if args.action == "get":
+            print(f"{s['label']}. {s['help']}".strip())
+            print(f"default: {settings.show(s, s['default'])}"
+                  + (f"; one of {', '.join(str(o) or 'empty' for o, _ in s['options'])}" if s.get("options") else "")
+                  + (f"; {s['min']} to {s['max']}" if "min" in s else ""))
+        elif "After a restart" in s["help"]:
+            print("It applies after Jester is started again.")
+        return 0
+    except (settings.SettingError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 1
+
+
 def cmd_config(args: argparse.Namespace) -> int:
     path = jconfig.default_path()
     if args.action == "path":
         print(path)
+    elif args.action in ("list", "get", "set", "reset", "export", "import"):
+        return _settings_cli(args)
     elif args.action == "init":
         if path.exists() and not args.force:
             print(f"{path} already exists (use --force to overwrite).")
             return 1
+        from jester_core import onboard
+
+        keep = not path.exists() and onboard.used_before()       # hands-free was on before it was in the file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(jconfig.EXAMPLE_TOML, encoding="utf-8")
+        if keep:
+            onboard.save_values("voice", {"hands_free": True}, path)
         print(f"Wrote {path}")
     else:
         cfg = _load(args)
@@ -1111,9 +1366,9 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jester", description="Jester: sees your screen and does what you ask.")
-    ap.add_argument("--version", action="version", version="jester 0.6.2")
+    ap.add_argument("--version", action="version", version=f"jester {__version__}")
     ap.add_argument("--config", help="path to config.toml")
-    ap.add_argument("--profile", help="model profile: instant (default), fast-cheap, instant-free, local-free, max-quality")
+    ap.add_argument("--profile", help="model profile: instant (default), jester-0.5, fast-cheap, instant-free, local-free, max-quality")
     ap.add_argument("-v", "--verbose", action="store_true")
     demo = ap.add_argument_group("HUD demo")
     demo.add_argument("--demo-hud", action="store_true",
@@ -1176,10 +1431,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     stp = sub.add_parser("setup", help="paste a key; Jester loads the models and picks one", parents=[common])
     stp.add_argument("--text", action="store_true", help="in the terminal instead of a window")
+    stp.add_argument("--measure", action="store_true",
+                     help="with --text: time the top picks with one tiny paid request each (at most five)")
     stp.set_defaults(func=cmd_setup)
+
+    mea = sub.add_parser("measure", help="how fast Jester starts on this computer and what it uses while it waits", parents=[common])
+    mea.add_argument("--idle", type=float, default=15.0, metavar="SECONDS", help="how long to watch it doing nothing (default 15)")
+    mea.add_argument("--hear", nargs="*", default=[], metavar="WAV", help="recordings to measure the wake word with")
+    mea.add_argument("--open", metavar="APP", help="also open this app, and measure how long that takes")
+    mea.add_argument("--out", help="also write the result to this file")
+    mea.set_defaults(func=cmd_measure)
 
     slf = sub.add_parser("selftest", parents=[common])  # hidden: checks a packaged build
     slf.add_argument("--out", help="also write the report here")
+    slf.add_argument("--hear", nargs="+", default=[], metavar="WAV", help="what the on-device wake word hears in these")
     slf.set_defaults(func=cmd_selftest)
 
     doc = sub.add_parser("doctor", help="test every key and model", parents=[common])
@@ -1203,11 +1468,13 @@ def build_parser() -> argparse.ArgumentParser:
     mod.add_argument("--vision", action="store_true")
     mod.add_argument("--free", action="store_true")
     mod.add_argument("--json", action="store_true")
+    mod.add_argument("--slots", action="store_true", help="which model does each job, and what ran last")
+    mod.add_argument("--preset", help="switch to a preset, e.g. jester-0.5: the models version 0.5.0 used")
     mod.set_defaults(func=cmd_models)
 
     keys = sub.add_parser("keys", help="manage API keys", parents=[common])
-    keys.add_argument("action", choices=["set", "list"])
-    keys.add_argument("name", nargs="?")
+    keys.add_argument("action", choices=["set", "list", "test", "remove"])
+    keys.add_argument("name", nargs="?", help="a provider (groq) or its key's name (GROQ_API_KEY)")
     keys.add_argument("--file", action="store_true",
                       help="store in a private .env file instead of the OS keychain (only if you have no keychain)")
     keys.set_defaults(func=cmd_keys)
@@ -1235,6 +1502,7 @@ def build_parser() -> argparse.ArgumentParser:
     skl = sub.add_parser("skills", help="tasks you saved under a name", parents=[common])
     skl.add_argument("action", choices=["list", "add", "import", "export", "remove"], nargs="?", default="list")
     skl.add_argument("args", nargs="*")
+    skl.add_argument("--check", default="", help="with add: how to see that it worked, e.g. \"the mail is in the Sent folder\"")
     skl.set_defaults(func=cmd_skills)
 
     tls = sub.add_parser("tools", help="folders and MCP connections Jester may use", parents=[common])
@@ -1243,8 +1511,14 @@ def build_parser() -> argparse.ArgumentParser:
     tls.add_argument("args", nargs="*")
     tls.set_defaults(func=cmd_tools)
 
-    cfg = sub.add_parser("config", help="config file", parents=[common])
-    cfg.add_argument("action", choices=["init", "path", "show"])
+    lg = sub.add_parser("log", help="what Jester did: the last tasks, or every step of one", parents=[common])
+    lg.add_argument("task", nargs="?", help="“last”, or the start of a name from the list")
+    lg.set_defaults(func=cmd_log)
+
+    cfg = sub.add_parser("config", help="every setting: list, get, set, reset, export, import", parents=[common])
+    cfg.add_argument("action", choices=["list", "get", "set", "reset", "export", "import", "init", "path", "show"])
+    cfg.add_argument("name", nargs="?", help="a setting (limits.max_steps), words to look for (list), or a file (export, import)")
+    cfg.add_argument("value", nargs="*", help="set: the new value; “none” for no limit")
     cfg.add_argument("--force", action="store_true")
     cfg.set_defaults(func=cmd_config)
     return ap
@@ -1321,12 +1595,14 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from .hud import demo
         except ImportError as e:
-            print(f"The HUD needs PySide6: pip install 'jester' ({e})", file=sys.stderr)
+            print(f"The HUD can't start: {MISSING_PARTS} ({e})", file=sys.stderr)
             return 1
         return demo.main(args)
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
+    if not (args.func is cmd_config and args.action in ("path", "init")):
+        _settle(args)      # before anything else leaves files here
     return args.func(args)
 
 

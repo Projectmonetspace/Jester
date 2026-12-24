@@ -14,7 +14,7 @@ class Memory(private val file: File) {
     data class Command(val intent: String, val text: String = "")
 
     private val lock = Any()
-    private val saved: Map<String, Any?> = try { Json.parse(file.readText()).asMap() } catch (e: Exception) { null } ?: emptyMap()
+    private val saved: Map<String, Any?> = try { Json.parse(Vault.read(file)).asMap() } catch (e: Exception) { null } ?: emptyMap()
     val facts: MutableList<MutableMap<String, Any?>> =
         saved.list("facts").mapNotNull { f -> f.asMap()?.takeIf { it["text"] is String }?.toMutableMap() }.toMutableList()
 
@@ -27,7 +27,7 @@ class Memory(private val file: File) {
     private fun write() {
         val doc = mutableMapOf<String, Any?>("facts" to facts)
         if (gone.isNotEmpty()) doc["gone"] = gone
-        writeAtomically(file, Json.write(doc))  // a help, never a reason to fail
+        Vault.write(file, Json.write(doc))  // a help, never a reason to fail
     }
 
     /** Save a fact. Returns (saved, message for you). */
@@ -169,7 +169,7 @@ class Memory(private val file: File) {
         /** The same for the same words, as in memory.py. */
         fun factId(text: String): String = Devices.tokenKey(words(text).joinToString(" ")).take(32)
 
-        private fun wordy(c: Char): Boolean = WORD.matches(c.toString())
+        internal fun wordy(c: Char): Boolean = WORD.matches(c.toString())
 
         internal fun keyword(w: String, stop: Set<String>): Boolean = w !in stop && (w.length > 1 || w.all { it.isDigit() })
 

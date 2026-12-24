@@ -1,0 +1,15 @@
+{
+ "$comment": "Replies to the three pictures of spec/pointing.json, and how they are to be read. \"\" = this model can't point.",
+ "cases": [
+  {"name": "as asked, out of 1000", "replies": ["{\"x\": 281, \"y\": 708}", "{\"x\": 811, \"y\": 339}", "{\"x\": 160, \"y\": 872}"], "coords": "norm1000"},
+  {"name": "a few points off", "replies": ["{\"x\": 300, \"y\": 700}", "{\"x\": 800, \"y\": 355}", "{\"x\": 175, \"y\": 880}"], "coords": "norm1000"},
+  {"name": "pixels of the picture", "replies": ["{\"x\": 151, \"y\": 852}", "{\"x\": 1037, \"y\": 245}", "{\"x\": 128, \"y\": 870}"], "coords": "pixels_sent"},
+  {"name": "fractions", "replies": ["{\"x\": 0.28, \"y\": 0.71}", "{\"x\": 0.81, \"y\": 0.34}", "{\"x\": 0.16, \"y\": 0.87}"], "coords": "norm1"},
+  {"name": "a plain point with y first", "replies": ["[710, 280]", "[340, 810]", "[870, 160]"], "coords": "norm1000_yx"},
+  {"name": "a box in Gemini's way is read in Gemini's way whatever was asked", "replies": ["{\"box_2d\": [695, 250, 725, 310]}", "{\"box_2d\": [310, 795, 370, 825]}", "{\"box_2d\": [850, 135, 890, 185]}"], "coords": "norm1000"},
+  {"name": "one miss is a miss", "replies": ["{\"x\": 281, \"y\": 708}", "{\"x\": 220, \"y\": 620}", "{\"x\": 160, \"y\": 872}"], "coords": ""},
+  {"name": "always the middle", "replies": ["{\"x\": 500, \"y\": 500}", "{\"x\": 500, \"y\": 500}", "{\"x\": 500, \"y\": 500}"], "coords": ""},
+  {"name": "no positions at all", "replies": ["I can't see images.", "", "{\"found\": false}"], "coords": ""},
+  {"name": "a different way each time", "replies": ["{\"x\": 281, \"y\": 708}", "{\"x\": 1037, \"y\": 245}", "{\"x\": 0.16, \"y\": 0.87}"], "coords": ""}
+ ]
+}

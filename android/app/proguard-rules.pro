@@ -7,3 +7,7 @@
 -dontwarn javax.annotation.**
 # The spec files are read as resources by path: keep them (they are not classes, but be explicit).
 -keepdirectories jester-spec/**
+# JNA calls these by name and by reflection (the optional wake word library, Vosk.kt).
+-keep class com.sun.jna.** { *; }
+-keep interface dev.jester.agent.Vosk$Lib { *; }
+-dontwarn java.awt.**

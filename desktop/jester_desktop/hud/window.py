@@ -12,15 +12,17 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QElapsedTimer, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QGuiApplication, QImage, QKeyEvent, QPainter
+from PySide6.QtGui import QCursor, QGuiApplication, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
 
 from . import platform as plat
+from . import theme as th
 from .cursor import CursorView
-from .view import HudView
+from .view import MARGIN, MAX_PILL, STEER_HINT, HudView, font
 
 FRAME_MS = 16
 TOP_GAP = 6
+LOW = 650            # when it moves out of the way: how far above the bottom edge the window starts
 
 
 def _flags(extra: Qt.WindowType = Qt.WindowType(0)) -> Qt.WindowType:
@@ -79,16 +81,13 @@ class HudWindow(QWidget):
     _captureHide = Signal(bool, object)
 
     def __init__(self, dark: bool | None = None, reduce_motion: bool | None = None) -> None:
+        """dark is there for older callers: Jester has one look."""
         super().__init__(None, _flags())
         self.app = QApplication.instance()
-        self._theme_auto = dark is None
-        if dark is None:
-            dark = plat.system_dark(self.app)
-            dark = True if dark is None else dark
         if reduce_motion is None:
             reduce_motion = plat.reduce_motion()
-        self.view = HudView(dark, reduce_motion)
-        self.cursor_view = CursorView(dark, reduce_motion)
+        self.view = HudView(reduce_motion)
+        self.cursor_view = CursorView(reduce_motion)
         self.overlay = CursorOverlay(self.cursor_view, self)
         self.on_steer: Callable[[str], None] = lambda text: None
         self.on_pill: Callable[[], bool] = lambda: False   # a click on the pill; True if handled
@@ -100,12 +99,14 @@ class HudWindow(QWidget):
         self.setFixedSize(int(w), int(h))
 
         self.editor = QLineEdit(self)
-        self.editor.setPlaceholderText("Steer Jester… e.g. “use the cheaper one”")
+        self.editor.setPlaceholderText(STEER_HINT)
         self.editor.setFrame(False)
         self.editor.hide()
         self.editor.returnPressed.connect(self._steer)
         self.editor.installEventFilter(self)
-        self._style_editor()
+        self.editor.setFont(font(14))
+        self.editor.setStyleSheet(f"QLineEdit {{ background: transparent; color: {th.TEXT}; border: none;"
+                                  f" selection-background-color: {th.NAV}; selection-color: {th.BG}; }}")
 
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -115,13 +116,12 @@ class HudWindow(QWidget):
         self._drag: QPoint | None = None
         self._press: str | None = None
         self._moved = False
-        self._user_offset: QPoint | None = None   # where you dragged the HUD, per session
+        self._user_offset: QPoint | None = None   # where you dragged the HUD
+        self._position = "top"
+        self._size = 1.0
         self._region_key: tuple | None = None
         self._excluded = False
         self._cut = plat.CutOut(self)
-        self._backdrop = plat.Backdrop()
-        self._backdrop_timer = QTimer(self)
-        self._backdrop_timer.timeout.connect(self._refresh_backdrop)
         self._focus_mode = False
         self.docReceived.connect(self.show_state)
         self._mapReceived.connect(self.set_screen_map)
@@ -134,11 +134,6 @@ class HudWindow(QWidget):
         self._dodged = False
         self._link: Any = None
         self._capturing = False
-        if self._theme_auto:
-            try:
-                self.app.styleHints().colorSchemeChanged.connect(lambda *_: self._follow_theme())
-            except Exception:
-                pass
         self.place()
 
     # ------------------------------------------------------------ public
@@ -152,6 +147,10 @@ class HudWindow(QWidget):
             if self.view.model.state != "hidden":
                 self.view.toggle_panel()
                 self._wake()
+            return
+        if "_mic" in doc:
+            self.view.set_mic(str(doc["_mic"] or ""))
+            self._wake()
             return
         if doc.get("_keep"):
             # an update on top of what is showing (a toast, the queue): keep the rest as it is
@@ -177,6 +176,52 @@ class HudWindow(QWidget):
     def cursor_changed(self) -> None:
         self.overlay.sync()
 
+    def style(self, a: dict[str, Any], place: bool = True) -> None:
+        """How it looks and where it sits: [appearance] in config.toml. Takes effect at once."""
+        moved = str(a.get("position") or "top") != self._position
+        self._position = str(a.get("position") or "top")
+        self.view.style(a)
+        self.cursor_view.style(a)
+        self._size = self.view.scale
+        self._fit(self._active_screen().availableGeometry())
+        if moved:                                    # choosing a place wins over where you dragged it
+            self._user_offset = None
+            _keep_offset(None)
+        self._region_key = None
+        if place:
+            self.place()
+        self._wake()
+
+    def _fit(self, avail: QRect) -> None:
+        """The size you chose, or as much of it as this screen has room for: Approve and Stop are never off its edge."""
+        k = max(0.6, min(self._size, (avail.width() - 24) / MAX_PILL))
+        self.view.scale = self.cursor_view.scale = k
+        w, h = self.view.size()
+        if (int(w), int(h)) != (self.width(), self.height()):
+            self.setFixedSize(int(w), int(h))
+            self.editor.setFont(font(14 * k))
+            self._region_key = None
+
+    def set_reduce_motion(self, on: bool) -> None:
+        self.view.set_reduce_motion(on)
+        self.cursor_view.set_reduce_motion(on)
+
+    def remember_place(self) -> None:
+        """Where you dragged it last time."""
+        self._user_offset = _kept_offset()
+
+    def _spot(self, avail: QRect) -> QPoint:
+        """The window's corner for the chosen place on this screen."""
+        k, side = self.view.scale, self._position.partition("-")[2]
+        edge = round(MARGIN * k) - 12
+        x = {"left": avail.left() - edge, "right": avail.right() - self.width() + edge}.get(
+            side, avail.center().x() - self.width() // 2)
+        if side:                                     # the pill is centred in the window, which is wider than it
+            room = (self.width() - round(MAX_PILL * k)) // 2 - edge
+            x += -room if side == "left" else room
+        y = avail.bottom() - self.height() + round(MARGIN * k) - 8 if self.view.up else avail.top() + TOP_GAP - round(20 * k)
+        return QPoint(x, y)
+
     def screen_geometry(self) -> QRect:
         return self._active_screen().geometry()
 
@@ -184,11 +229,21 @@ class HudWindow(QWidget):
         scr = self._active_screen()
         avail = scr.availableGeometry()
         self.overlay.place(scr.geometry())
+        self._fit(avail)
         self._dodged = False
+        self.view.up = self._position.startswith("bottom")
         if self._user_offset is not None:
-            self.move(avail.topLeft() + self._user_offset)
+            self.move(self._inside(avail, avail.topLeft() + self._user_offset))
         else:
-            self.move(avail.center().x() - self.width() // 2, avail.top() + TOP_GAP - 20)
+            self.move(self._spot(avail))
+
+    def _inside(self, avail: QRect, at: QPoint) -> QPoint:
+        """A place from another day or another screen: never where the pill can't be seen."""
+        k = self.view.scale
+        top = round((self.view.size()[1] / k - MARGIN - 48 if self.view.up else MARGIN) * k)
+        x = min(max(at.x(), avail.left() - self.width() // 2 + 60), avail.right() - self.width() // 2 - 60)
+        y = min(max(at.y(), avail.top() - top), avail.bottom() - top - 48)
+        return QPoint(x, y)
 
     # ------------------------------------------------------------ link to the device
 
@@ -221,8 +276,9 @@ class HudWindow(QWidget):
         if moved:
             g, avail = self._qscreen.geometry(), self._qscreen.availableGeometry()
             self.overlay.place(g)
+            self._fit(avail)
             if self._user_offset is None and not self._dodged:
-                self.move(avail.center().x() - self.width() // 2, avail.top() + TOP_GAP - 20)
+                self.move(self._spot(avail))
 
     def _to_local(self, x: float, y: float) -> tuple[float, float]:
         """Screenshot pixels → overlay coordinates."""
@@ -262,8 +318,10 @@ class HudWindow(QWidget):
         agent clicks only after the pill is out of the way."""
         scr = self._qscreen or self._active_screen()
         avail = scr.availableGeometry()
-        y = avail.bottom() - int(self.view.size()[1]) + 40 if bottom else avail.top() + TOP_GAP - 20
-        self._dodged = bottom
+        k = self.view.scale
+        self.view.up = False                         # until the next task: then it is back in its place
+        y = avail.bottom() - round(LOW * k) if bottom else avail.top() + TOP_GAP - round(20 * k)
+        self._dodged = bottom or self._position.startswith("bottom")
         self.move(avail.center().x() - self.width() // 2, y)
         QApplication.processEvents()
         self._publish_rects()
@@ -311,17 +369,14 @@ class HudWindow(QWidget):
     def showEvent(self, e: Any) -> None:  # noqa: N802
         super().showEvent(e)
         self._cut.check()
+        # Xfce's window manager wraps a window anew each time it appears, and that wrapping takes every click over the whole
+        # window, not only the pill: a click meant for the page under it was lost. Said again, it lets them through.
+        self._region_key = None
+        QTimer.singleShot(60, self, self._say_region_again)
         plat.refuse_focus(int(self.winId()))
         if not self._excluded:
             self._excluded = plat.exclude_from_capture(int(self.winId()))
-        if self._backdrop.enabled:
-            self._backdrop_timer.start(300)
-            self._refresh_backdrop()
         self._wake()
-
-    def hideEvent(self, e: Any) -> None:  # noqa: N802
-        self._backdrop_timer.stop()
-        super().hideEvent(e)
 
     def paintEvent(self, _e: Any) -> None:  # noqa: N802
         p = QPainter(self)
@@ -368,9 +423,13 @@ class HudWindow(QWidget):
         hit = self.view.hit(e.position().x(), e.position().y())
         if self._press and self._press.startswith("btn:") and hit == self._press:
             self.view.on_button(self._press[4:], False)
+        elif self._press == "send" and hit == "send":
+            self._steer()
         elif self._press == "pill" and not self._moved and hit == "pill":
             if not self.on_pill():
                 self.view.toggle_panel()
+        if self._moved and self._user_offset is not None:
+            _keep_offset(self._user_offset)
         self.view.pressed = None
         self._drag, self._press = None, None
         self._wake()
@@ -428,6 +487,11 @@ class HudWindow(QWidget):
         cv.anchor_alpha = self.view.appear.value if self.isVisible() else 0.0
         cv.screen_h = float(og.height())
 
+    def _say_region_again(self) -> None:
+        self._region_key = None
+        if self.isVisible():
+            self._sync_input_region()
+
     def _sync_input_region(self) -> None:
         rects = [(r.x(), r.y(), r.width(), r.height()) for r in self.view.input_rects()]
         key = tuple(rects)
@@ -444,7 +508,7 @@ class HudWindow(QWidget):
         rect = self.view.field_rect()
         show = rect is not None
         if show:
-            self.editor.setGeometry(rect.adjusted(12, 4, -40, -4).toRect())
+            self.editor.setGeometry(rect.adjusted(12, 4, -8, -4).toRect())
         if show != self.editor.isVisible():
             self.editor.setVisible(show)
             self.view.live_field = show
@@ -454,7 +518,7 @@ class HudWindow(QWidget):
     def _start_typing(self) -> None:
         if not self.editor.isVisible():
             return
-        self._focus_mode = True
+        self._focus_mode = self.view.typing = True
         handle = self.windowHandle()
         if handle is not None:
             handle.setFlag(Qt.WindowType.WindowDoesNotAcceptFocus, False)
@@ -464,7 +528,7 @@ class HudWindow(QWidget):
     def _stop_typing(self) -> None:
         if not self._focus_mode:
             return
-        self._focus_mode = False
+        self._focus_mode = self.view.typing = False
         handle = self.windowHandle()
         if handle is not None:
             handle.setFlag(Qt.WindowType.WindowDoesNotAcceptFocus, True)
@@ -477,45 +541,25 @@ class HudWindow(QWidget):
         if text:
             self.on_steer(text)
 
-    def _style_editor(self) -> None:
-        col = self.view.theme.text
-        self.editor.setStyleSheet(f"QLineEdit {{ background: transparent; color: {col}; border: none;"
-                                  " font-size: 13px; }")
-
-    def _follow_theme(self) -> None:
-        dark = plat.system_dark(self.app)
-        if dark is not None:
-            self.view.set_theme(dark)
-            self.cursor_view.set_theme(dark)
-            self._style_editor()
-            self._wake()
-
-    def _refresh_backdrop(self) -> None:
-        if not self.isVisible() or not self._backdrop.enabled:
-            return
-        from .demo import blur
-        dpr = self.devicePixelRatioF()
-        g = self.geometry()
-        got = self._backdrop.grab(int(g.x() * dpr), int(g.y() * dpr), int(g.width() * dpr), int(g.height() * dpr))
-        if got is None:
-            self.view.backdrop = None
-            return
-        data, w, h = got
-        img = QImage(data, w, h, QImage.Format.Format_ARGB32).copy()  # BGRA bytes == ARGB32 little-endian
-        self.view.backdrop = blur(img, dpr)
-        if self._theme_auto and plat.system_dark(self.app) is None:
-            self.view.set_theme(_luminance(img) < 0.55)  # no OS scheme: match what's behind
-        self.update()
 
 
-def _luminance(img: QImage) -> float:
-    small = img.scaled(8, 8)
-    total = 0.0
-    for y in range(8):
-        for x in range(8):
-            c = small.pixelColor(x, y)
-            total += 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
-    return total / 64
+def _keep_offset(at: QPoint | None) -> None:
+    """Remember where you dragged it, for the next start."""
+    from PySide6.QtCore import QSettings
+    try:
+        s = QSettings("Jester", "jester")
+        s.remove("pill_at") if at is None else s.setValue("pill_at", f"{at.x()},{at.y()}")
+    except Exception:
+        pass
+
+
+def _kept_offset() -> QPoint | None:
+    from PySide6.QtCore import QSettings
+    try:
+        x, y = str(QSettings("Jester", "jester").value("pill_at") or "").split(",")
+        return QPoint(int(x), int(y))
+    except (TypeError, ValueError):
+        return None
 
 
 def QRegion_empty() -> Any:  # noqa: N802

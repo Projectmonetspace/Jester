@@ -99,7 +99,9 @@ object Devices {
 }
 
 /** A paired computer. [token] is the secret that lets this phone in; [print] is the certificate it must show. */
-data class Computer(val id: String, val token: String, val print: String, val name: String, val host: String, val port: Int)
+data class Computer(val id: String, val token: String, val print: String, val name: String, val host: String, val port: Int,
+                    /** Where it is when this phone isn't at home ("host:port"), if you turned that on there. */
+                    val away: List<String> = emptyList())
 
 /** Why it didn't work, in words for you. */
 class PeerError(message: String, val why: String = "") : Exception(message)
@@ -194,14 +196,25 @@ class Peer(@Volatile var computer: Computer, private val myName: String, private
         }
     }
 
+    /** The address away from home that worked last; null at home. */
+    @Volatile private var via: String? = null
+
+    private fun connectAway(at: String, c: Computer): SSLSocket = connect(at.substringBeforeLast(':'), at.substringAfterLast(':').toInt(), c.print).first
+
+    private fun away(c: Computer): SSLSocket? = c.away.firstNotNullOfOrNull { try { connectAway(it, c).also { _ -> via = it } } catch (_: Exception) { null } }
+
     private fun open(): Conn {
         val at = computer
-        val socket = try {
+        // Where it was last, first: away from home the home address only costs time.
+        val socket = via?.let { try { connectAway(it, at) } catch (_: Exception) { via = null; null } } ?: try {
             connect(at.host, at.port, at.print).first
         } catch (e: Exception) {
-            val (host, port) = find(at) ?: throw e
-            if (host == at.host && port == at.port) throw e
-            connect(host, port, at.print).first.also { computer = at.copy(host = host, port = port); listener.onComputer(computer) }
+            val found = find(at)
+            if (found != null && found != at.host to at.port) try {
+                connect(found.first, found.second, at.print).first.also {
+                    computer = at.copy(host = found.first, port = found.second); listener.onComputer(computer) }
+            } catch (_: Exception) { away(at) ?: throw e }
+            else away(at) ?: throw e
         }
         try {
             write(socket, mapOf("t" to "hello", "v" to Devices.rules()["version"], "id" to at.id, "token" to at.token, "name" to myName))
@@ -209,7 +222,9 @@ class Peer(@Volatile var computer: Computer, private val myName: String, private
             val msg = read(input) as? Map<*, *>
             if (msg?.get("t") != "welcome") throw PeerError("The computer didn't let this phone in", (msg?.get("why") as? String).orEmpty())
             val name = Devices.cleanName(msg["name"] as? String ?: "", at.name)
-            if (name != computer.name) { computer = computer.copy(name = name); listener.onComputer(computer) }
+            val away = (msg["away"] as? List<*>)?.mapNotNull { it as? String }?.filter { it.length < 300 && ':' in it }?.take(4) ?: computer.away
+            if (name != computer.name || away != computer.away) { computer = computer.copy(name = name, away = away); listener.onComputer(computer) }
+            if (away.isEmpty()) via = null
             return Conn(socket, input)
         } catch (e: Exception) {
             socket.close()
@@ -363,11 +378,36 @@ class Peer(@Volatile var computer: Computer, private val myName: String, private
             }
         }
 
+        /** This phone's own addresses, with how many bits of each name the network. */
+        private fun myAddresses(): List<Pair<String, Int>> = runCatching {
+            NetworkInterface.getNetworkInterfaces().asSequence().filter { it.isUp && !it.isLoopback }.flatMap { it.interfaceAddresses }
+                .filter { it.address is java.net.Inet4Address }.map { it.address.hostAddress!! to it.networkPrefixLength.toInt() }.toList()
+        }.getOrDefault(emptyList())
+
+        /** Why nobody answered, as far as this phone can tell: said no, another network, or silence (which is what a firewall does). */
+        internal fun noAnswer(e: Exception, host: String, port: Int, mine: List<Pair<String, Int>>): String {
+            val chain = generateSequence<Throwable>(e) { it.cause }.take(5).toList()
+            val said = chain.joinToString(" ") { it.message.orEmpty() }
+            fun ip(a: String) = a.split(".").mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }.takeIf { it.size == 4 }?.fold(0L) { x, n -> x * 256 + n }
+            val there = ip(host)
+            val home = there != null && (there shr 24 == 10L || there shr 16 == 192L * 256 + 168 || there shr 20 == (172L shl 4) + 1)
+            return when {
+                chain.any { it is java.net.UnknownHostException } -> "There is no computer called $host. Type the address the computer shows, such as 192.168.1.20."
+                "refused" in said.lowercase() -> "$host is there, but Jester isn't waiting for a phone. Press “Connect a phone” on the computer and use the new code."
+                home && mine.isEmpty() -> "This phone isn't on a network. Connect it to the same Wi-Fi as the computer."
+                home && mine.none { (a, bits) -> bits in 1..32 && ip(a)?.let { it shr (32 - bits) == there!! shr (32 - bits) } == true } ->
+                    "This phone is on another network (${mine.first().first}) than the computer ($host). Connect both to the same Wi-Fi, not a guest network, and turn a VPN off."
+                chain.any { it is CertificateException || it is javax.net.ssl.SSLException } -> "Something other than Jester answers at $host:$port."
+                else -> "No answer from $host. On a Windows computer the firewall is the usual reason: in Tools → Phone press “Let my phone in”. " +
+                    "Also check that the code is still showing, and that this isn't a guest Wi-Fi, which keeps devices apart."
+            }
+        }
+
         /** Pair with the computer at [host] using the code it shows. [was]: this phone's earlier id there, if any. */
         fun pair(host: String, port: Int, code: String, myName: String, was: String = ""): Computer {
             if (Devices.cleanCode(code).length != Devices.int("code_length")) throw PeerError("The code has ${Devices.int("code_length")} letters and digits", "code")
             val (socket, print) = try { connect(host, port, null) } catch (e: Exception) {
-                throw PeerError("No answer from $host. Are both on the same network, and is the code still showing on the computer?", "connect")
+                throw PeerError(noAnswer(e, host, port, myAddresses()), "connect")
             }
             socket.use {
                 try {

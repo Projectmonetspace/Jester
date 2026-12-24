@@ -30,7 +30,7 @@ def test_a_send_your_task_never_asked_for_is_blocked():
     assert g.evaluate(click(2), _obs()).decision == "block"           # delete: also out of scope
     assert g.evaluate(click(3), _obs()).decision == "allow"           # harmless clicks are fine
     d = g.evaluate(click(4), _obs())                                   # submit: asked about, flagged
-    assert d.decision == "approve" and d.prompt.startswith("Not part of your task")
+    assert d.decision == "approve" and d.prompt.startswith("Your task doesn't mention this")
     # the model declaring a risk doesn't get around it either
     assert g.evaluate({"action": "click", "target": {"element": 3}, "risk": "purchase"}, _obs()).decision == "block"
 
@@ -74,4 +74,4 @@ def test_out_of_scope_policy_can_be_relaxed_in_config():
     g = RiskGate(safety={"out_of_scope": {"send": "ask"}})
     g.set_task("check the weather")
     d = g.evaluate(click(1), _obs())
-    assert d.decision == "approve" and d.prompt.startswith("Not part of your task")
+    assert d.decision == "approve" and d.prompt.startswith("Your task doesn't mention this")

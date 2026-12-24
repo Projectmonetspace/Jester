@@ -1,71 +1,53 @@
-"""Jester's own look: a dark or light frosted surface, one colour per state and
-three 'juggling ball' brand colours (cyan, rose, gold)."""
+"""Every colour, size and font Jester draws with. This is the one place they are set.
+
+The look is Project Monet's: near-black, white and silver. Colour only ever means a status (needs approval, done, error),
+and always comes with an icon or words. The browser extension (extension/popup.css) and the phone app (Theme.kt) hold the
+same values; test_theme.py checks that they stay the same.
+"""
 from __future__ import annotations
 
-from dataclasses import dataclass
+BG = "#050505"
+SURFACE = "#111112"          # cards, fields, the pill
+SELECTED = "#191919"         # what is chosen: with a white border and a tick
+CHIP = "#232325"             # buttons on the pill
+HOVER = "#2b2b2e"
 
+TEXT = "#fafafa"
+SUPPORT = "#a7a6a6"          # supporting text
+NAV = "#b6b5b5"              # navigation, and buttons at rest
+MUTED = "#8b8a8a"            # hints in empty fields
+WHITE = "#ffffff"
+
+LINE = (250, 250, 250, 26)       # hairlines between things
+BORDER = (250, 250, 250, 46)     # around fields, buttons and the pill
+
+OK = "#a1d0b5"
+WARN = "#e6c07a"
+BAD = "#fda9a5"
+
+SILVER = (WHITE, "#b6b5b5")      # the orb, from its light side to its dark one
+BALLS = ("#fafafa", "#d4d4d4", "#a7a6a6")            # the juggler's three balls: Jester's own mark
+BALLS_ON_LIGHT = ("#171717", "#404040", "#6b6b6b")
+# where they sit in a 24 x 24 box: (x, y), and their radius
+BALL_AT = ((12.0, 6.2), (5.4, 16.8), (18.6, 16.8))
+BALL_R = 4.2
+
+# Working, thinking, listening and pointing look different by what is drawn on the orb and how it moves, not by colour.
 STATE_COLORS: dict[str, str] = {
-    "hidden": "#94A3B8",
-    "listening": "#22D3EE",
-    "thinking": "#A78BFA",
-    "acting": "#60A5FA",
-    "pointing": "#F472B6",
-    "approval": "#F59E0B",
-    "paused": "#94A3B8",
-    "done": "#22C55E",
-    "ready": "#22D3EE",
-    "error": "#EF4444",
+    "hidden": NAV, "listening": NAV, "thinking": NAV, "acting": NAV, "pointing": NAV, "ready": NAV,
+    "approval": WARN,
+    "paused": MUTED,
+    "done": OK,
+    "error": BAD,
 }
 
-BALLS = ("#22D3EE", "#F472B6", "#FBBF24")  # the juggler's three balls: Jester's mark
-
-FONT_FAMILIES = ["Inter", "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", ".AppleSystemUIFont",
+FONT = "Manrope"                 # bundled: assets/Manrope.ttf
+FONT_FAMILIES = [FONT, "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", ".AppleSystemUIFont",
                  "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans"]
 
-
-@dataclass(frozen=True)
-class Theme:
-    dark: bool
-    surface: tuple[int, int, int, int]       # pill and panel fill (RGBA) over the frosted backdrop
-    surface_hi: tuple[int, int, int, int]    # top highlight of the glass
-    border: tuple[int, int, int, int]
-    text: str
-    text_dim: str
-    chip: tuple[int, int, int, int]          # button background
-    chip_hover: tuple[int, int, int, int]
-    shadow: tuple[int, int, int, int]
-    field: tuple[int, int, int, int]         # steering box
-    frost_tint: tuple[int, int, int, int]    # laid over the blurred backdrop
+EASE = (0.22, 1.0, 0.36, 1.0)    # the one easing curve
+TARGET = 40                      # px: the smallest thing you are asked to click
 
 
-DARK = Theme(
-    dark=True,
-    surface=(18, 18, 26, 168),
-    surface_hi=(255, 255, 255, 22),
-    border=(255, 255, 255, 34),
-    text="#F4F4F6",
-    text_dim="#A3A3B2",
-    chip=(255, 255, 255, 22),
-    chip_hover=(255, 255, 255, 40),
-    shadow=(0, 0, 0, 70),
-    field=(255, 255, 255, 16),
-    frost_tint=(14, 14, 22, 120),
-)
-
-LIGHT = Theme(
-    dark=False,
-    surface=(252, 252, 255, 176),
-    surface_hi=(255, 255, 255, 120),
-    border=(15, 15, 40, 26),
-    text="#14141C",
-    text_dim="#5B5B6B",
-    chip=(20, 20, 40, 16),
-    chip_hover=(20, 20, 40, 30),
-    shadow=(20, 20, 40, 46),
-    field=(20, 20, 40, 10),
-    frost_tint=(250, 250, 255, 120),
-)
-
-
-def theme(dark: bool) -> Theme:
-    return DARK if dark else LIGHT
+def css(c: tuple[int, int, int, int]) -> str:
+    return f"rgba({c[0]}, {c[1]}, {c[2]}, {c[3] / 255:.3f})"

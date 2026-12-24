@@ -1,0 +1,45 @@
+# Everything that needs a Mac: the tests, and the download for Apple silicon. GitHub sometimes has no Mac runner to give, so this
+# is apart from Windows, Linux and Android: it can't fail or delay them. If it doesn't run, the Mac is simply not tested, and a
+# release has no Mac files and doesn't list any. Run it again later and it adds them.
+name: mac
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: ["core/**", "desktop/**", "spec/**", "bench/**", "packaging/**", "pyproject.toml", "uv.lock",
+            ".github/workflows/mac.yml", ".github/workflows/desktop-build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Install
+        run: uv sync --all-packages --locked
+      - name: Tests
+        run: uv run pytest -q -rs
+      - name: Benchmark harness (offline, scripted model; every task must pass)
+        run: uv run jester bench --dry-run
+
+  app:
+    permissions:
+      contents: write        # attach files to the release (only on a tag)
+      id-token: write        # both for the signed build proof on a release (gh attestation verify)
+      attestations: write
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      systems: '[{"os": "macos-latest", "name": "macos-arm64"}]'
+      checksums: SHA256SUMS-macos.txt

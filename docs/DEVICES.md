@@ -1,4 +1,4 @@
-# Your computer and your phone together
+# Connect your Android phone and your computer with Jester
 
 Connect the Jester app on your Android phone with Jester on your computer, and each can use the other: tasks, answers,
 memory, files and notifications. It is optional. The two talk straight to each other, encrypted, on your own network.
@@ -6,14 +6,29 @@ There is no account and no Jester server.
 
 ## Connect them
 
-You need Jester open on the computer, the Jester app on the phone, and both on the same Wi-Fi (or the same VPN, such as
-Tailscale, when you are away from home).
+You need Jester open on the computer, the Jester app on the phone, and both on the same Wi-Fi.
 
-1. **Computer:** tray icon → **Tools… → Phone → Connect a phone**. It shows a code that is good for five minutes. If
-   the system's firewall asks, allow Jester on *private* networks.
+1. **Computer:** tray icon → **Tools… → Phone → Connect a phone**. It shows a code that is good for five minutes.
+   If it says that Windows' firewall turns your phone away, press **Let my phone in** and say yes to Windows.
 2. **Phone:** open Jester → **Your computer → Connect**. Pick your computer, or type the address it shows. Type the code.
 
-They find each other by themselves from then on. **Forget**, on either side, ends it.
+They find each other by themselves from then on.
+
+## Away from home
+
+Off unless you turn it on: **Settings → Behaviour → Use it when you are not at home** on the computer. The phone is told where to
+find it the next time the two are connected, so do this at home. There is no Jester server for it; you need one of these:
+
+- **A private network (easiest, free for personal use):** install Tailscale, or a similar VPN, on both. Leave *Address when away*
+  empty: Jester finds the computer's Tailscale address (100.…) itself. Nothing is open to the internet.
+- **Your own address:** type it under *Address when away*, such as `home.example.org` or `203.0.113.9:47832`, and forward that port
+  to the computer in your router. Now the port can be reached from the internet. Strangers get no answer they can use: the
+  connection is TLS 1.3, the phone accepts only this computer's certificate, the computer only a paired phone's secret, five wrong
+  tries close it to that address for 15 minutes, and a new phone can't be connected from there. A private network is still safer.
+
+The computer must be on, awake and signed in. Approvals work as at home. Turning it off closes it at once.
+
+
 
 ## What you can do
 
@@ -21,7 +36,7 @@ They find each other by themselves from then on. **Forget**, on either side, end
 |---|---|---|
 | "**on my phone**, open WhatsApp and read me Sam's message" | computer | the phone does it, with its own model and limits. The pill on the computer tells how it goes |
 | "**on my computer**, find last month's invoice" | phone | the computer does it once its screen is free |
-| "continue this on my phone", "continue this on my computer" | the one that is working | it stops here, and the other goes on from there |
+| "continue this on my phone", "continue this on my computer" | the one that is working | it stops here, and the other goes on from there, with the steps that are done and the exact values it had kept (an order number, an address) |
 | "stop it on my phone", "stop it on my computer" | the other one | stops it there |
 | "send report.pdf to my phone" | computer | Jester looks in the [folders you allowed](TOOLS.md). Or **Tools… → Phone → Send a file…**, or `jester send FILE` |
 | **Share → Your computer**, in any app | phone | sends the file. It lands in *Downloads/Jester* |
@@ -67,13 +82,25 @@ The phone has *Share what I ask Jester to remember* and *I can approve this phon
 
 - Both on the same Wi-Fi? Guest networks, and some routers' "client isolation", keep devices apart. A VPN such as
   Tailscale gets around it.
-- **Windows:** *Settings → Network → your Wi-Fi → Private network*, and allow Jester in *Windows Security → Firewall →
-  Allow an app*.
+- **Windows** asks once whether Jester may be reached. After a *Cancel* there, or on a *Public* network, its firewall drops the phone's
+  request without a word. **Tools… → Phone → Connect a phone** says so and shows **Let my phone in**: Windows asks for an administrator,
+  Jester's old firewall rules go, and one for Jester's port alone is added, for devices on your own network or VPN only (from anywhere
+  when *Use it when you are not at home* is on). The rule belongs to the folder Jester is in: after moving a portable Jester, press it
+  again. To undo it, delete "Jester (your phone)" in *Windows Defender Firewall → Advanced settings → Inbound Rules*. Another security
+  program with a firewall of its own has to be told separately.
 - **macOS:** allow Jester under *Privacy & Security → Local Network*.
 - **Phone:** set *App info → Battery → Unrestricted*. A phone that has been lying idle may still answer some minutes late.
 
 ## What has been tried
 
 The real phone app, on a simulated phone, connected to the real desktop code on the same machine: pairing, tasks both
-ways, approvals, handing over, memory, files and reconnecting. **Not yet** a real phone over a real Wi-Fi, and not with a
-live AI model.
+ways, approvals, handing over, memory, files and reconnecting. The firewall rule: on a real Windows, read, blocked and let in
+again, but without a phone behind it. **Not yet** a real phone over a real Wi-Fi, and not with a
+live AI model. Use away from home is tested between the two programs on one machine, not over a real
+Tailscale network or a forwarded port.
+
+## Related
+
+- [Jester for Android](ANDROID.md)
+- [Schedules and background tasks](BACKGROUND.md)
+- [Security](../SECURITY.md)

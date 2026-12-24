@@ -1,0 +1,89 @@
+{
+ "$comment": "[text on the screen, what a model gets]; keep: stays as it is.",
+ "hide": [
+  [
+   "Card 4111 1111 1111 1111 exp 12/28",
+   "Card [hidden card number] exp 12/28"
+  ],
+  [
+   "4111-1111-1111-1111",
+   "[hidden card number]"
+  ],
+  [
+   "CVV: 123",
+   "CVV: [hidden card code]"
+  ],
+  [
+   "Your verification code is 482913",
+   "Your verification code is [hidden code]"
+  ],
+  [
+   "482913 is your Google verification code",
+   "[hidden code] is your Google verification code"
+  ],
+  [
+   "OTP 4821 for your payment",
+   "OTP [hidden code] for your payment"
+  ],
+  [
+   "PIN: 4821",
+   "PIN: [hidden PIN]"
+  ],
+  [
+   "Password: hunter2!",
+   "Password: [hidden password]"
+  ],
+  [
+   "key sk-or-v1-0123456789abcdef0123",
+   "key [hidden key]"
+  ],
+  [
+   "https://me:s3cret@host/x",
+   "https://me:[hidden password]@host/x"
+  ],
+  [
+   "IBAN DE89 3704 0044 0532 0130 00",
+   "IBAN [hidden account number]"
+  ],
+  [
+   "Aadhaar 234123412346",
+   "Aadhaar [hidden ID number]"
+  ],
+  [
+   "2341 2341 2346",
+   "[hidden ID number]"
+  ],
+  [
+   "PAN ABCPE1234F",
+   "PAN [hidden ID number]"
+  ],
+  [
+   "SSN 123-45-6789",
+   "SSN [hidden ID number]"
+  ],
+  [
+   "पासवर्ड: गुप्त123",
+   "पासवर्ड: [hidden password]"
+  ]
+ ],
+ "keep": [
+  "Order 4111 1111 1111 1112",
+  "Call +91 98765 43210",
+  "PIN code: 400001",
+  "Total ₹1,234.56",
+  "12 December 2026",
+  "Tracking 1Z999AA10123456784",
+  "Forgot password?",
+  "Password",
+  "Enter verification code",
+  "Error code 404123",
+  "Version 10.0.19045.3803",
+  "192.168.1.20:11434",
+  "Flight AI 101 at 18:30",
+  "ISBN 978-3-16-148410-0",
+  "Room 1234",
+  "Discount code SAVE20",
+  "2024-10-12",
+  "Meeting ID 123 456 7890"
+ ]
+}

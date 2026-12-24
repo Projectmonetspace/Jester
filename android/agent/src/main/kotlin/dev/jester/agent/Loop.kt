@@ -29,6 +29,14 @@ interface Device {
      */
     fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult
 
+    /** The installed apps, and what the app in front ([Observation.app]) is called (null: can't tell). With them, "open Play Store and
+     *  search X" needs no model. */
+    fun appNames(): List<String> = emptyList()
+    fun appName(app: String): String? = null
+
+    /** Hand the words of a search to this app itself (jester_core: Device.search). Null or not ok: it can't, the screen is used. */
+    fun search(app: String, query: String, inside: String): ActionResult? = null
+
     /** How it can type a line break: "enter", "shift" (Shift+Enter) or "text" (put in without any key). */
     fun lineBreaks(action: Map<String, Any?>): String = "enter"
 }
@@ -80,6 +88,8 @@ class AgentControl {
     fun waitHold() { while (held && !stopped) stopLatch.await(50, TimeUnit.MILLISECONDS) }
 
     fun steer(note: String) { if (note.isNotBlank()) steering += note.trim() }
+    /** You pressed Stop or said something: what is being waited for is out of date. */
+    val disturbed: Boolean get() = stopped || steering.isNotEmpty()
     fun takeSteering(): List<String> = generateSequence { steering.poll() }.toList()
 
     /** Interruptible sleep. False if stopped. */
@@ -98,23 +108,46 @@ class TaskResult(
     val timings: List<Map<String, Double>> = emptyList(),
     val chooserSteps: Int = 0, // steps whose tap a decision model picked (the rest were the planner's)
     val verified: Boolean? = null, // Jester's own check of "done" on the screen; null = there was nothing to check
-)
+    val evidence: String = "", // what the screen showed for it, when verified is true
+    val models: List<String> = emptyList(), // what really ran: a line per model, from the replies
+    val moments: Map<String, Double> = emptyMap(), // milliseconds from your last word to the first action
+    val tookMs: Double = 0.0,                      // the whole task, and how much of it was waiting: for models, for a look at the screen
+    val modelMs: Double = 0.0,
+    val screenMs: Double = 0.0,
+    val silences: Int = 0,
+) {
+    /** For the list of what Jester heard: where the time went, and nothing you said. */
+    fun whereTheTimeWent(): String {
+        fun s(ms: Double) = String.format(java.util.Locale.US, "%.1f s", ms / 1000)
+        return "Task $status after ${s(tookMs)}: ${s(modelMs)} waiting for models, ${s(screenMs)} reading the screen, $steps step${if (steps == 1) "" else "s"}" +
+            if (silences > 0) ", $silences× no answer from a model" else ""
+    }
+}
 
-private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null)
+private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null, val evidence: String = "")
+
+/** How the outcome of a step that didn't happen begins. */
+private val DIDNT = listOf("failed", "blocked", "invalid", "not ")
 
 private object End   // stop the batch, plan again
 private object Next  // carry on with the batch
 private object Plan  // the chooser passes: let the planner take this turn
+private object Look  // the same, and with a screenshot: the last step seems to have failed
+private const val CHOOSER_S = 2.5        // a decision model answers in half a second; the planner can do its step too
 
 private class LoopState(val log: StepLog, val limits: Limits, val mode: String) {
     val history = mutableListOf<Step>()
     var plan = ""
     /** Of the last turns: what it read on screens that are gone. */
     var thoughts = listOf<String>()
-    fun remember(b: Batch) {
+    /** [noted]: what is remembered of this reply already. */
+    fun remember(b0: Batch, noted: Batch?) {
+        val b = if (noted == null) b0 else Batch(emptyList(), if (noted.plan.isEmpty()) b0.plan else "", if (noted.thought.isEmpty()) b0.thought else "")
         if (b.plan.isNotEmpty()) plan = b.plan.take(600)
         if (b.thought.isNotEmpty()) thoughts = (thoughts + b.thought.trim().split(Rx.u("\\s+")).joinToString(" ").take(240)).takeLast(Prompts.THOUGHTS)
     }
+    /** Exact values for the rest of the task. */
+    var kept = mapOf<String, String>()
     var steering = mutableListOf<String>()
     var failures = 0
     var step = 0
@@ -123,6 +156,10 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var pendingVerify: Pair<Int, Double>? = null // (step, time acted)
     var noChange: Triple<Int, Step, Observation>? = null // the last action, if nothing was seen to happen yet
     var forceImage = false
+    /** The model's last reply was given with a screenshot. */
+    var sawImage = false
+    /** Buttons without a name it was told to look at first. */
+    val looked = mutableSetOf<Any>()
     var look = false
     var lastSentSig: Any? = null
     var lastImageSize: Pair<Int, Int>? = null
@@ -130,8 +167,24 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var chooserStreak = 0                  // taps the decision model chose in a row
     var chooserLast: Pair<String, String>? = null // (role, label) of its last pick
     var chooserSteps = 0
+    /** Approved and done: (category, card, sure it worked). */
+    val doneOk = mutableListOf<Triple<String, String, Boolean>>()
+    /** The words that were on the screen before anything was done. */
+    var startText: String? = null
+    var low = ""                                       // what is almost used up: steps, money or time (Limits.nearly)
+    var lowTold = false                                // the planner has been told
+    var before: Pair<String, String>? = null           // what the screen said before the last step that does something
+    var beforeWeighty: Pair<String, String>? = null    // the same, before the last one you approved
+    /** What was typed isn't what the box shows. */
+    var misread = false
+    var lastAction: Map<String, Any?> = emptyMap()
+    var waits = 0                          // times in a row no model answered
+    var moved = 0                          // times in a row a step wasn't done because its target had moved or gone
     var verifyRetries = 0                  // times "done" was sent back because the screen didn't show it
 }
+
+/** An app that was opened while you were still speaking, and what is left of the task (Clauses.rest). */
+data class Begun(val app: String, val rest: String, val changed: Boolean = false)
 
 class Agent(
     val cfg: AgentConfig,
@@ -149,33 +202,47 @@ class Agent(
     /** Called after every action that worked (step, description, category you approved or ""), so [TaskStore] can
      *  checkpoint it; a crash then never repeats a finished step. */
     private val onCheckpoint: ((Int, String, String) -> Unit)? = null,
+    /** The same, before something you approved is done ([TaskStore.intent]). */
+    private val onIntent: ((Int, String, String) -> Unit)? = null,
+    /** What this task did before it was cut off ([TaskStore.doneSteps]). */
+    private val earlier: List<Map<String, Any?>> = emptyList(),
+    /** The exact values it had kept by then ([Kept]). */
+    private val kept: Map<String, String> = emptyMap(),
+    /** That list changed ([TaskStore.keep]). */
+    private val onKept: ((Map<String, String>) -> Unit)? = null,
+    /** How long to wait before asking again when no model answers. */
+    private val modelWaits: List<Double> = listOf(2.0, 5.0, 10.0),
     /** Tasks you saved under a name: saying the name runs the words it was saved with. */
     private val skills: Skills? = null,
 ) {
     val ui: Interaction = interaction ?: NullInteraction()
     val router: Router = router ?: Router(cfg)
     val usage: UsageTracker get() = router.usage
-    private val gate = RiskGate(
-        cfg.safety.map("extra_risk_words").mapValues { it.value.asList().orEmpty().map(Any?::toString) },
-        never = cfg.safety["never"].asList().orEmpty().map(Any?::toString).toSet(),
-        blockedApps = cfg.safety["blocked_apps"].asList().orEmpty().map(Any?::toString),
-        outOfScope = cfg.safety.map("out_of_scope").mapValues { it.value.toString() },
-    )
+    private val gate = RiskGate.of(cfg)
     private val frames = FrameGate((cfg.observation.num("change_threshold") ?: 6.0).toInt())
     val platform = device.platform
     private val maxBatch = maxOf(1, (cfg.planner.num("max_batch") ?: 5.0).toInt())
     private val chooserConf = cfg.planner.num("chooser_confidence") ?: 0.6
     private val chooserMaxStreak = maxOf(1, (cfg.planner.num("chooser_max_streak") ?: 4.0).toInt())
+    private val wishes = cfg.instructions.str("text").trim()             // the gate never reads these
+    private val appRules = cfg.instructions["apps"].asList().orEmpty().map { it.toString() }
     private var hudSteps = mutableListOf<MutableMap<String, String>>()
     private var task = ""
     private var facts: List<String> = emptyList()
     private var skill: Map<String, Any?>? = null
+    /** Set by the app: the first part of the task is done already. */
+    @Volatile var begun: Begun? = null
+    /** Set by the app for what you said; begins here for what you typed. */
+    @Volatile var moments: Moments? = null
+    private var times = Moments()
     /** Your words for this task (a skill's name is swapped for the words it was saved with). */
     var said = ""; private set
     private var model = ""
     private var warning = ""
     private val timing = sortedMapOf<Int, MutableMap<String, Double>>()
     private val cancel: () -> Boolean = { control.stopped }
+    /** For the calls that decide what comes next: what you say meanwhile makes their answer out of date. */
+    private val disturbed: () -> Boolean = { control.disturbed }
     /** How long the "done" pill stays; 0 keeps it (and the reply) up until the next task or a tap. */
     var doneHideMs: Long = 3000L
 
@@ -200,7 +267,7 @@ class Agent(
     private fun checkCost() {
         val warn = cfg.limits.num("cost_warn_usd") ?: 0.0
         if (warn > 0 && warning.isEmpty() && usage.costUsd >= warn) {
-            val cap = cfg.limits.num("max_cost_usd") ?: 0.0
+            val cap = JesterSettings.limit(cfg.limits, "max_cost_usd") ?: 0.0
             warning = "Cost $" + "%.3f".format(java.util.Locale.ROOT, usage.costUsd) +
                 if (cap > 0) " of $" + "%.2f".format(java.util.Locale.ROOT, cap) + " limit" else ""
         }
@@ -211,6 +278,7 @@ class Agent(
         t[key] = pyRound((t[key] ?: 0.0) + ms, 1)
     }
 
+    @Volatile private var screenMs = 0.0
     private fun nowMs() = System.nanoTime() / 1e6
 
     // ------------------------------------------------------------------ run
@@ -220,16 +288,22 @@ class Agent(
         val found = try { skills?.resolve(words) } catch (e: Exception) { null }
         said = found?.first ?: words
         skill = found?.second
-        val task = said + task0.substring(words.length)
+        val early = begun.also { begun = null }
+        times = (moments ?: Moments()).also { moments = null; it.mark("text") }
+        // What was done early isn't asked for again.
+        val task = (if (early == null || skill != null) said else early.rest) + task0.substring(words.length)
         val m = mode ?: cfg.mode
         val id = taskId ?: StepLog.newTaskId()
         this.task = task
         facts = try { memory?.recall(said) ?: emptyList() } catch (e: Exception) { emptyList() }
         warning = ""
+        val started = nowMs()
+        screenMs = 0.0
         timing.clear()
         hudSteps = mutableListOf()
         val log = StepLog(id, logDir, logScreenshots, logDir != null, logKeepDays)
         val st = LoopState(log, Limits.from(cfg.limits, clock), m)
+        st.kept = Kept.restore(kept)
         frames.reset()
         // Your words are the scope. A resumed task: the original words only, not the recovery note, which names
         // send/delete to forbid repeating them.
@@ -240,8 +314,9 @@ class Agent(
         fun finish(f: Finish): TaskResult {
             hudStep("", if (f.success) "done" else "failed")
             for ((s, t) in timing) log.write(s, "verify", "timing" to t, "message" to "timing")
+            val models = Slots.ranLines(usage, CloudSpeech.takeUses()).ifEmpty { listOf("No model was needed for this one.") }
             log.write(st.step, "task_end", "message" to f.summary, "result" to mapOf("ok" to f.success, "verified" to f.verified),
-                "action" to mapOf("status" to f.status, "usage" to usage.summary()))
+                "action" to mapOf("status" to f.status, "usage" to usage.summary(), "models" to models, "moments" to times.ms()))
             log.close()
             val summary = if (f.success && f.verified == false) (f.summary + " " + UNCONFIRMED).trim() else f.summary
             when {
@@ -254,33 +329,134 @@ class Agent(
             }
             val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
             return TaskResult(id, f.status, summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings,
-                st.chooserSteps, f.verified)
+                st.chooserSteps, f.verified, f.evidence, models, times.ms(), nowMs() - started, router.waitedMs, screenMs, router.silences)
+        }
+
+        if (early != null) {
+            st.step = 1
+            val did = linkedMapOf<String, Any?>("action" to "open_app", "name" to early.app)
+            st.history.add(Step(did, "ok, done while the user was still speaking"))
+            hudStep("Opening ${early.app}", "running")
+            log.write(1, "action", "action" to did, "result" to mapOf("ok" to true), "message" to "begun while you were speaking")
+            if (task.isBlank()) return finish(Finish("done", if (early.changed) "You changed your mind, so I stopped there. ${early.app} stays open"
+                else "Opened ${early.app}", true))
         }
 
         var queued = if (m == "act") Fastpath.match(task, platform) else null
+        val have = if (m == "act" && queued == null) try { device.appNames() } catch (e: Exception) { emptyList() } else emptyList()
+        var web = if (m == "act") Search.match(task, early?.app ?: "", have) else null
+        val first = web?.app ?: if (queued == null && early == null && skill == null && words == task0) Clauses.first(task, have) ?: ""
+            else ""                                       // "open Clock and …": the model gets the rest, with Clock already there
+        if (first.isNotEmpty()) {                        // then it is looked at again
+            queued = listOf(linkedMapOf("action" to "open_app", "name" to first, "reason" to "Opening $first".take(60)))
+        }
+        val tapped = mutableListOf<String>()
+        var direct = web != null
         try {
             while (true) {
                 betweenSteps(st)?.let { return finish(it) }
                 st.turn++
                 val notes = control.takeSteering()
-                notes.forEach { gate.widen(it) }  // your remarks are your words: they can ask for more
-                st.steering.addAll(notes)
-                val (obs, captureMs) = observe(st)
-                val out: Any? = if (queued != null) {
+                for (n in notes) {
+                    gate.widen(n)                 // your remarks are your words: they can ask for more
+                    if (m == "act" && Fastpath.whileBusy(n, platform) == "now")       // "go back": no model needed
+                        queued = queued.orEmpty().filter { it["action"] != "done" } + Fastpath.match(n, platform).orEmpty()
+                            .filter { it["action"] != "done" }.map { it + ("reason" to "${it["reason"]}, as you said") }
+                    else st.steering.add(n)
+                }
+                var (obs, captureMs) = observe(st)
+                val wanted = web
+                if (direct && wanted != null) {
+                    direct = false
+                    if (notes.isEmpty()) searchDirectly(st, wanted, early?.app ?: "", obs)?.let { return finish(it) }
+                }
+                var find: List<Map<String, Any?>>? = null
+                if (wanted != null && queued == null) {
+                    if (notes.isEmpty() && DIDNT.none { st.history.lastOrNull()?.outcome?.startsWith(it) == true }) {
+                        val got = findSearch(st, wanted, tapped, obs, captureMs, first.isNotEmpty() || early != null)
+                        find = got.first; obs = got.second; captureMs = got.third
+                    }
+                    if (find == null || find.last()["action"] == "done") web = null
+                }
+                val out: Any? = if (find != null && web != null) {     // a press on the way to the search field
+                    val on = (find[0]["target"].asMap()!!["element"] as Number).toInt()
+                    tapped += obs.element(on)?.label() ?: ""
+                    model = "local fast path"
+                    log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to find))
+                    runBatch(st, obs, captureMs, find.map { it to false }.iterator(), null, trusted = true)
+                } else if (find != null) {
+                    model = "local fast path"
+                    log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to find))
+                    runBatch(st, obs, captureMs, find.map { it to false }.iterator(), null)
+                } else if (queued != null) {
                     val batch = queued
                     queued = null
                     model = "local fast path"
                     log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to batch))
                     runBatch(st, obs, captureMs, batch.map { (if (it["action"] == "done") it + ("_local" to true) else it) to false }.iterator(), null, trusted = true)
                 } else {
-                    val c = chooserTurn(st, obs, captureMs)
-                    if (c === Plan) plannerTurn(st, obs, captureMs) else c
+                    val ask = chooserQuestion(st, obs)
+                    if (ask != null && beside()) plannerTurn(st, obs, captureMs, ask)
+                    else {
+                        val c = if (ask != null) chooserTurn(st, obs, captureMs, ask) else Plan
+                        if (c === Plan) plannerTurn(st, obs, captureMs) else c
+                    }
                 }
                 if (out is Finish) return finish(out)
             }
         } catch (e: Exception) {
             log.write(st.step, "error", "message" to "${e.javaClass.simpleName}: ${e.message}")
             return finish(Finish("error", "Internal error: ${e.message}", false))
+        }
+    }
+
+    /**
+     * Hand the words to the app itself, where the phone can: the results open at once. Null: nothing was done, and the search field on the
+     * screen is used. The safety rules are those for opening the app and for typing the words into it; what they don't simply allow is
+     * left to that way too, which asks you or refuses.
+     */
+    private fun searchDirectly(st: LoopState, w: Search.Wanted, opened: String, obs: Observation): Finish? {
+        val app = w.app.ifEmpty { w.inside }.ifEmpty { opened }.ifEmpty { if (Search.isBrowser(obs.app)) obs.app else "browser" }      // "browser": the one you use
+        if (gate.orders.isNotEmpty() || Privacy.MARK in w.query || (app == "browser" && gate.blocks)) return null
+        val text = "Searching ${w.inside.ifEmpty { "the web" }}".take(60)
+        val opening = linkedMapOf<String, Any?>("action" to "open_app", "name" to app, "search" to w.query, "reason" to text)
+        val there = Observation(platform, 0, 0, app = app)
+        if (listOf(opening to obs, opening to there, mapOf("action" to "type", "text" to w.query, "submit" to true) to there)
+                .any { (a, o) -> gate.evaluate(a, o).decision != "allow" }) return null
+        hudStep(text, "running")
+        hud("acting", text)
+        control.waitHold()
+        if (control.stopped || control.paused || control.disturbed) return null
+        val t0 = nowMs()
+        val result = try { device.search(app, w.query, w.inside) } catch (e: Exception) { null }       // the screen is still there
+        if (result?.ok != true) return null
+        st.step++
+        model = "local fast path"
+        times.mark("act", t0)
+        time(st.step, "action_ms", nowMs() - t0)
+        st.log.write(st.step, "action", "action" to opening, "result" to mapOf("ok" to true), "message" to "fast path")
+        st.history += Step(opening, "ok")
+        try { onCheckpoint?.invoke(st.step, text, "") } catch (e: Exception) { /* a full disk must not stop the task */ }
+        return Finish("done", Search.summary(w), true)
+    }
+
+    /** The next step to the search field. An app that was just opened gets a moment to load; then the model takes over. */
+    private fun findSearch(st: LoopState, w: Search.Wanted, tapped: List<String>, obs0: Observation, ms0: Double, opened: Boolean):
+        Triple<List<Map<String, Any?>>?, Observation, Double> {
+        var obs = obs0
+        var ms = ms0
+        val began = nowMs()
+        var since = began
+        var there = false
+        while (true) {
+            val front = Search.inFront(w, obs, device.appName(obs.app))
+            val now = nowMs()
+            if (front && !there) { there = true; since = now }
+            if (front) Search.look(w, obs, tapped)?.let { return Triple(it, obs, ms) }
+            if (!opened || now - since > 1000 * (if (front) Search.fieldWaitS else Search.appWaitS) || now - began > 2000 * Search.appWaitS ||
+                control.paused || control.disturbed || !control.sleep(0.1)) return Triple(null, obs, ms)
+            val o = observe(st)
+            obs = o.first; ms = o.second
         }
     }
 
@@ -295,23 +471,70 @@ class Agent(
     private fun verifyDone(st: LoopState, action: Map<String, Any?>, retry: () -> Unit): Boolean? {
         val acted = st.history.any { s ->
             Spec.actions().map(s.action.str("action")).str("kind") == "act" &&
-                listOf("failed", "blocked", "not allowed", "screenshot").none { s.outcome.startsWith(it) }
+                (DIDNT + "screenshot").none { s.outcome.startsWith(it) }
         }
         val evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
-        if (!acted || evidence.isEmpty()) return null
-        val obs = try { device.observe() } catch (e: Exception) { return null }
+        fun sendBack(why: String): Boolean {
+            if (st.verifyRetries++ < 1) {
+                st.history += Step(action, "$why. Check what is missing and do it, or finish again with evidence that is visible")
+                st.forceImage = true
+                retry()
+            }
+            return false
+        }
+        val last = st.history.lastOrNull { Spec.actions().map(it.action.str("action")).str("kind") == "act" }
+        if (evidence.isEmpty() && last != null && (DIDNT + "typed, but").any { last.outcome.startsWith(it) })
+            return sendBack("not finished: your last step didn't work (${last.outcome.take(120)})")
+        if (!acted) return null
+        val missing = if (st.doneOk.isNotEmpty() || earlier.any { truthy(it["approved"]) } || st.history.any { "did this step themselves" in it.outcome }) emptySet()
+            else gate.toldTo()
+        if (missing.isNotEmpty()) {
+            val what = missing.sorted().joinToString(" and ") { mapOf("send" to "send it", "delete" to "delete it", "purchase" to "buy it").getValue(it) }
+            st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to false), "message" to "done check: no step did this: $what")
+            return sendBack("not finished: you were told to $what, and no step has done that")
+        }
+        val weighty = st.doneOk.isNotEmpty()        // something was sent, bought, deleted …: worth a look
+        if (evidence.isEmpty()) {
+            if (st.verifyRetries < 1 && !skill?.str("check").isNullOrEmpty()) return sendBack(Skills.rules().str("check_missing"))
+            if (!weighty) return null
+            val still = try { st.noChange?.let { !changed(it.third, device.observe(), frames.threshold) } ?: true } catch (e: Exception) { true }
+            return if (last?.outcome == "no visible change" && still) sendBack("not finished: nothing on the screen changed after your last step")
+            else false                              // it is said that nobody could confirm it
+        }
+        val obs = try {      // as the model saw it: its evidence may quote “[hidden code]”
+            Privacy.cleanScreen(device.observe(), cfg.observation["hide_sensitive"] as? Boolean ?: true)
+        } catch (e: Exception) { return null }
         if (obs.elements.isEmpty() && obs.windowTitle.isEmpty()) return null
         val texts = listOf(obs.windowTitle, obs.app) + obs.elements.flatMap { listOf(it.name, it.value, it.description) }
         val found = fold(evidence) in fold(texts.filter { it.isNotEmpty() }.joinToString(" "))
         st.log.write(st.step, "verify", "result" to mapOf("ok" to found, "changed" to found),
             "message" to "done check: ${if (found) "found" else "not found"} ${pyRepr(evidence.take(80))}")
-        if (!found && st.verifyRetries++ < 1) {
-            st.history += Step(action, "not finished: “${evidence.take(60)}” is not on the screen now. Check what is " +
-                "missing and do it, or finish again with evidence that is visible")
-            st.forceImage = true
-            retry()
+        if (!found) return sendBack("not finished: “${evidence.take(60)}” is not on the screen now")
+        if (fold(evidence) in st.startText.orEmpty()) {     // there before anything was done, so it shows nothing
+            return if (!weighty) null
+            else sendBack("not finished: “${evidence.take(60)}” was already on the screen before you began, so it doesn't show that it worked")
         }
-        return found
+        val now = saidThere(obs)
+        if (newSince(evidence, if (weighty) st.beforeWeighty else st.before, now)) return true
+        if (!weighty) {                          // what you asked to have filled in stands in its box
+            val typed = st.history.any { it.action.str("action") == "type" && fold(evidence) in fold(it.action.str("text")) }
+            return if (typed && fold(evidence) in now.second) true else null
+        }
+        st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to false), "message" to "done check: it was there before the last step")
+        return sendBack("not finished: “${evidence.take(60)}” was already there before your last step, so it doesn't show that it worked")
+    }
+
+    /** (everything the screen says, what stands in its text boxes). A box is where Jester types: words in it show that they were typed, not sent. */
+    private fun saidThere(obs: Observation): Pair<String, String> {
+        val (boxes, others) = obs.elements.partition { it.editable }
+        fun all(t: List<String>) = fold(t.filter { it.isNotEmpty() }.joinToString(" \n "))
+        return all(listOf(obs.windowTitle, obs.app) + obs.elements.flatMap { listOf(it.name, it.description) } + others.map { it.value }) to all(boxes.map { it.value })
+    }
+
+    /** It is said now and wasn't before, or it is there more often (a second "Sent"). */
+    private fun newSince(evidence: String, before: Pair<String, String>?, now: Pair<String, String>): Boolean {
+        val e = fold(evidence)
+        return before == null || now.first.windowed(maxOf(1, e.length)).count { it == e } > before.first.windowed(maxOf(1, e.length)).count { it == e }
     }
 
     /** Lower-case, quotes unified, punctuation and spacing collapsed. Combining marks (Hindi vowels) stay. */
@@ -332,13 +555,15 @@ class Agent(
             st.history += Step(mapOf("action" to "wait", "reason" to "user took over"), "the user used the device; re-check the screen")
         }
         st.limits.exceeded(st.step, usage, st.failures)?.let { return Finish("limit", "Stopped: $it", false) }
+        st.low = st.limits.nearly(st.step, usage, st.turn)
         return null
     }
 
     private fun observe(st: LoopState): Pair<Observation, Double> {
         val t0 = nowMs()
-        val obs = device.observe()
+        var obs = device.observe()
         val captureMs = nowMs() - t0
+        screenMs += captureMs
         obs.image?.let { img ->
             var (changed, h) = frames.check(img)
             // Small changes can slip under the image hash; the tree catches them.
@@ -346,13 +571,16 @@ class Agent(
             obs.frameHash = h
             obs.changed = changed
         }
+        if (st.startText == null) st.startText = fold((listOf(obs.windowTitle) + obs.elements.flatMap { listOf(it.name, it.value, it.description) })
+            .filter { it.isNotEmpty() }.joinToString(" "))
+        st.misread = false
         val pv = st.pendingVerify
         val prev = st.prevObs
         val late = st.noChange
         if (pv != null && prev != null) {
             val (vstep, actedAt) = pv
             val t1 = nowMs()
-            val moved = changed(prev, obs, frames.threshold)
+            val moved = changed(prev, obs, frames.threshold) || hasTheKeyboard(st.lastAction, prev, obs)
             st.noChange = null
             if (moved) st.failures = 0
             else {
@@ -364,6 +592,7 @@ class Agent(
             time(vstep, "verify_ms", (t0 - actedAt) + (nowMs() - t1))
             st.log.write(vstep, "verify", "result" to mapOf("ok" to moved, "changed" to moved))
             st.pendingVerify = null
+            if (moved) misread(st.lastAction, prev, obs).let { if (it.isNotEmpty()) noteMisread(st, it) }
         } else if (late != null && changed(late.third, obs, frames.threshold)) {
             // Slow apps show it only now. Left at "no visible change", the model would do it again or undo it.
             late.second.outcome = "worked, a moment later"
@@ -371,7 +600,11 @@ class Agent(
             st.noChange = null
             st.log.write(late.first, "verify", "result" to mapOf("ok" to true, "changed" to true), "message" to "late")
         }
-        for ((el, marker) in Injection.scan(obs)) st.log.write(st.step, "observe", "message" to "possible injection in [${el.id}]: ${pyRepr(marker)}")
+        obs = Privacy.cleanScreen(obs, cfg.observation["hide_sensitive"] as? Boolean ?: true)      // before any model sees it
+        for ((el, marker) in Injection.scan(obs)) {
+            st.log.write(st.step, "observe", "message" to "possible injection in [${el.id}]: ${pyRepr(marker)}")
+            if (gate.orders.isEmpty()) gate.orders = marker
+        }
         val shot = st.log.screenshot(st.step + 1, obs.image)
         st.log.write(st.step + 1, "observe", "screenshot" to shot, "message" to "${obs.elements.size} elements, app=${obs.app.ifEmpty { "?" }}")
         st.prevObs = obs
@@ -397,9 +630,9 @@ class Agent(
 
     /** Only plain "what to tap next" steps go to the decision model; anything unusual goes to the planner. */
     private fun chooserReady(st: LoopState, obs: Observation): Boolean =
-        st.mode == "act" && router.firstAvailable("chooser") != null &&
+        st.mode == "act" && router.firstAvailable("chooser") != null && !router.resting("chooser") &&
             st.history.isNotEmpty() &&                 // the planner reads the task and makes the plan first
-            st.failures == 0 && !st.look && st.steering.isEmpty() &&
+            st.failures == 0 && !st.look && st.steering.isEmpty() && (st.lowTold || st.low.isEmpty()) &&
             st.chooserStreak < chooserMaxStreak &&
             obs.a11yAvailable && actionable(obs) >= 2
 
@@ -413,13 +646,16 @@ class Agent(
         }
     }
 
-    /** Ask the decision model which element to tap. Returns [Plan] to hand the turn to the planner. */
-    private fun chooserTurn(st: LoopState, obs: Observation, captureMs: Double): Any? {
-        if (!chooserReady(st, obs)) return Plan
+    /** What the decision model is asked: the role that answers, the state, the questions and the elements behind the keys. */
+    private class Question(val role: String, val state: Any, val questions: Map<String, Any?>, val options: Map<String, Element>)
+
+    /** What the decision model is asked about this screen. Null: the planner takes this turn. */
+    private fun chooserQuestion(st: LoopState, obs: Observation): Question? {
+        if (!chooserReady(st, obs)) return null
         val opts = Chooser.options(obs)
-        if (opts.size < 2) return Plan
+        if (opts.size < 2) return null
         val text = Chooser.stateText(task, platform, obs, st.history.toList(), st.plan,
-            (cfg.observation.num("max_elements") ?: 150.0).toInt())
+            (cfg.observation.num("max_elements") ?: 150.0).toInt(), listOf(wishes, Prompts.appRule(appRules, obs)).filter { it.isNotEmpty() }.joinToString("\n"))
         var state: Any = text
         var role = "chooser"
         if (chooserImage(st, obs)) {
@@ -428,34 +664,55 @@ class Agent(
                 (cfg.observation.num("quality") ?: 70.0).toInt())
             state = listOf(text, mapOf("type" to "image_url", "image_url" to mapOf("url" to "data:${frame.mime};base64,${frame.base64}")))
         }
-        val qs = Chooser.questions(opts, obs, st.history.isNotEmpty())
+        return Question(role, state, Chooser.questions(opts, obs, st.history.isNotEmpty()), opts)
+    }
+
+    /** Ask the planner at the same moment? Most answers of the decision model are "not a tap", and then the planner's is already on its
+     *  way. Not with a planner on your own computer or a free one, whose requests are counted. */
+    private fun beside(): Boolean {
+        val info = router.firstAvailable("planner") ?: return false
+        val quick = router.firstAvailable("chooser") ?: return false
+        return cfg.planner["side_by_side"] as? Boolean ?: true && cfg.planner["stream"] as? Boolean ?: true && info.promptStyle == "json" &&
+            router.costs(info) && !truthy(cfg.providers[quick.provider]?.get("local"))
+    }
+
+    /** Ask the decision model which element to tap. Returns [Plan] to hand the turn to the planner. */
+    private fun chooserTurn(st: LoopState, obs: Observation, captureMs: Double, ask: Question): Any? {
         hud("thinking", "Looking…")
         val tReq = nowMs()
         val routed = try {
-            router.decide(role, state, qs, cancel = cancel, timeoutS = 10.0)
+            router.decide(ask.role, ask.state, ask.questions, cancel = disturbed, timeoutS = CHOOSER_S)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) { // a failed chooser is never a failed task: the planner takes over
-            st.log.write(st.step, "error", "message" to Redact.apply("chooser: ${e.javaClass.simpleName}: ${e.message}").take(300))
+            chooserFailed(st, e)
             return Plan
         }
+        @Suppress("UNCHECKED_CAST") val pick = chooserPick(st, obs, ask, routed) as? Map<String, Any?> ?: return Plan
+        return takePick(st, obs, captureMs, pick, tReq)
+    }
+
+    private fun chooserFailed(st: LoopState, e: Exception) =
+        st.log.write(st.step, "error", "message" to Redact.apply("chooser: ${e.javaClass.simpleName}: ${e.message}").take(300))
+
+    /** The tap it is sure of; [Plan]: the planner decides; [Look]: the last step seems to have failed, so the planner has to look. */
+    private fun chooserPick(st: LoopState, obs: Observation, ask: Question, routed: RoutedDecision): Any {
         val d = routed.decision
         model = routed.info.ref
         logModel(st, "chooser", ModelResponse(Json.write(d.answers).take(2000), d.provider, d.model, d.usage, d.latencyMs, d.servedBy),
             routed.costUsd, null)
-        val v = Chooser.read(d, opts)
+        val v = Chooser.read(d, ask.options)
         if (v.worked != null && v.worked < 0.4 && v.workedConf >= chooserConf) {
             val last = st.history.last()
             if (last.outcome == "" || last.outcome == "ok") last.outcome = "the screen suggests this did not work"
             st.forceImage = true
-            return Plan
+            return Look
         }
         if (v.done != null && v.done >= 0.6 && v.doneConf >= chooserConf) return Plan // only the planner finishes a task
         val eid = v.element ?: return Plan
         if (v.confidence < chooserConf) return Plan
-        val el = opts.values.first { it.id == eid }
-        val sig = el.role to el.label()
-        if (sig == st.chooserLast) return Plan // the same pick twice in a row: let the planner look
+        val el = ask.options.values.first { it.id == eid }
+        if (el.role to el.label() == st.chooserLast) return Plan // the same pick twice in a row: let the planner look
         val verb = if (platform == "android") "tap" else "click"
         val action = linkedMapOf<String, Any?>("action" to verb, "target" to mapOf("element" to el.id.toLong()),
             "reason" to "${verb.replaceFirstChar { it.uppercase() }} ${Chooser.label(el)}")
@@ -465,21 +722,29 @@ class Agent(
             st.log.write(st.step, "gate", "message" to "chooser pick needs a check; planner decides")
             return Plan
         }
+        return action
+    }
+
+    private fun takePick(st: LoopState, obs: Observation, captureMs: Double, action: Map<String, Any?>, tReq: Double): Any? {
+        val el = obs.elements.first { it.id.toLong() == action.map("target")["element"] }
         st.chooserStreak++
         st.chooserSteps++
-        st.chooserLast = sig
+        st.chooserLast = el.role to el.label()
         return runBatch(st, obs, captureMs, listOf<Pair<Map<String, Any?>, Boolean>>(action to false).iterator(),
             mapOf("t_req" to tReq, "ttft" to null))
     }
 
-    private fun plannerTurn(st: LoopState, obs: Observation, captureMs: Double): Finish? {
+    /** [ask]: put this to the decision model at the same moment. A tap it is sure of before the planner begins is taken. */
+    private fun plannerTurn(st: LoopState, obs: Observation, captureMs: Double, ask: Question? = null): Finish? {
+        val streak = st.chooserStreak; val chosen = st.chooserLast; val force = st.forceImage; val saw = st.sawImage
+        val sentSig = st.lastSentSig; val sentSize = st.lastImageSize; val sentHash = frames.lastHash
         st.chooserStreak = 0
-        st.chooserLast = null
+        if (ask == null) st.chooserLast = null         // else its last tap is still needed: the same one twice in a row isn't taken
         var info = router.firstAvailable("planner") ?: return Finish("error", "No model available. Add a key in Settings.", false)
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
             (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill,
-            thoughts = st.thoughts)
+            thoughts = st.thoughts, kept = st.kept, wishes = wishes, appRules = appRules, ownPrompts = cfg.prompts, low = st.low)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)
@@ -489,6 +754,7 @@ class Agent(
             st.lastSentSig = obs.app to sig(obs)
         }
         st.forceImage = false
+        st.sawImage = sendImage
         st.look = false
         val messages = messages(info.promptStyle, ctx, images)
         model = info.ref
@@ -497,42 +763,66 @@ class Agent(
         val stream = (cfg.planner["stream"] as? Boolean ?: true) && info.promptStyle == "json"
         var routed: RoutedResponse? = null
         var rs: RoutedStream? = null
+        val asked = ask?.let { router.decideBeside(it.role, it.state, it.questions, CHOOSER_S) }
+        /** The decision model's answer, once: a tap, [Look], or null (it has none, or passes). */
+        val quick: (() -> Any?)? = asked?.let { a -> {
+            when (val got = a.getAndSet(null)) {
+                is RoutedDecision -> chooserPick(st, obs, ask, got).takeIf { it !== Plan }
+                is Exception -> { chooserFailed(st, got); null }
+                else -> null
+            }
+        } }
         try {
             if (stream) {
-                rs = router.stream("planner", messages, maxTokens = 900, jsonMode = true, cancel = cancel)
+                rs = router.stream("planner", messages, maxTokens = 900, jsonMode = true, cancel = disturbed, quick = quick)
                 info = rs.info
             } else {
-                routed = router.complete("planner", messages, maxTokens = 900, jsonMode = info.promptStyle == "json", cancel = cancel)
+                routed = router.complete("planner", messages, maxTokens = 900, jsonMode = info.promptStyle == "json", cancel = disturbed)
                 info = routed.info
             }
         } catch (e: Cancelled) {
             return null
+        } catch (e: Overtaken) {                       // as if the planner hadn't been asked: its answer is not read
+            st.chooserStreak = streak; st.chooserLast = chosen; st.sawImage = saw
+            st.lastSentSig = sentSig; st.lastImageSize = sentSize; frames.lastHash = sentHash
+            @Suppress("UNCHECKED_CAST") val tap = e.by as? Map<String, Any?> ?: return plannerTurn(st, obs, captureMs)
+            st.forceImage = force
+            return takePick(st, obs, captureMs, tap, tReq) as? Finish
         } catch (e: BudgetExceeded) {
             st.log.write(st.step, "error", "message" to e.message)
             return Finish("limit", "Stopped at the spending limit: " + (e.message ?: "").take(200), false)
         } catch (e: AllProvidersFailed) {
             st.log.write(st.step, "error", "message" to e.message)
-            return Finish("error", "All models failed: " + (e.message ?: "").take(150), false)
+            if (e.waitS == null || e.waitS > 35 || st.waits >= modelWaits.size)
+                return Finish("error", "All models failed: " + (e.message ?: "").take(150), false)
+            val wait = maxOf(e.waitS, modelWaits[st.waits++])      // a busy model or a dropped connection: nothing was done yet
+            st.forceImage = st.sawImage
+            hud("thinking", "The model doesn't answer. Trying again in ${Math.round(wait)} s")
+            control.sleep(wait)
+            return null
         }
+        st.waits = 0
+        st.chooserLast = null
         model = info.ref
         val size = st.lastImageSize ?: (obs.width to obs.height)
+        st.lowTold = st.low.isNotEmpty()
         if (st.steering.isNotEmpty()) st.steering = mutableListOf()
 
         if (routed != null) {
             val resp = routed.response
             logModel(st, "planner", resp, routed.costUsd, null)
-            val items = parseComplete(st, resp.text, info, size) ?: return null
+            val items = parseComplete(st, obs, resp.text, info, size) ?: return null
             return runBatch(st, obs, captureMs, items.iterator(), mapOf("t_req" to tReq, "ttft" to resp.latencyMs)) as? Finish
         }
 
         val s = rs!!
         val parser = BatchStreamParser()
         var logged = false
+        var noted: Batch? = Batch(emptyList())        // what was remembered of this reply so far; null: all of it
         val actions = iterator<Pair<Map<String, Any?>, Boolean>> {
-            var remembered = false
             try {
                 for (delta in s) for (raw in parser.feed(delta)) {
-                    parser.head?.let { st.remember(it); parser.head = null; remembered = true }  // the batch may end before the reply does
+                    parser.head?.let { remember(st, obs, it); noted = it; parser.head = null }  // the batch may end before the reply does
                     yield(raw to false)
                 }
             } catch (e: Cancelled) {
@@ -554,7 +844,8 @@ class Agent(
                 }
                 return@iterator
             }
-            if (!remembered) st.remember(rest)
+            remember(st, obs, rest, noted)
+            noted = null
             for (raw in rest.actions) yield(raw to false)
         }
         try {
@@ -562,14 +853,27 @@ class Agent(
         } finally {
             s.close(abort = control.stopped)
             if (!logged) s.response?.let { logModel(st, "planner", it, s.costUsd, s.ttftMs) }
+            val last = s.response?.text.orEmpty()
+            if (noted != null && last.isNotEmpty())      // its last words, after the actions
+                try { remember(st, obs, Batches.parse(last), noted) } catch (e: ParseError) { /* cut off */ }
         }
     }
 
-    private fun parseComplete(st: LoopState, text: String, info: ModelInfo, size: Pair<Int, Int>): List<Pair<Map<String, Any?>, Boolean>>? =
+    private fun remember(st: LoopState, obs: Observation, b: Batch, noted: Batch? = null) {
+        st.remember(b, noted)
+        if (!truthy(b.facts) || truthy(noted?.facts)) return
+        val now = Kept.add(st.kept, b.facts, listOf(obs.windowTitle) + obs.elements.flatMap { listOf(it.name, it.value, it.description) } +
+            task + st.history.map { it.outcome })
+        if (now == st.kept) return
+        st.kept = now
+        try { onKept?.invoke(now) } catch (e: Exception) { /* a full disk must not stop the task */ }
+    }
+
+    private fun parseComplete(st: LoopState, obs: Observation, text: String, info: ModelInfo, size: Pair<Int, Int>): List<Pair<Map<String, Any?>, Boolean>>? =
         try {
             if (info.promptStyle == "json") {
                 val b = Batches.parse(text)
-                st.remember(b)
+                remember(st, obs, b)
                 b.actions.map { it to false }
             } else {
                 listOf(Parse.parseAction(text, platform, info.promptStyle, info.coords, size) to true)
@@ -603,6 +907,7 @@ class Agent(
         while (items.hasNext()) {
             var (raw, normalised) = items.next()
             val tReady = nowMs()
+            if (control.disturbed && !control.stopped) break       // you said something meanwhile: that comes first
             if (timing != null && count >= maxBatch) {
                 st.log.write(st.step, "error", "message" to "batch longer than $maxBatch; rest dropped")
                 break
@@ -613,7 +918,7 @@ class Agent(
                 val prevFailures = st.failures
                 val o = observe(st)
                 cur = o.first; captureMs = o.second
-                if (st.failures > prevFailures && !trusted) break
+                if ((st.failures > prevFailures || st.misread) && !trusted) break
                 val ctl = raw["action"]?.toString()?.lowercase() in Batches.TERMINAL + "wait"
                 if (cur.app != batchObs.app && !trusted && !ctl && listOf("target", "from", "to", "element").none { it in raw }) {
                     st.history += Step(mapOf("action" to "look"), "the app changed; looking again")
@@ -633,8 +938,9 @@ class Agent(
                 if (first) timing["ttft"]?.let { time(st.step, "ttft_ms", it) }
             }
             time(st.step, "capture_ms", captureMs)
+            // The first one was chosen on a screen that is as old as the model's answer: seconds.
+            val out = execute(st, raw, normalised, cur, stale = first && timing != null)
             first = false
-            val out = execute(st, raw, normalised, cur)
             tPrevEnd = nowMs()
             if (out is Finish) return out
             if (out === End) return null
@@ -654,7 +960,7 @@ class Agent(
                 else -> null
             } ?: continue
             val id = (if (eid is Number && eid !is Double) eid.toLong().toString() else pyStr(eid)).trim('[', '#', ']').toIntOrNull() ?: continue
-            val newId = rematch(id, old, new) ?: return null
+            val newId = Again.rematch(id, old, new) ?: return null
             out[k] = if (v is Map<*, *> || k == "target") linkedMapOf("element" to newId.toLong()) else newId.toLong()
         }
         return out
@@ -662,10 +968,29 @@ class Agent(
 
     // ------------------------------------------------------------------ one action
 
-    private fun execute(st: LoopState, raw: Map<String, Any?>, normalised: Boolean, obs: Observation): Any {
+    /** Read the screen again and point the action at the same thing on it. Null: it must not be done; the model looks again. */
+    private fun stillThere(st: LoopState, action: Map<String, Any?>, obs: Observation, approved: Boolean = false): Pair<Map<String, Any?>, Observation>? {
+        val (fresh, ms) = observe(st)
+        time(st.step, "capture_ms", ms)
+        val (found, why) = Again.find(action, obs, fresh, approved)
+        if (found != null) return found to fresh
+        if (why == "picture" && st.moved >= 2 && !approved) return action to fresh     // a video, a game: it never stands still
+        notThere(st, action, Again.WHY.getValue(why))
+        return null
+    }
+
+    private fun notThere(st: LoopState, action: Map<String, Any?>, why: String) {
+        if (++st.moved > 2) st.failures++
+        st.forceImage = true
+        st.history += Step(action, "not done: $why. Look at the screen as it is now")
+        st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to true), "message" to "the screen changed before acting: $why")
+    }
+
+    private fun execute(st: LoopState, raw: Map<String, Any?>, normalised: Boolean, obs0: Observation, stale: Boolean = false): Any {
+        var obs = obs0
         val log = st.log
         val step = st.step
-        val action: MutableMap<String, Any?> = if (normalised) LinkedHashMap(raw) else try {
+        var action: MutableMap<String, Any?> = if (normalised) LinkedHashMap(raw) else try {
             Parse.normalise(raw, platform)
         } catch (e: ParseError) {
             st.failures++
@@ -690,7 +1015,7 @@ class Agent(
                 var again = false
                 val verified = if (ok && st.mode == "act" && raw["_local"] != true) verifyDone(st, action) { again = true } else null
                 if (again) return End
-                return Finish(if (ok) "done" else "failed", action.str("summary"), ok, verified)
+                return Finish(if (ok) "done" else "failed", action.str("summary"), ok, verified, if (verified == true) action.str("evidence") else "")
             }
             "look" -> {
                 st.look = true
@@ -712,12 +1037,19 @@ class Agent(
             }
         }
 
+        if (stale && name != "note") {
+            val now = stillThere(st, action, obs) ?: return End
+            action = LinkedHashMap(now.first); obs = now.second
+        }
+
         // Ground described targets (vision model) before the gate sees the action.
+        val described = listOf("target", "from", "to").any { action[it].asMap()?.containsKey("describe") == true }
         for (k in listOf("target", "from", "to")) {
             val t = action[k].asMap() ?: continue
             if ("describe" !in t) continue
             val t0 = nowMs()
             try {
+                action["described"] = t.str("describe")
                 action[k] = ground(st, t.str("describe"), obs)
             } catch (e: LookupException) {
                 time(step, "ground_ms", nowMs() - t0)
@@ -729,6 +1061,10 @@ class Agent(
             time(step, "ground_ms", nowMs() - t0)
         }
         if (listOf("target", "from", "to").any { it in action }) log.write(step, "action", "action" to action, "message" to "grounded")
+        if (described && name != "note") {      // finding it took a model's answer too
+            val now = stillThere(st, action, obs) ?: return End
+            action = LinkedHashMap(now.first); obs = now.second
+        }
 
         if (name == "note") {  // a note on the screen: harmless, never gated, never waits
             val note = linkedMapOf<String, Any?>("text" to action.str("text").take(300))
@@ -745,6 +1081,12 @@ class Agent(
             return Next
         }
 
+        if (name == "type" && Privacy.MARK in action.str("text")) {
+            st.failures++
+            st.history += Step(action, "not typed: “[hidden …]” stands for something Jester keeps from you. Change only the part around it, " +
+                "or ask the user to do this step")
+            return End
+        }
         if (name == "type" && truthy(action["submit"]) && action.str("text").isNotEmpty()) return typeThenEnter(st, action, obs)
         return act(st, action, obs)
     }
@@ -763,13 +1105,19 @@ class Agent(
         val out = act(st, typing, obs, settle = minOf(settleS, 0.25), judged = if (command) action else null)
         if (out is Finish || st.history.size == before || st.history.last().outcome != "ok") return out
         st.pendingVerify = null  // what counts is what Enter does
-        val fresh = observe(st).first
+        var fresh = observe(st).first
         if (fresh.app != obs.app) {
             st.history.last().outcome = "ok, but another app came to the front, so Enter was not pressed"
             st.forceImage = true
             return End
         }
-        val field = RiskGate.targetElement(obs, action["target"].asMap())?.let { rematch(it.id, obs, fresh) }?.let { fresh.element(it) }
+        if (!command && misread(action, obs, fresh, strict = true).isNotEmpty()) {
+            control.sleep(0.4)                       // a slow box may still be filling
+            fresh = observe(st).first
+            val shown = misread(action, obs, fresh, strict = true)
+            if (shown.isNotEmpty()) { noteMisread(st, shown, ", so Enter was not pressed"); return End }
+        }
+        val field = RiskGate.targetElement(obs, action["target"].asMap())?.let { Again.rematch(it.id, obs, fresh) }?.let { fresh.element(it) }
         val press = linkedMapOf<String, Any?>("action" to "type", "text" to "", "submit" to true, "reason" to "Press Enter")
         if (risk != "none") press["risk"] = risk
         val typed = st.history.lastIndex
@@ -780,6 +1128,52 @@ class Agent(
             st.history[typed] = Step(action, "ok", st.history[typed].label)
         } else if (st.history.size == size) st.history[typed].outcome = "ok, Enter not pressed"
         return if (out === Next || enter is Finish) enter else End  // you were asked about the text: look again
+    }
+
+    /** A tap into a field that had the keyboard already changes nothing you can see, and has worked all the same. */
+    private fun hasTheKeyboard(action: Map<String, Any?>, before: Observation, now: Observation): Boolean {
+        if (action["action"] != "click" && action["action"] != "tap") return false
+        val el = RiskGate.targetElement(before, action["target"].asMap())?.takeIf { it.editable } ?: return false
+        return Again.rematch(el.id, before, now)?.let { now.element(it) }?.focused == true
+    }
+
+    /** What the box shows, if it changed and hasn't got what was typed into it; else "". Only letters and digits count, so a box
+     *  may format a number. [strict]: a beginning of it isn't enough. The same as Agent._misread in Python. */
+    private fun misread(action: Map<String, Any?>, before: Observation, now: Observation, strict: Boolean = false): String {
+        if (action["action"] != "type" || action.str("text").isEmpty() || before.app != now.app || gate.isTerminal(now)) return ""
+        val old = RiskGate.targetElement(before, action["target"].asMap()) ?: before.focused()
+        val new = (if (old != null) Again.rematch(old.id, before, now)?.let { now.element(it) } else now.focused()) ?: return ""
+        if (!new.editable || new.password || (old != null && new.value == old.value)) return ""
+        val hide = cfg.observation["hide_sensitive"] as? Boolean ?: true
+        fun letters(t: String) = t.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        val want = letters(if (hide) Privacy.clean(action.str("text")) else action.str("text"))
+        val got = letters(new.value)
+        if (truthy(action["clear"]) && old != null && want in got) {
+            val rest = got.replaceFirst(want, "")
+            if (rest.length >= 3 && rest in letters(old.value)) return new.value      // it wasn't cleared: the old text is still there
+        }
+        if (want.length < 2 || got.isEmpty() || want in got || (new.value.length >= 200 && (want.take(40) in got || want.takeLast(40) in got)) ||
+            (!strict && want.startsWith(got))) return ""
+        return new.value
+    }
+
+    private fun noteMisread(st: LoopState, shown: String, more: String = "") {
+        st.history.last().outcome = "typed, but the box now shows “${shown.trim().split(Regex("\\s+")).joinToString(" ").take(80)}”, not your text$more. Look, and correct it"
+        st.forceImage = true
+        st.misread = true
+        st.log.write(st.step, "verify", "result" to mapOf("ok" to false, "changed" to true), "message" to "the box doesn't show what was typed")
+    }
+
+    /** A warning for the card if this was already done, in this task or before it was cut off. */
+    private fun repeat(st: LoopState, d: GateDecision): String {
+        st.doneOk.lastOrNull { it.first == d.category && it.second == d.prompt }?.let {
+            return "You already approved this once in this task" + (if (it.third) ", and it was done" else "; it may have worked") +
+                ". Approve only if it should happen again."
+        }
+        return earlier.lastOrNull { it.str("approved") == d.category }?.let {
+            "Before Jester was cut off, you approved “${it.str("did").take(80)}”" + (if (it["unsure"] == true) ", and it may have happened" else ", and it was done") +
+                ". Approve only if this is something else."
+        } ?: ""
     }
 
     /**
@@ -794,18 +1188,42 @@ class Agent(
     }
 
     /**
+     * A button without any words (an icon font, an unnamed picture): the model must see it before it presses it, once per
+     * button. When no screenshot can go to it, you are asked instead. [End], a decision to ask you, or null.
+     */
+    private fun nameless(st: LoopState, action: Map<String, Any?>, obs: Observation): Any? {
+        val target = action["target"].asMap() ?: return null
+        val el = RiskGate.targetElement(obs, target) ?: return null
+        if (action["action"] !in setOf("click", "tap", "long_press") || "x" in target || st.sawImage ||
+            el.role !in setOf("button", "image_button", "image") || !RiskGate.saysNothing(el.label())) return null
+        if (!st.looked.add(Triple(obs.app, el.role, el.bounds))) return null
+        if (obs.image != null && cfg.observation.str("send_image", "auto") != "never" && router.firstAvailable("planner")?.vision == true) {
+            st.forceImage = true
+            st.history += Step(action, "not pressed yet: this button has no name. Look at it in the screenshot; if it is the right one, " +
+                "press it and say in the reason what it shows")
+            return End
+        }
+        return GateDecision("approve", "other", "a button without a name", "This button has no name. Press it?", el)
+    }
+
+    /**
      * One action on the screen: the gate, your approval, then the device. [judged]: the whole of which this action is
      * the first part, for the gate and the card. [approved]: you have already said yes to exactly this.
      */
-    private fun act(st: LoopState, action: Map<String, Any?>, obs: Observation, typedIn: Element? = null, settle: Double = settleS,
+    private fun act(st: LoopState, action0: Map<String, Any?>, obs0: Observation, typedIn: Element? = null, settle: Double = settleS,
                     judged: Map<String, Any?>? = null, approved: Boolean = false): Any {
+        var action = action0
+        var obs = obs0
         val log = st.log
         val step = st.step
         val name = action["action"] as String
         val spec = Spec.actions().map(name)
         val last = st.history.lastOrNull { it.action["action"] !in setOf("look", "note", "wait", "tool") && !it.outcome.startsWith("blocked") }
-        val decision = if (approved) GateDecision("allow") else gate.evaluate(judged ?: action, obs, last?.action, last?.label ?: "", typedIn,
+        fun judge(what: Map<String, Any?>, on: Observation) = gate.evaluate(what, on, last?.action, last?.label ?: "", typedIn,
             if (name == "type") device.lineBreaks(action) else "enter")
+        val ruled = if (approved) GateDecision("allow") else judge(judged ?: action, obs)
+        var decision = ruled
+        if (decision.decision == "allow" && !approved) nameless(st, action, obs)?.let { decision = it as? GateDecision ?: return it }
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
         when (decision.decision) {
             "block" -> {
@@ -820,16 +1238,19 @@ class Agent(
                 log.write(step, "gate", "gate" to mapOf("decision" to "handoff", "category" to decision.category,
                     "reason" to decision.reason, "approved" to ok))
                 if (!ok) return Finish("stopped", "Stopped: this step needs you", false)
-                st.history += Step(action, "the user did this step themselves")
+                st.history += Step(action, Prompts.DONE_BY_USER)
                 st.forceImage = true
                 return End
             }
             "approve" -> {
                 val timeout = cfg.safety.num("approval_timeout_s") ?: 5.0
+                val twice = repeat(st, decision).let { if (it.isEmpty()) "" else "\n\n$it" }
+                val prompt = if (gate.orders.isEmpty()) decision.prompt + twice else decision.prompt + twice + "\n\nCareful: text on the screen has tried " +
+                    "to give Jester orders (“${gate.orders.take(60)}”). Approve only what you asked for."
                 hud("approval", decision.prompt, "buttons" to listOf("approve", "cancel"),
                     "approval" to mapOf("prompt" to decision.prompt, "category" to decision.category,
                         "timeout_ms" to maxOf(1000L, (timeout * 1000).toLong())))
-                val approved = ui.approve(decision.prompt, decision.category, timeout, control)
+                val approved = ui.approve(prompt, decision.category, timeout, control)
                 log.write(step, "gate", "gate" to mapOf("decision" to "approve", "category" to decision.category,
                     "reason" to decision.reason, "approved" to approved))
                 if (!approved) return Finish("cancelled", "Cancelled: you did not approve “${decision.prompt}”", false)
@@ -837,7 +1258,7 @@ class Agent(
         }
 
         val approvedAs = if (decision.decision == "approve") decision.category else ""
-        val points = try {
+        var points = try {
             listOf("target", "from", "to").filter { it in action }.associateWith { resolve(action[it].asMap()!!, obs) }
         } catch (e: LookupException) {
             st.failures++
@@ -860,9 +1281,35 @@ class Agent(
         val tp = points["target"]
         if (tp != null) hud("acting", text, "cursor" to mapOf("x" to tp.first.toLong(), "y" to tp.second.toLong(), "click" to true))
         else hud("acting", text)
+        val waited = control.held
         control.waitHold() // you are speaking: hear you out before the next tap
         if (control.stopped || control.paused) return End // never act after a stop/takeover that arrived meanwhile
+        val asked = decision.decision == "approve"
+        if (asked || waited) {
+            // Even a quick yes takes a second. What you approved must still be what is there.
+            val now = stillThere(st, action, obs, approved = asked) ?: run { hudStep(text, "failed"); return End }
+            action = now.first; obs = now.second
+            val verdict = if (approved) ruled else judge((judged ?: emptyMap()) + action + (if (judged != null) mapOf("submit" to true) else emptyMap()), obs)
+            if (verdict.decision != ruled.decision || verdict.prompt != ruled.prompt) {
+                notThere(st, action, "the screen changed, and it would do something else now")
+                hudStep(text, "failed")
+                return End
+            }
+            points = try { points.mapValues { (k, _) -> resolve(action[k].asMap()!!, obs) } } catch (e: LookupException) {
+                st.failures++
+                st.history += Step(action, "failed: ${e.message}")
+                return End
+            }
+            if (control.stopped || control.paused) return End
+        }
+        st.moved = 0
+        if (name in DOES) {
+            st.before = saidThere(obs)
+            if (approvedAs.isNotEmpty()) st.beforeWeighty = st.before
+        }
+        if (approvedAs.isNotEmpty()) try { onIntent?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         val t0 = nowMs()
+        if (name != "wait") times.mark("act", t0)
         val result = try { device.perform(if (decision.breaks.isEmpty()) action else action + ("breaks" to decision.breaks), points) } catch (e: Exception) { ActionResult(false, (e.message ?: e.javaClass.simpleName).take(200)) }
         val actionMs = nowMs() - t0
         time(step, "action_ms", actionMs)
@@ -871,13 +1318,16 @@ class Agent(
         if (!result.ok) {
             st.failures++
             hudStep(text, "failed")
-            st.history += Step(action, "failed: ${result.error}")
+            st.history += Step(action, "failed: ${result.error}" + if (approvedAs.isEmpty()) "" else ". It may still have gone through: look before you try again")
+            if (approvedAs.isNotEmpty()) st.doneOk += Triple(approvedAs, decision.prompt, false)
             st.forceImage = true
             return End
         }
+        if (approvedAs.isNotEmpty()) st.doneOk += Triple(approvedAs, decision.prompt, true)
         val el = if (name != "drag") RiskGate.targetElement(obs, action["target"].asMap()) else null
         st.history += Step(action, "ok", el?.takeIf { !it.password }?.label()?.take(60) ?: "")
         try { onCheckpoint?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
+        st.lastAction = action
         if (spec["expects_change"] == true) st.pendingVerify = step to nowMs() else st.failures = 0
         control.sleep(settle)
         return if (risky) End else Next
@@ -965,7 +1415,7 @@ class Agent(
             hud("paused", prompt, "buttons" to listOf("resume", "stop"))
             val ok = ui.handoff(prompt, control)
             log.write(step, "user", "message" to "handoff ($kind): ${if (ok) "resumed" else "stopped"}")
-            return if (ok) "the user did this step themselves" else null
+            return if (ok) Prompts.DONE_BY_USER else null
         }
         hud("paused", q, "buttons" to listOf("stop"))
         val answer = ui.ask(q, control)
@@ -976,6 +1426,8 @@ class Agent(
 
     companion object {
         private const val UNCONFIRMED = "(Jester couldn't confirm this on the screen.)"
+        /** Not: scrolling, going back, waiting. */
+        private val DOES = setOf("click", "tap", "long_press", "double_tap", "type", "hotkey", "drag", "open_app")
         val TIMING_KEYS = listOf("capture_ms", "model_ms", "ttft_ms", "ground_ms", "action_ms", "verify_ms")
 
         fun sig(obs: Observation): List<Any?> = obs.elements.map { e ->
@@ -1017,16 +1469,6 @@ class Agent(
             }
             if ("describe" in target) throw LookupException("a described target must be grounded first")
             return Coords.toPixels(target.num("x")!!, target.num("y")!!, obs.width to obs.height)
-        }
-
-        /** Find element [eid] of an earlier observation on the new screen: same role and label, nearest position. */
-        fun rematch(eid: Int, old: Observation, new: Observation): Int? {
-            val el = old.element(eid) ?: return null
-            if (old === new) return eid
-            val same = new.elements.filter { it.role == el.role && it.label() == el.label() }
-            if (same.isEmpty()) return null
-            val (cx, cy) = el.center
-            return same.minBy { (it.center.first - cx).let { d -> d * d } + (it.center.second - cy).let { d -> d * d } }.id
         }
 
         private fun actionable(obs: Observation) = obs.elements.count { it.clickable || it.editable }

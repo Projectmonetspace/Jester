@@ -17,7 +17,15 @@ from typing import Any
 
 STAGE_W, STAGE_H = 1600, 1000
 TRANSCRIPT = "find me a cheap flight to lisbon next friday"
-MODEL = "deepseek-v4.1-flash-1214 · Sail Research"
+
+
+def _demo_model() -> str:
+    """The planner of the default mode, as the pill would show it."""
+    from jester_core.config import DEFAULT_PROFILE, profiles
+    return str(profiles()[DEFAULT_PROFILE]["roles"]["planner"][0])
+
+
+MODEL = _demo_model()
 
 # Points on the fake desktop the cursor visits (stage pixels; scaled to your screen live).
 P = {
@@ -170,37 +178,26 @@ class Player:
 def paint_stage(p: Any, w: int, h: int, dark: bool) -> None:
     """A made-up desktop: wallpaper, a browser-like window with flight results, and a dock."""
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 
     from .view import font
 
     p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
     g = QLinearGradient(QPointF(0, 0), QPointF(w, h))
     if dark:
-        g.setColorAt(0, QColor("#141B3A"))
-        g.setColorAt(0.55, QColor("#2A1F4F"))
-        g.setColorAt(1, QColor("#0E3B45"))
+        g.setColorAt(0, QColor("#2a2c30"))
+        g.setColorAt(1, QColor("#16171a"))
     else:
-        g.setColorAt(0, QColor("#E8ECFF"))
-        g.setColorAt(0.55, QColor("#F6E8F4"))
-        g.setColorAt(1, QColor("#DDF3F1"))
+        g.setColorAt(0, QColor("#e9eaec"))
+        g.setColorAt(1, QColor("#d3d5d9"))
     p.fillRect(QRectF(0, 0, w, h), g)
-    for cx, cy, r, col in ((260, 220, 420, "#7C3AED"), (1380, 180, 360, "#06B6D4"), (900, 900, 520, "#DB2777")):
-        rg = QRadialGradient(QPointF(cx, cy), r)
-        c = QColor(col)
-        c.setAlpha(90 if dark else 60)
-        rg.setColorAt(0, c)
-        c2 = QColor(col)
-        c2.setAlpha(0)
-        rg.setColorAt(1, c2)
-        p.fillRect(QRectF(0, 0, w, h), rg)
 
     win = QRectF(200, 120, 1200, 760)
-    surf = QColor("#1C1D24") if dark else QColor("#FFFFFF")
-    surf2 = QColor("#26272F") if dark else QColor("#F2F3F7")
+    surf = QColor("#1b1c1e") if dark else QColor("#FFFFFF")
+    surf2 = QColor("#26272a") if dark else QColor("#f2f3f4")
     line = QColor(255, 255, 255, 22) if dark else QColor(0, 0, 0, 20)
-    ink = QColor("#E9E9EE") if dark else QColor("#1D1D24")
-    dim = QColor("#9A9AA8") if dark else QColor("#6B6B78")
+    ink = QColor("#ececec") if dark else QColor("#1c1c1e")
+    dim = QColor("#9d9d9d") if dark else QColor("#66676b")
     for i in range(10):
         sp = QPainterPath()
         sp.addRoundedRect(win.adjusted(-i * 2, -i * 2 + 8, i * 2, i * 2 + 12), 14 + i * 2, 14 + i * 2)
@@ -265,8 +262,8 @@ def paint_stage(p: Any, w: int, h: int, dark: bool) -> None:
     sb = QRectF(1160, 298, 120, 42)
     sbp = QPainterPath()
     sbp.addRoundedRect(sb, 10, 10)
-    p.fillPath(sbp, QColor("#2563EB"))
-    p.setPen(QColor("white"))
+    p.fillPath(sbp, QColor("#e8e8e8" if dark else "#2b2c2f"))
+    p.setPen(QColor("#1c1c1e" if dark else "white"))
     p.setFont(font(14, QFont.Weight.DemiBold))
     p.drawText(sb, Qt.AlignmentFlag.AlignCenter, "Search")
     # filter chips
@@ -274,7 +271,7 @@ def paint_stage(p: Any, w: int, h: int, dark: bool) -> None:
         cr = QRectF(240 + i * 120, 394, 108, 32)
         crp = QPainterPath()
         crp.addRoundedRect(cr, 16, 16)
-        p.fillPath(crp, surf2 if i != 1 else QColor(37, 99, 235, 60))
+        p.fillPath(crp, surf2 if i != 1 else QColor(128, 128, 128, 90))
         p.setFont(font(12.5, QFont.Weight.Medium))
         p.setPen(ink)
         p.drawText(cr, Qt.AlignmentFlag.AlignCenter, lab)
@@ -298,9 +295,9 @@ def paint_stage(p: Any, w: int, h: int, dark: bool) -> None:
         vb = QRectF(r.right() - 130, r.center().y() - 16, 110, 32)
         vbp = QPainterPath()
         vbp.addRoundedRect(vb, 8, 8)
-        p.fillPath(vbp, QColor(37, 99, 235, 40 if dark else 28))
+        p.fillPath(vbp, QColor(128, 128, 128, 60))
         p.setFont(font(12.5, QFont.Weight.DemiBold))
-        p.setPen(QColor("#60A5FA") if dark else QColor("#1D4ED8"))
+        p.setPen(QColor("#d8d8d8") if dark else QColor("#2b2c2f"))
         p.drawText(vb, Qt.AlignmentFlag.AlignCenter, "Select")
     # dock
     dock = QRectF(w / 2 - 250, 920, 500, 64)
@@ -310,7 +307,7 @@ def paint_stage(p: Any, w: int, h: int, dark: bool) -> None:
     p.setPen(QPen(QColor(255, 255, 255, 50), 1))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(dp)
-    icons = ["#64748B", "#2563EB", "#F97316", "#10B981", "#A855F7", "#EAB308", "#EF4444"]
+    icons = ["#6b6e73", "#4a4d52", "#85888d", "#5b5e63", "#74777c", "#3f4247", "#7d8085"]
     for i, col in enumerate(icons):
         ir = QRectF(dock.left() + 22 + i * 66, dock.top() + 8, 48, 48)
         ip = QPainterPath()
@@ -338,8 +335,8 @@ class Renderer:
         from .view import HudView
         self.w, self.h, self.dpr = w, h, dpr
         self.dark = dark
-        self.view = HudView(dark, reduce_motion)
-        self.cursor = CursorView(dark, reduce_motion)
+        self.view = HudView(reduce_motion)
+        self.cursor = CursorView(reduce_motion)
         self.player = Player(self.view, self.cursor)
         self.stage = QImage(int(w * dpr), int(h * dpr), QImage.Format.Format_ARGB32_Premultiplied)
         self.stage.setDevicePixelRatio(dpr)
@@ -348,14 +345,6 @@ class Renderer:
         p.end()
         bw, _ = self.view.size()
         self.origin = (round((w - bw) / 2), 0)
-        self.view.backdrop = self._blurred_backdrop()
-
-    def _blurred_backdrop(self) -> Any:
-        from PySide6.QtCore import QRect
-        bw, bh = self.view.size()
-        d = self.dpr
-        crop = self.stage.copy(QRect(int(self.origin[0] * d), int(self.origin[1] * d), int(bw * d), int(bh * d)))
-        return blur(crop, d)
 
     def frame(self) -> Any:
         from PySide6.QtGui import QImage, QPainter
@@ -371,19 +360,6 @@ class Renderer:
         self.view.paint(p)
         p.end()
         return img
-
-
-def blur(img: Any, dpr: float = 1.0, factor: int = 14) -> Any:
-    """Cheap frosted blur: shrink hard, grow back smooth (twice)."""
-    from PySide6.QtCore import Qt
-    w, h = img.width(), img.height()
-    out = img
-    for f in (factor, factor // 2):
-        small = out.scaled(max(1, w // f), max(1, h // f), Qt.AspectRatioMode.IgnoreAspectRatio,
-                           Qt.TransformationMode.SmoothTransformation)
-        out = small.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    out.setDevicePixelRatio(dpr)
-    return out
 
 
 def record(path: str, dark: bool = True, reduce_motion: bool = False, fps: int = 30, seconds: float = LOOP_S,
@@ -459,9 +435,9 @@ def shots(out_dir: str, dark: bool, reduce_motion: bool = False, scale: float = 
         if crop == "full":
             rect = QRectF(0, 0, STAGE_W, STAGE_H)
         elif crop == "panel":
-            rect = QRectF(ox + 40, 0, 500, 430)
+            rect = QRectF(ox - 20, 0, 620, 430)
         else:
-            rect = QRectF(ox + 40, 0, 500, 120 if name != "cost-warning" else 140)
+            rect = QRectF(ox - 20, 0, 620, 120 if name != "cost-warning" else 140)
         sub = img.copy(QRect(int(rect.x() * scale), int(rect.y() * scale), int(rect.width() * scale),
                              int(rect.height() * scale)))
         sub.setDevicePixelRatio(1.0)
@@ -476,12 +452,12 @@ def shots(out_dir: str, dark: bool, reduce_motion: bool = False, scale: float = 
     label_h = int(26 * scale)
     rows = math.ceil(len(crops) / cols)
     sheet = QImage(cw * cols, (ch + label_h) * rows, QImage.Format.Format_ARGB32_Premultiplied)
-    sheet.fill(QColor("#0B0B10") if dark else QColor("#F4F4F8"))
+    sheet.fill(QColor("#050505") if dark else QColor("#e9eaec"))
     p = QPainter(sheet)
     p.setFont(font(12 * scale, QFont.Weight.DemiBold))
     for i, (name, img) in enumerate(crops):
         x, y = (i % cols) * cw, (i // cols) * (ch + label_h)
-        p.setPen(QColor("#A3A3B2") if dark else QColor("#5B5B6B"))
+        p.setPen(QColor("#a7a6a6") if dark else QColor("#404040"))
         p.drawText(QRect(x + int(14 * scale), y, cw, label_h), 0x0081, name)  # AlignLeft|AlignVCenter
         p.drawImage(x, y + label_h, img)
     p.end()
@@ -493,19 +469,16 @@ def shots(out_dir: str, dark: bool, reduce_motion: bool = False, scale: float = 
 
 # ----------------------------------------------------------------- live
 
-def run_live(dark: bool | None, reduce_motion: bool | None, once: bool = False) -> int:
+def run_live(reduce_motion: bool | None, once: bool = False) -> int:
     from PySide6.QtWidgets import QApplication
 
     from . import platform as plat
     from .window import HudWindow
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    if dark is None:
-        dark = plat.system_dark(app)
-        dark = True if dark is None else dark
     if reduce_motion is None:
         reduce_motion = plat.reduce_motion()
-    hud = HudWindow(dark=dark, reduce_motion=reduce_motion)
+    hud = HudWindow(reduce_motion=reduce_motion)
     geo = hud.screen_geometry()
     sx, sy = geo.width() / STAGE_W, geo.height() / STAGE_H
     player = Player(hud.view, hud.cursor_view, to_local=lambda x, y: (x * sx, y * sy))
@@ -549,14 +522,13 @@ def _exec(app: Any) -> int:
 
 
 def main(args: Any) -> int:
-    dark = None if args.theme == "auto" else args.theme == "dark"
+    d = args.theme != "light"          # the made-up screen behind it: Jester itself has one look
     rm = args.reduce_motion
     if args.record or args.shots:
         import os
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtGui import QGuiApplication
         _ = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
-        d = True if dark is None else dark
         if args.record:
             f = record(args.record, d, bool(rm), scale=args.scale)
             print(f"Wrote {f}")
@@ -564,4 +536,4 @@ def main(args: Any) -> int:
             for f in shots(args.shots, d, bool(rm)):
                 print(f"Wrote {f}")
         return 0
-    return run_live(dark, rm, once=args.once)
+    return run_live(rm, once=args.once)

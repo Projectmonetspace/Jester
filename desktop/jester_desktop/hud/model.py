@@ -45,7 +45,7 @@ class HudModel:
     model: str = ""
     tokens: int = 0
     cost_usd: float | None = None
-    cost_limit_usd: float = 0.05
+    cost_limit_usd: float | None = 0.05      # None: no limit. 0: free models only
     approval: dict[str, Any] | None = None
     point: dict[str, Any] | None = None
     cursor: dict[str, Any] | None = None
@@ -54,6 +54,7 @@ class HudModel:
     warning: str = ""
     transcript: str = ""
     queue: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)   # after a task: a line for each model that really ran
 
     @classmethod
     def from_doc(cls, doc: dict[str, Any], prev: HudModel | None = None) -> HudModel:
@@ -70,7 +71,8 @@ class HudModel:
             model=str(doc.get("model", keep.model) or ""),
             tokens=int(doc.get("tokens", keep.tokens) or 0),
             cost_usd=doc.get("cost_usd", keep.cost_usd),
-            cost_limit_usd=float(doc.get("cost_limit_usd", keep.cost_limit_usd) or 0.05),
+            cost_limit_usd=None if doc.get("cost_limit_usd", keep.cost_limit_usd) is None else float(
+                doc.get("cost_limit_usd", keep.cost_limit_usd)),
             approval=doc.get("approval"),
             point=doc.get("point"),
             cursor=doc.get("cursor"),
@@ -80,6 +82,8 @@ class HudModel:
             warning=str(doc.get("warning") or ""),
             transcript=str(doc.get("transcript") or ""),
             queue=[str(q) for q in (doc.get("queue", keep.queue) or [])][:20],
+            # kept until the next task starts working
+            models=[str(x) for x in (doc.get("models", [] if state in ("thinking", "acting") else keep.models) or [])][:8],
         )
         if state == "approval" and "stop" in m.buttons and len(m.buttons) > 2:
             m.buttons.remove("stop")  # the pill has room for two choices

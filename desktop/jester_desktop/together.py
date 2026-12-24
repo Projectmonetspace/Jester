@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from jester_core import devices
+from jester_core import devices, kept, vault
 from jester_core.loop import AgentControl, TaskResult
 from jester_core.memory import Memory
 from jester_core.paths import data_dir
@@ -161,7 +161,9 @@ class RemoteAsk:
         q, self._q, self._put = self._q, "", None
         if q:
             self.tog.asks.pop(q, None)
-            if not self.tog.peers.drop_kept(self.who, lambda m: m.get("q") == q):   # not delivered yet: never mind
+            waited = self.tog.peers.drop_kept(self.who, lambda m: m.get("q") == q)
+            # Never sent: never mind. Sent, but the phone's "got it" isn't here yet: it still has to hear that this is over.
+            if not waited or self.tog.peers.connected(self.who):
                 self.tog.peers.send(self.who, {"t": "asked", "id": self.id, "q": q}, keep_s=600)
 
     def answer(self, who: str, msg: dict[str, Any]) -> None:
@@ -209,6 +211,7 @@ class Here:
     who: str
     text: str
     done: list[Any]
+    kept: dict[str, str] = field(default_factory=dict)      # exact values the phone had kept (kept.py)
     since: float = field(default_factory=time.monotonic)
     said: str = ""
     job: Job | None = None
@@ -326,13 +329,13 @@ class Together:
             rec = self.session.hand_over()
             if rec is None:
                 return "There is no task here to pass on."
-            return self._submit(who, str(rec["text"]), list(rec.get("done") or []))
+            return self._submit(who, str(rec["text"]), list(rec.get("done") or []), kept.restore(rec.get("kept")))
         return self._submit(who, got.text, [])
 
-    def _submit(self, who: str, text: str, done: list[Any]) -> str:
+    def _submit(self, who: str, text: str, done: list[Any], values: dict[str, str] | None = None) -> str:
         from .background import Job
         name = self.peers.phones[who]
-        said = self.session.background.submit(Job(text, where=name, phone=who, done=done))
+        said = self.session.background.submit(Job(text, where=name, phone=who, done=done, kept=values or {}))
         return said if self.peers.connected(who) else f"{said}\n{name} isn't connected right now. It starts when it is (within an hour)."
 
     def _stop_there(self, who: str) -> bool:
@@ -358,7 +361,7 @@ class Together:
             return TaskResult(t.id, status, text, ok, steps, UsageTracker())
 
         try:
-            sent = self.peers.send(who, {"t": "task", "id": t.id, "text": job.text, "done": job.done}, keep_s=wait_s)
+            sent = self.peers.send(who, {"t": "task", "id": t.id, "text": job.text, "done": job.done, **({"kept": job.kept} if job.kept else {})}, keep_s=wait_s)
             bg.doing = f"Sent to {name}" if sent else f"Waiting for {name} to connect"
             began, heard = False, time.monotonic()
             while True:
@@ -424,7 +427,7 @@ class Together:
             self._known = [*self._known[-200:], tid]
             done = [{"step": n, "did": str(d.get("did") or "")[:300], "approved": str(d.get("approved") or "")[:40]}
                     for n, d in enumerate(msg.get("done") or [], 1) if isinstance(d, dict)][:60]
-            here = Here(tid, who, text, done)
+            here = Here(tid, who, text, done, kept.restore(msg.get("kept")))
             if len(self._waiting) >= MAX_WAITING:
                 self._ended(here, False, "failed", "There is already a lot waiting on the computer.")
                 return
@@ -485,7 +488,7 @@ class Together:
             return self._tell_state(h, "The computer is busy. It starts right after.")
         with self._lock:
             self._active[h.id] = h
-        if s.start_scheduled(h.text, [], ended, ask, h.done):
+        if s.start_scheduled(h.text, [], ended, ask, h.done, h.kept):
             with self._lock:
                 if h in self._waiting:
                     self._waiting.remove(h)
@@ -588,7 +591,7 @@ class Together:
         if not live or not self._memory_on():
             return
         try:
-            at = (data_dir() / "memory.json").stat().st_mtime
+            at = vault.where(data_dir() / "memory.json").stat().st_mtime
         except OSError:
             at = 0.0
         if at == self._mem_at and all(w in self._shared or w in self._sent for w in live):

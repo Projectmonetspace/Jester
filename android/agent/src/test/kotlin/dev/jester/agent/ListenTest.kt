@@ -109,7 +109,7 @@ class ListenTest {
     // ------------------------------------------------------------------ which sentences count
 
     private fun rules(engaged: Boolean = false, busy: Boolean = false, wake: String = "jester", now: DoubleArray = doubleArrayOf(100.0)) =
-        HandsFreeRules(wake, 10.0, clock = { now[0] }, engaged = { engaged }, busy = { busy })
+        HandsFreeRules(wake, 10.0, clock = { now[0] }, engaged = { engaged }, busy = { busy }, clear = { it == "open YouTube" })
 
     @Test fun awayItWaitsForTheWakeWord() {
         val r = rules()
@@ -126,6 +126,12 @@ class ListenTest {
         assertEquals("command", r.hear("and search for flights to Goa").kind)
         now[0] += 11
         assertEquals("ignored", r.hear("this is the TV talking").kind)
+    }
+
+    @Test fun aClearOrderNeedsNoWakeWordWhileATaskRuns() {
+        assertEquals(HandsFreeRules.Heard("command", "open YouTube"), rules(busy = true).hear("open YouTube"))
+        assertEquals("ignored", rules(busy = true).hear("open the door").kind)
+        assertEquals("ignored", rules().hear("open YouTube").kind)            // nothing runs: it waits for its name as before
     }
 
     @Test fun waitingPillAndWakeAlone() {

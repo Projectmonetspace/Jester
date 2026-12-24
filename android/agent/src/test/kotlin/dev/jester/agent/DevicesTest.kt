@@ -2,6 +2,7 @@ package dev.jester.agent
 
 import java.io.DataInputStream
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -133,6 +134,23 @@ class LinkTest {
         assertEquals(c.print, Peer.connect("127.0.0.1", port, c.print).also { it.first.close() }.second)
     }
 
+    @Test fun `why nobody answered`() {
+        val home = listOf("192.168.1.7" to 24)
+        val silent = SocketTimeoutException("failed to connect to /192.168.1.103 (port 47832) after 5000ms")
+        fun why(e: Exception, mine: List<Pair<String, Int>> = home, host: String = "192.168.1.103") = Peer.noAnswer(e, host, 47832, mine)
+        assertTrue("firewall" in why(silent) && "Let my phone in" in why(silent))
+        assertTrue("isn't waiting" in why(java.net.ConnectException("failed to connect to /192.168.1.103 (port 47832): connect failed: ECONNREFUSED (Connection refused)")))
+        assertTrue("another network (192.168.0.7)" in why(silent, listOf("192.168.0.7" to 24)))
+        assertTrue("another network" in why(silent, listOf("10.120.3.4" to 30)))                     // mobile data only
+        assertTrue("isn't on a network" in why(silent, emptyList()))
+        assertTrue("firewall" in why(silent, listOf("10.8.0.2" to 32, "192.168.1.7" to 24)))       // a VPN beside the Wi-Fi
+        assertTrue("firewall" in why(silent, listOf("192.168.0.7" to 16)))
+        assertTrue("firewall" in why(silent, host = "100.101.102.103"))                                // Tailscale: no saying which network
+        assertTrue("no computer called" in why(java.net.UnknownHostException("my-pc"), host = "my-pc"))
+        val gone = java.net.ServerSocket(0).use { it.localPort }                                       // nobody listens there
+        assertTrue("isn't waiting" in assertFailsWith<PeerError> { Peer.pair("127.0.0.1", gone, "AAAAA-AAAAA", "x") }.message!!)
+    }
+
     @Test fun `it is found again at a new address, and only by its own phone`() {
         val here = listOf(InetAddress.getByName("127.0.0.1"))
         port = event("ready").num("port")!!.toInt()
@@ -143,6 +161,27 @@ class LinkTest {
         val c = Peer.pair("127.0.0.1", port, code, "Pixel 8")
         assertEquals("127.0.0.1" to port, assertNotNull(Peer.find(c, 2000, here)))
         assertNull(Peer.find(c.copy(token = "stolen"), 600, here))
+    }
+
+    @Test fun `away from home it is reached at the address the computer told, and only there`() {
+        val c = pair()
+        assertEquals(emptyList<String>(), c.away)
+        val first = connect(c)
+        tell("away 127.0.0.1:${c.port}")                                      // you turned it on: the phone connects again and is told
+        assertEquals(false, states.poll(10, TimeUnit.SECONDS)); assertEquals(true, states.poll(10, TimeUnit.SECONDS))
+        assertEquals(listOf("127.0.0.1:${c.port}"), first.computer.away)
+        first.close()
+        while (states.poll(500, TimeUnit.MILLISECONDS) != null) { }
+        connect(first.computer.copy(port = 9)).close()                        // another network: nobody answers at the home address
+        while (states.poll(500, TimeUnit.MILLISECONDS) != null) { }
+        // Somebody else at that address: another certificate, so not even the phone's secret is sent.
+        val fooled = Peer(first.computer.copy(port = 9, print = "00".repeat(32)), "Pixel 8", object : Peer.Listener {
+            override fun onMessage(msg: Map<String, Any?>) {}
+            override fun onChunk(fileId: String, data: ByteArray) {}
+            override fun onState(connected: Boolean) { states += connected }
+        }).also { it.start() }
+        assertNull(states.poll(4, TimeUnit.SECONDS))
+        fooled.close()
     }
 
     @Test fun `forgetting ends it on both sides`() {

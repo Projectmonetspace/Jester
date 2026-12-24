@@ -22,7 +22,8 @@ class ReasoningTest {
     @AfterEach fun down() = Reasoning.reset()
 
     @Test fun param() {
-        assertEquals(mapOf("enabled" to false), Reasoning.param(deepseek, "off"))
+        assertEquals(mapOf("effort" to "none"), Reasoning.param(deepseek, "off"))
+        assertEquals(mapOf("enabled" to false), Reasoning.param(deepseek - "supported_efforts", "off"))
         assertEquals(want("low"), Reasoning.param(deepseek, "low"))
         assertEquals(want("high"), Reasoning.param(deepseek, "high"))
         assertNull(Reasoning.param(deepseek, "default"))
@@ -38,7 +39,7 @@ class ReasoningTest {
         Reasoning.loader = { loads++; listOf(mapOf("id" to "deepseek/x", "reasoning" to deepseek)) }
         val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("openrouter:deepseek/x", "fake:m"))))
         val r = Router(cfg, providers = mapOf("openrouter" to FakeProvider("openrouter"), "fake" to FakeProvider("fake")))
-        assertEquals(mapOf("reasoning" to mapOf("enabled" to false)), r.extra(cfg.modelInfo("openrouter", "deepseek/x")))
+        assertEquals(mapOf("reasoning" to mapOf("effort" to "none")), r.extra(cfg.modelInfo("openrouter", "deepseek/x")))
         assertNull(r.extra(cfg.modelInfo("fake", "m")))
         r.extra(cfg.modelInfo("openrouter", "deepseek/x"))
         assertEquals(1, loads)
@@ -63,10 +64,10 @@ class ReasoningTest {
             server.enqueue(refused)
             server.enqueue(MockResponse().setBody("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"))
             val p = OpenAICompatProvider("openrouter", url, "k")
-            val req = ModelRequest(listOf(Message("user", "hi")), "deepseek/x", extraBody = mapOf("reasoning" to mapOf("enabled" to false)))
+            val req = ModelRequest(listOf(Message("user", "hi")), "deepseek/x", extraBody = mapOf("reasoning" to mapOf("effort" to "none")))
             assertEquals("ok", p.complete(req).text)
             val first = server.takeRequest().body.readUtf8()
-            assertTrue("\"enabled\":false" in first && "reasoning_effort" !in first)
+            assertTrue("\"effort\":\"none\"" in first && "reasoning_effort" !in first)
             assertTrue("\"effort\":\"low\"" in server.takeRequest().body.readUtf8())
             val deltas = mutableListOf<String>()
             assertEquals("ok", p.stream(req) { deltas += it }.text)

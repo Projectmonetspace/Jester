@@ -28,7 +28,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import spec
+from . import spec, vault
 from .memory import sensitive, words
 from .paths import data_dir
 from .secrets import redact
@@ -69,6 +69,16 @@ class Command:
 
 
 # ------------------------------------------------------------------------------ understanding the sentence
+
+# When "morning" and the others are for you (Settings, Behaviour). The words of every language follow the English one.
+_PART_OF = {"09:00": "morning", "14:00": "afternoon", "18:00": "evening", "21:00": "night"}
+PART_TIMES: dict[str, str] = {}
+
+
+def use_times(schedules: dict[str, Any]) -> None:
+    PART_TIMES.clear()
+    PART_TIMES.update({k: str(schedules[k]) for k in _PART_OF.values() if schedules.get(k)})
+
 
 def tidy(sentence: str) -> str:
     return " ".join(unicodedata.normalize("NFC", sentence).split()).rstrip(" .!।?")
@@ -224,7 +234,7 @@ def _when(atoms: list[Any], now: datetime, asked: bool = False) -> dict[str, Any
 
     plain = clock is None
     if plain:
-        h, mi = map(int, r["parts"].get(part, r["default_time"]).split(":"))
+        h, mi = map(int, PART_TIMES.get(_PART_OF.get(r["parts"].get(part, ""), ""), r["parts"].get(part, r["default_time"])).split(":"))
         got: tuple[int, int, bool, bool] | None = (h, mi, True, False)
     else:
         got = _clock_time(clock[0], clock[1], "" if half in ("baje", "बजे") or half.lower().startswith("o") else half, part)
@@ -439,7 +449,7 @@ class Schedules:
         """Read it again if another window or `jester schedule` changed it."""
         with self._lock:
             try:
-                st = self.path.stat()
+                st = vault.where(self.path).stat()
                 stamp = (st.st_mtime_ns, st.st_size)
             except OSError:
                 stamp = None
@@ -447,7 +457,7 @@ class Schedules:
                 return
             self._stamp = stamp
             try:
-                data = json.loads(self.path.read_text(encoding="utf-8")) if stamp else {}
+                data = json.loads(vault.read(self.path)) if stamp else {}
                 self.items = [i for i in data.get("schedules") or [] if _valid(i)]
                 self.paused = bool(data.get("paused"))
             except (OSError, ValueError, AttributeError):
@@ -456,12 +466,8 @@ class Schedules:
 
     def _write(self) -> bool:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"paused": self.paused, "schedules": self.items}, ensure_ascii=False, indent=1),
-                           encoding="utf-8")
-            tmp.replace(self.path)
-            st = self.path.stat()
+            vault.write(self.path, json.dumps({"paused": self.paused, "schedules": self.items}, ensure_ascii=False, indent=1))
+            st = vault.where(self.path).stat()
             self._stamp = (st.st_mtime_ns, st.st_size)
             return True
         except OSError:

@@ -2,6 +2,7 @@ package dev.jester.agent
 
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -105,6 +106,74 @@ class ConformanceTest {
             assertTrue(got != null)
             assertTrue(approx(got[0].filterKeys { it != "reason" }, c["first"]), "${got[0]} vs ${c["first"]}")
             assertEquals("done", got.last()["action"])
+        }
+    }
+
+    @TestFactory
+    fun whileATaskRuns(): List<DynamicTest> = Spec.loadJson("fixtures/fastpath.json").list("busy").map { it.asMap()!! }.map { c ->
+        dynamicTest("${c["platform"]}:${c["command"]}") { assertEquals(c["means"], Fastpath.whileBusy(c.str("command"), c.str("platform"))) }
+    }
+
+    @TestFactory
+    fun webSearch(): List<DynamicTest> = cases("search").map { c ->
+        dynamicTest(c.str("command")) {
+            val got = Search.match(c.str("command"), c.str("opened"), Spec.loadJson("fixtures/search.json").strings("have"))
+            assertEquals(c["query"]?.let { Search.Wanted(c.str("app"), it as String, c.str("inside")) }, got)
+        }
+    } + Spec.loadJson("fixtures/search.json").list("bars").map { b0 ->
+        val b = b0.asMap()!!
+        dynamicTest("${b["app"]}: ${b["bar"]}") {
+            val bar = Element(4, "text_field", listOf(0.0, 0.0, 500.0, 20.0), name = b.str("bar"), editable = true)
+            val w = Search.Wanted("", "cats")
+            val obs = Observation("desktop", 800, 600, listOf(bar), app = b.str("app"))
+            assertEquals(b["ok"], Search.inFront(w, obs) && Search.look(w, obs) != null)
+        }
+    } + Spec.loadJson("fixtures/search.json").list("steps").map { it.asMap()!! }.map { c ->
+        dynamicTest(c.str("why")) {
+            val els = c.list("screen").map { it.asMap()!! }.mapIndexed { i, e ->
+                fun yes(k: String) = e[k] == true
+                Element((e["id"] as Number).toInt(), if (yes("editable")) "text_field" else "button", listOf(0.0, 50.0 * i, 300.0, 40.0), name = e.str("name"),
+                    description = e.str("description"), value = e.str("value"), enabled = e["enabled"] != false, focused = yes("focused"),
+                    editable = yes("editable"), clickable = yes("clickable"), password = yes("password"), nativeId = e.str("native_id"))
+            }
+            val got = Search.look(Search.Wanted("", "cats", c.str("inside")), Observation(c.str("platform").ifEmpty { "android" }, 800, 600, els, app = c.str("app")),
+                c.strings("tapped"))
+            val first = got?.first()?.let { it["action"] to (it["target"].asMap()!!["element"] as Number).toInt() }
+            assertEquals(when { "type" in c -> "type" to (c["type"] as Number).toInt(); c["press"] != null -> "tap" to (c["press"] as Number).toInt(); else -> null }, first)
+        }
+    }
+
+    private val clauses by lazy { Spec.loadJson("fixtures/clauses.json") }
+
+    @TestFactory
+    fun anAppMayOpenEarly(): List<DynamicTest> = clauses.list("early").map { it.asMap()!! }.map { c ->
+        val have = clauses.strings("have")
+        val dictated = c.strings("dictated")
+        val suggested = if ("suggested" in c) c.strings("suggested") else dictated
+        dynamicTest(dictated.last()) {
+            val e = Clauses.Early(have)
+            val got = dictated.indices.mapNotNull { e.feed(suggested[it], dictated[it], it * clauses.num("every_s")!!) }
+            assertEquals(listOfNotNull(c["opens"]), got.map { have[it] })
+            if (c["over"] != false && c["opens"] == null) {      // it gives the words a moment to be corrected, then stops listening
+                for (more in listOf(0.3, 0.6)) assertEquals(null, e.feed(suggested.last(), dictated.last(), dictated.size * clauses.num("every_s")!! + more))
+            }
+            assertEquals(c["over"] ?: true, e.over)
+            if ("ends" in c) assertEquals(c["ends"], e.end()?.let { have[it] })
+        }
+    }
+
+    @Test
+    fun namesThatSoundAlike() {
+        for (c in clauses.list("alike")) {
+            val (a, b, same) = c as List<*>
+            assertEquals(same, Clauses.alike(a.toString().split(" "), b.toString().split(" ")), "$a $b")
+        }
+    }
+
+    @TestFactory
+    fun whatIsLeftOfTheSentence(): List<DynamicTest> = clauses.list("rest").map { it.asMap()!! }.map { c ->
+        dynamicTest("${c["opened"]}: ${c["text"]}") {
+            assertEquals(c["rest"]?.let { Clauses.Rest(it as String, c["changed"] == true) }, Clauses.rest(c.str("text"), c.str("opened"), clauses.strings("have")))
         }
     }
 }

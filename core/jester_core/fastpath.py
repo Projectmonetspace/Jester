@@ -39,7 +39,7 @@ _HI_SCROLL = re.compile(r"^" + _PRE + r"(neeche|niche|upar|oopar|नीचे|�
 _HI_JOINER = re.compile(r"(?:^|\s)(?:aur|phir|fir|ko|ka|ki|ke|mein|se|par|और|फिर|को|का|की|के|में|से|पर)(?:\s|$)", re.I)
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 # Everyday app names written in Devanagari (or Hinglish) -> the name the launcher knows.
-_HI_APPS = {unicodedata.normalize("NFC", k): v for k, v in {
+HI_APPS = {unicodedata.normalize("NFC", k): v for k, v in {
     "यूट्यूब": "YouTube", "व्हाट्सएप": "WhatsApp", "व्हाट्सऐप": "WhatsApp", "कैमरा": "Camera",
     "सेटिंग्स": "Settings", "सेटिंग": "Settings", "घड़ी": "Clock", "ghadi": "Clock", "कैलकुलेटर": "Calculator",
     "क्रोम": "Chrome", "जीमेल": "Gmail", "मैप्स": "Maps", "नक्शा": "Maps", "फ़ोन": "Phone", "फोन": "Phone",
@@ -51,8 +51,8 @@ _HI_DIR = {"neeche": "down", "niche": "down", "नीचे": "down", "upar": "u
 
 def match(command: str, platform: str) -> list[dict[str, Any]] | None:
     """Return the actions for a trivial command (ending with done), or None when the model is needed."""
-    if platform == "browser":
-        return None  # a background task has one tab: no apps to open, no keys to press
+    if platform in ("browser", "window"):
+        return None  # a background task has one tab or window: no apps to open, no keys to press
     actions = _match(command, platform)
     if actions and actions[-1]["action"] != "done":
         first, _, rest = actions[0]["reason"].partition(" ")
@@ -63,6 +63,16 @@ def match(command: str, platform: str) -> list[dict[str, Any]] | None:
 
 _PAST = {"Scrolling": "Scrolled", "Going": "Went", "Pressing": "Pressed", "Click": "Clicked", "Tap": "Tapped",
          "Recent": "Showed recent"}
+
+
+_NOW, _INSTEAD = {"back", "swipe", "scroll", "hotkey"}, {"home", "recents"}
+
+
+def while_busy(command: str, platform: str) -> str | None:
+    """What a plain order means while a task runs: "now" (go back, scroll down: do it at once, then go on with the task), "replace"
+    (go to the home screen: that is the end of the task) or None (it needs thinking about)."""
+    first = (_match(command, platform) or [{}])[0].get("action")
+    return "now" if first in _NOW else "replace" if first in _INSTEAD else None
 
 
 def _match(command: str, platform: str) -> list[dict[str, Any]] | None:
@@ -128,7 +138,7 @@ def _match_hindi(c: str, platform: str) -> list[dict[str, Any]] | None:
         name = m.group(1).strip()
         if len(name.split()) > 3 or _HI_JOINER.search(name):
             return None  # "Mom ka message kholo" is not an app
-        known = _HI_APPS.get(name) or _HI_APPS.get(name.lower())
+        known = HI_APPS.get(name) or HI_APPS.get(name.lower())
         if known:
             return _open(known)
         if _DEVANAGARI.search(name):

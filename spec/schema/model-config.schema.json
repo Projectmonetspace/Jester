@@ -56,6 +56,11 @@
               "free"
             ],
             "description": "free: the key is on a free tier, so costs are counted as $0."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The name shown for a provider you added."
           }
         }
       }
@@ -109,6 +114,24 @@
             "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
           },
           "description": "Decision models used when a screenshot goes with the element list. Falls back to chooser when empty."
+        },
+        "stt": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Speech to text, tried in order: openrouter:<model>, groq:<model>, gemini:<model>, local:base (faster-whisper on this computer). Absent: [voice] engine decides."
+        },
+        "tts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "description": "provider_id:model_id (gemini:@free-flash = newest free-tier Flash)"
+          },
+          "description": "Reads replies aloud, tried in order: openrouter:<model> or system:default (your system's own voices, the default)."
         }
       }
     },
@@ -153,6 +176,19 @@
           "minItems": 2,
           "maxItems": 2,
           "description": "$ per 1M tokens [in, out] assumed for a model whose price is unknown."
+        },
+        "no_task_limit": {
+          "type": "boolean",
+          "description": "true: no cost limit for a task. false: max_cost_usd = 0 means free models only. Not set: 0 means no limit, as before 0.8."
+        },
+        "no_daily_limit": {
+          "type": "boolean",
+          "description": "The same for max_daily_usd."
+        },
+        "model_timeout_s": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 300
         }
       }
     },
@@ -203,6 +239,10 @@
             "off"
           ],
           "description": "Second, zoomed-in look when a target is found from pixels. auto: when the screenshot was shrunk to half size or less, or the planner asks for the same target again (the first try likely missed). Costs one more grounder call."
+        },
+        "hide_sensitive": {
+          "type": "boolean",
+          "description": "Take card and ID numbers, one-time codes, written passwords and keys out of the words on the screen before they go to a model."
         }
       }
     },
@@ -296,6 +336,15 @@
         "keep_days": {
           "type": "number",
           "minimum": 0
+        },
+        "history": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "encrypt": {
+          "type": "boolean",
+          "description": "Encrypt memory, tasks, schedules, skills, logs and the command history on this computer, with a key in the system's keychain."
         }
       }
     },
@@ -307,7 +356,7 @@
     },
     "profile": {
       "type": "string",
-      "description": "Model profile from the catalogue: instant (default), fast-cheap, instant-free, local-free, max-quality. roles.* override it."
+      "description": "Model profile from the catalogue: instant (default), jester-0.5, fast-cheap, instant-free, local-free, max-quality. roles.* override it."
     },
     "planner": {
       "type": "object",
@@ -322,6 +371,14 @@
         "stream": {
           "type": "boolean",
           "description": "Stream replies and run each action as soon as it is parsed."
+        },
+        "side_by_side": {
+          "type": "boolean",
+          "description": "Ask the decision model (clicker) and the planner at the same moment: a click it is sure of before the planner begins is taken, else the planner's reply is already on its way. Free planners and ones on your own computer are asked only when the clicker passes."
+        },
+        "second_model": {
+          "type": "boolean",
+          "description": "When a model hasn't begun its reply after 2.5 s, ask the next one in the list as well and go on with the quicker one."
         },
         "reasoning_effort": {
           "enum": [
@@ -343,6 +400,11 @@
           "minimum": 1,
           "maximum": 20,
           "description": "Most clicks in a row the decision model may choose before the planner looks again (default 4)."
+        },
+        "settle_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
         }
       }
     },
@@ -403,13 +465,25 @@
         },
         "hands_free": {
           "type": "boolean",
-          "default": true,
-          "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. Silence is never sent; only sentences are transcribed."
+          "default": false,
+          "description": "jester app: keep the microphone open and turn each sentence you say into a task, with no key or click. The wake word is heard on this computer; until then no audio is sent to an online speech model."
+        },
+        "asked": {
+          "type": "boolean",
+          "description": "Jester writes this once it has asked how you want to talk to it, so a new install with a key already saved is asked too."
+        },
+        "early": {
+          "type": "boolean",
+          "description": "Open an app while you are still speaking (“Jester, open Chrome and …”). Works once its files are here: Setup downloads them if you ask (41 MB)."
+        },
+        "hindi": {
+          "type": "boolean",
+          "description": "Not set: Setup asks. I also speak Hindi: hands-free also listens for Hindi stop words (ruko, bas, band karo) with a Hindi model on this computer. Setup downloads it once (44 MB)."
         },
         "wake_word": {
           "type": "string",
           "default": "jester",
-          "description": "Hands-free: say this first (\"Jester, open my email\") when the pill isn't waiting for you. Empty: every sentence counts."
+          "description": "Hands-free: say this first (\"Jester, open my email\") when the pill isn't waiting for you. With an online speech model it must be an English word or name, and empty means \"jester\". With speech to text on this computer, empty means that every sentence counts."
         },
         "follow_s": {
           "type": "number",
@@ -446,6 +520,52 @@
         },
         "speak_voice": {
           "type": "string"
+        },
+        "wake_spellings": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "stop_words": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "microphone": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "speaker": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sensitivity": {
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "max_talk_s": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 120
+        },
+        "max_sentence_s": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 30
+        },
+        "speak_chars": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 1000
         }
       }
     },
@@ -477,7 +597,8 @@
             "auto",
             "light",
             "dark"
-          ]
+          ],
+          "description": "Does nothing since the dark look became the only one. Kept so that older files still load."
         },
         "reduce_motion": {
           "enum": [
@@ -527,6 +648,13 @@
           "type": "boolean",
           "default": true,
           "description": "After a task, keep the pill up in its ready state with Jester's reply on the screen, instead of hiding it."
+        },
+        "update_check": {
+          "type": "boolean",
+          "description": "Ask GitHub once a day for the newest version. Nothing is installed."
+        },
+        "notifications": {
+          "type": "boolean"
         }
       }
     },
@@ -541,6 +669,11 @@
             "minLength": 1
           },
           "description": "Folders the file tools may use (read, write, move). Empty: the file tools are off."
+        },
+        "keep_deleted_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
         }
       }
     },
@@ -551,6 +684,11 @@
         "enabled": {
           "type": "boolean",
           "description": "false turns off every tool (files, MCP connections, browser)."
+        },
+        "timeout_s": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 600
         }
       }
     },
@@ -587,6 +725,15 @@
         "notify_phone": {
           "type": "boolean",
           "description": "Reminders and results go to the phone too when you aren't at the computer."
+        },
+        "away": {
+          "type": "boolean",
+          "description": "Your paired phone may reach this computer from outside your own network."
+        },
+        "away_address": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Where it finds this computer then: a name or address, :port if it differs. Empty: this computer's VPN address."
         }
       }
     },
@@ -602,6 +749,22 @@
           "minimum": 3,
           "maximum": 300,
           "description": "How long the pill warns you before a scheduled task takes the screen."
+        },
+        "morning": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "afternoon": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "evening": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "night": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
         }
       }
     },
@@ -644,6 +807,298 @@
           "type": "integer",
           "minimum": 1024,
           "maximum": 65535
+        },
+        "keep_tabs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
+      }
+    },
+    "slots": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Settings of each model slot.",
+      "properties": {
+        "clicker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "planner": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "grounder": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "stt": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        },
+        "tts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thinking": {
+              "enum": [
+                "off",
+                "low",
+                "high",
+                "default"
+              ],
+              "description": "How long this slot's models may think before answering (off by default)."
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 32000,
+              "description": "Longest reply."
+            },
+            "host": {
+              "type": "string",
+              "description": "OpenRouter host: auto (the catalogue's order), price, latency, throughput, or a host's name."
+            },
+            "voice": {
+              "type": "string",
+              "description": "Text to speech: the voice's name for the chosen model."
+            }
+          }
+        }
+      }
+    },
+    "picker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frontier_top": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Closed models this high in OpenRouter's intelligence ranking are on the Frontier tab (default 30)."
+        },
+        "uncensored": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_\\-]+:.+$"
+          },
+          "description": "Models you added to the Uncensored tab."
+        }
+      }
+    },
+    "appearance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "position": {
+          "enum": [
+            "top",
+            "top-left",
+            "top-right",
+            "bottom",
+            "bottom-left",
+            "bottom-right"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 200
+        },
+        "opacity": {
+          "type": "integer",
+          "minimum": 85,
+          "maximum": 100
+        },
+        "orb": {
+          "enum": [
+            "orb",
+            "ring",
+            "dot"
+          ]
+        },
+        "done_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 15
+        },
+        "note_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "cursor": {
+          "type": "boolean"
+        },
+        "speed": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 200
+        },
+        "text": {
+          "type": "integer",
+          "minimum": 90,
+          "maximum": 200
+        }
+      }
+    },
+    "instructions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Your wishes for every task, and per app. Sent to the planner; the safety rules don't read it.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "apps": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "prompts": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Your own planner and show-me prompts. The safety rules and the reply format are always added.",
+      "properties": {
+        "planner": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "show_me": {
+          "type": "string",
+          "maxLength": 2000
         }
       }
     }

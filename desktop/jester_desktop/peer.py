@@ -9,9 +9,11 @@ between the messages, so a big one never holds up a Stop.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import select
 import socket
@@ -32,6 +34,7 @@ from jester_core.paths import config_dir
 log = logging.getLogger(__name__)
 HELLO_S = 12.0            # a connection that hasn't said who it is by then is closed
 MAX_STRANGERS = 8         # such connections at once
+FAR_TRIES, FAR_S = 5, 900.0   # so many wrong tries from one address on the internet, and it isn't answered for so long
 SEEN = 400                # message ids remembered, to take each only once
 
 
@@ -68,8 +71,23 @@ def _private(path: Path, data: bytes) -> None:
     tmp.replace(path)
 
 
+_named: list[str] = []                             # what the lookup of this computer's own name last found
+_naming = threading.Lock()
+
+
+def _look_up_own_name() -> None:
+    global _named
+    try:
+        _named = [str(i[4][0]) for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        _named = []
+    finally:
+        _naming.release()
+
+
 def addresses() -> list[str]:
-    """This computer's addresses on your network, the likeliest first."""
+    """This computer's addresses on your network, the likeliest first. A window asks for them again and again, and some Macs take many
+    seconds to look up their own name, so that part gets a moment and then goes on beside you: the next call has it."""
     out: list[str] = []
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -77,11 +95,47 @@ def addresses() -> list[str]:
             out.append(s.getsockname()[0])
     except OSError:
         pass
-    try:
-        out += [str(i[4][0]) for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
-    except OSError:
-        pass
+    if _naming.acquire(blocking=False):
+        asking = threading.Thread(target=_look_up_own_name, name="jester-own-name", daemon=True)
+        asking.start()
+        asking.join(0.3)
+    out += _named
     return [a for a in dict.fromkeys(out) if not a.startswith("127.")]
+
+
+_VPN = ipaddress.ip_network("100.64.0.0/10")       # Tailscale and similar private networks give addresses from here
+
+
+def vpn_address() -> str:
+    """This computer's Tailscale address, "" without one. It is asked for while a phone waits, so nothing here may take long: a
+    lookup of the computer's own name takes some Macs many seconds."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("100.100.100.100", 9))      # nothing is sent: it only asks which way out it would take
+            here = str(s.getsockname()[0])
+    except OSError:
+        return ""
+    return here if ipaddress.ip_address(here) in _VPN else ""
+
+
+def away_addresses(typed: str, port: int) -> list[str]:
+    """Where your phone finds this computer when it isn't at home: ["host:port"]. What you typed, else the VPN's address."""
+    out = []
+    for word in re.split(r"[\s,;]+", typed.strip()):
+        m = re.fullmatch(r"([A-Za-z0-9](?:[A-Za-z0-9.\-]{0,250}[A-Za-z0-9])?)(?::(\d{1,5}))?", word)
+        if m and 0 < int(m[2] or port) < 65536:
+            out.append(f"{m[1]}:{m[2] or port}")
+    if not out and not typed.strip() and (vpn := vpn_address()):
+        out = [f"{vpn}:{port}"]
+    return out[:4]
+
+
+def _far(addr: str) -> bool:
+    """From the internet itself, not from your own network or VPN."""
+    try:
+        return ipaddress.ip_address(addr).is_global
+    except ValueError:
+        return True
 
 
 def computer_name() -> str:
@@ -231,6 +285,10 @@ class Peers:
         self._code = self._salt = self._key = ""
         self._until = 0.0
         self._tries = 0
+        self.reached = False                                 # has anything come in since the code is shown?
+        self.away = False                                    # your phone may connect from outside your network (devices.away)
+        self.away_at = ""                                    # where it finds this computer then; "" = the VPN's address
+        self._wrong: dict[str, list[float]] = {}             # failed tries from the internet, by address
 
     # ---------------------------------------------------------------- the paired phones
 
@@ -289,6 +347,7 @@ class Peers:
             self._code, self._salt = devices.new_code(), secrets.token_hex(16)
             self._key = devices.code_key(self._code, self._salt)
             self._until, self._tries = self._clock() + rules()["code_valid_s"], rules()["code_tries"]
+            self.reached = False
             return self._code
 
     def close_pairing(self) -> None:
@@ -441,14 +500,33 @@ class Peers:
                 if self._listener is listener:
                     time.sleep(0.2)
                 continue
+            self.reached = True
+            if not self._welcome_from(addr[0]):
+                sock.close()
+                continue
             with self._lock:
                 if self._strangers >= MAX_STRANGERS:
                     sock.close()
                     continue
                 self._strangers += 1
-            threading.Thread(target=self._talk, args=(sock, ctx), name="jester-device", daemon=True).start()
+            threading.Thread(target=self._talk, args=(sock, ctx, addr[0]), name="jester-device", daemon=True).start()
 
-    def _talk(self, raw: socket.socket, ctx: ssl.SSLContext) -> None:
+    def _welcome_from(self, addr: str) -> bool:
+        if not _far(addr):
+            return True
+        with self._lock:
+            now = self._clock()
+            self._wrong = {a: recent for a, ts in self._wrong.items() if (recent := [t for t in ts if now - t < FAR_S])}
+            return self.away and len(self._wrong.get(addr, ())) < FAR_TRIES
+
+    def renew(self) -> None:
+        """What a phone is told when it connects has changed: let it connect again."""
+        with self._lock:
+            live = list(self._live.values())
+        for c in live:
+            c.close()
+
+    def _talk(self, raw: socket.socket, ctx: ssl.SSLContext, addr: str = "") -> None:
         conn, who, counted = None, "", True
         try:
             raw.settimeout(HELLO_S)
@@ -456,7 +534,7 @@ class Peers:
             tls = ctx.wrap_socket(raw, server_side=True)
             tls.setblocking(False)
             conn = Conn(tls)
-            who, early = self._hello(conn)
+            who, early = self._hello(conn, _far(addr) if addr else False)
             with self._lock:
                 self._strangers -= 1
                 counted = False
@@ -468,6 +546,8 @@ class Peers:
             log.info("a device's connection ended: %s", e)
         finally:
             with self._lock:
+                if not who and addr and _far(addr) and len(self._wrong) < 5000:
+                    self._wrong.setdefault(addr, []).append(self._clock())
                 self._strangers -= counted
                 mine = bool(who) and self._live.get(who) is conn
                 if mine:
@@ -484,7 +564,7 @@ class Peers:
         while not conn.idle() and time.monotonic() < end:
             conn.turn(0.2)
 
-    def _hello(self, conn: Conn) -> tuple[str, list[Any]]:
+    def _hello(self, conn: Conn, far: bool = False) -> tuple[str, list[Any]]:
         """Who is it? Its id ("" = a stranger) and anything it said after that."""
         end, box = time.monotonic() + HELLO_S, deque[Any]()
 
@@ -496,6 +576,9 @@ class Peers:
             return box.popleft()
 
         first = ask()
+        if first["t"] == "pair" and far:            # a new phone is connected at home or in your VPN, never from the internet
+            conn.put({"t": "no", "why": "far"})
+            return "", []
         if first["t"] == "pair":
             who = self._pair(conn, first, ask)
         else:
@@ -512,7 +595,8 @@ class Peers:
                 conn.put({"t": "no", "why": "unknown"})
                 return "", []
         if who:
-            conn.put({"t": "welcome", "v": rules()["version"], "name": self.name})
+            conn.put({"t": "welcome", "v": rules()["version"], "name": self.name,
+                      "away": away_addresses(self.away_at, self.port) if self.away else []})
             conn.frames.trusted = True
         return who, list(box)
 
@@ -586,6 +670,7 @@ class Peers:
                 continue
             answer = self.found(data)
             if answer:
+                self.reached = True
                 try:
                     u.sendto(answer, addr)
                 except OSError:

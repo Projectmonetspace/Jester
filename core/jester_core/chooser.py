@@ -69,13 +69,15 @@ def describe(e: Element, obs: Observation) -> str:
 
 
 def state_text(task: str, platform: str, obs: Observation, history: list[Step], plan: str,
-               max_elements: int = 150) -> str:
+               max_elements: int = 150, wishes: str = "") -> str:
     recent = history[-HISTORY:]
     steps = "\n".join(f"- {s.line()}" for s in recent) or "- (none yet)"
     parts = [
         f"An assistant is operating a {PLATFORM_NAMES.get(platform, platform)} for its user.",
         f"The user's task: {task}",
     ]
+    if wishes:
+        parts.append(f"The user's own wishes, for every task: {wishes}")
     if plan.strip():
         parts.append(f"The assistant's plan: {plan.strip()[:600]}")
     parts += [

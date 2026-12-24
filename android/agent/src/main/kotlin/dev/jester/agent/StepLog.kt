@@ -33,7 +33,7 @@ class StepLog(val taskId: String, directory: File?, val screenshots: Boolean = f
             "ts" to pyRound(System.currentTimeMillis() / 1000.0, 3), "kind" to kind)
         for ((k, v) in fields) if (v != null) rec[k] = clean(v)
         records += rec
-        out?.apply { write(Json.write(rec) + "\n"); flush() }
+        out?.apply { write(Vault.seal(Json.write(rec), taskId) + "\n"); flush() }
         return rec
     }
 
@@ -79,7 +79,7 @@ class StepLog(val taskId: String, directory: File?, val screenshots: Boolean = f
 
 /** Change detection: has the frame moved enough since the last one sent to be worth sending again? */
 class FrameGate(val threshold: Int = 6) {
-    var lastHash = ""; private set
+    var lastHash = ""
 
     fun check(img: ScreenImage): Pair<Boolean, String> {
         val h = img.dhash()

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -76,8 +77,11 @@ class PicksTest {
             assertTrue(good.ok); assertFalse(good.hasCredits); assertEquals("mine", good.label)
             val bad = Picks.keyInfo("bad", client, base)
             assertFalse(bad.ok); assertTrue("rejected" in bad.error)
-            val t = Picks.measure("good", listOf("deepseek/deepseek-v4.1-flash-1214", "broken/model"), client, tries = 1, baseUrl = base)
-            assertNull(t["broken/model"]); assertTrue((t["deepseek/deepseek-v4.1-flash-1214"] ?: 0.0) > 0)
+            val t = Picks.measure("good", listOf("deepseek/deepseek-v4.1-flash-1214", "broken/model"), client, baseUrl = base)
+            assertNull(t.getValue("broken/model").seconds); assertTrue(t.getValue("deepseek/deepseek-v4.1-flash-1214").seconds!! > 0)
+            assertEquals(2, seen.size)                        // one request each, and none before measure() was called
+            assertFailsWith<IllegalArgumentException> { Picks.measure("good", List(6) { "m/$it" }, client, baseUrl = base) }
+            assertEquals(2, seen.size)
             assertTrue("deepseek/deepseek-v4.1-flash-1214|sail-research" in seen)
         } finally { server.shutdown() }
     }

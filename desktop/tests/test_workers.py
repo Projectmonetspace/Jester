@@ -157,6 +157,54 @@ def test_a_whole_task_on_a_virtual_screen(orders, monkeypatch):
 
 
 @real
+@pytest.mark.parametrize("names, risk, moves", [(("Open report", "Archive everything"), "none", "while the model thinks"),
+                                                (("Delete draft", "Delete account"), "delete", "while the card is up")])
+def test_real_buttons_change_places(tmp_path, monkeypatch, names, risk, moves):
+    """A real app, the real mouse: the click lands on what was chosen, wherever it is by then."""
+    from jester_core.loop import Agent, NullInteraction
+    from jester_core.providers.fake import FakeProvider
+    from jester_core.providers.router import Router
+
+    apps = tmp_path / "share" / "applications"
+    apps.mkdir(parents=True)
+    (apps / "moving.desktop").write_text("[Desktop Entry]\nType=Application\nName=Moving\nExec="
+                                         f'{sys.executable} {HERE / "moving_app.py"} {tmp_path} "{names[0]}" "{names[1]}"\n', encoding="utf-8")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+
+    def swap():
+        (tmp_path / "swap").touch()
+        end = time.monotonic() + 5
+        while not (tmp_path / "swapped").exists():
+            assert time.monotonic() < end, "the buttons didn't change places"
+            time.sleep(0.02)
+
+    class You(NullInteraction):
+        def approve(self, prompt, category, timeout_s, control):
+            swap()
+            return True
+
+    def model(req):
+        text = req.messages[-1].text
+        if (tmp_path / "pressed").exists():
+            return json.dumps({"actions": [{"action": "done", "summary": "ok", "success": True}]})
+        line = next((ln for ln in text.splitlines() if f'"{names[0]}"' in ln and ln.startswith("[")), "")
+        if not line:
+            return json.dumps({"actions": [{"action": "wait", "ms": 300} if '"Moving"' in text else {"action": "open_app", "name": "Moving"}]})
+        if risk == "none":
+            swap()
+        return json.dumps({"actions": [{"action": "click", "target": {"element": int(line[1:line.index("]")])}, "risk": risk}]})
+
+    cfg = load(None, {"roles": {"planner": ["fake:m"]}, "planner": {"stream": False, "chooser": False}, "limits": {"max_steps": 12}})
+    dev = WorkerDevice("box", [*workers._self_command(), "--virtual", "--size", "900x700"])
+    try:
+        Agent(cfg, dev, You(), Router(cfg, providers={"fake": FakeProvider("fake", responder=model)}), settle_s=0.3).run(
+            "delete the draft" if risk == "delete" else "open the report")
+    finally:
+        dev.close()
+    assert (tmp_path / "swapped").exists() and (tmp_path / "pressed").read_text(encoding="utf-8") == names[0]
+
+
+@real
 def test_hanging_up_takes_the_screen_away(orders):
     before = jester_screens()
     env = {k: v for k, v in os.environ.items() if k != "DISPLAY"}

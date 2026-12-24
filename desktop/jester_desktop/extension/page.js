@@ -1,5 +1,5 @@
 // Runs in the page, in the extension's own isolated world, only when Jester asks. Lists what is on screen and
-// clicks, types and scrolls without the mouse. Password, card and one-time-code fields: marked, never read, never filled.
+// clicks, types and scrolls without the mouse. Password, card and one-time-code fields: marked (and whether they are empty), what is in them never read, never filled.
 (() => {
   "use strict";
   if (globalThis.__jesterPage) return;
@@ -167,8 +167,10 @@
       if (el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-current") === "page") item.selected = true;
       if (r === "text_field" || editable(el)) {
         item.editable = !el.readOnly;
-        if (secret(el)) item.password = true;
-        else item.value = clean(el.value !== undefined ? el.value : el.innerText).slice(0, 200);
+        if (secret(el)) {
+          item.password = true;
+          if (el.value) item.filled = true;  // that there is something, never what or how long
+        } else item.value = clean(el.value !== undefined ? el.value : el.innerText).slice(0, 200);
       } else if (tag(el) === "select") {
         item.options = [...el.options].filter((o) => !o.disabled).slice(0, 25).map((o) => clean(o.text).slice(0, 40));
         item.value = clean([...el.selectedOptions].map((o) => o.text).join(", ")).slice(0, 200);

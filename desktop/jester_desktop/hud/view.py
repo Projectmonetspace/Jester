@@ -11,24 +11,27 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter,
-                           QPainterPath, QPen, QRadialGradient, QRegion)
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QRadialGradient, QRegion
 
 from .model import BUTTON_LABELS, HudModel
 from .spring import Spring, Tween, lerp
-from .theme import BALLS, FONT_FAMILIES, STATE_COLORS, Theme, theme
+from . import theme as th
 
 MARGIN = 26          # room for the shadow around everything
-PILL_H = 40.0
-ORB_D = 46.0
-CHIP_H = 28.0
-MIN_PILL, MAX_PILL = 210.0, 500.0
+PILL_H = 48.0
+ORB_D = 48.0         # the orb and the ring around it
+ORB_R = 17.5
+CHIP_H = 40.0
+MIN_PILL, MAX_PILL = 210.0, 600.0
 PANEL_W = 392.0
-WARN_H = 24.0
+PAD = 20.0           # inside the panel
+WARN_H = 28.0
 GAP = 8.0
-STEP_H = 22.0
+STEP_H = 28.0
+FIELD_H = 40.0
+STEER_HINT = "Steer Jester, like “use the cheaper one”"
 BOX_W = MAX_PILL + 2 * MARGIN
-BOX_H = MARGIN + PILL_H + GAP + WARN_H + 6 + 350 + MARGIN
+BOX_H = MARGIN + PILL_H + GAP + 2 * (WARN_H + 6) + 610 + MARGIN
 
 
 def _c(hex_or_rgba: Any, alpha: float | None = None) -> QColor:
@@ -43,49 +46,34 @@ def _mix(a: QColor, b: QColor, t: float) -> QColor:
                            lerp(a.blueF(), b.blueF(), t), lerp(a.alphaF(), b.alphaF(), t))
 
 
-def font(px: float, weight: QFont.Weight = QFont.Weight.Normal, spacing: float = 0.0) -> QFont:
-    f = QFont()
-    f.setFamilies(FONT_FAMILIES)
-    f.setPixelSize(max(1, round(px)))
-    f.setWeight(weight)
-    if spacing:
-        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, spacing)
-    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-    return f
+def font(px: float, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+    from ..look import font as made
+    return made(px, weight)
 
 
-def paint_glass(p: QPainter, rect: QRectF, radius: float, th: Theme, backdrop: QImage | None = None) -> None:
-    """Jester's frosted surface: layered shadow, blurred backdrop (or a denser tint), top highlight, hairline."""
+def surface(solid: float = 1.0) -> QColor:
+    c = QColor(th.SURFACE)
+    c.setAlphaF(solid)
+    return c
+
+
+def paint_surface(p: QPainter, rect: QRectF, radius: float, solid: float = 1.0) -> None:
+    """The pill's and the panel's surface: near-black, a thin light border and a soft shadow, so it stands on any screen."""
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)
-    for i in range(7):  # soft layered shadow
+    for i in range(7):
         g = rect.adjusted(-i * 1.6, -i * 1.2 + 3, i * 1.6, i * 1.6 + 4)
         sp = QPainterPath()
         sp.addRoundedRect(g, radius + i * 1.6, radius + i * 1.6)
-        p.fillPath(sp, _c(th.shadow, 0.22 * (1 - i / 7)))
-    p.save()
-    p.setClipPath(path)
-    if backdrop is not None:
-        p.drawImage(QPointF(0, 0), backdrop)
-        p.fillPath(path, _c(th.frost_tint))
-        p.fillPath(path, _c(th.surface, 0.55))
-    else:
-        solid = QColor(*th.surface)
-        solid.setAlpha(min(255, th.surface[3] + 70))
-        p.fillPath(path, solid)
-    hi = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + min(rect.height(), 44)))
-    hi.setColorAt(0, _c(th.surface_hi))
-    hi.setColorAt(1, QColor(0, 0, 0, 0))
-    p.fillPath(path, hi)
-    p.restore()
-    p.setPen(QPen(_c(th.border), 1.0))
+        p.fillPath(sp if solid >= 1 else sp.subtracted(path), QColor(0, 0, 0, round(15 * (1 - i / 7))))
+    p.fillPath(path, surface(solid))
+    p.setPen(QPen(_c(th.BORDER), 1.0))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
 
 
 class HudView:
-    def __init__(self, dark: bool = True, reduce_motion: bool = False) -> None:
-        self.theme: Theme = theme(dark)
+    def __init__(self, reduce_motion: bool = False) -> None:
         self.model = HudModel()
         self.reduce_motion = reduce_motion
         self.on_button: Callable[[str, bool], None] = lambda name, auto: None
@@ -95,7 +83,7 @@ class HudView:
         self.expanded = False
         self.live_field = False                  # a real QLineEdit draws the steering text
         self.steer_text = ""
-        self.backdrop: QImage | None = None      # blurred pixels behind the view, in view coords
+        self.typing = False                      # the keyboard is in the steering box
         self.t = 0.0
 
         self.appear = Spring(0.0, 220, 22)
@@ -103,6 +91,8 @@ class HudView:
         self.orb_scale = Spring(1.0, 420, 16)
         self.panel = Spring(0.0, 260, 26)
         self.warn = Spring(0.0, 260, 24)
+        self.mic = Spring(0.0, 260, 24)
+        self.mic_text = self._mic_shown = ""
         self.level = Spring(0.0, 500, 30)
         self.text_fade = Tween(0.22)
         self.color_fade = Tween(0.28)
@@ -110,23 +100,23 @@ class HudView:
         self.ring_t = 0.0                        # seconds spent in approval
         self.done_t = 0.0
         self.old_text = ""
-        self.color_from = _c(STATE_COLORS["hidden"])
-        self.color_to = _c(STATE_COLORS["hidden"])
+        self.color_from = _c(th.STATE_COLORS["hidden"])
+        self.color_to = _c(th.STATE_COLORS["hidden"])
         self._rects: dict[str, QRectF] = {}
+        self.scale, self.solid, self.orb, self.speed = 1.0, 1.0, "orb", 1.0     # Settings, Appearance
+        self.up = False                          # the pill sits low: its panel opens upwards
         self._approval_fired = False
         self._hidden_fired = True
-        self._f_text = font(13.5, QFont.Weight.Medium)
-        self._f_chip = font(12.5, QFont.Weight.DemiBold)
-        self._f_small = font(11.5, QFont.Weight.Medium)
-        self._f_label = font(10, QFont.Weight.Bold, 0.8)
-        self._f_body = font(12.5)
-        self._f_glyph = font(22, QFont.Weight.Black)
+        self._f_text = font(15, QFont.Weight.Medium)
+        self._f_chip = font(14, QFont.Weight.Medium)
+        self._f_white = font(14, QFont.Weight.DemiBold)
+        self._f_small = font(13, QFont.Weight.Medium)
+        self._f_label = font(13)
+        self._f_body = font(14)
+        self._f_strong = font(14, QFont.Weight.Medium)
         self._apply_motion()
 
     # ------------------------------------------------------------ state in
-
-    def set_theme(self, dark: bool) -> None:
-        self.theme = theme(dark)
 
     def set_reduce_motion(self, on: bool) -> None:
         self.reduce_motion = on
@@ -137,14 +127,22 @@ class HudView:
             s.snap = self.reduce_motion
 
     def size(self) -> tuple[float, float]:
-        return BOX_W, BOX_H
+        return BOX_W * self.scale, BOX_H * self.scale
+
+    def style(self, a: dict[str, Any]) -> None:
+        """[appearance] in config.toml."""
+        self.scale = min(2.0, max(0.8, float(a.get("size") or 100) / 100))
+        self.solid = min(1.0, max(0.85, float(a.get("opacity") or 100) / 100))
+        self.speed = min(2.0, max(0.5, float(a.get("speed") or 100) / 100))
+        self.orb = str(a.get("orb") or "orb")
+        self.up = str(a.get("position") or "top").startswith("bottom")
 
     def update(self, doc: dict[str, Any]) -> None:
         prev = self.model
         m = HudModel.from_doc(doc, prev)
         if m.state != prev.state:
             self.color_from = self._color()
-            self.color_to = _c(STATE_COLORS[m.state])
+            self.color_to = _c(th.STATE_COLORS[m.state])
             self.color_fade.restart()
             self.orb_scale.kick(2.2)
             if m.state == "done":
@@ -166,8 +164,16 @@ class HudView:
             self.appear.set(1.0)
             self._hidden_fired = False
         self.warn.set(1.0 if m.warning else 0.0)
+        self.mic.set(1.0 if self.mic_text else 0.0)
         self.level.set(m.level)
         self.pill_w.set(self._pill_width(m))
+
+    def set_mic(self, text: str) -> None:
+        """The line that says who gets what you say, for as long as that is so ("" = nobody)."""
+        self.mic_text = text
+        if text:
+            self._mic_shown = text       # stays readable while the line fades out
+        self.mic.set(1.0 if text else 0.0)
 
     def toggle_panel(self) -> None:
         self.expanded = not self.expanded
@@ -175,33 +181,34 @@ class HudView:
     @property
     def animating(self) -> bool:
         m = self.model.state
-        springs = (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.level)
+        springs = (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.mic, self.level)
         if any(not s.settled for s in springs):
             return True
         if not (self.text_fade.done and self.color_fade.done and self.check.done):
             return True
-        if m in ("listening", "thinking", "acting", "approval") or (m != "hidden" and self.model.auto_hide_ms):
+        if m in ("listening", "thinking", "acting", "pointing", "approval") or (m != "hidden" and self.model.auto_hide_ms):
             return True
         return self.expanded and any(s.get("status") == "running" for s in self.model.steps)
 
     # ------------------------------------------------------------ time
 
     def tick(self, dt: float) -> None:
+        real, dt = dt, dt * self.speed               # your time to answer never runs faster
         self.t += dt
         self.panel.set(1.0 if self.expanded and self.model.state != "hidden" else 0.0)
-        for s in (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.level):
+        for s in (self.appear, self.pill_w, self.orb_scale, self.panel, self.warn, self.mic, self.level):
             s.tick(dt)
         self.text_fade.tick(dt)
         self.color_fade.tick(dt)
         self.check.tick(dt)
         m = self.model
         if m.state == "approval":
-            self.ring_t += dt
+            self.ring_t += real
             if self.ring_t >= m.approval_timeout_s and not self._approval_fired:
                 self._approval_fired = True
                 self.on_button("cancel", True)       # silence means no
         if m.state != "hidden" and m.auto_hide_ms:
-            self.done_t += dt
+            self.done_t += real
             if self.done_t * 1000 >= m.auto_hide_ms and self.appear.target > 0:
                 self.appear.set(0.0)
                 self.expanded = False
@@ -222,60 +229,97 @@ class HudView:
         return w
 
     def _chip_w(self, name: str, fm: QFontMetricsF) -> float:
-        extra = 16 if name == "stop" else 0
-        return fm.horizontalAdvance(BUTTON_LABELS[name]) + 24 + extra
+        extra = 18 if name == "stop" else 0
+        return fm.horizontalAdvance(BUTTON_LABELS[name]) + 32 + extra
+
+    def _left_text(self) -> str:
+        """The seconds left to answer, next to the question."""
+        if self.model.state != "approval":
+            return ""
+        return f"{max(0, math.ceil(self.model.approval_timeout_s - self.ring_t))} s"
+
+    def _left_w(self) -> float:
+        return QFontMetricsF(self._f_chip).horizontalAdvance("00 s") + 8 if self.model.state == "approval" else 0.0
 
     def _pill_width(self, m: HudModel) -> float:
         text_w = QFontMetricsF(self._f_text).horizontalAdvance(m.pill_text)
-        w = ORB_D + 10 + text_w + 26 + self._buttons_w(m) + 6
+        left = QFontMetricsF(self._f_chip).horizontalAdvance("00 s") + 8 if m.state == "approval" else 0.0
+        w = ORB_D + 10 + text_w + 30 + left + self._buttons_w(m) + 6
         return max(MIN_PILL, min(MAX_PILL, w))
 
     def _layout(self) -> dict[str, QRectF]:
         a = self.appear.value
         cx = BOX_W / 2
-        top = MARGIN + (1 - a) * -14
+        up = self.up
+        top = BOX_H - MARGIN - PILL_H + (1 - a) * 14 if up else MARGIN + (1 - a) * -14
         w = self.pill_w.value
         pill = QRectF(cx - w / 2, top, w, PILL_H)
         r: dict[str, QRectF] = {"pill": pill}
-        r["orb"] = QRectF(pill.left() - 3, pill.center().y() - ORB_D / 2, ORB_D, ORB_D)
+        r["orb"] = QRectF(pill.left(), pill.center().y() - ORB_D / 2, ORB_D, ORB_D)
         fm = QFontMetricsF(self._f_chip)
-        x = pill.right() - 6
+        x = pill.right() - 4
         for b in reversed(self.model.buttons):
             cw = self._chip_w(b, fm)
             x -= cw
             r["btn:" + b] = QRectF(x, pill.center().y() - CHIP_H / 2, cw, CHIP_H)
-            x -= 6
-        r["text"] = QRectF(pill.left() + ORB_D + 6, pill.top(), max(0.0, x - pill.left() - ORB_D - 6 - 18), PILL_H)
+            x -= 4
+        x -= 6 + self._left_w()
+        r["left"] = QRectF(x, pill.top(), self._left_w(), PILL_H)
+        r["text"] = QRectF(pill.left() + ORB_D + 6, pill.top(), max(0.0, x - pill.left() - ORB_D - 6 - 20), PILL_H)
         r["chevron"] = QRectF(r["text"].right() + 2, pill.center().y() - 8, 16, 16)
-        y = pill.bottom() + GAP
+        y = pill.top() - GAP if up else pill.bottom() + GAP      # the next edge, going away from the pill
+        side = -1 if up else 1
         wv = self.warn.value
         if wv > 0.01:
-            ww = QFontMetricsF(self._f_small).horizontalAdvance(self.model.warning or " ") + 40
-            r["warning"] = QRectF(cx - ww / 2, y, ww, WARN_H)
-            y += (WARN_H + 6) * wv
+            ww = QFontMetricsF(self._f_small).horizontalAdvance(self.model.warning or " ") + 46
+            r["warning"] = QRectF(cx - ww / 2, y - (WARN_H if up else 0), ww, WARN_H)
+            y += side * (WARN_H + 6) * wv
+        mv = self.mic.value
+        if mv > 0.01:
+            mw = QFontMetricsF(self._f_small).horizontalAdvance(self._mic_shown) + 46
+            r["mic"] = QRectF(cx - mw / 2, y - (WARN_H if up else 0), mw, WARN_H)
+            y += side * (WARN_H + 6) * mv
         pw = max(PANEL_W, w)
-        r["panel"] = QRectF(cx - pw / 2, y, pw, self._panel_content_h() * self.panel.value)
+        ph = self._panel_content_h() * self.panel.value
+        r["panel"] = QRectF(cx - pw / 2, y - (ph if up else 0), pw, ph)
         return r
 
     def _panel_content_h(self) -> float:
         n = max(1, len(self.model.steps))
-        return 14 + 14 + 38 + 8 + 14 + n * STEP_H + 12 + 1 + 12 + 18 + 4 + 18 + 8 + 4 + 14 + 32 + 14
+        ran = self._models_h()
+        return (PAD + 20 + self._task_h() + 16 + 20 + n * STEP_H + 12 + (20 + ran + 12 if ran else 0)
+                + 1 + 14 + 20 + 8 + 4 + 8 + 20 + 18 + FIELD_H + PAD)
+
+    def _task_h(self) -> float:
+        fm = QFontMetricsF(self._f_strong)
+        w = max(PANEL_W, self.pill_w.value) - 2 * PAD
+        return 20.0 if fm.horizontalAdvance(self.model.task or "—") <= w else 40.0
+
+    def _models_h(self) -> float:
+        """Height of the "models used" lines (0 while a task runs)."""
+        if not self.model.models:
+            return 0.0
+        fm = QFontMetricsF(self._f_small)
+        w = max(PANEL_W, self.pill_w.value) - 2 * PAD
+        return min(150.0, fm.boundingRect(QRectF(0, 0, w, 1e4), Qt.TextFlag.TextWordWrap,
+                                          "\n".join(self.model.models)).height() + 2)
 
     def hit(self, x: float, y: float) -> str | None:
         if self.model.state == "hidden" or self.appear.value < 0.5:
             return None
-        pt = QPointF(x, y)
+        pt = QPointF(x / self.scale, y / self.scale)
         r = self._rects or self._layout()
         for k, rect in r.items():
             if k.startswith("btn:") and rect.contains(pt):
                 return k
-        if "field" in r and self.panel.value > 0.9 and r["field"].contains(pt):
-            return "field"
+        for k in ("field", "send"):
+            if k in r and self.panel.value > 0.9 and r[k].contains(pt):
+                return k
         if r["orb"].contains(pt) or r["pill"].contains(pt):
             return "pill"
         if r.get("panel") and r["panel"].height() > 4 and r["panel"].contains(pt):
             return "panel"
-        if r.get("warning") and r["warning"].contains(pt):
+        if any(k in r and r[k].contains(pt) for k in ("warning", "mic")):
             return "pill"
         return None
 
@@ -284,8 +328,12 @@ class HudView:
         if self.appear.value <= 0.05:
             return []
         r = self._rects or self._layout()
-        return [r[k].adjusted(-2, -2, 2, 2).toAlignedRect() for k in ("pill", "orb", "warning", "panel")
+        return [self._scaled(r[k].adjusted(-2, -2, 2, 2)).toAlignedRect() for k in ("pill", "orb", "warning", "mic", "panel")
                 if k in r and r[k].height() > 1]
+
+    def _scaled(self, r: QRectF) -> QRectF:
+        k = self.scale
+        return QRectF(r.x() * k, r.y() * k, r.width() * k, r.height() * k)
 
     def input_region(self) -> QRegion:
         reg = QRegion()
@@ -296,13 +344,14 @@ class HudView:
     def card_anchor(self, ox: float, oy: float) -> tuple[float, float, float]:
         """Where the reply card hangs, for a view drawn at (ox, oy): (centre x, top below, bottom above)."""
         r = self._rects or self._layout()
-        parts = [r[k] for k in ("pill", "warning", "panel") if k in r and r[k].height() > 1]
-        bottom = max(q.bottom() for q in parts)
-        return ox + r["pill"].center().x(), oy + bottom + 10, oy + r["pill"].top() - 10
+        parts = [r[k] for k in ("pill", "warning", "mic", "panel") if k in r and r[k].height() > 1]
+        k = self.scale
+        bottom, top = max(q.bottom() for q in parts), min(q.top() for q in parts)
+        return ox + r["pill"].center().x() * k, oy + bottom * k + 10, oy + top * k - 10
 
     def field_rect(self) -> QRectF | None:
         r = self._rects
-        return r.get("field") if self.panel.value > 0.98 else None
+        return self._scaled(r["field"]) if "field" in r and self.panel.value > 0.98 else None
 
     # ------------------------------------------------------------ paint
 
@@ -312,6 +361,7 @@ class HudView:
         if a < 0.01:
             return
         p.save()
+        p.scale(self.scale, self.scale)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
                          | QPainter.RenderHint.SmoothPixmapTransform)
         p.setOpacity(min(1.0, a))
@@ -320,36 +370,27 @@ class HudView:
             self._paint_panel(p, r["panel"])
         if "warning" in r:
             self._paint_warning(p, r["warning"])
+        if "mic" in r:
+            self._paint_mic(p, r["mic"])
         self._paint_pill(p, r)
         p.restore()
-
-    def _glass(self, p: QPainter, rect: QRectF, radius: float) -> None:
-        paint_glass(p, rect, radius, self.theme, self.backdrop)
 
     # ---- pill
 
     def _paint_pill(self, p: QPainter, r: dict[str, QRectF]) -> None:
-        pill = r["pill"]
-        self._glass(p, pill, PILL_H / 2)
-        col = self._color()
-        glow = QRadialGradient(r["orb"].center(), 70)
-        glow.setColorAt(0, _c(col, 0.28))
-        glow.setColorAt(1, _c(col, 0.0))
-        clip = QPainterPath()
-        clip.addRoundedRect(pill, PILL_H / 2, PILL_H / 2)
-        p.save()
-        p.setClipPath(clip)
-        p.fillRect(pill, glow)
-        p.restore()
+        paint_surface(p, r["pill"], PILL_H / 2, self.solid)
         self._paint_text(p, r["text"])
         self._paint_chevron(p, r["chevron"])
+        if left := self._left_text():
+            p.setFont(self._f_chip)
+            p.setPen(QColor(th.WARN))
+            p.drawText(r["left"], Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, left)
         for k, rect in r.items():
             if k.startswith("btn:"):
                 self._paint_chip(p, k[4:], rect)
         self._paint_orb(p, r["orb"])
 
     def _paint_text(self, p: QPainter, rect: QRectF) -> None:
-        th = self.theme
         p.save()
         p.setClipRect(rect.adjusted(-2, 0, 0, 0))
         p.setFont(self._f_text)
@@ -357,22 +398,21 @@ class HudView:
         f = self.text_fade.eased
         slide = 0.0 if self.reduce_motion else 7.0
         if self.old_text and f < 1:
-            p.setPen(_c(th.text, 1 - f))
+            p.setPen(_c(th.TEXT, 1 - f))
             p.drawText(rect.translated(0, -slide * f), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                        fm.elidedText(self.old_text, Qt.TextElideMode.ElideRight, rect.width()))
-        p.setPen(_c(th.text, f))
+        p.setPen(_c(th.TEXT, f))
         p.drawText(rect.translated(0, slide * (1 - f)), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    fm.elidedText(self.model.pill_text, Qt.TextElideMode.ElideRight, rect.width()))
         p.restore()
 
     def _paint_chevron(self, p: QPainter, rect: QRectF) -> None:
-        th = self.theme
         c = rect.center()
         o = self.panel.value
         p.save()
         p.translate(c)
         p.rotate(180 * o)
-        pen = QPen(_c(th.text_dim, 0.9 if self.hover == "pill" else 0.6), 1.6)
+        pen = QPen(QColor(th.TEXT if self.hover == "pill" else th.NAV), 1.6)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
@@ -384,348 +424,305 @@ class HudView:
         p.restore()
 
     def _paint_chip(self, p: QPainter, name: str, rect: QRectF) -> None:
-        th = self.theme
         key = "btn:" + name
         hover = self.hover == key
         path = QPainterPath()
         path.addRoundedRect(rect, CHIP_H / 2, CHIP_H / 2)
-        text_col = _c(th.text)
-        if name == "approve":
-            fill = _c(STATE_COLORS["approval"])
-            if hover:
-                fill = fill.lighter(112)
-            text_col = QColor("#1A1205")
-        elif name == "stop" and hover:
-            fill = _c(STATE_COLORS["error"], 0.22)
-        else:
-            fill = _c(th.chip_hover if hover else th.chip)
+        white = name == "approve"
+        fill = QColor(th.WHITE if white else th.HOVER if hover else th.CHIP)
+        if white and hover:
+            fill = QColor("#e6e6e6")
         if self.pressed == key:
             fill = fill.darker(115)
         p.fillPath(path, fill)
-        p.setFont(self._f_chip)
-        x = rect.left() + 12
+        p.setFont(self._f_white if white else self._f_chip)
+        x = rect.left() + 16
         if name == "stop":
-            sq = QRectF(x, rect.center().y() - 5, 10, 10)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_c(STATE_COLORS["error"]))
-            p.drawRoundedRect(sq, 2.5, 2.5)
-            x += 16
-        p.setPen(text_col)
-        p.drawText(QRectF(x, rect.top(), rect.right() - x - 10, rect.height()),
+            p.setBrush(QColor(th.BAD))
+            p.drawRoundedRect(QRectF(x, rect.center().y() - 5, 10, 10), 2, 2)
+            x += 18
+        p.setPen(QColor(th.BG if white else th.TEXT))
+        p.drawText(QRectF(x, rect.top(), rect.right() - x - 4, rect.height()),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, BUTTON_LABELS[name])
 
     # ---- orb
 
     def _paint_orb(self, p: QPainter, rect: QRectF) -> None:
+        """One orb: silver while Jester works, amber when it needs you, green when done, red when something is wrong.
+        What it is doing is the dark sign on it, how that moves, and the ring around it."""
         m = self.model
         col = self._color()
         s = self.orb_scale.value
-        lv = self.level.value
         if m.state == "listening" and not self.reduce_motion:
-            s *= 1 + 0.07 * lv
+            s *= 1 + 0.05 * self.level.value
         c = rect.center()
-        rad = ORB_D / 2 * s
+        rad = ORB_R * s * (0.72 if self.orb == "dot" else 1.0)
         p.save()
-        # halo
-        halo = QRadialGradient(c, rad * 1.9)
-        halo.setColorAt(0.45, _c(col, 0.38))
-        halo.setColorAt(1, _c(col, 0.0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(halo)
-        p.drawEllipse(c, rad * 1.9, rad * 1.9)
-        # body: a glossy bead
-        body = QRadialGradient(QPointF(c.x() - rad * 0.35, c.y() - rad * 0.45), rad * 1.35)
-        body.setColorAt(0, col.lighter(150))
-        body.setColorAt(0.55, col)
-        body.setColorAt(1, col.darker(145))
-        p.setBrush(body)
-        p.drawEllipse(c, rad, rad)
-        p.setPen(QPen(QColor(255, 255, 255, 70), 1.0))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(c, rad - 0.5, rad - 0.5)
-        # specular
-        spec = QRadialGradient(QPointF(c.x() - rad * 0.3, c.y() - rad * 0.55), rad * 0.55)
-        spec.setColorAt(0, QColor(255, 255, 255, 120))
-        spec.setColorAt(1, QColor(255, 255, 255, 0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(spec)
-        p.drawEllipse(QPointF(c.x() - rad * 0.3, c.y() - rad * 0.5), rad * 0.55, rad * 0.4)
-        getattr(self, "_glyph_" + m.state, lambda *a: None)(p, c, rad, col)
+        if m.state in ("approval", "paused", "done", "error"):
+            body: Any = col
+        else:
+            body = QRadialGradient(QPointF(c.x() - rad * 0.28, c.y() - rad * 0.44), rad * 1.7)
+            body.setColorAt(0, QColor(th.SILVER[0]))
+            body.setColorAt(1, _mix(col, QColor(th.SILVER[1]), self.color_fade.eased))
+        self._ink_color = th.BG
+        if self.orb == "ring":                       # the same signs, light on dark, inside a ring
+            self._ink_color = col.name() if m.state in ("approval", "paused", "done", "error") else th.TEXT
+            p.setPen(QPen(QColor(self._ink_color), 1.8))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, rad - 0.9, rad - 0.9)
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(body)
+            p.drawEllipse(c, rad, rad)
+        getattr(self, "_glyph_" + m.state, lambda *a: None)(p, c, rad / ORB_R)
         if m.queue and m.state != "hidden":
-            self._paint_queue_badge(p, QPointF(c.x() + rad * 0.8, c.y() - rad * 0.8), len(m.queue))
+            self._paint_queue_badge(p, QPointF(c.x() + 15, c.y() - 15), len(m.queue))
         p.restore()
 
     def _paint_queue_badge(self, p: QPainter, c: QPointF, n: int) -> None:
         """How many tasks are waiting their turn."""
-        text = str(n) if n < 10 else "9+"
-        p.setPen(QPen(QColor(255, 255, 255, 230), 1.4))
-        p.setBrush(QColor(BALLS[2]))
-        p.drawEllipse(c, 8.5, 8.5)
-        p.setFont(self._f_label)
-        p.setPen(QColor(30, 24, 8))
-        p.drawText(QRectF(c.x() - 9, c.y() - 9, 18, 18), Qt.AlignmentFlag.AlignCenter, text)
+        p.setPen(QPen(_c(th.WHITE), 1.2))
+        p.setBrush(QColor(th.BG))
+        p.drawEllipse(c, 9, 9)
+        p.setFont(font(11, QFont.Weight.DemiBold))
+        p.setPen(QColor(th.TEXT))
+        p.drawText(QRectF(c.x() - 9, c.y() - 9, 18, 18), Qt.AlignmentFlag.AlignCenter, str(n) if n < 10 else "9+")
 
-    def _ink(self, width: float = 2.4, alpha: int = 245) -> QPen:
-        pen = QPen(QColor(255, 255, 255, alpha), width)
+    _ink_color = th.BG
+
+    def _ink(self, width: float, color: str = "") -> QPen:
+        pen = QPen(QColor(color or self._ink_color), width)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         return pen
 
-    def _glyph_listening(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        lv = self.level.value
-        p.setPen(self._ink(3.0))
-        for i in range(5):
-            phase = 0.0 if self.reduce_motion else math.sin(self.t * 9 + i * 1.7) * 0.5 + 0.5
-            base = (0.25, 0.55, 0.85, 0.55, 0.25)[i]
-            h = rad * (0.16 + 0.5 * base * (0.35 + 0.65 * lv) * (0.6 + 0.4 * phase))
-            x = c.x() + (i - 2) * rad * 0.27
-            p.drawLine(QPointF(x, c.y() - h), QPointF(x, c.y() + h))
-        if not self.reduce_motion:
-            p.setPen(QPen(_c(col, 0.55 * (1 - (self.t * 0.9) % 1)), 1.6))
-            rr = rad * (1.05 + 0.5 * ((self.t * 0.9) % 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(c, rr, rr)
-
-    def _glyph_thinking(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        # Jester juggles: three balls on a tilted orbit.
-        spin = 0.0 if self.reduce_motion else self.t * 2 * math.pi * 0.85
-        balls = []
-        for i, hexc in enumerate(BALLS):
-            ang = spin + i * 2 * math.pi / 3
-            depth = math.sin(ang)
-            x = c.x() + math.cos(ang) * rad * 0.48
-            y = c.y() + depth * rad * 0.26 - math.cos(ang * 2) * rad * 0.05
-            balls.append((depth, x, y, hexc))
-        p.setPen(QPen(QColor(255, 255, 255, 60), 1.0))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(c, rad * 0.48, rad * 0.26)
-        for depth, x, y, hexc in sorted(balls):
-            br = rad * (0.21 + 0.05 * depth)
-            g = QRadialGradient(QPointF(x - br * 0.35, y - br * 0.4), br * 1.4)
-            g.setColorAt(0, QColor(hexc).lighter(160))
-            g.setColorAt(1, QColor(hexc))
-            p.setPen(QPen(QColor(255, 255, 255, 200), 1.2))
-            p.setBrush(g)
-            p.drawEllipse(QPointF(x, y), br, br)
-
-    def _glyph_acting(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        # a small pointer inside, and a sweep around the bead
+    def _dot(self, p: QPainter, x: float, y: float, r: float) -> None:
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 245))
-        k = rad / 23
-        path = QPainterPath(QPointF(c.x() - 5 * k, c.y() - 8 * k))
-        path.lineTo(c.x() + 7 * k, c.y() + 1 * k)
-        path.lineTo(c.x() + 1.5 * k, c.y() + 2.2 * k)
-        path.lineTo(c.x() - 1.5 * k, c.y() + 8 * k)
-        path.closeSubpath()
-        p.fillPath(path, QColor(255, 255, 255, 245))
-        if not self.reduce_motion:
-            pen = QPen(_c(col.lighter(130), 0.95), 2.2)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            rr = rad + 4
-            start = int((-self.t * 360 * 0.9) % 360 * 16)
-            p.drawArc(QRectF(c.x() - rr, c.y() - rr, 2 * rr, 2 * rr), start, 80 * 16)
+        p.setBrush(QColor(self._ink_color))
+        p.drawEllipse(QPointF(x, y), r, r)
 
-    def _glyph_pointing(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        p.setPen(self._ink(2.2))
+    @staticmethod
+    def _ring(p: QPainter, c: QPointF, color: str, start: float, part: float) -> None:
+        """A thin ring around the orb: `part` of it bright, from `start` degrees clockwise from the top."""
+        box = QRectF(c.x() - 21, c.y() - 21, 42, 42)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(c, rad * 0.42, rad * 0.42)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 245))
-        p.drawEllipse(c, rad * 0.13, rad * 0.13)
-        p.setPen(self._ink(2.2))
-        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-            p.drawLine(QPointF(c.x() + dx * rad * 0.55, c.y() + dy * rad * 0.55),
-                       QPointF(c.x() + dx * rad * 0.72, c.y() + dy * rad * 0.72))
-
-    def _glyph_approval(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        p.setPen(QColor(40, 24, 0, 235))
-        f = font(rad * 1.05, QFont.Weight.Black)
-        p.setFont(f)
-        p.drawText(QRectF(c.x() - rad, c.y() - rad, 2 * rad, 2 * rad), Qt.AlignmentFlag.AlignCenter, "?")
-        # auto-cancel ring: what is left of the timeout
-        left = max(0.0, 1 - self.ring_t / self.model.approval_timeout_s)
-        rr = rad + 5
-        box = QRectF(c.x() - rr, c.y() - rr, 2 * rr, 2 * rr)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(_c(col, 0.25), 3.0))
+        p.setPen(QPen(_c(color, 0.22), 2.0))
         p.drawEllipse(box)
-        pen = QPen(col.lighter(115), 3.0)
+        pen = QPen(QColor(color), 2.0)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
-        p.drawArc(box, 90 * 16, int(360 * 16 * left))
+        p.drawArc(box, round((90 - start) * 16), round(-360 * 16 * part))
 
-    def _glyph_paused(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
+    def _glyph_ready(self, p: QPainter, c: QPointF, k: float) -> None:
+        """Waiting for you: one dot, at rest."""
+        self._dot(p, c.x(), c.y(), 4 * k)
+
+    def _glyph_listening(self, p: QPainter, c: QPointF, k: float) -> None:
+        """Bars that rise and fall with your voice."""
+        p.setPen(self._ink(2.6 * k))
+        for i, h in enumerate((2.5, 5.0, 8.0, 5.0, 2.5)):
+            if not self.reduce_motion:
+                phase = math.sin(self.t * 9 + i * 1.7) * 0.5 + 0.5
+                h *= 0.55 + 0.75 * self.level.value * (0.6 + 0.4 * phase) + 0.15 * phase
+            x = c.x() + (i - 2) * 4.3 * k
+            p.drawLine(QPointF(x, c.y() - h * k), QPointF(x, c.y() + h * k))
+
+    def _glyph_thinking(self, p: QPainter, c: QPointF, k: float) -> None:
+        """Jester juggles: three balls going round."""
+        spin = 0.0 if self.reduce_motion else self.t * 2 * math.pi / 1.6
+        for i in range(3):
+            a = spin - math.pi / 2 + i * 2 * math.pi / 3
+            self._dot(p, c.x() + math.cos(a) * 7 * k, c.y() + math.sin(a) * 7 * k, 3.2 * k)
+
+    def _glyph_acting(self, p: QPainter, c: QPointF, k: float) -> None:
+        """A pointer, and a ring that runs around the orb."""
+        path = QPainterPath(QPointF(c.x() - 5 * k, c.y() - 7.5 * k))
+        for x, y in ((7.5, -1.3), (2.1, 0.4), (-0.3, 5.6)):
+            path.lineTo(c.x() + x * k, c.y() + y * k)
+        path.closeSubpath()
+        p.setPen(self._ink(1.6 * k))
+        p.setBrush(QColor(self._ink_color))
+        p.drawPath(path)
+        self._ring(p, c, th.TEXT, 0.0 if self.reduce_motion else self.t * 360 / 1.1 % 360, 0.28)
+
+    def _glyph_pointing(self, p: QPainter, c: QPointF, k: float) -> None:
+        """Cross-hairs, and one slow pulse outwards."""
+        p.setPen(self._ink(2.2 * k))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, 6.4 * k, 6.4 * k)
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            p.drawLine(QPointF(c.x() + dx * 7 * k, c.y() + dy * 7 * k), QPointF(c.x() + dx * 10.4 * k, c.y() + dy * 10.4 * k))
+        self._dot(p, c.x(), c.y(), 1.8 * k)
+        beat = 0.5 if self.reduce_motion else self.t / 1.4 % 1
+        rr = 21.0 if self.reduce_motion else 18 + 5 * (1 - (1 - beat) ** 3)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(_c(th.TEXT, 1 - beat), 2.0))
+        p.drawEllipse(c, rr, rr)
+
+    def _glyph_approval(self, p: QPainter, c: QPointF, k: float) -> None:
+        """A question mark, and a ring that empties while you can still answer."""
+        path = QPainterPath(QPointF(c.x() - 3.6 * k, c.y() - 3.4 * k))
+        path.cubicTo(QPointF(c.x() - 3.4 * k, c.y() - 8.6 * k), QPointF(c.x() + 4.2 * k, c.y() - 8.2 * k),
+                     QPointF(c.x() + 3.7 * k, c.y() - 3.2 * k))
+        path.cubicTo(QPointF(c.x() + 3.3 * k, c.y() - 0.7 * k), QPointF(c.x(), c.y() - 0.6 * k),
+                     QPointF(c.x(), c.y() + 2.6 * k))
+        p.setPen(self._ink(2.6 * k))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        self._dot(p, c.x(), c.y() + 7 * k, 1.7 * k)
+        self._ring(p, c, th.WARN, 0.0, max(0.0, 1 - self.ring_t / self.model.approval_timeout_s))
+
+    def _glyph_paused(self, p: QPainter, c: QPointF, k: float) -> None:
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 245))
-        w, h = rad * 0.2, rad * 0.75
-        p.drawRoundedRect(QRectF(c.x() - w * 1.6, c.y() - h / 2, w, h), 2, 2)
-        p.drawRoundedRect(QRectF(c.x() + w * 0.6, c.y() - h / 2, w, h), 2, 2)
+        p.setBrush(QColor(th.BG))
+        for x in (-5.6, 1.8):
+            p.drawRoundedRect(QRectF(c.x() + x * k, c.y() - 7 * k, 3.8 * k, 14 * k), 1.6, 1.6)
 
-    def _glyph_done(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        path = QPainterPath(QPointF(c.x() - rad * 0.38, c.y() + rad * 0.02))
-        path.lineTo(c.x() - rad * 0.1, c.y() + rad * 0.3)
-        path.lineTo(c.x() + rad * 0.42, c.y() - rad * 0.3)
+    def _glyph_done(self, p: QPainter, c: QPointF, k: float) -> None:
+        path = QPainterPath(QPointF(c.x() - 7 * k, c.y() + 0.5 * k))
+        path.lineTo(c.x() - 2.2 * k, c.y() + 5.1 * k)
+        path.lineTo(c.x() + 6.8 * k, c.y() - 4.5 * k)
         prog = 1.0 if self.reduce_motion else self.check.eased
-        pen = self._ink(3.2)
+        pen = self._ink(2.8 * k)
         if prog < 1:
-            length = path.length()
-            pen.setDashPattern([length * prog / 3.2, 1000])
+            pen.setDashPattern([path.length() * prog / (2.8 * k), 1000])
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
 
-    def _glyph_ready(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        """Waiting for you: Jester's three balls, resting."""
-        p.setPen(QPen(QColor(255, 255, 255, 200), 1.2))
-        for (dx, dy), hexc in zip(((0.0, -0.3), (-0.3, 0.22), (0.3, 0.22)), BALLS, strict=True):
-            p.setBrush(QColor(hexc))
-            p.drawEllipse(QPointF(c.x() + dx * rad, c.y() + dy * rad), rad * 0.22, rad * 0.22)
+    def _glyph_error(self, p: QPainter, c: QPointF, k: float) -> None:
+        p.setPen(self._ink(3.0 * k))
+        p.drawLine(QPointF(c.x(), c.y() - 7.6 * k), QPointF(c.x(), c.y() + 1.4 * k))
+        self._dot(p, c.x(), c.y() + 7 * k, 1.8 * k)
 
-    def _glyph_error(self, p: QPainter, c: QPointF, rad: float, col: QColor) -> None:
-        p.setPen(self._ink(3.4))
-        p.drawLine(QPointF(c.x(), c.y() - rad * 0.42), QPointF(c.x(), c.y() + rad * 0.1))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 245))
-        p.drawEllipse(QPointF(c.x(), c.y() + rad * 0.38), 2.1, 2.1)
+    # ---- the lines under the pill
 
-    # ---- warning chip
+    def _paint_line(self, p: QPainter, rect: QRectF, sign: str, text: str, color: str, alpha: float) -> None:
+        from ..look import draw_icon
 
-    def _paint_warning(self, p: QPainter, rect: QRectF) -> None:
-        th = self.theme
-        amber = _c(STATE_COLORS["approval"])
         p.save()
-        p.setOpacity(p.opacity() * self.warn.value)
+        p.setOpacity(p.opacity() * alpha)
         path = QPainterPath()
         path.addRoundedRect(rect, WARN_H / 2, WARN_H / 2)
-        base = QColor(30, 20, 4, 200) if th.dark else QColor(255, 248, 230, 235)
-        p.fillPath(path, base)
-        p.fillPath(path, _c(amber, 0.16))
-        p.setPen(QPen(_c(amber, 0.6), 1.0))
+        p.fillPath(path, surface(self.solid))
+        p.setPen(QPen(_c(color, 0.45), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
-        tx = rect.left() + 12
-        tri = QPainterPath(QPointF(tx + 6, rect.center().y() - 6))
-        tri.lineTo(tx + 12.5, rect.center().y() + 5.5)
-        tri.lineTo(tx - 0.5, rect.center().y() + 5.5)
-        tri.closeSubpath()
-        p.fillPath(tri, amber)
-        p.setPen(QColor("#1A1205"))
-        p.setFont(font(9, QFont.Weight.Black))
-        p.drawText(QRectF(tx, rect.center().y() - 4, 12, 10), Qt.AlignmentFlag.AlignCenter, "!")
+        draw_icon(p, sign, QRectF(rect.left() + 10, rect.center().y() - 8, 16, 16), color)
         p.setFont(self._f_small)
-        p.setPen(QColor("#FCD34D") if th.dark else QColor("#8A4B00"))
-        p.drawText(QRectF(tx + 18, rect.top(), rect.width() - 34, rect.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.model.warning)
+        p.setPen(QColor(color))
+        p.drawText(QRectF(rect.left() + 32, rect.top(), rect.width() - 36, rect.height()),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
         p.restore()
+
+    def _paint_warning(self, p: QPainter, rect: QRectF) -> None:
+        self._paint_line(p, rect, "triangle-alert", self.model.warning, th.WARN, self.warn.value)
+
+    def _paint_mic(self, p: QPainter, rect: QRectF) -> None:
+        """"Audio goes to …": the same line as a warning, without its colour."""
+        self._paint_line(p, rect, "mic", self._mic_shown, th.TEXT, self.mic.value)
 
     # ---- panel
 
     def _paint_panel(self, p: QPainter, rect: QRectF) -> None:
-        th = self.theme
         m = self.model
         o = self.panel.value
         full = QRectF(rect.left(), rect.top(), rect.width(), self._panel_content_h())
         p.save()
         p.setOpacity(p.opacity() * min(1.0, o * 1.4))
-        self._glass(p, rect, 16)
+        paint_surface(p, rect, 20, self.solid)
         clip = QPainterPath()
-        clip.addRoundedRect(rect, 16, 16)
+        clip.addRoundedRect(rect, 20, 20)
         p.setClipPath(clip)
-        x, w = full.left() + 16, full.width() - 32
-        y = full.top() + 14
+        x, w = full.left() + PAD, full.width() - 2 * PAD
+        y = full.top() + PAD
+        left = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+        right = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
 
-        def label(text: str, yy: float) -> None:
-            p.setFont(self._f_label)
-            p.setPen(_c(th.text_dim, 0.9))
-            p.drawText(QRectF(x, yy, w, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
+        def write(text: str, yy: float, f: QFont, color: str, align: Qt.AlignmentFlag = left) -> None:
+            p.setFont(f)
+            p.setPen(QColor(color))
+            p.drawText(QRectF(x, yy, w, 20), align, text)
 
-        label("TASK", y)
-        y += 14
-        p.setFont(self._f_body)
-        p.setPen(_c(th.text))
-        fm = QFontMetricsF(self._f_body)
+        write("Task", y, self._f_label, th.SUPPORT)
+        y += 20
+        th_ = self._task_h()
+        fm = QFontMetricsF(self._f_strong)
         task = m.task or "—"
         if fm.horizontalAdvance(task) > w * 1.9:
             task = fm.elidedText(task, Qt.TextElideMode.ElideRight, w * 1.9)
-        p.drawText(QRectF(x, y + 2, w, 36), Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignTop, task)
-        y += 38 + 8
-        label("STEPS", y)
-        y += 14
-        steps = m.steps or [{"text": "Nothing yet", "status": "skipped"}]
-        for s in steps:
+        p.setFont(self._f_strong)
+        p.setPen(QColor(th.TEXT))
+        p.drawText(QRectF(x, y, w, th_), Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignTop, task)
+        y += th_ + 16
+        write("Steps", y, self._f_label, th.SUPPORT)
+        y += 20
+        for s in m.steps or [{"text": "Nothing yet", "status": "skipped"}]:
             self._paint_step(p, QRectF(x, y, w, STEP_H), s)
             y += STEP_H
         y += 12
-        p.fillRect(QRectF(x, y, w, 1), _c(th.border))
-        y += 1 + 12
-        # model, then spend against the limit
-        p.setFont(self._f_small)
-        fm_s = QFontMetricsF(self._f_small)
+        ran = self._models_h()
+        if ran:
+            write("Models used", y, self._f_label, th.SUPPORT)
+            y += 20
+            p.setFont(self._f_small)
+            p.setPen(QColor(th.TEXT))
+            p.drawText(QRectF(x, y + 2, w, ran), Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignTop,
+                       "\n".join(m.models))
+            y += ran + 12
+        p.fillRect(QRectF(x, y, w, 1), _c(th.LINE))
+        y += 1 + 14
+        # the model, then what this task cost against its limit
+        room = w - QFontMetricsF(self._f_body).horizontalAdvance(m.tokens_text) - 12
+        write(QFontMetricsF(self._f_strong).elidedText(m.model or "No model yet", Qt.TextElideMode.ElideRight, room), y,
+              self._f_strong, th.TEXT)
+        write(m.tokens_text, y, self._f_body, th.SUPPORT, right)
+        y += 20 + 8
+        frac = 0.0 if m.cost_usd is None else min(1.0, m.cost_usd / max(m.cost_limit_usd or 0, 1e-9)) if m.cost_limit_usd else 0.0
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(BALLS[0]))
-        p.drawEllipse(QPointF(x + 4, y + 9), 3.2, 3.2)
-        p.setPen(_c(th.text_dim))
-        p.drawText(QRectF(x + 13, y, w - 13, 18), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   fm_s.elidedText(m.model or "no model yet", Qt.TextElideMode.ElideRight, w - 13))
-        y += 18 + 4
-        p.setPen(_c(th.text))
-        p.drawText(QRectF(x, y, w, 18), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   f"{m.tokens_text} · {m.cost_text}")
-        p.setPen(_c(th.text_dim))
-        p.drawText(QRectF(x, y, w, 18), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-                   f"limit ${m.cost_limit_usd:.2f}")
-        y += 18 + 8
-        frac = 0.0 if m.cost_usd is None else min(1.0, m.cost_usd / max(m.cost_limit_usd, 1e-9))
-        bar = QRectF(x, y, w, 4)
-        p.setBrush(_c(th.chip))
-        p.drawRoundedRect(bar, 2, 2)
-        bar_col = STATE_COLORS["done"] if frac < 0.6 else STATE_COLORS["approval"] if frac < 0.9 else STATE_COLORS["error"]
+        p.setBrush(QColor(th.CHIP))
+        p.drawRoundedRect(QRectF(x, y, w, 4), 2, 2)
         if frac > 0:
-            p.setBrush(QColor(bar_col))
+            p.setBrush(QColor(th.WHITE if frac < 0.6 else th.WARN if frac < 0.9 else th.BAD))
             p.drawRoundedRect(QRectF(x, y, max(4.0, w * frac), 4), 2, 2)
-        y += 4 + 14
-        # steering box
-        field = QRectF(x, y, w, 32)
-        self._rects["field"] = field
+        y += 4 + 8
+        write(m.cost_text[0].upper() + m.cost_text[1:] + ("" if m.cost_usd is None else " spent"), y, self._f_body, th.TEXT)
+        write("No limit" if m.cost_limit_usd is None else f"Limit ${m.cost_limit_usd:.2f}" if m.cost_limit_usd else "Free models only", y, self._f_body, th.SUPPORT, right)
+        y += 20 + 18
+        # what you type to steer it, and the button that sends it
+        send = QRectF(x + w - FIELD_H, y, FIELD_H, FIELD_H)
+        field = QRectF(x, y, w - FIELD_H - 8, FIELD_H)
+        self._rects["field"], self._rects["send"] = field, send
         fp = QPainterPath()
         fp.addRoundedRect(field, 10, 10)
-        focus = self.hover == "field"
-        p.fillPath(fp, _c(th.field if not focus else th.chip))
-        p.setPen(QPen(_c(th.border), 1.0))
+        p.fillPath(fp, QColor(th.SELECTED if self.hover == "field" else th.SURFACE))
+        p.setPen(QPen(QColor(th.WHITE) if self.typing else _c(th.BORDER), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(fp)
         if not self.live_field:
             p.setFont(self._f_body)
-            p.setPen(_c(th.text if self.steer_text else th.text_dim))
-            p.drawText(field.adjusted(12, 0, -40, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                       self.steer_text or "Steer Jester… e.g. “use the cheaper one”")
-        key = QRectF(field.right() - 30, field.top() + 5, 24, 22)
-        kp = QPainterPath()
-        kp.addRoundedRect(key, 6, 6)
-        p.fillPath(kp, _c(th.chip))
-        pen = QPen(_c(th.text_dim), 1.5)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(QColor(th.TEXT if self.steer_text else th.MUTED))
+            p.drawText(field.adjusted(14, 0, -8, 0), left, self.steer_text or STEER_HINT)
+        sp = QPainterPath()
+        sp.addRoundedRect(send, 10, 10)
+        p.fillPath(sp, QColor("#e6e6e6" if self.hover == "send" else th.WHITE))
+        pen = self._ink(1.6, th.BG)
         p.setPen(pen)
-        kc = key.center()
-        ret = QPainterPath(QPointF(kc.x() + 5, kc.y() - 5))
-        ret.lineTo(kc.x() + 5, kc.y() + 1)
-        ret.lineTo(kc.x() - 5, kc.y() + 1)
-        p.setBrush(Qt.BrushStyle.NoBrush)
+        kc = send.center()
+        ret = QPainterPath(QPointF(kc.x() + 6, kc.y() - 6))
+        ret.lineTo(kc.x() + 6, kc.y() + 1)
+        ret.lineTo(kc.x() - 6, kc.y() + 1)
         p.drawPath(ret)
-        p.drawLine(QPointF(kc.x() - 5, kc.y() + 1), QPointF(kc.x() - 2, kc.y() - 2))
-        p.drawLine(QPointF(kc.x() - 5, kc.y() + 1), QPointF(kc.x() - 2, kc.y() + 4))
+        for dy in (-3, 5):
+            p.drawLine(QPointF(kc.x() - 6, kc.y() + 1), QPointF(kc.x() - 2, kc.y() + dy))
         p.restore()
 
     def _paint_step(self, p: QPainter, rect: QRectF, s: dict[str, str]) -> None:
-        th = self.theme
         status = s.get("status", "done")
         c = QPointF(rect.left() + 7, rect.center().y())
         if status == "done":
-            pen = QPen(QColor(STATE_COLORS["done"]), 1.9)
+            pen = QPen(QColor(th.STATE_COLORS["done"]), 1.9)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
@@ -735,7 +732,7 @@ class HudView:
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(path)
         elif status == "running":
-            col = QColor(STATE_COLORS["acting"])
+            col = QColor(th.TEXT)
             p.setPen(QPen(_c(col, 0.25), 1.8))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(c, 5, 5)
@@ -745,17 +742,17 @@ class HudView:
             start = 90 if self.reduce_motion else int(-self.t * 400) % 360
             p.drawArc(QRectF(c.x() - 5, c.y() - 5, 10, 10), start * 16, 110 * 16)
         elif status == "failed":
-            pen = QPen(QColor(STATE_COLORS["error"]), 1.9)
+            pen = QPen(QColor(th.STATE_COLORS["error"]), 1.9)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
             p.drawLine(QPointF(c.x() - 3.5, c.y() - 3.5), QPointF(c.x() + 3.5, c.y() + 3.5))
             p.drawLine(QPointF(c.x() + 3.5, c.y() - 3.5), QPointF(c.x() - 3.5, c.y() + 3.5))
         else:
-            p.setPen(QPen(_c(th.text_dim, 0.7), 1.8))
+            p.setPen(QPen(QColor(th.MUTED), 1.8))
             p.drawLine(QPointF(c.x() - 3.5, c.y()), QPointF(c.x() + 3.5, c.y()))
-        p.setFont(self._f_body)
-        p.setPen(_c(th.text) if status == "running" else _c(th.text_dim))
+        p.setFont(self._f_strong if status == "running" else self._f_body)
+        p.setPen(QColor(th.TEXT if status == "running" else th.SUPPORT))
         fm = QFontMetricsF(self._f_body)
-        p.drawText(QRectF(rect.left() + 20, rect.top(), rect.width() - 20, rect.height()),
+        p.drawText(QRectF(rect.left() + 26, rect.top(), rect.width() - 26, rect.height()),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   fm.elidedText(s.get("text") or "…", Qt.TextElideMode.ElideRight, rect.width() - 20))
+                   fm.elidedText(s.get("text") or "…", Qt.TextElideMode.ElideRight, rect.width() - 26))

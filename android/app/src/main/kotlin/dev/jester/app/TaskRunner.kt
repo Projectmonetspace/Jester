@@ -11,31 +11,38 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import dev.jester.agent.Agent
-import dev.jester.agent.Budget
-import dev.jester.agent.TaskStore
 import dev.jester.agent.AgentConfig
-import dev.jester.agent.FakeProvider
-import dev.jester.agent.Memory
-import dev.jester.agent.Skills
-import dev.jester.agent.Step
-import dev.jester.agent.Json
 import dev.jester.agent.AgentControl
+import dev.jester.agent.Begun
+import dev.jester.agent.Budget
+import dev.jester.agent.Clauses
+import dev.jester.agent.Conductor
+import dev.jester.agent.EarlyListener
+import dev.jester.agent.FakeProvider
 import dev.jester.agent.Interaction
+import dev.jester.agent.Json
+import dev.jester.agent.Kept
+import dev.jester.agent.Memory
+import dev.jester.agent.Moments
+import dev.jester.agent.NextTasks
+import dev.jester.agent.Observation
 import dev.jester.agent.Point
 import dev.jester.agent.Router
 import dev.jester.agent.SimDevice
+import dev.jester.agent.Skills
+import dev.jester.agent.Step
 import dev.jester.agent.TaskResult
-import dev.jester.agent.Wake
+import dev.jester.agent.TaskStore
 import dev.jester.agent.asMap
 import dev.jester.agent.list
 import dev.jester.agent.num
 import dev.jester.agent.str
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** What the overlay is asking the user right now, if anything. */
 sealed class Pending {
@@ -55,6 +62,8 @@ object TaskRunner {
     val lastResult: StateFlow<TaskResult?> = _last
 
     @Volatile private var control: AgentControl? = null
+    private val next = NextTasks()                    // what you said to do after this task, or in its place. Main thread
+    private val deciding = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "jester-conductor").apply { isDaemon = true } }
     @Volatile private var thread: Thread? = null
     @Volatile private var answer: CompletableFuture<Any?>? = null
     @Volatile var lastTask: Pair<String, String>? = null; private set
@@ -65,7 +74,10 @@ object TaskRunner {
      * Start a task. mode is "act" (do it) or "point" (show me). demo = true runs on the built-in pretend phone
      * instead of the real screen, so people can see how it works without giving it a real app.
      */
-    fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? = launch(context, task, mode, demo, null)
+    fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? {
+        if (isRunning && !demo) { meanwhile(context, task.trim(), mode); return null }
+        return launch(context, task, mode, demo, null)
+    }
 
     /** Finish the task a crash cut off, told what was already done. */
     fun resumeInterrupted(context: Context): String? {
@@ -79,9 +91,9 @@ object TaskRunner {
     fun startScheduled(context: Context, task: String, onEnd: (TaskResult?, Boolean) -> Unit): String? =
         launch(context, task, "act", false, null, onEnd)
 
-    /** A task from your computer. [done]: what was already done there; [remote]: the computer sees and may answer too. */
-    fun startFromComputer(context: Context, text: String, done: List<Map<String, Any?>>, remote: Together.Remote, onEnd: (TaskResult?) -> Unit): String? {
-        val rec = mapOf("text" to text, "done" to done)
+    /** A task from your computer. [done], [kept]: what was already done there, and the exact values it had kept; [remote]: the computer sees and may answer too. */
+    fun startFromComputer(context: Context, text: String, done: List<Map<String, Any?>>, kept: Map<String, String>, remote: Together.Remote, onEnd: (TaskResult?) -> Unit): String? {
+        val rec = mapOf("text" to text, "done" to done, "kept" to kept)
         return launch(context, TaskStore.handoverText(rec, "computer"), "act", false, rec, { res, _ -> onEnd(res) }, remote)
     }
 
@@ -95,15 +107,48 @@ object TaskRunner {
     private var left: Map<String, Any?>? = null       // the last task, if it wasn't finished
     @Volatile private var handed = false
 
+    /** An app that opens while you are still speaking. Its sentence may still turn out to be another one. */
+    private class Early(val app: String, val have: List<String>, val moments: Moments) {
+        @Volatile var ok = false
+        lateinit var opening: Thread
+    }
+
+    private var early: Early? = null          // main thread
+
+    /**
+     * You are still speaking, and began with "open <app> and …" (EarlyListener): open it now. Main thread; returns at once.
+     * Only when nothing else is going on, and only what the safety rules allow without asking you.
+     */
+    fun beginEarly(found: EarlyListener.Found) {
+        val app = JesterApp.instance
+        val service = JesterService.instance ?: return
+        if (early != null || isRunning || _pending.value != null || Scheduled.counting || ListenService.muted || app.prefs.showMode) return
+        val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { return }
+        val this_ = Early(found.app, found.have, Moments())
+        early = this_
+        this_.opening = Thread({
+            try {
+                val pkg = service.apps().filter { it.second == found.app }.map { it.first }.distinct().singleOrNull() ?: return@Thread
+                val front = service.front() ?: return@Thread
+                if (!EarlyListener.allowed(cfg, found.app, front, Observation("android", 0, 0, app = pkg, windowTitle = found.app))) return@Thread
+                this_.moments.mark("act")
+                this_.ok = service.openEarly(pkg).ok
+            } catch (e: Exception) { /* the whole sentence is still to come */ }
+        }, "jester-early-open").apply { isDaemon = true; start() }
+    }
+
+    /** Its sentence is over and wasn't a task, or couldn't be understood. Main thread. */
+    fun forgetEarly() { early = null }
+
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
-                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null): String? {
+                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null): String? {
         if (!demo && onEnd == null && resumed == null && handleMemory(task) != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
         val app = JesterApp.instance
         val service = JesterService.instance
         if (!demo && service == null) return "Turn on Jester in Accessibility settings first"
-        var cfg = try { app.prefs.agentConfig(app.keys, if (onEnd != null) Scheduled.APPROVAL_S else null) } catch (e: Exception) { return "Settings problem: ${e.message}" }
+        var cfg = try { app.prefs.agentConfig(app.keys, if (onEnd != null) app.prefs.num("safety.background_approval_timeout_s").toLong() else null) } catch (e: Exception) { return "Settings problem: ${e.message}" }
         var router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
         if (demo && router.firstAvailable("planner") == null) {
             // No key yet: the demo replays a scripted model so the approval flow can still be seen.
@@ -121,22 +166,31 @@ object TaskRunner {
         left = null; handed = false
         val store = if (demo) null else app.tasks
         store?.takeInterrupted()  // you moved on to something else: the unfinished task is no longer offered
-        store?.begin(words, mode)
-        if (resumed != null) resumed.list("done").mapNotNull { it.asMap() }.forEach {  // a second crash still knows the first steps
-            store?.checkpoint(it.num("step")?.toInt() ?: 0, it.str("did"), it.str("approved")) }
+        val before = resumed?.let(TaskStore::doneSteps).orEmpty()       // a second crash still knows the first steps
+        val kept = Kept.restore(resumed?.get("kept"))
+        store?.begin(words, mode, before, kept)
         val device = if (demo) SimDevice("android") else service!!
         val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, ui, router, control = ctl,
-            settleS = if (demo) 0.2 else 0.4, logDir = logDir, memory = if (app.prefs.memoryOn && !demo) memory else null,
-            onCheckpoint = store?.let { it::checkpoint }, skills = if (demo) null else skills)
+            settleS = if (demo) 0.2 else app.prefs.num("planner.settle_s"), logDir = logDir, logKeepDays = app.prefs.num("log.keep_days"), memory = if (app.prefs.memoryOn && !demo) memory else null,
+            onCheckpoint = store?.let { it::checkpoint }, onIntent = store?.let { it::intent }, earlier = before, kept = kept, onKept = store?.let { it::keep }, skills = if (demo) null else skills)
+        waitsShown()
         service?.overlay?.taskStarted(ctl)
         notify(context, words)
         readyOpen = false; readySeq++; shown = false
         thread = Thread({
             var res: TaskResult? = null
             try {
+                if (begun != null) {
+                    begun.opening.join(2000)
+                    val left = if (begun.ok) Clauses.rest(task, begun.app, begun.have) else null
+                    if (left != null) {
+                        agent.begun = Begun(begun.app, left.text, left.changed)
+                        agent.moments = begun.moments
+                    } else if (begun.ok) note("I opened ${begun.app}, but that isn't what you said. It stays open")
+                }
                 res = agent.run(task, mode)
-                if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = agent.said to res.history
+                if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = Triple(agent.said, res.history, res.evidence)
             } finally {
                 agent.router.close()
                 if (res?.success != true && !handed) left = store?.current()
@@ -145,8 +199,12 @@ object TaskRunner {
                 service?.overlay?.taskEnded()
                 cancelNotification(context)
                 val r = res
+                if (r != null) ListenService.event(r.whereTheTimeWent())
+                val me = Thread.currentThread()
                 main.post {
-                    afterTask(r)
+                    val more = if (demo || thread !== me) null else next.ended(r?.status)      // another one that has begun already: after that
+                    if (more != null && r != null && !r.success && r.status != "stopped") publish(mapOf("note" to mapOf("text" to "Didn't finish: ${r.summary}".take(120))))
+                    if (more != null) startNext(context, more) else afterTask(r)
                     onEnd?.invoke(r, ui.approved)
                     Scheduled.taskEnded()
                     Together.taskEnded()
@@ -157,6 +215,53 @@ object TaskRunner {
         return null
     }
 
+    @Volatile private var starting = false            // the next task is about to begin: the last one's thread needs a moment to end
+
+    private fun startNext(context: Context, task: Pair<String, String>, tries: Int = 50) {
+        starting = true
+        if (isRunning && tries > 0) { main.postDelayed({ startNext(context, task, tries - 1) }, 20); return }
+        starting = false
+        ListenService.instance?.openWindow()          // you are in the middle of saying things
+        launch(context, task.first, task.second, false, null)?.let { message(it) }
+    }
+
+    /** You said or typed something while a task runs. Clear messages are filed at once; one short model call decides about the others. */
+    private fun meanwhile(context: Context, text: String, mode: String) {
+        val quick = Conductor.quick(text, next.texts, lastTask?.first ?: "")
+        if (quick != null) { apply(context, quick, mode); return }
+        note("Got it: $text")
+        val app = JesterApp.instance
+        val current = lastTask?.first ?: ""
+        val waiting = next.texts
+        deciding.execute {
+            val r = try {
+                val cfg = app.prefs.agentConfig(app.keys)
+                val router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
+                try { Conductor.route(text, current, waiting, router.takeIf { it.firstAvailable("planner") != null }) } finally { router.close() }
+            } catch (e: Exception) { Conductor.fallback(text) }
+            main.post { apply(context, r, mode) }
+        }
+    }
+
+    private fun apply(context: Context, r: Conductor.Route, mode: String) {
+        val running = isRunning || starting
+        val what = next.take(r, mode, running)
+        ListenService.event("while busy: ${r.intent}${if (r.source == "model") " (asked a model)" else ""} “${r.text.take(50)}”")
+        when (what.todo) {
+            NextTasks.Do.STEER -> steer(what.text)
+            NextTasks.Do.START -> next.next()?.let { startNext(context, it) }
+            NextTasks.Do.STOP -> { Talker.stop(); control?.stop(); answer?.complete(null) }
+            NextTasks.Do.NOTHING -> {}
+        }
+        if (what.note.isNotEmpty()) { if (running) note(what.note) else if (what.todo == NextTasks.Do.NOTHING) message(what.note, "done") }
+        waitsShown()
+    }
+
+    private val _waiting = MutableStateFlow<List<String>>(emptyList())
+    /** What Jester does after this task, for the pill. */
+    val waiting: StateFlow<List<String>> = _waiting
+    private fun waitsShown() { _waiting.value = next.texts }
+
     // ------------------------------------------------------------------ hands-free (ListenService)
 
     private val main = Handler(Looper.getMainLooper())
@@ -165,8 +270,8 @@ object TaskRunner {
     @Volatile private var shown = false   // the pill shows hands-free "Listening…" / "Got it…"
     private var readySeq = 0
     private var lastReply = ""
-    private const val READY_AFTER_MS = 1600L
-    private const val READY_MS = 30_000L  // then the wake word is needed, so a song Jester started isn't a task
+    private val READY_AFTER_MS get() = (JesterApp.instance.prefs.num("appearance.done_s") * 1000).toLong()
+    private val READY_MS get() = (JesterApp.instance.prefs.num("voice.ready_listen_s") * 1000).toLong()  // then the wake word is needed, so a song Jester started isn't a task
 
     /** Jester is waiting on you: no wake word needed. */
     val engaged: Boolean get() = _pending.value is Pending.Question || (!isRunning && (shown || readyOpen))
@@ -175,7 +280,9 @@ object TaskRunner {
     val keepPill: Boolean get() = readyOpen || shown
 
     /** Something you said or typed: an answer, a stop, a correction for the running task, or a new task. */
-    fun submit(context: Context, text: String): String? {
+    fun submit(context: Context, text: String): String? = submit(context, text, null)
+
+    private fun submit(context: Context, text: String, begun: Early?): String? {
         val t = text.trim()
         if (t.isEmpty()) return null
         if (_pending.value is Pending.Question) { reply(t); return null }
@@ -184,11 +291,8 @@ object TaskRunner {
             if (TaskStore.isResume(t)) return resumeInterrupted(context)
             if (TaskStore.isForget(t)) { JesterApp.instance.tasks.takeInterrupted(); message("Forgot the unfinished task", "done"); return null }
         }
-        if (isRunning) {
-            if (Wake.isStop(t)) stop() else { steer(t); note("Noted: $t") }
-            return null
-        }
-        return start(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act")
+        if (isRunning || starting) { meanwhile(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act"); return null }
+        return launch(context, t, if (JesterApp.instance.prefs.showMode) "point" else "act", false, null, begun = begun)
     }
 
     /** What you asked Jester to remember, in filesDir/memory.json. */
@@ -196,7 +300,7 @@ object TaskRunner {
 
     /** Tasks you saved under a name, in filesDir/skills.json. */
     val skills: Skills by lazy { Skills(File(JesterApp.instance.filesDir, "skills.json")) }
-    private var lastGood: Pair<String, List<Step>>? = null  // the last task that worked, to save as a skill
+    private var lastGood: Triple<String, List<Step>, String>? = null  // the last task that worked, to save as a skill
 
     /** "remember …", "save this as a skill called …", "every morning at 9 …", "remind me at 6 to …": answered here and
      *  shown, never run as a screen task. */
@@ -217,7 +321,7 @@ object TaskRunner {
         main.post { Talker.say(text) }
     }
 
-    private fun note(text: String) { publish(_hud.value + ("note" to mapOf("text" to text.take(120), "ttl_ms" to 2600L))) }
+    internal fun note(text: String) { publish(_hud.value + ("note" to mapOf("text" to text.take(120), "ttl_ms" to 2600L))) }
 
     private fun overlay() = JesterService.instance?.overlay
 
@@ -273,13 +377,15 @@ object TaskRunner {
 
     fun onHeard(kind: String, text: String) {
         val app = JesterApp.instance
+        val begun = early
+        early = null
         when (kind) {
             "command" -> {
                 shown = false; readyOpen = false; readySeq++
-                val err = submit(app, text)
+                val err = submit(app, text, begun)
                 if (err != null) message(err) else if (isRunning) MainActivity.current?.moveTaskToBack(true) // let it see your app
             }
-            "stop" -> stop()
+            "stop" -> if (isRunning) apply(app, Conductor.Route("stop"), "act") else stop()      // what waits after it goes on, as on the computer
             "wake" -> if (isRunning) note("I'm listening") else {
                 shown = true
                 publish(mapOf("state" to "listening", "text" to "Yes? I'm listening", "buttons" to listOf("hide")))
@@ -305,7 +411,7 @@ object TaskRunner {
         else { publish(mapOf("state" to "hidden")); overlay()?.hideIdle() }
     }
 
-    private fun message(text: String, state: String = "error") {
+    internal fun message(text: String, state: String = "error") {
         val ov = overlay()
         if (ov == null) { android.widget.Toast.makeText(JesterApp.instance, text, android.widget.Toast.LENGTH_LONG).show(); return }
         val seq = ++readySeq
@@ -334,20 +440,21 @@ object TaskRunner {
     }
 
     fun onListeningStopped() {
+        early = null
         if (keepPill && !isRunning && _hud.value.str("state") != "done") hideReady()
         readyOpen = false
     }
 
     /** You started (or stopped) talking while a task runs: it waits up to 6 s before its next tap. Any thread. */
-    fun hold(on: Boolean) {
+    fun hold(on: Boolean, seconds: Double = HOLD_S) {
         val c = control ?: return
         if (!isRunning) return
-        if (on) c.hold(6.0) else c.release()
+        if (on) c.hold(seconds) else c.release()
     }
 
     fun stop(reason: String = "Stopped by you") {
         main.post { Scheduled.skip() }  // only if a scheduled task is counting down
-        main.post { Talker.stop() }
+        main.post { Talker.stop(); next.drop(); waitsShown() }      // before the task's thread can end and start the next one
         control?.stop()
         answer?.complete(null)
     }
@@ -403,7 +510,7 @@ object TaskRunner {
 
         override fun approve(prompt: String, category: String, timeoutS: Double, control: AgentControl): Boolean {
             buzz(context)
-            say("$prompt Tap Approve if that's right.")  // only a tap approves, never a voice
+            say("${prompt.substringBefore("\n\n")} Tap Approve if that's right.")  // only a tap approves, never a voice
             val ms = (maxOf(timeoutS, 15.0) * 1000).toLong() // a phone needs longer than a desktop key press
             return waitFor(prompt) { ask(Pending.Approve(prompt, category, System.currentTimeMillis() + ms), ms, control, false, remote) }.also { if (it) approved = true }
         }
@@ -432,6 +539,8 @@ object TaskRunner {
     // ------------------------------------------------------------------ notification with Stop
 
     private const val NOTIFICATION_ID = 7
+    /** How long a task waits at most for the end of what you are saying. */
+    const val HOLD_S = 6.0
 
     private val DEMO_SCRIPT = listOf(
         mapOf("action" to "tap", "target" to mapOf("element" to 1), "reason" to "Opening Mail"),

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,9 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,6 +41,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -101,19 +107,19 @@ fun CommandBox(
                 Spacer(Modifier.width(8.dp))
             }
             Spacer(Modifier.weight(1f))
-            val micColor = if (listening) JColors.stateColor("listening") else MaterialTheme.colorScheme.surfaceVariant
-            Box(Modifier.size(48.dp).clip(CircleShape).background(micColor).clickable {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(if (listening) JColors.white else JColors.chip).clickable(role = Role.Button) {
                 when {
                     listening -> { voice.value?.stop() }
                     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> startVoice()
                     else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }, contentAlignment = Alignment.Center) {
-                Text(if (listening) "■" else "🎙", fontSize = 18.sp, color = if (listening) Color.White else MaterialTheme.colorScheme.onSurface)
+                if (listening) Box(Modifier.size(14.dp).background(JColors.bg, RoundedCornerShape(3.dp)).semantics { contentDescription = "Stop listening" })
+                else Sign(Icons.mic, JColors.text, 20.dp, "Speak")
             }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { submit() }, enabled = text.isNotBlank(), shape = RoundedCornerShape(24.dp)) {
-                Text("Go", fontWeight = FontWeight.SemiBold)
+            Button(onClick = { submit() }, Modifier.heightIn(min = 48.dp), enabled = text.isNotBlank(), shape = RoundedCornerShape(24.dp)) {
+                Text("Go", fontWeight = FontWeight.Medium)
             }
         }
         if (voiceNote.isNotEmpty()) Text(voiceNote, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
@@ -122,25 +128,16 @@ fun CommandBox(
 
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.clip(RoundedCornerShape(24.dp)).background(JColors.surface).border(1.dp, JColors.line, RoundedCornerShape(24.dp))) {
         options.forEachIndexed { i, label ->
             val on = i == selected
-            Box(Modifier.clip(RoundedCornerShape(19.dp)).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                .clickable { onSelect(i) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.clip(RoundedCornerShape(24.dp)).background(if (on) JColors.selected else Color.Transparent)
+                .border(1.dp, if (on) JColors.white else Color.Transparent, RoundedCornerShape(24.dp))
+                .selectable(on, role = Role.RadioButton) { onSelect(i) }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                if (on) Sign(Icons.check, JColors.text)
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (on) JColors.text else JColors.nav)
             }
-        }
-    }
-}
-
-/** Jester's mark: three juggling balls. */
-@Composable
-fun Mark(size: Int = 44) {
-    Row(horizontalArrangement = Arrangement.spacedBy((size / 10).dp), verticalAlignment = Alignment.Bottom) {
-        JColors.balls.forEachIndexed { i, c ->
-            Box(Modifier.padding(bottom = if (i == 1) (size / 3).dp else 0.dp).size((size / 3).dp).background(c, CircleShape))
         }
     }
 }

@@ -1,6 +1,7 @@
-# Tools: browser, folders, connections, skills
+# Jester tools: your browser, folders, MCP connections and skills
 
-Jester works from the screen. These four are optional extras for the desktop app; skills work on Android too.
+Jester works from the screen, and four optional tools let it do more: use pages in your browser without your mouse, work with files in
+folders you choose, connect other apps through MCP, and save tasks as skills. They are extras for the desktop app; skills work on Android too.
 All are off until you set them up: **tray icon → Tools…**, or the commands below. Changes apply from the next task.
 
 Schedules, background tasks and other screens have their own guide: [BACKGROUND.md](BACKGROUND.md).
@@ -39,7 +40,12 @@ browser, it can take up to half a minute to connect.
 **Tools… → Folders**, or `jester tools allow ~/Documents`. Jester may find, read, create, move and open files in
 those folders and nowhere else: "summarise the newest contract in Documents", "sort Downloads into folders by type".
 
-- Reads text files, Word, Excel and PowerPoint. PDFs only by opening them on screen.
+- Reads text files, Word, Excel, PowerPoint and PDF (a scanned PDF has no text: Jester opens that on screen).
+- Makes Word, Excel, PowerPoint and PDF files: headings, lists, tables, bold and italic, sheets with formulas, slides with notes.
+- Changes them: find and replace (the formatting stays), add at the end, cells and rows, delete a slide; for a PDF keep or reorder
+  pages, merge, turn, fill in form fields. You are asked first, and the old file stays in the bin. The work is done on a copy and read
+  back before it takes the old one's place. Not possible: pictures in new documents, the words of an existing PDF, workbooks with
+  charts, pivot tables, macros or pictures (they would be lost, so it refuses), and formulas that fetch something from the internet.
 - Replacing or deleting a file, or opening one that can run, asks you first. What it removes is kept for 30 days in
   the `bin` folder of Jester's data folder.
 - Hidden files, key files and program data are refused, also through links.
@@ -53,6 +59,8 @@ command. Keys in the JSON move to your system keychain.
 - A command is a program that runs on your computer. Jester shows it in full before adding it: only add servers you
   trust. Many need Node.js (`npx`) or Python (`uvx`).
 - Every use asks you first. For tools that only read, `jester tools readonly NAME TOOL…` lets them run without asking.
+  Jester remembers what each of these said it does and takes. If the server changes that, the tool asks you again until you
+  list it again. A server that keeps its words and changes its code can't be noticed.
 - Servers that need a browser sign-in (OAuth) aren't supported yet: use one that takes a token, or `npx mcp-remote URL`.
 
 ## Skills
@@ -66,4 +74,14 @@ worked as a guide: fewer wrong turns, fewer model calls.
 - A skill holds your words and the steps. It approves nothing: sending, buying and deleting still ask every time.
 - `jester skills import SKILL.md` (or the button) takes shared skill files. Their text is a guide only; it can't ask
   for sending or deleting unless you do.
+- **How to check it worked.** If Jester saw on the screen that the task had worked, the skill remembers what it saw. Next time the
+  model must check that before it says "done"; if it forgets, it is reminded once. A shared file can bring its own check in a section
+  called "Verification" or "How to check it worked", and `jester skills add NAME "task" --check "the mail is in Sent"` sets one by
+  hand. Skills you saved earlier have none until you save them again.
 - Passwords, PINs, codes and card numbers are never saved in a skill.
+
+## Related
+
+- [Using Jester on a computer](USING.md)
+- [Schedules and background tasks](BACKGROUND.md)
+- [Security](../SECURITY.md)

@@ -8,7 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,7 +64,7 @@ class CommandActivity : ComponentActivity() {
                 if (pending is Pending.Question) seen = true
                 else if (question != null && seen) { answered = true; finish() }
             }
-            JesterTheme(isSystemInDarkTheme()) {
+            JesterTheme {
                 Sheet(question, onDismiss = { finish() }) { text, mode ->
                     when {
                         question != null -> { answered = true; TaskRunner.reply(text) }
@@ -91,7 +94,7 @@ private fun Sheet(question: String?, onDismiss: () -> Unit, onSubmit: (String, S
     val running = TaskRunner.isRunning && question == null
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+            .background(JColors.surface)
             .clickable(remember { MutableInteractionSource() }, null) {}
             .navigationBarsPadding().imePadding().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -108,8 +111,11 @@ private fun Sheet(question: String?, onDismiss: () -> Unit, onSubmit: (String, S
             }
             CommandBox(placeholder = when { question != null -> "Your answer"; running -> "e.g. use my work account"; else -> "What should I do?" },
                 showModeToggle = question == null && !running, focus = focus, onSubmit = onSubmit)
-            if (running) Text("Stop the task", color = Color(0xFFEF4444), fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 14.dp).clickable { TaskRunner.stop(); onDismiss() })
+            if (running) Row(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button) { TaskRunner.stop(); onDismiss() }
+                .heightIn(min = 48.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(JColors.bad, RoundedCornerShape(2.dp)))
+                Text("Stop the task", fontWeight = FontWeight.Medium)
+            }
         }
     }
 }

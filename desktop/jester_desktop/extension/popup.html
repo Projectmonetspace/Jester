@@ -3,17 +3,17 @@
 <meta charset="utf-8">
 <title>Jester</title>
 <link rel="stylesheet" href="popup.css">
-<header><img src="icon48.png" alt=""><h1>Jester</h1><span id="state" role="status">…</span></header>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6.2" r="4.2" fill="#fafafa"/><circle cx="5.4" cy="16.8" r="4.2" fill="#d4d4d4"/><circle cx="18.6" cy="16.8" r="4.2" fill="#a7a6a6"/></svg><h1>Jester</h1><span id="state" role="status"></span></header>
 <form id="pair" hidden>
   <p>In Jester, open <b>Tools</b> and press <b>Connect a browser</b>. Type the code it shows.</p>
   <label>Code <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123456" autofocus></label>
-  <details><summary>Port</summary><input id="port" type="number" min="1" max="65535" aria-label="Port"></details>
   <button>Connect</button>
+  <details><summary>Port</summary><input id="port" type="number" min="1" max="65535" aria-label="Port"></details>
 </form>
 <section id="on" hidden>
   <p id="line"></p>
   <button id="pause" type="button"></button>
-  <button id="forget" type="button" class="quiet">Disconnect</button>
+  <button id="forget" type="button">Disconnect</button>
 </section>
 <p id="error" role="alert"></p>
 <footer>Jester looks at a page only while it works on a task of yours, and talks to nothing but Jester on this computer. It never reads or fills passwords, card numbers or codes.</footer>

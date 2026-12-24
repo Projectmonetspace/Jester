@@ -50,6 +50,7 @@ object Som {
             if (!e.enabled) flags += "disabled"
             if (e.focused) flags += "focused"
             if (e.password) flags += "password"
+            if (e.password && (e.filled || e.value.isNotEmpty())) flags += "filled in"  // that much, so you aren't asked for it again
             if (e.checked != null) flags += if (e.checked) "checked" else "unchecked"
             if (e.selected) flags += "selected"
             if (Injection.suspicious(listOf(e.name, e.value, e.description).filter { it.isNotEmpty() }.joinToString(" ")) != null) {

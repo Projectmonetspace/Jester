@@ -32,8 +32,7 @@ import java.time.ZoneId
  * - An approval in a scheduled task waits ten minutes, with a notification, as you may not be looking.
  */
 object Scheduled {
-    const val COUNTDOWN_S = 10
-    const val APPROVAL_S = 600L
+    val COUNTDOWN_S get() = JesterApp.instance.prefs.num("schedules.countdown_s").toInt()
     private const val GAP_MS = 4000L                 // after another task: time to read how it went
     private const val CONNECT_MS = 8000L             // Android may need a moment to bring the service back
     private const val NOTE_TASK = 21

@@ -15,6 +15,7 @@
       "enum": [
         "desktop",
         "browser",
+        "window",
         "android"
       ]
     },
@@ -134,6 +135,10 @@
         },
         "password": {
           "type": "boolean"
+        },
+        "filled": {
+          "type": "boolean",
+          "description": "A password field that has something in it. Never what, nor how long it is. Left out when that is not known."
         },
         "selected": {
           "type": "boolean"

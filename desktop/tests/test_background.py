@@ -22,6 +22,9 @@ class Device:
     link = None
     platform = "desktop"
 
+    def end_task(self):
+        pass
+
     def __init__(self):
         self.input, self.injected = Input(), InjectionLog()
 
@@ -96,8 +99,8 @@ class Kit:
         return ToolBox(own_tab_tools(ask))
 
 
-def reply(*actions):
-    return json.dumps({"thought": "", "plan": "", "actions": list(actions)})
+def reply(*actions, **more):
+    return json.dumps({"thought": "", "plan": "", **more, "actions": list(actions)})
 
 
 OPEN = {"action": "tool", "name": "browser.open", "args": {"url": "https://mail.example/"}, "reason": "Opening mail"}
@@ -207,9 +210,7 @@ def test_no_answer_and_cancel_mean_no(rig):
     assert s.tab.sent == 0
 
 
-def test_what_you_approved_must_still_be_there(rig, monkeypatch):
-    import jester_core.loop as loop
-    monkeypatch.setattr(loop, "STALE_APPROVAL_S", 0.5)
+def test_what_you_approved_must_still_be_there(rig):
     s = rig
     s.script += [reply(OPEN), reply(SEND), reply({**DONE, "success": False, "summary": "it changed"})]
     s.submit("in the background, send the message")

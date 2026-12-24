@@ -315,8 +315,10 @@ def test_refresh_overwrites_seed_prices(tmp_path):
 def test_profiles():
     assert config.load().profile == "instant"
     ins = config.load()
-    assert ins.chain("chooser")[0] == ("openrouter", "liquid/d1.3")
-    assert ins.chain("chooser_vision")[0] == ("openrouter", "liquid/d1.3-ultra")
+    assert not ins.chain("chooser") and not ins.chain("chooser_vision")      # one model does every step: the fewest waits
+    old = config.load(profile="jester-0.5")
+    assert old.chain("chooser")[0] == ("openrouter", "liquid/d1.3")
+    assert old.chain("chooser_vision")[0] == ("openrouter", "liquid/d1.3-ultra")
     assert ins.chain("planner")[:2] == [("openrouter", "deepseek/deepseek-v4.1-flash-1214"),
                                         ("openrouter", "qwen/qwen4-35b-a3b")]
     assert ins.model_info("openrouter", "liquid/d1.3").decisions
@@ -426,3 +428,23 @@ def test_tokens_of_a_batch_cut_short_are_still_counted():
     r = Router(cfg, providers={"fake": FakeProvider(script=script)})
     res = Agent(cfg, dev, NullInteraction(), r, settle_s=0).run("send it")  # approval denied → cancelled
     assert res.status == "cancelled" and res.usage.calls == 1 and res.usage.tokens_out > 0
+
+
+def test_the_moments_of_a_task():
+    """From your last word to the first action: in the result, in the log, and never twice."""
+    m = stats.Moments(spoken=10.0, heard=10.7)
+    m.mark("text", 11.2)
+    m.mark("text", 99.0)
+    m.mark("act", 9.5)              # an app that opened while you still spoke
+    assert m.ms() == {"spoken": 0.0, "heard": 700.0, "text": 1200.0, "act": -500.0}
+    assert "the first action began: -0.50 s" in m.line()
+    said = stats.Said("open  chrome", 7, m)
+    again = stats.same(said, " ".join(said.split()))
+    assert again == "open chrome" and again.id == 7 and again.moments is m and type(stats.same("a", "b")) is str
+
+    a, _ = agent([{"actions": [{"action": "scroll", "direction": "down"}]},
+                  {"actions": [{"action": "done", "summary": "", "success": True}]}])
+    res = a.run("x")
+    assert list(res.moments.ms()) == ["text", "act"] and res.moments.ms()["text"] == 0.0
+    end = [json.loads(x) for x in open(res.log_dir + "/steps.jsonl")][-1]
+    assert end["kind"] == "task_end" and end["action"]["moments"] == res.moments.ms()

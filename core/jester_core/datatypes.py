@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-Platform = Literal["desktop", "browser", "android"]
+Platform = Literal["desktop", "browser", "window", "android"]
 
 
 @dataclass
@@ -22,8 +22,10 @@ class Element:
     clickable: bool = False
     checked: bool | None = None
     password: bool = False
+    filled: bool = False      # a password field with something in it: never what, and False also when nobody can tell
     selected: bool = False
     native_id: str = ""
+    shown: str | None = None  # what a model gets to see in place of `value` (a terminal: without passwords and keys)
     options: list[str] = field(default_factory=list)  # of a drop-down, where it can't be opened to see them
 
     @property
@@ -32,7 +34,10 @@ class Element:
         return x + w / 2, y + h / 2
 
     def label(self) -> str:
-        return (self.name or self.description or self.value or "").strip()
+        return (self.name or self.description or self.for_model() or "").strip()
+
+    def for_model(self) -> str:
+        return self.value if self.shown is None else self.shown
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"id": self.id, "role": self.role, "bounds": list(self.bounds)}
@@ -41,6 +46,8 @@ class Element:
                 d[k] = getattr(self, k)
         for k in ("enabled", "focused", "editable", "clickable", "password", "selected"):
             d[k] = getattr(self, k)
+        if self.filled:
+            d["filled"] = True
         if self.options:
             d["options"] = self.options
         if self.checked is not None:

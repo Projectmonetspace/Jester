@@ -37,13 +37,18 @@ class A11yTree(private val service: AccessibilityService) {
         if (app.isEmpty()) app = roots.firstOrNull()?.packageName?.toString() ?: ""
 
         val rect = Rect()
+        // Every child is a question to the app on screen, and a busy app may take seconds to answer each: then a part has to do.
+        val until = android.os.SystemClock.uptimeMillis() + LIMIT_MS
         fun visit(n: AccessibilityNodeInfo, depth: Int) {
-            if (elements.size >= maxNodes || depth > 60) return
+            if (elements.size >= maxNodes || depth > 60 || android.os.SystemClock.uptimeMillis() > until) return
             if (!n.isVisibleToUser) return
             n.getBoundsInScreen(rect)
             val el = toElement(n, elements.size + 1, rect)
             if (el != null) { elements += el; nodes[el.id] = n }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, depth + 1) }
+            for (i in 0 until n.childCount) {
+                if (android.os.SystemClock.uptimeMillis() > until) return
+                n.getChild(i)?.let { visit(it, depth + 1) }
+            }
         }
         roots.forEach { visit(it, 0) }
         return Snapshot(elements, nodes, app, title)
@@ -81,6 +86,7 @@ class A11yTree(private val service: AccessibilityService) {
             enabled = n.isEnabled, focused = n.isFocused, editable = editable, clickable = clickable,
             checked = if (n.isCheckable) n.isChecked else null, password = n.isPassword, selected = n.isSelected,
             nativeId = n.viewIdResourceName ?: "",
+            filled = n.isPassword && text.isNotEmpty(),  // that there is something, never what or how long
         )
     }
 
@@ -97,6 +103,8 @@ class A11yTree(private val service: AccessibilityService) {
     }
 
     companion object {
+        private const val LIMIT_MS = 2000L
+
         fun role(cls: String, n: AccessibilityNodeInfo, editable: Boolean, clickable: Boolean): String {
             val c = cls.substringAfterLast('.')
             return when {

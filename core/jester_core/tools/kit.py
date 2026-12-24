@@ -7,8 +7,8 @@ from typing import Any
 
 from ..config import Config
 from . import Tool, ToolBox, browser
-from .files import Files
-from .mcp import Connections
+from .files import BIN_DAYS, Files
+from .mcp import CALL_S, Connections, Server
 
 
 class Kit:
@@ -19,8 +19,10 @@ class Kit:
         self.on = bool(cfg.tools.get("enabled", True))
         self.wait_s = wait_s     # how long a task may wait for servers that are still starting
         self.box = ToolBox()
-        self.files = Files(list(cfg.files.get("folders") or []) if self.on else [])
+        self.files = Files(list(cfg.files.get("folders") or []) if self.on else [],
+                           keep_days=int(cfg.files.get("keep_deleted_days") or BIN_DAYS))
         self.box.add(*self.files.tools())
+        Server.call_s = float(cfg.tools.get("timeout_s") or CALL_S)
         self.mcp = connections if connections is not None else Connections(None if self.on else {})
         self.box.add_source(self._mcp_tools)
         self.extra: Callable[[], Iterable[Tool]] = lambda: []    # what the app adds (sending a file to your phone)

@@ -14,10 +14,12 @@ android {
         applicationId = "dev.jester.app"
         minSdk = 30          // takeScreenshot() and the accessibility overlay APIs we rely on
         targetSdk = 35
-        versionName = System.getenv("JESTER_VERSION_NAME") ?: "0.6.2"
+        versionName = System.getenv("JESTER_VERSION_NAME")?.ifBlank { null }
+            ?: Regex("""__version__ = "([^"]+)"""").find(rootDir.resolve("../core/jester_core/__init__.py").readText())!!.groupValues[1]
         // 0.6.2 → 602: a phone only installs an update with a higher code. (Up to 0.6.0 it was the build's number, 90.)
         versionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(versionName!!)!!.destructured
             .let { (major, minor, patch) -> major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt() }
+        testInstrumentationRunner = "dev.jester.app.WakeOnDevice"
         buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")
     }
 
@@ -38,14 +40,22 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (project.hasProperty("deviceTest")) proguardFiles("proguard-device-test.pro")
             signingConfig = if (ks != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 
-    // One APK for all ABIs is fine: there is no native code.
+    // The test on a real Android (WakeOnDevice) runs the shrunk release build, with the recordings the desktop tests use.
+    testBuildType = "release"
+    sourceSets["androidTest"].assets.srcDir("../../desktop/tests/data")
+
+    // One APK for all ABIs is fine: the only native code is JNA's (0.1 MB for each).
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "DebugProbesKt.bin", "kotlin/**")
     }
+
+    // JNA also brings processors no Android 8 phone has.
+    packaging.jniLibs.excludes += setOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -54,11 +64,16 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     lint { abortOnError = false }
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions { unitTests {
+        isIncludeAndroidResources = true
+        all { it.forkEvery = 1 }  // see Screen.kt
+    } }
 }
 
 dependencies {
     implementation(project(":agent"))
+    // Lets the app call the wake word library, which is not in the APK: you can download it in Settings (WakeFiles.kt).
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
