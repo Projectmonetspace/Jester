@@ -40,7 +40,7 @@ from .observe import again
 from .observe.again import rematch
 from .observe.frames import FrameGate, encode, hamming, small_change
 from .providers.base import Image, Message, ProviderError, Response
-from .providers.router import AllProvidersFailed, Cancelled, Router
+from .providers.router import AllProvidersFailed, Cancelled, Overtaken, Router
 from .safety import injection
 from .safety.gate import GateDecision, RiskGate, says_nothing, target_element
 from .safety.limits import Limits
@@ -408,6 +408,16 @@ UNSURE = ". It may still have gone through: look before you try again"
 _END = "end"        # stop the batch, plan again
 _NEXT = "next"      # carry on with the batch
 _PLAN = "plan"      # the chooser passes: let the planner take this turn
+_LOOK = "look"      # the same, and with a screenshot: the last step seems to have failed
+
+
+@dataclass
+class _Question:
+    """What the decision model is asked: the role that answers, the state, the questions and the elements behind the keys."""
+    role: str
+    state: Any
+    questions: dict[str, Any]
+    options: dict[str, Any]
 
 
 def _short(lines: list[str]) -> list[str]:
@@ -647,9 +657,13 @@ class Agent:
                     batch = [dict(a, _local=True) if a.get("action") == "done" else a for a in batch]
                     out = self._run_batch(st, obs, capture_ms, ((a, False) for a in batch), None, trusted=True)
                 else:
-                    out = self._chooser_turn(st, obs, capture_ms)
-                    if out == _PLAN:
-                        out = self._planner_turn(st, obs, capture_ms)
+                    ask = self._chooser_question(st, obs)
+                    if ask is not None and self._beside():
+                        out = self._planner_turn(st, obs, capture_ms, ask)
+                    else:
+                        out = self._chooser_turn(st, obs, capture_ms, ask) if ask is not None else _PLAN
+                        if out == _PLAN:
+                            out = self._planner_turn(st, obs, capture_ms)
                 if isinstance(out, _Finish):
                     return finish(out)
         except DeviceLost as e:
@@ -942,13 +956,13 @@ class Agent:
             return bool(obs.changed)
         return st.force_image or _actionable(obs) < 4
 
-    def _chooser_turn(self, st: _State, obs: Observation, capture_ms: float) -> Any:
-        """Ask the decision model which element to click. Returns _PLAN to hand the turn to the planner."""
+    def _chooser_question(self, st: _State, obs: Observation) -> _Question | None:
+        """What the decision model is asked about this screen. None: the planner takes this turn."""
         if not self._chooser_ready(st, obs):
-            return _PLAN
+            return None
         opts = chooser.options(obs)
         if len(opts) < 2:
-            return _PLAN
+            return None
         state: Any = chooser.state_text(self._task, self.platform, obs, st.history, st.plan,
                                         int(self.cfg.observation.get("max_elements", 150)),
                                         "\n".join(filter(None, [self.wishes, prompts.app_rule(self.app_rules, obs)])))
@@ -959,35 +973,51 @@ class Agent:
             frame = encode(obs.image, min(1280, int(self.cfg.observation.get("max_edge", 1280))), "jpeg",
                            int(self.cfg.observation.get("quality", 70)))
             state = [state, {"type": "image_url", "image_url": {"url": f"data:{frame.mime};base64,{frame.b64}"}}]
-        qs = chooser.questions(opts, obs, bool(st.history))
+        return _Question(role, state, chooser.questions(opts, obs, bool(st.history)), opts)
+
+    def _beside(self) -> bool:
+        """Ask the planner at the same moment? Most answers of the decision model are "not a click", and then the planner's is already
+        on its way. Not with a planner on your own computer or a free one, whose requests are counted."""
+        info, quick = self.router.first_available("planner"), self.router.first_available("chooser")
+        plan = self.cfg.planner
+        return (bool(plan.get("side_by_side", True)) and bool(plan.get("stream", True)) and info is not None and quick is not None
+                and info.prompt_style == "json" and self.router.costs(info)
+                and not self.cfg.providers.get(quick.provider, {}).get("local"))
+
+    def _chooser_turn(self, st: _State, obs: Observation, capture_ms: float, ask: _Question) -> Any:
+        """Ask the decision model which element to click. Returns _PLAN to hand the turn to the planner."""
         self._hud("thinking", "Looking…")
         t_req = time.monotonic()
         try:
-            routed = self.router.decide(role, state, qs, cancel=self.control.disturbed_event, timeout_s=CHOOSER_S)
+            routed = self.router.decide(ask.role, ask.state, ask.questions, cancel=self.control.disturbed_event, timeout_s=CHOOSER_S)
         except Cancelled:
             return None
         except Exception as e:  # a failed chooser is never a failed task: the planner takes over
             st.logger.write(st.step, "error", message=f"chooser: {type(e).__name__}: {e}"[:300])
             return _PLAN
+        pick = self._chooser_pick(st, obs, ask, routed)
+        return self._take_pick(st, obs, capture_ms, pick, t_req) if isinstance(pick, dict) else _PLAN
+
+    def _chooser_pick(self, st: _State, obs: Observation, ask: _Question, routed: Any) -> Any:
+        """The click it is sure of; _PLAN: the planner decides; _LOOK: the last step seems to have failed, so the planner has to look."""
         d = routed.decision
         self._model = routed.info.ref
         self._log_model(st, "chooser", Response(text=json.dumps(d.answers)[:2000], provider=d.provider,
                                                 model=d.model, usage=d.usage, latency_ms=d.latency_ms,
                                                 served_by=d.served_by), routed.cost_usd, None)
-        v = chooser.read(d, opts)
+        v = chooser.read(d, ask.options)
         thr = self.chooser_conf
         if v.worked is not None and v.worked < 0.4 and v.worked_conf >= thr:
             if st.history[-1].outcome in ("", "ok"):
                 st.history[-1].outcome = "the screen suggests this did not work"
             st.force_image = True
-            return _PLAN
+            return _LOOK
         if v.done is not None and v.done >= 0.6 and v.done_conf >= thr:
             return _PLAN  # only the planner finishes a task (and writes the summary)
         if v.element is None or v.confidence < thr:
             return _PLAN
-        el = next(e for e in opts.values() if e.id == v.element)
-        sig = (el.role, el.label())
-        if sig == st.chooser_last:
+        el = next(e for e in ask.options.values() if e.id == v.element)
+        if (el.role, el.label()) == st.chooser_last:
             return _PLAN  # the same pick twice in a row: let the planner look
         label = som._q(el.label() or el.role, 40)
         verb = "tap" if self.platform == "android" else "click"
@@ -997,13 +1027,21 @@ class Agent:
         if self.gate.evaluate(action, obs).decision != "allow":
             st.logger.write(st.step, "gate", message="chooser pick needs a check; planner decides")
             return _PLAN
+        return action
+
+    def _take_pick(self, st: _State, obs: Observation, capture_ms: float, action: dict[str, Any], t_req: float) -> Any:
+        el = next(e for e in obs.elements if e.id == action["target"]["element"])
         st.chooser_streak += 1
         st.chooser_steps += 1
-        st.chooser_last = sig
+        st.chooser_last = (el.role, el.label())
         return self._run_batch(st, obs, capture_ms, iter([(action, False)]), {"t_req": t_req, "ttft": None})
 
-    def _planner_turn(self, st: _State, obs: Observation, capture_ms: float) -> _Finish | None:
-        st.chooser_streak, st.chooser_last = 0, None
+    def _planner_turn(self, st: _State, obs: Observation, capture_ms: float, ask: _Question | None = None) -> _Finish | None:
+        """ask: put this to the decision model at the same moment. A click it is sure of before the planner begins is taken."""
+        before = (st.chooser_streak, st.chooser_last, st.force_image, st.saw_image, st.last_sent_sig, st.last_image_size, self.frames.last_hash)
+        st.chooser_streak = 0
+        if ask is None:                            # else its last click is still needed: the same one twice in a row isn't taken
+            st.chooser_last = None
         info = self.router.first_available("planner")
         if info is None:
             return _Finish("error", "No model available. Run `jester doctor`.", False)
@@ -1031,10 +1069,21 @@ class Agent:
         t_req = time.monotonic()
         room = 3000 if self._tools else 900  # a tool may need a whole file's text as an argument
         stream = bool(self.cfg.planner.get("stream", True)) and info.prompt_style == "json"
+        quick = None
+        if ask is not None:
+            asked = self.router.decide_beside(ask.role, ask.state, ask.questions, timeout_s=CHOOSER_S)
+
+            def quick() -> Any:
+                """The decision model's answer, once: a click, _LOOK, or None (it has none, or passes)."""
+                got = asked.take()
+                if isinstance(got, Exception):
+                    st.logger.write(st.step, "error", message=f"chooser: {type(got).__name__}: {got}"[:300])
+                pick = self._chooser_pick(st, obs, ask, got) if got is not None and not isinstance(got, Exception) else _PLAN
+                return None if pick == _PLAN else pick
         try:
             if stream:
                 rs = self.router.stream("planner", messages, max_tokens=room, json_mode=True,
-                                        cancel=self.control.disturbed_event)
+                                        cancel=self.control.disturbed_event, quick=quick)
                 info = rs.info
             else:
                 routed = self.router.complete("planner", messages, max_tokens=room,
@@ -1042,6 +1091,12 @@ class Agent:
                 info = routed.info
         except Cancelled:
             return None
+        except Overtaken as e:                     # as if the planner hadn't been asked: its answer is not read
+            st.chooser_streak, st.chooser_last, force, st.saw_image, st.last_sent_sig, st.last_image_size, self.frames.last_hash = before
+            if isinstance(e.by, dict):
+                st.force_image = force
+                return self._take_pick(st, obs, capture_ms, e.by, t_req)
+            return self._planner_turn(st, obs, capture_ms)
         except BudgetExceeded as e:
             st.logger.write(st.step, "error", message=str(e))
             return _Finish("limit", "Stopped at the spending limit: " + str(e)[:200], False)
@@ -1055,6 +1110,7 @@ class Agent:
             self.control.sleep(wait)
             return None
         st.waits = 0
+        st.chooser_last = None
         self._model = info.ref
         size = st.last_image_size or (obs.width, obs.height)
         st.low_told = bool(st.low)

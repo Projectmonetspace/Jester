@@ -146,7 +146,8 @@ class ChooserTest {
     @Test fun instantIsTheDefaultProfile() {
         val cfg = AgentConfig.load()
         assertEquals("instant", cfg.profile)
-        assertEquals("openrouter" to "liquid/d1.3", cfg.chain("chooser").first())
+        assertTrue(cfg.chain("chooser").isEmpty() && cfg.chain("chooser_vision").isEmpty())   // one model does every step
+        assertEquals("openrouter" to "liquid/d1.3", AgentConfig.load(profile = "jester-0.5").chain("chooser").first())
         assertEquals("openrouter" to "deepseek/deepseek-v4.1-flash-1214", cfg.chain("planner").first())
     }
 }

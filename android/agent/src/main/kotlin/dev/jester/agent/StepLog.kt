@@ -79,7 +79,7 @@ class StepLog(val taskId: String, directory: File?, val screenshots: Boolean = f
 
 /** Change detection: has the frame moved enough since the last one sent to be worth sending again? */
 class FrameGate(val threshold: Int = 6) {
-    var lastHash = ""; private set
+    var lastHash = ""
 
     fun check(img: ScreenImage): Pair<Boolean, String> {
         val h = img.dhash()

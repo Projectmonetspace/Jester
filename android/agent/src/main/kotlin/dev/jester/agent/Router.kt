@@ -206,9 +206,10 @@ class Router(
         throw allFailed(role, attempts)
     }
 
-    /** Start a streamed call. Falls back to the next model on any error before the first token. */
+    /** Start a streamed call. Falls back to the next model on any error before the first token. [quick]: looked at until the first token;
+     *  what it returns, if anything, is thrown as [Overtaken], and nobody reads this reply. */
     fun stream(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,
-               cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedStream {
+               cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null, quick: (() -> Any?)? = null): RoutedStream {
         val attempts = mutableListOf<Attempt>()
         val bell = java.util.concurrent.Semaphore(0)
         fun begin(c: Triple<String, ModelInfo, Provider>): RoutedStream {
@@ -224,6 +225,11 @@ class Router(
         val running = mutableListOf<RoutedStream>()
         try {
             while (true) {
+                if (quick != null && running.isNotEmpty()) quick()?.let { by ->
+                    running.forEach { it.letGo() }
+                    running.clear()
+                    throw Overtaken(by)
+                }
                 if (running.isEmpty()) {
                     running += begin(later.removeFirstOrNull() ?: (if (left.hasNext()) left.next() else throw allFailed(role, attempts)))
                 }
@@ -246,16 +252,26 @@ class Router(
                         if (c.second.promptStyle == running[0].info.promptStyle && patience(c.third, c.second, role, chain) != null) one = c else later += c
                     }
                     if (one == null) running[0].alone = true
-                    else try { running += begin(one).also { it.second = true } }
+                    else try { one.third.newConnection(); running += begin(one).also { it.second = true } }      // it may be the connection that hangs
                     catch (e: BudgetExceeded) { later += one; running[0].alone = true }
                 }
                 if (cancel?.invoke() == true) throw Cancelled()
-                if (running.isNotEmpty()) waiting { if (bell.tryAcquire(50, TimeUnit.MILLISECONDS)) bell.drainPermits() }
+                if (running.isNotEmpty()) waiting { if (bell.tryAcquire(if (quick == null) 50L else 10L, TimeUnit.MILLISECONDS)) bell.drainPermits() }
             }
         } catch (e: Throwable) {
             running.forEach { it.close(abort = true) }
             throw e
         }
+    }
+
+    /** Is it paid by use? Not on your own computer or in a free tier. */
+    fun costs(info: ModelInfo): Boolean = prices(info) != (0.0 to 0.0)
+
+    /** Ask in the background, while another model is asked too: the answer, or what went wrong. It ends by itself; its cost is counted either way. */
+    fun decideBeside(role: String, state: Any, questions: Map<String, Any?>, timeoutS: Double): java.util.concurrent.atomic.AtomicReference<Any?> {
+        val got = java.util.concurrent.atomic.AtomicReference<Any?>()
+        startThread("jester-beside") { got.set(try { decide(role, state, questions, timeoutS = timeoutS) } catch (e: Exception) { e }) }
+        return got
     }
 
     /** Nothing yet after this long: ask the next model as well, and take whichever begins first. Null: never. */
@@ -349,6 +365,9 @@ class Router(
         }
     }
 }
+
+/** Another answer was there before this reply began. */
+class Overtaken(val by: Any) : Exception("another answer was quicker")
 
 /** Iterate to get text deltas. After the iteration ends, [response] and [costUsd] are set. */
 class RoutedStream internal constructor(
@@ -459,6 +478,12 @@ class RoutedStream internal constructor(
         if (resp.ttftMs == null) resp.ttftMs = ttftMs
         response = resp
         costUsd = router.cost(resp, info, hold.usd, role = role, attempts = attempts, hold = hold)
+    }
+
+    /** Nobody reads this reply, but it may finish by itself: only then is it known what it cost. */
+    internal fun letGo() = synchronized(lock) {
+        detached = true
+        while (response == null) { val (kind, v) = q.poll() ?: break; if (kind == "done") finish(v as ModelResponse) }
     }
 
     /**

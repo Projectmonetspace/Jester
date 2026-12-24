@@ -34,6 +34,7 @@ from .usage import UsageTracker
 # Gemini free tier (the newest free Flash plans and grounds).
 CONFIGS: dict[str, dict[str, Any]] = {
     "instant": {"profile": "instant"},
+    "jester-0.5": {"profile": "jester-0.5"},
     "instant-free": {"profile": "instant-free"},
     "fast-cheap": {"profile": "fast-cheap"},
     "local-free": {"profile": "local-free"},

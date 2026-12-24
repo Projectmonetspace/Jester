@@ -45,7 +45,7 @@ class SlotsTest {
     }
 
     @Test fun removingAKeySaysWhatTakesOver() {
-        val c = cfg(emptyMap(), "OPENROUTER_API_KEY", "GEMINI_API_KEY")
+        val c = cfg(mapOf("profile" to "jester-0.5"), "OPENROUTER_API_KEY", "GEMINI_API_KEY")
         val lines = Slots.affected(c, "openrouter")
         assertEquals(3, lines.size)
         assertTrue(lines[0].startsWith("Clicker uses it") && lines[0].endsWith("The planner would pick instead."), lines[0])

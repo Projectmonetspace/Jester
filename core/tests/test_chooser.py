@@ -246,7 +246,7 @@ def test_refresh_lists_decision_models_with_image_support():
 
 def test_profile_check_compares_catalogue_with_live_list():
     from jester_core import models
-    cfg = config.load()
+    cfg = config.load(profile="jester-0.5")
     cfg.model_cache = {"openrouter:liquid/d1.3": {"price_in": 0.03, "price_out": 0.0, "vision": True,
                                                   "decisions": True}}
     rows = {r["ref"]: r for r in models.profile_check(cfg)}
@@ -269,11 +269,11 @@ def test_doctor_asks_a_decision_model_a_choice_not_a_chat():
     assert fake.requests == []      # no chat call
 
 
-def test_dry_bench_runs_instant_with_the_chooser():
+def test_dry_bench_runs_with_and_without_the_chooser():
     from jester_core import bench
     tasks = bench.load_tasks()
-    rep = bench.run(["instant", "fast-cheap"], tasks, dry_run=True, progress=lambda s: None)
+    rep = bench.run(["instant", "jester-0.5"], tasks, dry_run=True, progress=lambda s: None)
     m = rep["configs"]
-    assert m["instant"]["all"]["success_rate"] == 1.0 and m["fast-cheap"]["all"]["success_rate"] == 1.0
-    assert m["instant"]["all"]["chooser_share"] > 0 and m["fast-cheap"]["all"]["chooser_share"] == 0
+    assert m["instant"]["all"]["success_rate"] == 1.0 and m["jester-0.5"]["all"]["success_rate"] == 1.0
+    assert m["jester-0.5"]["all"]["chooser_share"] > 0 and m["instant"]["all"]["chooser_share"] == 0
     assert "Time / step" in bench.table(rep)

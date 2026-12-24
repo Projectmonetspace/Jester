@@ -251,7 +251,7 @@
           "context": 65536,
           "price_in": 0.02,
           "price_out": 0.0,
-          "notes": "Decision model (Decisions API, not chat). Chooser of the instant profile: picks the next element from the set-of-marks list. Accepts images (max 8, inline). Listed 2026-12-21: $0.02/M input, outputs free."
+          "notes": "Decision model (Decisions API, not chat). Chooser of the jester-0.5 profile: picks the next element from the set-of-marks list. Accepts images (max 8, inline). Listed 2026-12-21: $0.02/M input, outputs free."
         },
         {
           "id": "liquid/d1.3-ultra",
@@ -262,7 +262,7 @@
           "context": 65536,
           "price_in": 0.042,
           "price_out": 0.0,
-          "notes": "Larger Liquid decision model. Instant profile's chooser when a screenshot is sent. Listed 2026-12-21: $0.042/M input."
+          "notes": "Larger Liquid decision model. The jester-0.5 profile's chooser when a screenshot is sent. Listed 2026-12-21: $0.042/M input."
         },
         {
           "id": "liquid/d1-ultra",
@@ -473,17 +473,9 @@
   },
   "profiles": {
     "instant": {
-      "description": "Default. A decision model picks the next click in one short call; the planner, thinking off, plans, types and handles everything else.",
+      "description": "Default. One model, thinking off, does every step, several actions at a time where it can. The grounder finds pixels only when an app doesn't list its buttons.",
       "default": true,
       "roles": {
-        "chooser": [
-          "openrouter:liquid/d1.3",
-          "openrouter:typesafe/jev-1.14"
-        ],
-        "chooser_vision": [
-          "openrouter:liquid/d1.3-ultra",
-          "openrouter:typesafe/jev-1.14"
-        ],
         "planner": [
           "openrouter:deepseek/deepseek-v4.1-flash-1214",
           "openrouter:qwen/qwen4-35b-a3b",

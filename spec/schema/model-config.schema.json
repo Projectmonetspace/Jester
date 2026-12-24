@@ -372,6 +372,10 @@
           "type": "boolean",
           "description": "Stream replies and run each action as soon as it is parsed."
         },
+        "side_by_side": {
+          "type": "boolean",
+          "description": "Ask the decision model (clicker) and the planner at the same moment: a click it is sure of before the planner begins is taken, else the planner's reply is already on its way. Free planners and ones on your own computer are asked only when the clicker passes."
+        },
         "second_model": {
           "type": "boolean",
           "description": "When a model hasn't begun its reply after 2.5 s, ask the next one in the list as well and go on with the quicker one."

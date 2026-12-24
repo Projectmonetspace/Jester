@@ -62,7 +62,7 @@ def test_the_old_config_still_loads_and_keeps_its_models(keychain):
                  '"openrouter:deepseek/deepseek-v4.1-flash-1214"]\n\n[voice]\nspeak = "always"\n')
     cfg = config.load()
     assert slots.now(cfg, "planner").ref == "openrouter:qwen/qwen4-35b-a3b" and cfg.voice["speak"] == "always"
-    assert slots.now(cfg, "clicker").ref.startswith("openrouter:") and slots.now(cfg, "stt").ref
+    assert slots.now(cfg, "clicker").ref == "" and slots.now(cfg, "stt").ref      # Instant has one model for every step
 
 
 def test_prefix_suggests_only_when_it_is_certain():

@@ -45,9 +45,9 @@ LOCAL_STT_MB = {"tiny": 75, "base": 145, "small": 480}
 MAX_CHAIN = 5
 PRESET_NAMES = {"instant": "Instant", "jester-0.5": "Jester 0.5.0 (fast)", "fast-cheap": "Fast-cheap", "instant-free": "Instant free",
                 "max-quality": "Max quality", "local-free": "Local free"}
-PRESET_WHAT = {"instant": "the clicker picks each click, the planner does the rest: fastest and cheapest",
-               "jester-0.5": "the models version 0.5.0 used, voice included",
-               "fast-cheap": "the planner does every step", "instant-free": "free models only, with daily limits",
+PRESET_WHAT = {"instant": "one model does every step: the fewest waits",
+               "jester-0.5": "the models version 0.5.0 used, with a clicker, voice included",
+               "fast-cheap": "one model does every step, with one more fallback", "instant-free": "free models only, with daily limits",
                "max-quality": "a stronger, dearer planner", "local-free": "Ollama on this computer only, $0"}
 PRESET_ROLES = ("chooser", "chooser_vision", "planner", "grounder")   # voice is yours: a preset leaves it alone
 CLEAN_SLOTS = ("clicker", "planner", "grounder", "stt")   # a preset marked "clean" sets the speech model and clears these

@@ -73,8 +73,9 @@ def run(cfg, api):
 
 
 def test_the_model_shown_is_the_model_sent(key):
-    """For each job, with Instant on and another planner picked: the name on screen is the id in the request."""
-    cfg = config.load(slots.choose(config.load(), "planner", f"openrouter:{QWEN}"))
+    """For each job, with a clicker and another planner picked: the name on screen is the id in the request."""
+    cfg = config.load(slots.choose(config.load(), "clicker", "openrouter:liquid/d1.3"))
+    cfg = config.load(slots.choose(cfg, "planner", f"openrouter:{QWEN}"))
     api = OpenRouter()
     r, client = router(cfg, api)
     from jester_core.providers.base import Message
@@ -302,7 +303,7 @@ def test_without_a_choice_voice_works_as_before(key):
 
 
 def test_which_slots_use_a_provider(key):
-    uses = slots.uses_of(config.load(), "openrouter")
+    uses = slots.uses_of(config.load(profile="jester-0.5"), "openrouter")
     assert {"clicker", "planner", "grounder", "stt"} <= set(uses)
     assert slots.uses_of(config.load(), "groq") == {}
 

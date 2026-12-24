@@ -25,7 +25,7 @@ DEFAULTS: dict[str, Any] = {
                "max_consecutive_failures": 4, "model_timeout_s": 60},
     "observation": {"max_edge": 1280, "format": "jpeg", "quality": 70, "change_threshold": 6,
                     "max_elements": 150, "send_image": "auto", "zoom": "auto", "hide_sensitive": True},
-    "planner": {"max_batch": 5, "stream": True, "second_model": True, "settle_s": 0.35},
+    "planner": {"max_batch": 5, "stream": True, "second_model": True, "side_by_side": True, "settle_s": 0.35},
     "safety": {"approval_timeout_s": 10, "background_approval_timeout_s": 600, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
@@ -377,8 +377,8 @@ EXAMPLE_TOML = """\
 # Jester configuration. Every setting is in the settings window too, and in `jester config list`. Keys are never stored here: put them in the environment, the OS keychain
 # (`jester keys set OPENROUTER_API_KEY`) or a .env file. Run `jester doctor` after editing.
 
-# instant (default): a decision model picks each click in one short call; a chat model plans and types.
-# fast-cheap: the chat model does every step.  instant-free: free models, rate-limited, for testing.
+# instant (default): one chat model does every step.  jester-0.5: a small decision model picks clicks beside it.
+# instant-free: free models, rate-limited, for testing.
 # local-free: Ollama only, $0.  max-quality: a stronger planner, ~10x the cost.
 # `jester models --slots` shows which model does each job now.
 profile = "instant"
@@ -393,7 +393,7 @@ profile = "instant"
 
 [limits]
 max_steps = 40
-max_cost_usd = 0.05    # per task; a 20-step task costs about $0.006-0.009 with fast-cheap, less with instant
+max_cost_usd = 0.05    # per task; a 20-step task costs about $0.006-0.009
 cost_warn_usd = 0.03   # HUD warning
 max_daily_usd = 1.00   # all spending in a day (tasks, speech, routing), checked before every call
 # no_daily_limit = true  # and no_task_limit: no cap at all. With false, a limit of 0 means free models only
@@ -403,6 +403,7 @@ max_minutes = 15
 max_batch = 5          # actions per model turn (e.g. click field, type, Enter)
 stream = true          # run each action as soon as it is parsed
 second_model = true    # a model that is slow to begin gets company from the next one; the quicker one goes on
+side_by_side = true    # with a clicker set: ask the clicker and the planner at the same moment; false: the planner only when the clicker passes
 # chooser_confidence = 0.6   # below this, the decision model's pick goes to the planner instead
 
 [observation]

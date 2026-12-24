@@ -409,6 +409,7 @@ def test_no_credits_means_free_models(net):
 
 def test_removing_a_key_asks_what_takes_over(net):
     from jester_desktop.providers_page import RemoveDialog
+    slots.choose(config.load(), "clicker", "openrouter:liquid/d1.3")
     w = window()
     keys.save(w.cfg, "groq", GROQ)
     w.models._refreshed(catalogue.refresh(w.cfg))

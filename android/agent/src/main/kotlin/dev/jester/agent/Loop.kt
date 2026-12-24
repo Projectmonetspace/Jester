@@ -132,6 +132,8 @@ private val DIDNT = listOf("failed", "blocked", "invalid", "not ")
 private object End   // stop the batch, plan again
 private object Next  // carry on with the batch
 private object Plan  // the chooser passes: let the planner take this turn
+private object Look  // the same, and with a screenshot: the last step seems to have failed
+private const val CHOOSER_S = 2.5        // a decision model answers in half a second; the planner can do its step too
 
 private class LoopState(val log: StepLog, val limits: Limits, val mode: String) {
     val history = mutableListOf<Step>()
@@ -393,8 +395,12 @@ class Agent(
                     log.write(st.step + 1, "model", "message" to "fast path", "action" to mapOf("actions" to batch))
                     runBatch(st, obs, captureMs, batch.map { (if (it["action"] == "done") it + ("_local" to true) else it) to false }.iterator(), null, trusted = true)
                 } else {
-                    val c = chooserTurn(st, obs, captureMs)
-                    if (c === Plan) plannerTurn(st, obs, captureMs) else c
+                    val ask = chooserQuestion(st, obs)
+                    if (ask != null && beside()) plannerTurn(st, obs, captureMs, ask)
+                    else {
+                        val c = if (ask != null) chooserTurn(st, obs, captureMs, ask) else Plan
+                        if (c === Plan) plannerTurn(st, obs, captureMs) else c
+                    }
                 }
                 if (out is Finish) return finish(out)
             }
@@ -640,11 +646,14 @@ class Agent(
         }
     }
 
-    /** Ask the decision model which element to tap. Returns [Plan] to hand the turn to the planner. */
-    private fun chooserTurn(st: LoopState, obs: Observation, captureMs: Double): Any? {
-        if (!chooserReady(st, obs)) return Plan
+    /** What the decision model is asked: the role that answers, the state, the questions and the elements behind the keys. */
+    private class Question(val role: String, val state: Any, val questions: Map<String, Any?>, val options: Map<String, Element>)
+
+    /** What the decision model is asked about this screen. Null: the planner takes this turn. */
+    private fun chooserQuestion(st: LoopState, obs: Observation): Question? {
+        if (!chooserReady(st, obs)) return null
         val opts = Chooser.options(obs)
-        if (opts.size < 2) return Plan
+        if (opts.size < 2) return null
         val text = Chooser.stateText(task, platform, obs, st.history.toList(), st.plan,
             (cfg.observation.num("max_elements") ?: 150.0).toInt(), listOf(wishes, Prompts.appRule(appRules, obs)).filter { it.isNotEmpty() }.joinToString("\n"))
         var state: Any = text
@@ -655,34 +664,55 @@ class Agent(
                 (cfg.observation.num("quality") ?: 70.0).toInt())
             state = listOf(text, mapOf("type" to "image_url", "image_url" to mapOf("url" to "data:${frame.mime};base64,${frame.base64}")))
         }
-        val qs = Chooser.questions(opts, obs, st.history.isNotEmpty())
+        return Question(role, state, Chooser.questions(opts, obs, st.history.isNotEmpty()), opts)
+    }
+
+    /** Ask the planner at the same moment? Most answers of the decision model are "not a tap", and then the planner's is already on its
+     *  way. Not with a planner on your own computer or a free one, whose requests are counted. */
+    private fun beside(): Boolean {
+        val info = router.firstAvailable("planner") ?: return false
+        val quick = router.firstAvailable("chooser") ?: return false
+        return cfg.planner["side_by_side"] as? Boolean ?: true && cfg.planner["stream"] as? Boolean ?: true && info.promptStyle == "json" &&
+            router.costs(info) && !truthy(cfg.providers[quick.provider]?.get("local"))
+    }
+
+    /** Ask the decision model which element to tap. Returns [Plan] to hand the turn to the planner. */
+    private fun chooserTurn(st: LoopState, obs: Observation, captureMs: Double, ask: Question): Any? {
         hud("thinking", "Looking…")
         val tReq = nowMs()
         val routed = try {
-            router.decide(role, state, qs, cancel = disturbed, timeoutS = 2.5)
+            router.decide(ask.role, ask.state, ask.questions, cancel = disturbed, timeoutS = CHOOSER_S)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) { // a failed chooser is never a failed task: the planner takes over
-            st.log.write(st.step, "error", "message" to Redact.apply("chooser: ${e.javaClass.simpleName}: ${e.message}").take(300))
+            chooserFailed(st, e)
             return Plan
         }
+        @Suppress("UNCHECKED_CAST") val pick = chooserPick(st, obs, ask, routed) as? Map<String, Any?> ?: return Plan
+        return takePick(st, obs, captureMs, pick, tReq)
+    }
+
+    private fun chooserFailed(st: LoopState, e: Exception) =
+        st.log.write(st.step, "error", "message" to Redact.apply("chooser: ${e.javaClass.simpleName}: ${e.message}").take(300))
+
+    /** The tap it is sure of; [Plan]: the planner decides; [Look]: the last step seems to have failed, so the planner has to look. */
+    private fun chooserPick(st: LoopState, obs: Observation, ask: Question, routed: RoutedDecision): Any {
         val d = routed.decision
         model = routed.info.ref
         logModel(st, "chooser", ModelResponse(Json.write(d.answers).take(2000), d.provider, d.model, d.usage, d.latencyMs, d.servedBy),
             routed.costUsd, null)
-        val v = Chooser.read(d, opts)
+        val v = Chooser.read(d, ask.options)
         if (v.worked != null && v.worked < 0.4 && v.workedConf >= chooserConf) {
             val last = st.history.last()
             if (last.outcome == "" || last.outcome == "ok") last.outcome = "the screen suggests this did not work"
             st.forceImage = true
-            return Plan
+            return Look
         }
         if (v.done != null && v.done >= 0.6 && v.doneConf >= chooserConf) return Plan // only the planner finishes a task
         val eid = v.element ?: return Plan
         if (v.confidence < chooserConf) return Plan
-        val el = opts.values.first { it.id == eid }
-        val sig = el.role to el.label()
-        if (sig == st.chooserLast) return Plan // the same pick twice in a row: let the planner look
+        val el = ask.options.values.first { it.id == eid }
+        if (el.role to el.label() == st.chooserLast) return Plan // the same pick twice in a row: let the planner look
         val verb = if (platform == "android") "tap" else "click"
         val action = linkedMapOf<String, Any?>("action" to verb, "target" to mapOf("element" to el.id.toLong()),
             "reason" to "${verb.replaceFirstChar { it.uppercase() }} ${Chooser.label(el)}")
@@ -692,16 +722,24 @@ class Agent(
             st.log.write(st.step, "gate", "message" to "chooser pick needs a check; planner decides")
             return Plan
         }
+        return action
+    }
+
+    private fun takePick(st: LoopState, obs: Observation, captureMs: Double, action: Map<String, Any?>, tReq: Double): Any? {
+        val el = obs.elements.first { it.id.toLong() == action.map("target")["element"] }
         st.chooserStreak++
         st.chooserSteps++
-        st.chooserLast = sig
+        st.chooserLast = el.role to el.label()
         return runBatch(st, obs, captureMs, listOf<Pair<Map<String, Any?>, Boolean>>(action to false).iterator(),
             mapOf("t_req" to tReq, "ttft" to null))
     }
 
-    private fun plannerTurn(st: LoopState, obs: Observation, captureMs: Double): Finish? {
+    /** [ask]: put this to the decision model at the same moment. A tap it is sure of before the planner begins is taken. */
+    private fun plannerTurn(st: LoopState, obs: Observation, captureMs: Double, ask: Question? = null): Finish? {
+        val streak = st.chooserStreak; val chosen = st.chooserLast; val force = st.forceImage; val saw = st.sawImage
+        val sentSig = st.lastSentSig; val sentSize = st.lastImageSize; val sentHash = frames.lastHash
         st.chooserStreak = 0
-        st.chooserLast = null
+        if (ask == null) st.chooserLast = null         // else its last tap is still needed: the same one twice in a row isn't taken
         var info = router.firstAvailable("planner") ?: return Finish("error", "No model available. Add a key in Settings.", false)
         val sendImage = wantImage(st, obs, info)
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
@@ -725,9 +763,18 @@ class Agent(
         val stream = (cfg.planner["stream"] as? Boolean ?: true) && info.promptStyle == "json"
         var routed: RoutedResponse? = null
         var rs: RoutedStream? = null
+        val asked = ask?.let { router.decideBeside(it.role, it.state, it.questions, CHOOSER_S) }
+        /** The decision model's answer, once: a tap, [Look], or null (it has none, or passes). */
+        val quick: (() -> Any?)? = asked?.let { a -> {
+            when (val got = a.getAndSet(null)) {
+                is RoutedDecision -> chooserPick(st, obs, ask, got).takeIf { it !== Plan }
+                is Exception -> { chooserFailed(st, got); null }
+                else -> null
+            }
+        } }
         try {
             if (stream) {
-                rs = router.stream("planner", messages, maxTokens = 900, jsonMode = true, cancel = disturbed)
+                rs = router.stream("planner", messages, maxTokens = 900, jsonMode = true, cancel = disturbed, quick = quick)
                 info = rs.info
             } else {
                 routed = router.complete("planner", messages, maxTokens = 900, jsonMode = info.promptStyle == "json", cancel = disturbed)
@@ -735,6 +782,12 @@ class Agent(
             }
         } catch (e: Cancelled) {
             return null
+        } catch (e: Overtaken) {                       // as if the planner hadn't been asked: its answer is not read
+            st.chooserStreak = streak; st.chooserLast = chosen; st.sawImage = saw
+            st.lastSentSig = sentSig; st.lastImageSize = sentSize; frames.lastHash = sentHash
+            @Suppress("UNCHECKED_CAST") val tap = e.by as? Map<String, Any?> ?: return plannerTurn(st, obs, captureMs)
+            st.forceImage = force
+            return takePick(st, obs, captureMs, tap, tReq) as? Finish
         } catch (e: BudgetExceeded) {
             st.log.write(st.step, "error", "message" to e.message)
             return Finish("limit", "Stopped at the spending limit: " + (e.message ?: "").take(200), false)
@@ -749,6 +802,7 @@ class Agent(
             return null
         }
         st.waits = 0
+        st.chooserLast = null
         model = info.ref
         val size = st.lastImageSize ?: (obs.width to obs.height)
         st.lowTold = st.low.isNotEmpty()

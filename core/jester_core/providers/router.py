@@ -359,9 +359,10 @@ class Router:
 
     def stream(self, role: str, messages: list[Message], *, max_tokens: int = 600, json_mode: bool = False,
                cancel: threading.Event | None = None, temperature: float = TEMPERATURE,
-               chain: list[tuple[str, str]] | None = None) -> "RoutedStream":
+               chain: list[tuple[str, str]] | None = None, quick: Callable[[], Any] | None = None) -> "RoutedStream":
         """Start a streamed call. Falls back to the next model on any error before the first token; after that,
-        an error ends the stream (the caller re-plans on its next turn)."""
+        an error ends the stream (the caller re-plans on its next turn). quick: looked at until the first token; what it
+        returns, if anything, is raised as Overtaken, and nobody reads this reply."""
         attempts: list[Attempt] = []
         texts, images = _sizes(messages)
         bell = threading.Event()
@@ -380,6 +381,11 @@ class Router:
         running: list[RoutedStream] = []
         try:
             while True:
+                if quick is not None and running and (by := quick()) is not None:
+                    for st in running:
+                        st.let_go()
+                    running = []
+                    raise Overtaken(by)
                 if not running:
                     one = later.pop(0) if later else next(left, None)
                     if one is None:
@@ -405,6 +411,7 @@ class Router:
                         later.append(one)
                     if one is not None:
                         try:
+                            one[2].new_connection()          # it may be the connection that hangs
                             running.append(begin(*one))
                             running[-1].second = True
                             log.info("%s is slow to begin: asking %s as well", running[0].info.ref, one[0])
@@ -416,12 +423,28 @@ class Router:
                 if cancel is not None and cancel.is_set():
                     raise Cancelled()
                 if running:
-                    bell.wait(0.05)
+                    bell.wait(0.05 if quick is None else 0.01)
                     bell.clear()
         except BaseException:
             for st in running:
                 st.close(abort=True)
             raise
+
+    def costs(self, info: ModelInfo) -> bool:
+        """Is it paid by use? Not on your own computer or in a free tier."""
+        return self._prices(info) != (0.0, 0.0)
+
+    def decide_beside(self, role: str, state: Any, questions: dict[str, Any], timeout_s: float) -> "Beside":
+        """Ask in the background, while another model is asked too. It ends by itself; its cost is counted either way."""
+        got = Beside()
+
+        def ask() -> None:
+            try:
+                got.answer = self.decide(role, state, questions, timeout_s=timeout_s)
+            except Exception as e:  # noqa: BLE001 - told to whoever takes the answer
+                got.answer = e
+        threading.Thread(target=ask, name="jester-beside", daemon=True).start()
+        return got
 
     def _too_slow(self, st: "RoutedStream") -> bool:
         """Time to ask a second model as well? Not for one on your computer or one that thinks first, and later where that never helps."""
@@ -485,6 +508,27 @@ class Router:
 
     def close(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
+
+
+class Overtaken(Exception):
+    """Another answer was there before this reply began."""
+
+    def __init__(self, by: Any) -> None:
+        super().__init__("another answer was quicker")
+        self.by = by
+
+
+class Beside:
+    """An answer that is on its way."""
+
+    def __init__(self) -> None:
+        self.answer: Any = None
+
+    def take(self) -> Any:
+        """The answer or what went wrong, once; None: not there yet, or taken."""
+        if (got := self.answer) is not None:       # it is set once, by another thread
+            self.answer = None
+        return got
 
 
 class RoutedStream:
@@ -622,6 +666,17 @@ class RoutedStream:
             resp.ttft_ms = self.ttft_ms
         self.response = resp
         self.cost_usd = self.router._cost(resp, self.info, self.estimate, role=self.role, attempts=self.attempts, hold=self.hold)
+
+    def let_go(self) -> None:
+        """Nobody reads this reply, but it may finish by itself: only then is it known what it cost."""
+        with self._lock:
+            if self.response is not None:
+                return
+            self._detached = True
+            while not self._q.empty():
+                kind, val = self._q.get_nowait()
+                if kind == "done":
+                    self._finish(val)
 
     def close(self, abort: bool = False, wait_s: float = 1.0) -> None:
         """The caller has what it needs (e.g. the batch ended early).

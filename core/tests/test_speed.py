@@ -315,8 +315,10 @@ def test_refresh_overwrites_seed_prices(tmp_path):
 def test_profiles():
     assert config.load().profile == "instant"
     ins = config.load()
-    assert ins.chain("chooser")[0] == ("openrouter", "liquid/d1.3")
-    assert ins.chain("chooser_vision")[0] == ("openrouter", "liquid/d1.3-ultra")
+    assert not ins.chain("chooser") and not ins.chain("chooser_vision")      # one model does every step: the fewest waits
+    old = config.load(profile="jester-0.5")
+    assert old.chain("chooser")[0] == ("openrouter", "liquid/d1.3")
+    assert old.chain("chooser_vision")[0] == ("openrouter", "liquid/d1.3-ultra")
     assert ins.chain("planner")[:2] == [("openrouter", "deepseek/deepseek-v4.1-flash-1214"),
                                         ("openrouter", "qwen/qwen4-35b-a3b")]
     assert ins.model_info("openrouter", "liquid/d1.3").decisions

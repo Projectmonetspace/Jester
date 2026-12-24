@@ -245,8 +245,8 @@ def save_devices(path: str | Path | None = None, **values: bool) -> Path:
 _OLD_DEFAULT = ('# fast-cheap (default): DeepSeek V4.1 Flash on OpenRouter plans and picks elements, Qwen4 grounds pixels.\n'
                 '# local-free: Ollama only (qwen4:35b-a3b), $0.  max-quality: Gemini 3.8 Flash plans, ~10x the cost.\n'
                 'profile = "fast-cheap"\n')
-_NEW_DEFAULT = ('# instant (default): a decision model picks each click in one short call; a chat model, thinking off,\n'
-                '#   plans and types. fast-cheap: the chat model does every step.  instant-free: free models, for testing.\n'
+_NEW_DEFAULT = ('# instant (default): one chat model, thinking off, does every step.  jester-0.5: a small decision model\n'
+                '#   picks clicks beside it.  instant-free: free models, for testing.\n'
                 '# local-free: Ollama only, $0.  max-quality: a stronger planner, ~10x the cost.\n'
                 f'profile = "{jconfig.DEFAULT_PROFILE}"\n')
 
