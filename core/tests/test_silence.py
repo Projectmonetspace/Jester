@@ -1,0 +1,100 @@
+"""A model or a connection that says nothing: Jester must not wait for it for a minute."""
+import threading
+import time
+
+import pytest
+
+from jester_core import config
+from jester_core.providers import base
+from jester_core.providers.base import AllProvidersFailed, Message, ProviderError
+from jester_core.providers.fake import FakeProvider
+from jester_core.providers.router import Router
+
+MSGS = [Message("user", "hi")]
+
+
+class Line(FakeProvider):
+    """Streams its reply. silent: models that never say anything. stops: models that stop after the first word."""
+
+    def __init__(self, silent=(), stops=(), wait=0.0):
+        super().__init__("openrouter", script=None)
+        self.silent, self.stops, self.wait, self.free, self.asked, self.fresh = silent, stops, wait, threading.Event(), [], 0
+
+    def stream(self, req):
+        self.asked.append(req.model)
+        time.sleep(self.wait)
+        if req.model in self.silent:
+            self.free.wait(20)
+        yield "one "
+        if req.model in self.stops:
+            self.free.wait(20)
+        yield "two"
+        return base.Response("one two", self.id, req.model)
+
+    def new_connection(self):
+        self.fresh += 1
+
+
+def router(line, *models, silence=0.3, local=False, **over):
+    cfg = config.load(overrides={"roles": {"planner": [f"openrouter:{m}" for m in models]}, **over})
+    if local:
+        cfg.providers["openrouter"]["local"] = True
+    r = Router(cfg, providers={"openrouter": line})
+    r.silence_s = silence
+    r._extra = lambda info, role="planner": {"reasoning": {"effort": "low"}} if info.model.startswith("thinks") else None
+    return r
+
+
+def ask(r):
+    t0 = time.monotonic()
+    s = r.stream("planner", MSGS)
+    return "".join(s), s.info.model, time.monotonic() - t0
+
+
+def test_a_silent_model_is_left_for_the_next_one_and_asked_last_from_then_on():
+    line = Line(silent=("a",))
+    r = router(line, "a", "b")
+    text, model, took = ask(r)
+    assert (text, model) == ("one two", "b") and took < 2 and line.fresh >= 1
+    assert ask(r)[1] == "b" and line.asked == ["a", "b", "b"] and r.first_available("planner").model == "b"
+    line.free.set()
+
+
+def test_the_only_model_gets_longer():
+    line = Line(wait=0.5)
+    assert ask(router(line, "a"))[1] == "a"
+    line = Line(silent=("a",))
+    with pytest.raises(AllProvidersFailed, match="no answer"):
+        ask(router(line, "a", silence=0.1))
+    line.free.set()
+
+
+def test_a_reply_that_stops_in_the_middle_ends():
+    line = Line(stops=("a",))
+    r = router(line, "a", "b")
+    s = r.stream("planner", MSGS)
+    with pytest.raises(ProviderError, match="no answer"):
+        list(s)
+    line.free.set()
+
+
+@pytest.mark.parametrize("model,local", [("a", True), ("thinks-a", False)])
+def test_your_own_computer_and_a_model_that_thinks_may_take_their_time(model, local):
+    assert ask(router(Line(wait=0.6), model, "b", silence=0.1, local=local))[1] == model
+
+
+def test_after_a_silence_the_next_call_has_a_new_connection():
+    before = base._one_client()
+    assert base._one_client() is before
+    FakeProvider().new_connection()
+    assert base._one_client() is not before
+
+
+def test_the_pause_is_measured_between_the_words_not_over_the_whole_reply():
+    class Steady(Line):
+        def stream(self, req):
+            for w in "abcdef":
+                time.sleep(0.1)
+                yield w
+            return base.Response("abcdef", self.id, req.model)
+    assert ask(router(Steady(), "a", "b"))[0] == "abcdef"

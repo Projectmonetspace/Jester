@@ -160,6 +160,10 @@ class Provider:
     def list_models(self) -> list[dict[str, Any]]:
         return []
 
+    def new_connection(self) -> None:
+        """The last call got no answer: the next one must not use the same connection."""
+        drop_connections()
+
     def decide(self, model: str, state: Any, questions: dict[str, Any], timeout_s: float | None = None) -> Decision:
         """Ask a decision model typed questions about `state` (OpenRouter's POST /decisions)."""
         raise BadRequest(f"{self.id}: no Decisions API", self.id)
@@ -192,6 +196,14 @@ def _one_client() -> Any:
             _shared = httpx.Client(limits=httpx.Limits(keepalive_expiry=60.0),
                                    cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))     # no cookies from anybody
         return _shared
+
+
+def drop_connections() -> None:
+    """The next call opens a new connection. Calls that are running keep theirs."""
+    global _shared
+    with _shared_lock:
+        _shared = None
+    _warmed.clear()
 
 
 class _Client:

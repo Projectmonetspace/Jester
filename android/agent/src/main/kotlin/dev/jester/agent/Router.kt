@@ -32,6 +32,10 @@ class Router(
     private val providers = HashMap(providers)
     private val cooldown = HashMap<String, Double>()
     private val disabled = HashMap<String, String>()
+    private val silent = HashMap<String, Double>()      // until when it is asked last: it left you waiting
+
+    /** Nothing at all for this long: ask the next model (a reply usually begins within one second). */
+    @Volatile var silenceS = 8.0
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "jester-model").apply { isDaemon = true } }
 
     @Synchronized
@@ -39,7 +43,7 @@ class Router(
 
     @Synchronized
     fun firstAvailable(role: String, chain: List<Pair<String, String>>? = null): ModelInfo? {
-        for ((pid, model) in chain ?: cfg.chain(role)) {
+        for ((pid, model) in inOrder(chain ?: cfg.chain(role))) {
             if (pid in disabled || (cooldown["$pid:$model"] ?: 0.0) > clock()) continue
             if (!keyPresent(pid)) continue
             return cfg.modelInfo(pid, model)
@@ -53,10 +57,38 @@ class Router(
         return !cfg.keys(env).isNullOrEmpty()
     }
 
+    /** As you set it, but one that left you waiting comes last for a while. */
+    private fun inOrder(chain: List<Pair<String, String>>): List<Pair<String, String>> = synchronized(this) {
+        chain.sortedBy { (p, m) -> (silent["$p:$m"] ?: 0.0) > clock() }
+    }
+
+    /** How long this task stood waiting for models, in all. */
+    @Volatile var waitedMs = 0.0; private set
+
+    internal fun <T> waiting(block: () -> T): T {
+        val t0 = System.nanoTime()
+        try { return block() } finally { synchronized(this) { waitedMs += (System.nanoTime() - t0) / 1e6 } }
+    }
+
+    internal fun wasSilent(ref: String) { synchronized(this) { silent[ref] = clock() + 120.0; silences++ } }
+    @Volatile var silences = 0; private set
+
+    /** How long a reply may show no sign of life. Null: as long as the call may take, for a model on your own computer, one that thinks
+     *  first, or a reply that comes all at once. The last one that can answer gets longer: it may just be slow. */
+    private fun patience(provider: Provider, info: ModelInfo, role: String, chain: List<Pair<String, String>>?): Double? {
+        val effort = extra(info)?.get("reasoning").asMap()?.get("effort")
+        if (truthy(cfg.providers[info.provider]?.get("local")) || !provider.streams || (effort != null && effort != "none")) return null
+        if (info.provider != "openrouter") return silenceS * 3          // it may think first without saying so
+        val order = inOrder(chain ?: cfg.chain(role))
+        val at = order.indexOfFirst { (p, m) -> "$p:$m" == info.ref }
+        val another = order.drop(at + 1).any { (p, m) -> synchronized(this) { p !in disabled && (cooldown["$p:$m"] ?: 0.0) <= clock() } && keyPresent(p) }
+        return if (another && at >= 0) silenceS else silenceS * 3
+    }
+
     private fun candidates(role: String, chain: List<Pair<String, String>>?, attempts: MutableList<Attempt>) = sequence {
         val c = chain ?: cfg.chain(role)
         if (c.isEmpty()) throw AllProvidersFailed("no models configured for role '$role'")
-        for ((pid, model) in c) {
+        for ((pid, model) in inOrder(c)) {
             val ref = "$pid:$model"
             val off = synchronized(this@Router) { disabled[pid] }
             if (off != null) { attempts += Attempt(ref, "skipped: $off"); continue }
@@ -101,7 +133,8 @@ class Router(
                 attempts += Attempt(ref, "rate limited; cooling down ${Math.rint(cool).toLong()}s", cool)
             }
             is AuthError -> { disabled[pid] = "authentication failed"; attempts += Attempt(ref, Redact.apply(e.message ?: "")) }
-            else -> attempts += Attempt(ref, Redact.apply(e.message ?: ""),
+            else -> attempts += Attempt(ref, Redact.apply(e.message ?: "").also {
+                if (e !is BadRequest && e.status == null) providers[pid]?.newConnection() },      // it may be the connection that is dead
                 if (e !is BadRequest && (e.status == null || e.status in setOf(408, 425) || e.status >= 500)) 0.0 else null)
         }
     }
@@ -155,7 +188,7 @@ class Router(
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             val hold = reserve(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
-            val resp = try { wait(provider, cancel, { late(it, info, hold, role) }) { provider.complete(req) } }
+            val resp = try { waiting { wait(provider, cancel, { late(it, info, hold, role) }) { provider.complete(req) } } }
                 catch (e: ProviderError) { lost(e, info, hold); failed(ref, info.provider, e, attempts); continue }
             val c = cost(resp, info, hold.usd, role = role, attempts = attempts, hold = hold)
             attempts += Attempt(ref, "ok")
@@ -171,7 +204,8 @@ class Router(
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             val hold = reserve(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
-            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, hold, role)
+            val st = RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, hold, role,
+                patience(provider, info, role, chain))
             try { st.start() } catch (e: ProviderError) { failed(ref, info.provider, e, attempts); continue }
             attempts += Attempt(ref, "ok")
             return st
@@ -190,8 +224,8 @@ class Router(
             val parts = sent as? List<*> ?: listOf(sent)
             val hold = reserve(role, ref, info, parts.filterIsInstance<String>() + Json.write(questions), parts.count { it is Map<*, *> }, 64)
             val d = try {
-                wait(provider, cancel, { it.let { d -> late(ModelResponse("", d.provider, d.model, d.usage), info, hold, role) } }) {
-                    provider.decide(info.model, sent, questions, timeoutS) }
+                waiting { wait(provider, cancel, { it.let { d -> late(ModelResponse("", d.provider, d.model, d.usage), info, hold, role) } }) {
+                    provider.decide(info.model, sent, questions, timeoutS) } }
             } catch (e: ProviderError) { lost(e, info, hold); failed(ref, info.provider, e, attempts); continue }
             val c = cost(ModelResponse("", d.provider, d.model, d.usage, d.latencyMs, d.servedBy), info, hold.usd, role = role, attempts = attempts, hold = hold)
             attempts += Attempt(ref, "ok")
@@ -240,7 +274,7 @@ class Router(
 class RoutedStream internal constructor(
     private val router: Router, val provider: Provider, val req: ModelRequest, val info: ModelInfo,
     val attempts: MutableList<Attempt>, private val cancel: (() -> Boolean)?, val sentImages: Boolean,
-    private val hold: Hold = Hold(), private val role: String = "",
+    private val hold: Hold = Hold(), private val role: String = "", private val patienceS: Double? = null,
 ) : Iterable<String> {
     @Volatile var response: ModelResponse? = null; private set
     var costUsd: Double? = null; private set
@@ -279,8 +313,17 @@ class RoutedStream internal constructor(
         }
     }
 
-    private fun take(): Pair<String, Any?> {
+    private fun take(): Pair<String, Any?> = router.waiting(::next)
+
+    private fun next(): Pair<String, Any?> {
+        val began = System.nanoTime()
         while (true) {
+            if (patienceS != null && (System.nanoTime() - began) / 1e9 > patienceS && q.isEmpty()) {
+                close(abort = true)
+                provider.newConnection()
+                router.wasSilent(info.ref)
+                throw ProviderError("${provider.id}: no answer for ${Math.round(patienceS)} s", provider.id)
+            }
             if (cancel?.invoke() == true) { close(abort = true); throw Cancelled() }
             q.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
         }

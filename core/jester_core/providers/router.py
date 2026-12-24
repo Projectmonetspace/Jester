@@ -90,6 +90,10 @@ def warm_models(cfg: Config) -> None:
     threading.Thread(target=go, name="jester-warm", daemon=True).start()
 
 
+SILENCE_S = 8.0       # nothing at all for this long: ask the next model (a reply usually begins within one second)
+SILENT_S = 120.0      # a model that left you waiting is asked last for this long
+
+
 class Router:
     def __init__(self, cfg: Config, usage: UsageTracker | None = None,
                  providers: dict[str, Provider] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
@@ -98,6 +102,8 @@ class Router:
         self._providers: dict[str, Provider] = dict(providers or {})
         self._cooldown: dict[str, float] = {}   # ref -> monotonic time when usable again
         self._disabled: dict[str, str] = {}     # provider id -> reason (bad/missing key)
+        self.silence_s = SILENCE_S
+        self._silent: dict[str, float] = {}     # ref -> until when it is asked last: it left you waiting
         self._clock = clock
         self._pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="jester-model")
         self.think: str | None = None           # one task's thinking for the planner (jester run --think low)
@@ -112,7 +118,7 @@ class Router:
         return self._providers[provider_id]
 
     def first_available(self, role: str, chain: list[tuple[str, str]] | None = None) -> ModelInfo | None:
-        for pid, model in (chain if chain is not None else self.cfg.chain(role)):
+        for pid, model in self._in_order(chain if chain is not None else self.cfg.chain(role)):
             if pid in self._disabled or self._cooldown.get(f"{pid}:{model}", 0) > self._clock():
                 continue
             return self.cfg.model_info(pid, model)
@@ -120,12 +126,38 @@ class Router:
 
     # ------------------------------------------------------------------ shared chain walking
 
+    def _in_order(self, chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        now = self._clock()
+        return sorted(chain, key=lambda c: self._silent.get(f"{c[0]}:{c[1]}", 0) > now)      # stable: else as you set it
+
+    def _patience(self, provider: Provider, info: ModelInfo, role: str, chain: list[tuple[str, str]] | None) -> float | None:
+        """How long a reply may show no sign of life. None: as long as the call may take, for a model on your own computer, one
+        that thinks first, or a reply that comes all at once. The last one that can answer gets longer: it may just be slow."""
+        extra = (self._extra(info, role) or {}).get("reasoning")
+        if (self.cfg.providers.get(info.provider, {}).get("local") or type(provider).stream is Provider.stream
+                or isinstance(extra, dict) and extra.get("effort") not in (None, "none")):
+            return None
+        if info.provider != "openrouter":
+            return self.silence_s * 3               # it may think first without saying so
+        order = [f"{p}:{m}" for p, m in self._in_order(chain if chain is not None else self.cfg.chain(role))]
+        rest = order[order.index(info.ref) + 1:] if info.ref in order else []
+        return self.silence_s if any(self._can_ask(ref) for ref in rest) else self.silence_s * 3
+
+    def _can_ask(self, ref: str) -> bool:
+        pid = ref.partition(":")[0]
+        if pid in self._disabled or self._cooldown.get(ref, 0) > self._clock():
+            return False
+        try:
+            return self.provider(pid) is not None
+        except ProviderError:
+            return False
+
     def _candidates(self, role: str, chain: list[tuple[str, str]] | None, attempts: list[Attempt]
                     ) -> Iterator[tuple[str, ModelInfo, Provider]]:
         chain = chain if chain is not None else self.cfg.chain(role)
         if not chain:
             raise AllProvidersFailed(f"no models configured for role {role!r}")
-        for pid, model in chain:
+        for pid, model in self._in_order(chain):
             ref = f"{pid}:{model}"
             if pid in self._disabled:
                 attempts.append(Attempt(ref, f"skipped: {self._disabled[pid]}"))
@@ -207,6 +239,10 @@ class Router:
             self._disabled[pid] = "authentication failed"
             attempts.append(Attempt(ref, redact(str(e))))
         else:
+            if e.status is None and not isinstance(e, BadRequest):
+                provider = self._providers.get(pid)
+                if provider is not None:
+                    provider.new_connection()       # it may be the connection that is dead, without anyone having said so
             passing = not isinstance(e, BadRequest) and (e.status is None or e.status in (408, 425) or e.status >= 500)
             attempts.append(Attempt(ref, redact(str(e)), 0.0 if passing else None))
 
@@ -318,7 +354,7 @@ class Router:
             hold = self._reserve(role, ref, est)
             st = RoutedStream(self, provider, req, info, attempts, cancel,
                               info.vision and any(m.images for m in messages))
-            st.estimate, st.role, st.hold = est, role, hold
+            st.estimate, st.role, st.hold, st.patience = est, role, hold, self._patience(provider, info, role, chain)
             try:
                 st.start()
             except ProviderError as e:
@@ -387,6 +423,7 @@ class RoutedStream:
         self.cost_usd: float | None = None
         self.role = "planner"
         self.hold = jbudget.Hold()
+        self.patience: float | None = None
         self.estimate = 0.0                # worst-case cost, counted if the provider never says what it cost
         self.ttft_ms: float | None = None
         self._q: queue.Queue[tuple[str, object]] = queue.Queue()
@@ -426,7 +463,13 @@ class RoutedStream:
             self._q.put(("error", e))
 
     def _get(self) -> tuple[str, object]:
+        began = time.monotonic()
         while True:
+            if self.patience is not None and time.monotonic() - began > self.patience and self._q.empty():
+                self.close(abort=True)
+                self.provider.new_connection()
+                self.router._silent[self.info.ref] = self.router._clock() + SILENT_S
+                raise ProviderError(f"{self.provider.id}: no answer for {self.patience:.0f} s", self.provider.id)
             if self.cancel is not None and self.cancel.is_set():
                 self.close(abort=True)
                 raise Cancelled()

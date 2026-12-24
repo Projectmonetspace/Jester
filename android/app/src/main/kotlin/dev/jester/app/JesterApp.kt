@@ -48,8 +48,9 @@ class JesterApp : Application() {
             }
             previous?.uncaughtException(t, e)
         }
-        // Which OpenRouter models can turn reasoning off: read once per run, on the first model call.
-        Reasoning.loader = { Picks.fetchModels(OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build()) }
+        // Which OpenRouter models can turn reasoning off: read once per run, in the background, from the first model call on.
+        Reasoning.loader = { Picks.fetchModels(OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()) }
+        Reasoning.background = true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_TASK, "Running task", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while Jester is working, with a Stop button."

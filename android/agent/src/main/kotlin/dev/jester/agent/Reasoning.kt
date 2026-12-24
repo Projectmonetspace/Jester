@@ -56,8 +56,22 @@ object Reasoning {
             ?.entries?.associate { (k, v) -> k.toString() to v } ?: emptyMap()) } }.toMap()
     }
 
+    /** Read the list in the background, as the app does: it is a megabyte, and the first step of a task must not wait for it. */
+    @Volatile var background = false
+    private val warming = java.util.concurrent.atomic.AtomicBoolean()
+
+    fun warm() {
+        if (meta != null || loader == null || System.currentTimeMillis() < retryAt || !warming.compareAndSet(false, true)) return
+        Thread({ try { read("") } finally { warming.set(false) } }, "jester-model-list").apply { isDaemon = true; start() }
+    }
+
     /** The model's reasoning block, or null when it can't be found out right now. */
     fun modelMeta(id: String): Map<String, Any?>? {
+        if (background) { warm(); return meta?.get(id) }
+        return read(id)
+    }
+
+    private fun read(id: String): Map<String, Any?>? {
         meta?.let { return it[id] }
         val load = loader ?: return null
         if (System.currentTimeMillis() < retryAt) return null
@@ -67,5 +81,5 @@ object Reasoning {
         }
     }
 
-    fun reset() { meta = null; names = emptyMap(); retryAt = 0L; loader = null }
+    fun reset() { meta = null; names = emptyMap(); retryAt = 0L; loader = null; background = false }
 }
