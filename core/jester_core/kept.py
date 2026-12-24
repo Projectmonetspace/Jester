@@ -32,7 +32,7 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def _secret(name: str, value: str) -> bool:
+def secret(name: str, value: str) -> bool:
     """The words of a secret, or a number that is one. A phone or order number is neither."""
     both = f"{name}: {value}"
     return bool(memory.sensitive(re.sub(r"\d", "", both))) or privacy.mark() in value or privacy.clean(both) != both or redact(both) != both
@@ -59,7 +59,7 @@ def clean(raw: Any) -> dict[str, str]:
         if isinstance(v, bool) or not isinstance(v, (str, int, float, type(None))):
             continue
         name, value = _flat(str(k))[: r["max_name_chars"]], _flat("" if v is None else str(v))
-        if name and len(value) <= r["max_value_chars"] + len(r["unsure"]) and not _secret(name, value):
+        if name and len(value) <= r["max_value_chars"] + len(r["unsure"]) and not secret(name, value):
             out[name] = value
     return out
 

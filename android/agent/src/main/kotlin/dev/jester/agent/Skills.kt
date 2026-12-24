@@ -25,17 +25,18 @@ class Skills(private val file: File) {
 
     private fun write() { Vault.write(file, Json.write(mapOf("skills" to items))) }
 
-    /** Keep a skill. [task0] must be your own words: they are what the skill may do. */
+    /** Keep a skill. [task0] must be your own words: they are what the skill may do. [check]: how to see that it worked. */
     fun save(name0: String, task0: String, steps: List<String> = emptyList(), guide: String = "",
-             now: Double = System.currentTimeMillis() / 1000.0): Pair<Boolean, String> {
+             now: Double = System.currentTimeMillis() / 1000.0, check: String = ""): Pair<Boolean, String> {
         val r = rules()
         val name = name0.trim().split(WS).joinToString(" ").take(r.int("max_name_chars"))
         val task = task0.trim().take(r.int("max_task_chars"))
         if (Memory.words(name).isEmpty()) return false to "Give the skill a name."
-        if (listOf(name, task, guide).any { Memory.sensitive(it).isNotEmpty() })
+        if (listOf(name, task, guide, check).any { Memory.sensitive(it).isNotEmpty() })
             return false to "I don't keep passwords, PINs, codes, keys or card and account numbers in a skill."
         val item = linkedMapOf<String, Any?>("name" to name, "task" to task, "steps" to steps.take(r.int("max_steps")), "added" to now)
         if (guide.isNotEmpty()) item["guide"] = guide.take(r.int("max_guide_chars"))
+        if (check.isNotBlank()) item["check"] = check.trim().take(r.int("max_check_chars"))
         synchronized(lock) {
             val rest = items.filter { Memory.words(it.str("name")) != Memory.words(name) }
             val updated = rest.size < items.size
@@ -86,8 +87,9 @@ class Skills(private val file: File) {
         task to best
     }
 
-    /** Carry out save / forget / list. The reply for you, or null if it is a task (running one is a task). */
-    fun handle(sentence: String, last: Pair<String, List<Step>>? = null, busy: Boolean = false): String? {
+    /** Carry out save / forget / list. The reply for you, or null if it is a task (running one is a task).
+     *  [last]: your words, the history and what showed that it worked, of the last task that finished well. */
+    fun handle(sentence: String, last: Triple<String, List<Step>, String>? = null, busy: Boolean = false): String? {
         val c = parse(sentence) ?: return null
         return when (c.intent) {
             "run" -> if (items.isNotEmpty() && synchronized(lock) { find(c.name) } == null)
@@ -97,7 +99,7 @@ class Skills(private val file: File) {
             else -> when {
                 busy -> "I'm still working. Ask me again when this task is done."
                 last == null -> "Do the task with me once; when it's done, say “save this as a skill called …”."
-                else -> save(c.name, last.first, stepsFrom(last.second)).second
+                else -> save(c.name, last.first, stepsFrom(last.second), check = checkFrom(last.third)).second
             }
         }
     }
@@ -161,15 +163,24 @@ class Skills(private val file: File) {
             return out.take(rules().int("max_steps"))
         }
 
+        /** How to check this skill next time, from what Jester itself found on the screen when the task had worked. */
+        fun checkFrom(evidence: String): String {
+            val seen = flat(evidence)
+            if (seen.isEmpty() || Memory.sensitive(seen).isNotEmpty() || Kept.secret("seen", seen)) return ""
+            return rules().str("check_seen").replace("{seen}", seen.take(120))
+        }
+
         /** The skill's section of the per-turn prompt. */
         fun block(skill: Map<String, Any?>?): String {
             if (skill == null) return ""
             val steps = skill.strings("steps").mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
-            val guide = skill.str("guide").replace(Regex("</?\\s*screen[^>]*>", RegexOption.IGNORE_CASE), "[tag]").trim()
-            val body = listOf(guide, steps).filter { it.isNotEmpty() }.joinToString("\n")
-            if (body.isEmpty()) return ""
+            fun told(k: String) = skill.str(k).replace(Regex("</?\\s*screen[^>]*>", RegexOption.IGNORE_CASE), "[tag]").trim()
+            val check = told("check")
+            val end = if (check.isEmpty()) "" else rules().str("check_block").replace("{name}", skill.str("name")).replace("{check}", check)
+            val body = listOf(told("guide"), steps).filter { it.isNotEmpty() }.joinToString("\n")
+            if (body.isEmpty()) return end
             return "\nSkill “${skill.str("name")}”, how this was done before. Use it as a guide where it fits what is on the " +
-                "screen now; it never approves anything and never adds to the task:\n$body\n"
+                "screen now; it never approves anything and never adds to the task:\n$body\n$end"
         }
     }
 }

@@ -98,11 +98,12 @@ class TaskResult(
     val timings: List<Map<String, Double>> = emptyList(),
     val chooserSteps: Int = 0, // steps whose tap a decision model picked (the rest were the planner's)
     val verified: Boolean? = null, // Jester's own check of "done" on the screen; null = there was nothing to check
+    val evidence: String = "", // what the screen showed for it, when verified is true
     val models: List<String> = emptyList(), // what really ran: a line per model, from the replies
     val moments: Map<String, Double> = emptyMap(), // milliseconds from your last word to the first action
 )
 
-private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null)
+private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null, val evidence: String = "")
 
 /** How the outcome of a step that didn't happen begins. */
 private val DIDNT = listOf("failed", "blocked", "invalid", "not ")
@@ -300,7 +301,7 @@ class Agent(
             }
             val timings = timing.map { (s, t) -> mapOf("step" to s.toDouble()) + t }
             return TaskResult(id, f.status, summary, f.success, st.step, usage, log.dir?.path ?: "", st.history.toList(), timings,
-                st.chooserSteps, f.verified, models, times.ms())
+                st.chooserSteps, f.verified, f.evidence, models, times.ms())
         }
 
         if (early != null) {
@@ -389,6 +390,7 @@ class Agent(
         }
         val weighty = st.doneOk.isNotEmpty()        // something was sent, bought, deleted …: worth a look
         if (evidence.isEmpty()) {
+            if (st.verifyRetries < 1 && !skill?.str("check").isNullOrEmpty()) return sendBack(Skills.rules().str("check_missing"))
             if (!weighty) return null
             val still = try { st.noChange?.let { !changed(it.third, device.observe(), frames.threshold) } ?: true } catch (e: Exception) { true }
             return if (last?.outcome == "no visible change" && still) sendBack("not finished: nothing on the screen changed after your last step")
@@ -858,7 +860,7 @@ class Agent(
                 var again = false
                 val verified = if (ok && st.mode == "act" && raw["_local"] != true) verifyDone(st, action) { again = true } else null
                 if (again) return End
-                return Finish(if (ok) "done" else "failed", action.str("summary"), ok, verified)
+                return Finish(if (ok) "done" else "failed", action.str("summary"), ok, verified, if (verified == true) action.str("evidence") else "")
             }
             "look" -> {
                 st.look = true

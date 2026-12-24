@@ -16,7 +16,7 @@ object Kept {
     private fun flat(s: String) = s.trim().split(WS).joinToString(" ")
 
     /** The words of a secret, or a number that is one. A phone or order number is neither. */
-    private fun secret(name: String, value: String): Boolean {
+    fun secret(name: String, value: String): Boolean {
         val both = "$name: $value"
         return Memory.sensitive(both.replace(Regex("\\d"), "")).isNotEmpty() || Privacy.MARK in value || Privacy.clean(both) != both || Redact.apply(both) != both
     }

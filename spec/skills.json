@@ -28,5 +28,11 @@
  "max_task_chars": 600,
  "max_steps": 25,
  "max_step_chars": 160,
- "max_guide_chars": 2500
+ "max_guide_chars": 2500,
+ "max_check_chars": 600,
+ "check_title": "How to check it worked",
+ "check_headings": "^(#{1,6})[ \t]*(?:how to (?:check|verify)(?: that)?(?: it worked)?|verification|verify(?: it)?|check(?: that)?(?: it worked)?|checks)[ \t]*:?[ \t#]*$",
+ "check_seen": "The last time, the screen then showed “{seen}”.",
+ "check_block": "\nHow to check that skill “{name}” worked. Do this before done, and give what the screen shows for it as evidence:\n{check}\n",
+ "check_missing": "not finished: the skill says how to check that it worked, and you gave no evidence of that"
 }

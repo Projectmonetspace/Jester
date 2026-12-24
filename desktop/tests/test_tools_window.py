@@ -71,9 +71,10 @@ def test_a_connection_is_shown_in_full_before_it_is_added(win):
 
 
 def test_skills(win, tmp_path):
-    (tmp_path / "SKILL.md").write_text("---\nname: lead-research\n---\nLook on LinkedIn first.\n", encoding="utf-8")
+    (tmp_path / "SKILL.md").write_text("---\nname: lead-research\n---\nLook on LinkedIn first.\n\n## Verification\nThe list has 5 names.\n", encoding="utf-8")
     win.import_skill(str(tmp_path / "SKILL.md"))
     assert "only guides" in win.skill_note.text() and win.skill_list.count() == 1
+    assert skills.Skills().items[0]["check"] == "The list has 5 names."
     win.skill_list.setCurrentRow(0)
     win.delete_skill()
     assert win.skill_list.count() == 0 and skills.Skills().items == []

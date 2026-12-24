@@ -126,12 +126,12 @@ def test_tools_folders_and_connections(capsys, tmp_path, monkeypatch):
 
 def test_skills(capsys, tmp_path):
     (tmp_path / "SKILL.md").write_text("---\nname: lead-research\n---\nLook on LinkedIn first.\n", encoding="utf-8")
-    assert main(["skills", "add", "weekly report", "email Sam the numbers"]) == 0
+    assert main(["skills", "add", "weekly report", "email Sam the numbers", "--check", "The mail is in Sent."]) == 0
     assert main(["skills", "import", str(tmp_path / "SKILL.md")]) == 0
     assert "only guides Jester" in capsys.readouterr().out
     assert main(["skills"]) == 0
     out = capsys.readouterr().out
-    assert "weekly report" in out and "lead research" in out and "from a file" in out
+    assert "weekly report" in out and "lead research" in out and "from a file" in out and out.count("with a check") == 1
     assert main(["skills", "export", "weekly report"]) == 0 and "name: weekly-report" in capsys.readouterr().out
     assert main(["skills", "remove", "weekly report"]) == 0 and main(["skills", "remove", "weekly report"]) == 1
     assert main(["skills", "add", "bank", "log in with password hunter2"]) == 1

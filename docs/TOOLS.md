@@ -73,4 +73,8 @@ worked as a guide: fewer wrong turns, fewer model calls.
 - A skill holds your words and the steps. It approves nothing: sending, buying and deleting still ask every time.
 - `jester skills import SKILL.md` (or the button) takes shared skill files. Their text is a guide only; it can't ask
   for sending or deleting unless you do.
+- **How to check it worked.** If Jester saw on the screen that the task had worked, the skill remembers what it saw. Next time the
+  model must check that before it says "done"; if it forgets, it is reminded once. A shared file can bring its own check in a section
+  called "Verification" or "How to check it worked", and `jester skills add NAME "task" --check "the mail is in Sent"` sets one by
+  hand. Skills you saved earlier have none until you save them again.
 - Passwords, PINs, codes and card numbers are never saved in a skill.

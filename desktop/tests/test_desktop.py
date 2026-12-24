@@ -979,4 +979,4 @@ def test_the_session_hands_its_tools_to_the_agent(monkeypatch):
     s = runner.Session(cfg, _FakeHud(), device=dev, kit=kit)
     s.start("play lofi")
     s.wait(5)
-    assert seen["tools"] is kit.box and s._last_good == ("play lofi", ["h"])
+    assert seen["tools"] is kit.box and s._last_good == ("play lofi", ["h"], "")

@@ -178,7 +178,7 @@ class Session:
         self.cfg = cfg
         self._memory: Memory | None = None
         self._skills: Skills | None = None
-        self._last_good: tuple[str, list[Any]] | None = None  # the last task that worked, to save as a skill
+        self._last_good: tuple[str, list[Any], str] | None = None  # the last task that worked, to save as a skill
         self.kit = kit   # files, MCP connections, browser: what you turned on besides the screen
         self.hush: Callable[[], None] = lambda: None   # stop talking (set by the app with a voice)
         self.resident = resident
@@ -710,7 +710,7 @@ class Session:
                 self.device.begin_task()
                 res = agent.run(task, mode=mode)
                 if res.status == "done" and res.success and res.steps:
-                    self._last_good = (agent.said, list(res.history))
+                    self._last_good = (agent.said, list(res.history), res.evidence)
             except Exception as e:  # never leave the HUD stuck
                 log.exception("task crashed")
                 self.hud.post({"state": "error", "text": f"Crashed: {e}"[:200], "buttons": ["retry"]})

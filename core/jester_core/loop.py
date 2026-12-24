@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, fastpath, kept, privacy, prompts, search, slots, spec, taskstore, tools, voice
+from . import chooser, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -201,6 +201,7 @@ class TaskResult:
     timings: list[dict[str, float]] = field(default_factory=list)  # one per action step, see stats.py
     chooser_steps: int = 0   # steps whose click a decision model picked (the rest were the planner's)
     verified: bool | None = None  # see _Finish.verified: Jester's own check of "done", not the model's word
+    evidence: str = ""       # what the screen showed for it, when verified is True
     models: list[str] = field(default_factory=list)   # what really ran: a line per model, from the replies
     moments: Moments = field(default_factory=Moments)  # from your last word to the first action
 
@@ -350,6 +351,7 @@ class _Finish:
     summary: str
     success: bool
     verified: bool | None = None  # True: the screen shows the claimed result; False: it doesn't; None: not checked
+    evidence: str = ""
 
 
 _DOES = {"click", "tap", "long_press", "double_tap", "type", "hotkey", "drag", "open_app"}      # not: scrolling, going back, waiting
@@ -548,7 +550,7 @@ class Agent:
             timings = [{"step": s, **t} for s, t in sorted(self._timing.items())]
             return TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage,
                               str(logger.dir) if logger.enabled else "", st.history, timings, st.chooser_steps,
-                              f.verified, models, moments)
+                              f.verified, f.evidence, models, moments)
 
         if begun is not None:
             st.step = 1
@@ -614,7 +616,8 @@ class Agent:
           title. Not there: one more turn, as above. Found, and new since the last step that does something (the last one
           you approved, if there was one): verified. Older than that, it shows nothing: one more turn if something was
           sent or bought, else not checked (None).
-        - no evidence: not checked (None), so a model that leaves it out costs nothing extra.
+        - no evidence: not checked (None), so a model that leaves it out costs nothing extra. Only a skill that says how to
+          check that it worked gets one more turn for it.
         Tasks that only answered a question, and screens with no readable text, are not checked (None)."""
         acts = [s for s in st.history if spec.actions().get(s.action.get("action", ""), {}).get("kind") == "act"
                 and not s.outcome.startswith((*DIDNT, "screenshot"))]
@@ -633,6 +636,8 @@ class Agent:
             return self._send_back(st, action, f"not finished: you were told to {what}, and no step has done that") if st.verify_retries < 1 else False
         weighty = bool(st.done_ok) and any(s.action.get("action") != "tool" for s in acts)      # sent, bought, deleted …: worth a look
         if not evidence:
+            if self._skill and self._skill.get("check") and st.verify_retries < 1 and any(s.action.get("action") != "tool" for s in acts):
+                return self._send_back(st, action, skills.rules()["check_missing"])
             if not weighty:
                 return None  # unconfirmed; the step-by-step screen-change check already ran on every action
             if last is not None and last.outcome == "no visible change" and st.verify_retries < 1 and self._still_nothing(st):
@@ -1179,7 +1184,8 @@ class Agent:
             if st.misplaced:                      # never deleted by itself, so you must know it is there
                 summary = f"{summary} (My first try saved it in the wrong folder; that file is still at {st.misplaced}.)".strip()
             return _Finish("done" if success else "failed", summary, success,
-                           verified if isinstance(verified, bool) else None)
+                           verified if isinstance(verified, bool) else None,
+                           " ".join(str(action.get("evidence") or "").split()) if verified is True else "")
         if name == "look":
             st.look = True
             st.history.append(prompts.Step(action, "screenshot attached next turn"))

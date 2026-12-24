@@ -307,7 +307,7 @@ class ToolsWindow(QDialog):
         except (OSError, UnicodeDecodeError) as e:
             self.skill_note.setText(f"Couldn't read it: {e}")
             return
-        ok, msg = skills.Skills().save(d["name"] or Path(path).parent.name, "", guide=d["body"])
+        ok, msg = skills.Skills().save(d["name"] or Path(path).parent.name, "", guide=d["body"], check=d["check"])
         self.skill_note.setText(msg if not ok else msg + " It came from a file, so it only guides Jester: say what you want "
                                 "along with its name.")
         self.refresh()

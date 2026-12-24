@@ -183,7 +183,7 @@ object TaskRunner {
                     } else if (begun.ok) note("I opened ${begun.app}, but that isn't what you said. It stays open")
                 }
                 res = agent.run(task, mode)
-                if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = agent.said to res.history
+                if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = Triple(agent.said, res.history, res.evidence)
             } finally {
                 agent.router.close()
                 if (res?.success != true && !handed) left = store?.current()
@@ -245,7 +245,7 @@ object TaskRunner {
 
     /** Tasks you saved under a name, in filesDir/skills.json. */
     val skills: Skills by lazy { Skills(File(JesterApp.instance.filesDir, "skills.json")) }
-    private var lastGood: Pair<String, List<Step>>? = null  // the last task that worked, to save as a skill
+    private var lastGood: Triple<String, List<Step>, String>? = null  // the last task that worked, to save as a skill
 
     /** "remember …", "save this as a skill called …", "every morning at 9 …", "remind me at 6 to …": answered here and
      *  shown, never run as a screen task. */

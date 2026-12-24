@@ -1123,7 +1123,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
     store, rest = Skills(), args.args
     if args.action == "list":
         for s in store.items:
-            how = f"{len(s.get('steps') or [])} steps" + (", from a file" if s.get("guide") else "")
+            how = f"{len(s.get('steps') or [])} steps" + (", from a file" if s.get("guide") else "") + (", with a check" if s.get("check") else "")
             print(f"  {s['name']:<28} {(s.get('task') or '(asks for nothing by itself)')[:70]}  ({how})")
         print(f"{'' if store.items else store._names()}\n  File: {store.path}")
         return 0
@@ -1132,7 +1132,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
               .get(args.action, "NAME"))
         return 2
     if args.action == "add":
-        ok, msg = store.save(rest[0], " ".join(rest[1:]))
+        ok, msg = store.save(rest[0], " ".join(rest[1:]), check=args.check)
     elif args.action == "import":
         p = Path(rest[0]).expanduser()
         p = p / "SKILL.md" if p.is_dir() else p
@@ -1141,7 +1141,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
         except (OSError, UnicodeDecodeError) as e:
             print(f"Couldn't read {p}: {e}")
             return 1
-        ok, msg = store.save(d["name"] or p.parent.name, "", guide=d["body"])
+        ok, msg = store.save(d["name"] or p.parent.name, "", guide=d["body"], check=d["check"])
         msg += (" It came from a file, so it only guides Jester: say what you want along with its name"
                 f" (“run the {d['name'] or p.parent.name} skill and email Sam the result”).") if ok else ""
     elif args.action == "export":
@@ -1497,6 +1497,7 @@ def build_parser() -> argparse.ArgumentParser:
     skl = sub.add_parser("skills", help="tasks you saved under a name", parents=[common])
     skl.add_argument("action", choices=["list", "add", "import", "export", "remove"], nargs="?", default="list")
     skl.add_argument("args", nargs="*")
+    skl.add_argument("--check", default="", help="with add: how to see that it worked, e.g. \"the mail is in the Sent folder\"")
     skl.set_defaults(func=cmd_skills)
 
     tls = sub.add_parser("tools", help="folders and MCP connections Jester may use", parents=[common])
