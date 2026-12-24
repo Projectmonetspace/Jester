@@ -77,7 +77,7 @@ def run(task, turns, you=None, control=None, hook=None, **attrs):
         for a in now:
             a = dict(a)
             if isinstance(a.get("target"), str):
-                m = re.search(r"\[(\d+)\][^\n]*" + re.escape(a["target"][1:]), text)
+                m = re.search(r"^\[(\d+)\][^\n]*" + re.escape(a["target"][1:]), text, re.M)     # in the list of the screen, not in what was done
                 assert m, f"{a['target']} isn't in the prompt:\n{text[-3000:]}"
                 a["target"] = {"element": int(m[1])}
             out.append(a)
@@ -229,7 +229,7 @@ def test_your_phone_says_yes_and_the_screen_has_changed(book, tmp_path, monkeypa
         out = [dict(a) for a in (now() if callable(now) else now)]
         for a in out:
             if "target" in a:
-                a["target"] = {"element": int(re.search(r"\[(\d+)\][^\n]*Send", text)[1])}
+                a["target"] = {"element": int(re.search(r"^\[(\d+)\][^\n]*Send", text, re.M)[1])}
         return json.dumps({"actions": out})
     cfg = load(None, {"roles": {"planner": ["fake:m"]}, "planner": {"stream": False, "chooser": False}})
     s = runner.Session(cfg, Hud(), router=Router(cfg, providers={"fake": FakeProvider("fake", responder=model)}), resident=True, kit=Kit(Tab()))
