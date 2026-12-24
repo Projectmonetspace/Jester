@@ -129,6 +129,7 @@ class AgentConfig(
         if (has("cache")) info.cache = entry.str("cache")
         if (has("extra_body")) info.extraBody = entry.map("extra_body")
         if (has("decisions")) info.decisions = entry["decisions"] as Boolean
+        if (info.coords == "none") cached.str("points").takeIf { it in Coords.CONVENTIONS }?.let { info.coords = it }   // what its own test showed ([Pointing])
         info.alias = alias
         if (truthy(p["local"])) {
             info.priceIn = info.priceIn ?: 0.0

@@ -58,6 +58,27 @@ class ModelsPageTest {
         Screen(draws = true) { ModelsSettings {} }.also { s -> Slots.TITLES.values.forEach { s.sees(it) }; s.picture("models") }
     }
 
+    @Test fun aModelThatPointsWellCanFindPixels() {
+        fun at(x: Int, y: Int) = mapOf<String, Any?>("x" to x.toLong(), "y" to y.toLong())
+        FakeModel(at(500, 500), at(500, 500), at(500, 500), at(280, 710), at(810, 340), at(160, 870)).use {
+            val eyes = CatModel("ollama", "eyes:1", "Eyes", "Maker", "chat", "Sees.", vision = true, json = true, free = true)
+            ModelLists.list.value = CatList(listOf(eyes, m("a/big", "Big One")), System.currentTimeMillis())
+            val s = Screen(draws = true) { ModelList("grounder") {} }
+            s.tap("Eyes")
+            s.sees(Slots.POINT_FIRST)
+            s.picture("models-pointing")
+            s.tap("Test where it points (free)")
+            s.sees("Eyes: It hit 0 of 3 spots, so its taps would land in the wrong place.")
+            assertTrue(app.prefs.points.isEmpty())
+            s.tap("Test where it points (free)")
+            s.sees("Eyes hit 3 of 3 spots. You can use it as the pixel finder now.")
+            assertEquals(mapOf("ollama:eyes:1" to "norm1000"), app.prefs.points)
+            s.tap("Use as pixel finder")
+            until("the pixel finder") { app.prefs.chainOf("grounder").firstOrNull() == "ollama:eyes:1" }
+            assertEquals("norm1000", app.prefs.agentConfig(app.keys).modelInfo("ollama", "eyes:1").coords)
+        }
+    }
+
     @Test fun aPresetSetsEveryJobButTheVoice() {
         val prefs = app.prefs
         prefs.choose("clicker", listOf(Slots.OFF), list)

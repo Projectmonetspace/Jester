@@ -43,6 +43,8 @@ OF_ROLE = {"chooser": "clicker", "chooser_vision": "clicker", "planner": "planne
 SYSTEM_VOICE = "system:default"
 LOCAL_STT_MB = {"tiny": 75, "base": 145, "small": 480}
 MAX_CHAIN = 5
+POINT_FIRST = ("Not every model writes a position the same way, and this one's way isn't known yet: its clicks could land in the "
+               "wrong place. Press “Test where it points” first.")
 PRESET_NAMES = {"instant": "Instant", "jester-0.5": "Jester 0.5.0 (fast)", "fast-cheap": "Fast-cheap", "instant-free": "Instant free",
                 "max-quality": "Max quality", "local-free": "Local free"}
 PRESET_WHAT = {"instant": "one model does every step: the fewest waits",
@@ -143,7 +145,7 @@ def accepts(cfg: Config, slot: str, m: catalogue.Model) -> str:
         if not m.vision:
             return "It can't see screenshots."
         if cfg.model_info(m.provider, m.id).coords == "none":
-            return "How it writes screen positions isn't known, so its clicks could land in the wrong place."
+            return POINT_FIRST
     if m.kind == "decision" and m.provider != "openrouter":
         return "Decision models work through OpenRouter only."
     return ""

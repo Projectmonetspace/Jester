@@ -33,6 +33,8 @@ object Slots {
     val KINDS = mapOf("clicker" to listOf("decision", "chat"), "planner" to listOf("chat"), "grounder" to listOf("chat"), "stt" to listOf("stt"))
     const val MAX_CHAIN = 5
     const val OFF = "off"
+    const val POINT_FIRST = "Not every model writes a position the same way, and this one's way isn't known yet: its taps could land in the " +
+        "wrong place. Press “Test where it points” first."
 
     /** "" when the model can do this job, else why not. */
     fun accepts(cfg: AgentConfig, slot: String, m: CatModel): String {
@@ -40,7 +42,7 @@ object Slots {
             else "This model does another kind of job."
         if (slot == "grounder") {
             if (!m.vision) return "It can't see screenshots."
-            if (cfg.modelInfo(m.provider, m.id).coords == "none") return "How it writes screen positions isn't known, so its taps could land in the wrong place."
+            if (cfg.modelInfo(m.provider, m.id).coords == "none") return POINT_FIRST
         }
         if (slot == "stt" && m.provider !in CloudSpeech.ENGINES) return "Jester can't send speech to this provider from the phone."
         return ""

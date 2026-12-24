@@ -82,7 +82,10 @@ def estimate(models: Iterable[Model]) -> float | None:
 
 
 def estimate_text(models: list[Model]) -> str:
-    e = estimate(models)
+    return cost_text(estimate(models))
+
+
+def cost_text(e: float | None) -> str:
     if e is None:
         return "cost unknown"
     if e == 0:

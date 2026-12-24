@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import spec
+from .grounding.coords import CONVENTIONS
 from .paths import config_dir
 
 DEFAULT_PROFILE = "instant"
@@ -235,6 +236,8 @@ class Config:
                   "price_changes", "hosts", "routing", "cache", "extra_body", "decisions"):
             if k in entry and entry[k] is not None:
                 setattr(info, k, copy.deepcopy(entry[k]))
+        if info.coords == "none" and cached.get("points") in CONVENTIONS:
+            info.coords = cached["points"]              # what its own test showed (pointing.py)
         info.alias = alias
         if p.get("local"):
             info.price_in = info.price_in if info.price_in is not None else 0.0

@@ -63,6 +63,7 @@ import dev.jester.agent.CatView
 import dev.jester.agent.Catalogue
 import dev.jester.agent.KeyCheck
 import dev.jester.agent.Picks
+import dev.jester.agent.Pointing
 import dev.jester.agent.Router
 import dev.jester.agent.Slots
 import dev.jester.agent.asMap
@@ -211,6 +212,17 @@ internal fun ModelList(slot: String, voice: () -> Unit = {}, back: () -> Unit) {
         prefs.choose(slot, refs, list); refresh++; told = say
         if (slot == "stt") restartHearing(app)
     }
+    fun point(m: CatModel) {
+        val budget = Budget(cfg.limits, app.ledger)
+        try { budget.check(Pointing.cost(m) ?: 0.0, 0.0, "the test") } catch (e: BudgetExceeded) { told = e.message ?: ""; return }
+        testing = m.ref; told = "Asking ${m.name} to point at three things…"
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { Pointing.run(Router(cfg, budget = budget), m.ref) }
+            if (r.coords.isNotEmpty()) prefs.points = prefs.points + (m.ref to r.coords)
+            testing = ""; refresh++
+            told = if (r.coords.isNotEmpty()) "${m.name} hit ${r.hits} of 3 spots. You can use it as the pixel finder now." else "${m.name}: ${r.why}"
+        }
+    }
     fun test(m: CatModel) {
         val budget = Budget(cfg.limits, app.ledger)
         try { budget.check(Slots.testCost(m) ?: 0.0, 0.0, "the test") } catch (e: BudgetExceeded) { told = e.message ?: ""; return }
@@ -265,7 +277,7 @@ internal fun ModelList(slot: String, voice: () -> Unit = {}, back: () -> Unit) {
                             stars = if (on) stars + m.ref else stars - m.ref; prefs.favourites = stars }.semantics { contentDescription = "Favourite: ${m.name}" }, Alignment.Center) {
                             Text(if (star) "★" else "☆", fontSize = 20.sp, color = if (star) JColors.white else JColors.muted) }
                     }
-                    if (open == m.ref) Details(slot, cfg, m, chain, m.ref in used, testing, ::test, ::set)
+                    if (open == m.ref) Details(slot, cfg, m, chain, m.ref in used, testing, ::test, ::point, ::set)
                     HorizontalDivider(color = JColors.line)
                 }
             }
@@ -328,7 +340,7 @@ private fun Counted(s: CatShown, list: CatList, loading: Boolean, drop: (String)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Details(slot: String, cfg: AgentConfig, m: CatModel, chain: List<String>, have: Boolean, testing: String, test: (CatModel) -> Unit, set: (List<String>, String) -> Unit) =
+private fun Details(slot: String, cfg: AgentConfig, m: CatModel, chain: List<String>, have: Boolean, testing: String, test: (CatModel) -> Unit, point: (CatModel) -> Unit, set: (List<String>, String) -> Unit) =
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(14.dp)).background(JColors.surface).padding(14.dp), Arrangement.spacedBy(8.dp)) {
         val text = m.description.split(Regex("\\s+")).joinToString(" ").trim()
         if (text.isNotEmpty()) Text(if (text.length > 420) text.take(420).substringBeforeLast(" ") + "…" else text, fontSize = 14.sp, lineHeight = 20.sp)
@@ -348,9 +360,11 @@ private fun Details(slot: String, cfg: AgentConfig, m: CatModel, chain: List<Str
             if (!have && chain.isNotEmpty()) OutlinedButton(enabled = why.isEmpty() && chain.size < Slots.MAX_CHAIN, onClick = { set(chain + m.ref, "${m.name} is asked when the others fail.") }) { Text("Add as fallback") }
             if (m.kind != "stt") OutlinedButton(enabled = key && testing.isEmpty(), onClick = { test(m) }) {
                 Text(if (testing == m.ref) "Testing…" else "Test its speed (${Picks.testCostText(Slots.testCost(m))})") }
+            if (why == Slots.POINT_FIRST) Button(enabled = key && testing.isEmpty(), onClick = { point(m) }) { Text("Test where it points (${Picks.testCostText(Pointing.cost(m))})") }
         }
         if (why.isNotEmpty()) Text(why, fontSize = 13.sp, lineHeight = 17.sp, color = JColors.warn)
-        else if (chain.size >= Slots.MAX_CHAIN && !have) Text("A job has at most ${Slots.MAX_CHAIN} models. Remove one to add this as a fallback.", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
+        if (why == Slots.POINT_FIRST) Text("The test sends three drawn pictures, nothing of your screen.", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
+        else if (why.isEmpty() && chain.size >= Slots.MAX_CHAIN && !have) Text("A job has at most ${Slots.MAX_CHAIN} models. Remove one to add this as a fallback.", fontSize = 13.sp, lineHeight = 17.sp, color = JColors.support)
     }
 
 @Composable

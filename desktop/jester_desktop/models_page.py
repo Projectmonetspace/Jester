@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from jester_core import catalogue, slots, speedtest
+from jester_core import catalogue, pointing, slots, speedtest
 from jester_core import config as jconfig
 from jester_core import onboard
 from jester_core.catalogue import Model, View
@@ -963,6 +963,12 @@ class ModelsPage(QWidget):
             t.setEnabled(not self.testing and slots.reachable(cfg, m.ref))
             t.setObjectName("test")
             flow.addWidget(t)
+        if self.slot == "grounder" and why == slots.POINT_FIRST:
+            t = button(f"Test where it points ({speedtest.cost_text(pointing.estimate(m))})", lambda: self.point(m), "primary")
+            t.setEnabled(not self.testing and slots.reachable(cfg, m.ref))
+            t.setObjectName("test")
+            t.setToolTip("It is asked to point at three things in drawn pictures. Nothing of your screen is sent.")
+            flow.addWidget(t)
         if m.hf_id:
             flow.addWidget(button("Licence", lambda: QDesktopServices.openUrl(QUrl(f"https://huggingface.co/{m.hf_id}"))))
         lay.addWidget(btns)
@@ -1283,6 +1289,29 @@ class ModelsPage(QWidget):
 
     def test(self, m: Model) -> None:
         self._measure([m])
+
+    def point(self, m: Model) -> None:
+        """Can it be the pixel finder? Your press sends three drawn pictures, twice at most."""
+        if self.testing:
+            return
+        self.testing = True
+        self._busy_buttons()
+        for b in self.view.findChildren(QPushButton, "test"):
+            b.setEnabled(False)
+        self.say(f"Asking <b>{html.escape(m.name)}</b> to point at three things…", "info")
+        cfg = self.cfg()
+        catalogue.teach_config(cfg, [m.ref], self.cat)
+        self._bg(lambda: pointing.run(cfg, m.ref), lambda got: self._pointed(got, m))
+
+    def _pointed(self, got: Any, m: Model) -> None:
+        self.testing = False
+        name = f"<b>{html.escape(m.name)}</b>"
+        if isinstance(got, Exception):
+            self.say(f"The test failed: {html.escape(redact(str(got)))}", "error")
+        else:
+            text = f"{name} hit {got.hits} of 3 spots. You can use it as the pixel finder now." if got.coords else f"{name}: {html.escape(got.why)}"
+            self.say(text + (f" Cost: ${got.cost_usd:.5f}." if got.cost_usd else ""), "ok" if got.coords else "warn")
+        self.reload()
 
     def _measure(self, models: list[Model]) -> None:
         if self.testing or not models:

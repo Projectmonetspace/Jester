@@ -185,6 +185,38 @@ def test_test_this_model_sends_one_request(net):
     assert net.paid == [QWEN] and "answered in" in w.status.text()
 
 
+def test_a_model_that_sees_can_learn_to_be_the_pixel_finder(net, monkeypatch):
+    """Greyed out until its own small test has shown how it writes a position."""
+    from jester_core import pointing
+    from PySide6.QtWidgets import QPushButton
+    spots, real = pointing.rules()["pictures"], Net.__call__
+
+    def answer(self, req):
+        if req.method != "POST":
+            return real(self, req)
+        p = spots[len(self.paid) % 3]
+        self.paid.append(json.loads(req.content)["model"])
+        return httpx.Response(200, json={"model": DEEP, "choices": [{"message": {"content": json.dumps(
+            {"x": round(p["x"] * 1000), "y": round(p["y"] * 1000)})}}], "usage": {"prompt_tokens": 900, "completion_tokens": 20, "cost": 0.0001}})
+
+    monkeypatch.setattr(Net, "__call__", answer)
+    w = window()
+    m = w.models
+    m.choose_for("grounder")
+    m.toggle(f"openrouter:{DEEP}")
+
+    def press(text):
+        return next(b for b in m.detail.findChildren(QPushButton) if b.text().startswith(text))
+
+    assert not press("Use as pixel finder").isEnabled() and "up to $" in press("Test where it points").text()
+    press("Test where it points").click()
+    assert pump(lambda: not m.testing)
+    assert net.paid == [DEEP] * 3 and "3 of 3" in w.status.text(), w.status.text()
+    press("Use as pixel finder").click()
+    assert slots.now(config.load(), "grounder").model == DEEP
+    assert config.load().model_info("openrouter", DEEP).coords == "norm1000"
+
+
 # ------------------------------------------------------------------ the model shown is the model used
 
 def test_the_window_says_what_the_config_says(net):

@@ -189,7 +189,7 @@ def test_the_grounder_needs_eyes_and_known_coordinates(key):
     catalogue_of(Model("openrouter", "a/blind", "Blind"), Model("openrouter", "a/sees", "Sees", vision=True),
                  Model("openrouter", QWEN, "Q", vision=True))
     cfg = config.load()
-    for ref, why in (("a/blind", "see"), ("a/sees", "positions")):
+    for ref, why in (("a/blind", "see"), ("a/sees", "position")):
         with pytest.raises(ValueError, match=why):
             slots.choose(cfg, "grounder", f"openrouter:{ref}")
     slots.choose(cfg, "grounder", f"openrouter:{QWEN}")

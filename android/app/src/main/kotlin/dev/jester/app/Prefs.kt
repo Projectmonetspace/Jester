@@ -56,11 +56,19 @@ class Prefs(context: Context) {
     fun choose(slot: String, refs: List<String>, list: CatList) {
         setChain(slot, if (refs == Slots.preset(profile, slot)) emptyList() else refs)
         val used = SLOTS.flatMap { chainOf(it) }.toSet()
-        val known = facts + refs.mapNotNull { r -> list[r]?.let { r to Slots.facts(it) } }
+        val known = kept + refs.mapNotNull { r -> list[r]?.let { r to Slots.facts(it) } }
         p.edit().putString("model_facts", Json.write(known.filterKeys { it in used })).apply()
     }
 
+    /** How a model writes positions, as its test showed: ref -> convention. Kept whether or not it is used now. */
+    var points: Map<String, String>
+        get() = Json.parseOrNull(p.getString("points", "{}")!!).asMap().orEmpty().mapValues { it.value.toString() }
+        set(v) = p.edit().putString("points", Json.write(v)).apply()
+
     private val facts: Map<String, Map<String, Any?>>
+        get() = kept.toMutableMap().also { all -> points.forEach { (ref, how) -> all[ref] = all[ref].orEmpty() + ("points" to how) } }
+
+    private val kept: Map<String, Map<String, Any?>>
         get() = Json.parseOrNull(p.getString("model_facts", "{}")!!).asMap().orEmpty().mapNotNull { (k, v) -> v.asMap()?.let { k to it } }.toMap()
 
     /** Models with a star, as provider:model. */
