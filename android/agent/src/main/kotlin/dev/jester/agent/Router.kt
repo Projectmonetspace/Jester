@@ -282,7 +282,8 @@ class Router(
     fun resting(role: String): Boolean = synchronized(this) { cfg.chain(role).all { (p, m) -> (silent["$p:$m"] ?: 0.0) > clock() } }
 
     /** Ask the role's decision models (OpenRouter Decisions API) in order. [state] is text, or a list of text and image
-     *  parts; images are left out for a model that can't see. */
+     *  parts; images are left out for a model that can't see. A chat model in the chain gets the same questions as a prompt
+     *  and answers in JSON (its confidence is then its own estimate). */
     fun decide(role: String, state: Any, questions: Map<String, Any?>, cancel: (() -> Boolean)? = null,
                chain: List<Pair<String, String>>? = null, timeoutS: Double = 15.0): RoutedDecision {
         val attempts = mutableListOf<Attempt>()
@@ -290,10 +291,11 @@ class Router(
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             val sent: Any = if (hasImages && !info.vision) (state as List<*>).filterIsInstance<String>().joinToString("\n") else state
             val parts = sent as? List<*> ?: listOf(sent)
-            val hold = reserve(role, ref, info, parts.filterIsInstance<String>() + Json.write(questions), parts.count { it is Map<*, *> }, 64)
+            val typed = info.decisions || info.provider == "fake"
+            val hold = reserve(role, ref, info, parts.filterIsInstance<String>() + Json.write(questions), parts.count { it is Map<*, *> }, if (typed) 64 else 200)
             val d = try {
                 waiting { wait(provider, cancel, { it.let { d -> late(ModelResponse("", d.provider, d.model, d.usage), info, hold, role) } }) {
-                    provider.decide(info.model, sent, questions, timeoutS) } }
+                    if (typed) provider.decide(info.model, sent, questions, timeoutS) else chatDecide(info, provider, sent, questions, timeoutS) } }
             } catch (e: ProviderError) {
                 lost(e, info, hold); failed(ref, info.provider, e, attempts)
                 if (e.status == null && e !is BadRequest) synchronized(this) { silent[ref] = clock() + 120.0 }   // no answer in time: not every step waits for it again
@@ -304,6 +306,12 @@ class Router(
             return RoutedDecision(d, info, c, attempts, hasImages && info.vision)
         }
         throw allFailed(role, attempts)
+    }
+
+    private fun chatDecide(info: ModelInfo, provider: Provider, state: Any, questions: Map<String, Any?>, timeoutS: Double): Decision {
+        val q = request(info, provider, Decisions.prompt(state, questions), 200, true, 0.0)
+        val r = provider.complete(ModelRequest(q.messages, q.model, q.maxTokens, q.temperature, q.jsonMode, timeoutS, q.routing, q.cacheControl, q.extraBody))
+        return Decision(Decisions.read(r.text, questions), r.provider, r.model, r.usage, r.latencyMs, r.servedBy)
     }
 
     /** You pressed Stop while it was running: its reply is thrown away, but not its cost. */
@@ -469,5 +477,42 @@ class RoutedStream internal constructor(
         }
         done.await((waitS * 1000).toLong(), TimeUnit.MILLISECONDS)
         if (response == null) { closed = true; provider.cancel() }
+    }
+}
+
+/** A decision request's typed questions for a chat model, and its JSON as typed answers. Same words as jester_core's router.py. */
+object Decisions {
+    fun prompt(state: Any, questions: Map<String, Any?>): List<Message> {
+        val parts = state as? List<*> ?: listOf(state)
+        val images = parts.mapNotNull { p ->
+            val url = p.asMap()?.map("image_url")?.str("url") ?: return@mapNotNull null
+            if (!url.startsWith("data:") || ";base64," !in url) null
+            else ModelImage(url.substringAfter(";base64,"), url.substringBefore(";base64,").removePrefix("data:"))
+        }
+        val asked = questions.map { (key, q0) ->
+            val q = q0.asMap()!!
+            if (q["type"] == "choice") "\"$key\": ${q["instructions"]}\n" + q.map("criteria").entries.joinToString("\n") { (k, v) -> "  $k: $v" } +
+                "\n  Answer: {\"choice\": one of the keys above, \"confidence\": 0 to 1}"
+            else "\"$key\": ${q["instructions"]}\n  Answer: {\"probability\": 0 to 1 that it is true}"
+        }
+        return listOf(Message("system", "You answer questions about a screen. Reply with one JSON object and nothing else, with these keys:\n\n" +
+            asked.joinToString("\n\n") + "\n\nBe honest about confidence: below 0.6 when you are not sure."),
+            Message("user", parts.filterIsInstance<String>().joinToString("\n\n"), images))
+    }
+
+    /** Anything malformed is left out, which reads as "not answered". */
+    fun read(text: String, questions: Map<String, Any?>): Map<String, Any?> {
+        val (from, to) = text.indexOf('{') to text.lastIndexOf('}')
+        val doc = (if (from in 0 until to) Json.parseOrNull(text.substring(from, to + 1)) else null).asMap() ?: return emptyMap()
+        val out = LinkedHashMap<String, Any?>()
+        for ((key, q0) in questions) {
+            val q = q0.asMap() ?: continue
+            val a = doc[key].asMap() ?: continue
+            val choice = q["type"] == "choice"
+            val n = a.num(if (choice) "confidence" else "probability")?.takeIf { it in 0.0..1.0 } ?: continue
+            if (!choice) out[key] = mapOf("type" to "noul", "noul" to n)
+            else if (a["choice"] in q.map("criteria").keys) out[key] = mapOf("type" to "choice", "choice" to a["choice"], "confidence" to n)
+        }
+        return out
     }
 }

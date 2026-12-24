@@ -20,6 +20,8 @@ data class ModelInfo(
     var cache: String = "none",
     var extraBody: Map<String, Any?>? = null,
     var alias: String? = null,
+    /** A decision model: answers typed questions (OpenRouter's Decisions API), never chats. */
+    var decisions: Boolean = false,
 ) {
     val ref: String get() = "$provider:$model"
 
@@ -126,6 +128,7 @@ class AgentConfig(
         if (has("routing")) info.routing = entry.map("routing")
         if (has("cache")) info.cache = entry.str("cache")
         if (has("extra_body")) info.extraBody = entry.map("extra_body")
+        if (has("decisions")) info.decisions = entry["decisions"] as Boolean
         info.alias = alias
         if (truthy(p["local"])) {
             info.priceIn = info.priceIn ?: 0.0
@@ -160,6 +163,8 @@ class AgentConfig(
     companion object {
         const val DEFAULT_PROFILE = "instant"
         const val FREE_FLASH = "@free-flash"
+        private val OFF_OK = setOf("chooser", "chooser_vision", "grounder")       // an empty list turns these jobs off
+        private val DECIDERS = Regex("liquid/d1|/jev-\\d|decider|decision")
         private val FLASH_RE = Regex("^gemini-(\\d+(?:\\.\\d+)*)-flash$")
 
         val DEFAULTS: Map<String, Any?> = mapOf(
@@ -187,7 +192,7 @@ class AgentConfig(
             val userRoles = user.map("roles").toMutableMap()
             if (userRoles["actor"] != null && userRoles["planner"] == null) userRoles["planner"] = userRoles["actor"]
             userRoles.remove("actor")
-            for ((r, refs) in userRoles) { val l = refs.asList(); if (!l.isNullOrEmpty()) roles[r] = l.map { it.toString() } }
+            for ((r, refs) in userRoles) { val l = refs.asList(); if (l != null && (l.isNotEmpty() || r in OFF_OK)) roles[r] = l.map { it.toString() } }
             @Suppress("UNCHECKED_CAST")
             val providers = (deepCopy(Spec.catalog().map("providers")) as Map<String, Any?>).mapValues { it.value.asMap()!! }.toMutableMap()
             for ((pid, pover0) in user.map("providers")) {
@@ -230,6 +235,7 @@ class AgentConfig(
         fun heuristics(provider: String, model: String, kind: String): ModelInfo {
             val m = model.lowercase()
             val i = ModelInfo(provider, model)
+            if (provider == "openrouter" && DECIDERS.containsMatchIn(m)) return i.apply { decisions = true; vision = "ultra" in m }
             when {
                 "ui-tars" in m || "uitars" in m -> {
                     i.vision = true; i.promptStyle = "uitars"

@@ -464,6 +464,26 @@ def value(m: Model) -> float | None:
     return m.intelligence / c if m.intelligence is not None and c and not m.free else None
 
 
+def badges(m: Model, uncensored: str = "") -> list[str]:
+    """What a row says beside the name."""
+    out = []
+    if m.kind == "decision":
+        out.append("Decision")
+    if m.kind in ("chat", "decision"):
+        out.append("Sees screen" if m.vision else "Can't see screen: text mode, no screenshots sent")
+    if m.local:
+        out.append("Local")
+    elif m.open:
+        out.append("Open")
+    if m.free:
+        out.append("Free")
+    if uncensored:
+        out.append("Uncensored" if uncensored == "uncensored" else f"Uncensored: {uncensored}")
+    if m.thinks:
+        out.append("Thinks" if m.can_be_quiet else "Always thinks")
+    return out
+
+
 # ---------------------------------------------------------------- uncensored
 
 _uncensored: dict[str, Any] | None = None

@@ -147,8 +147,8 @@ object Picks {
     class Speed(val seconds: Double?, val costUsd: Double?)
 
     const val MAX_TESTS = 5
-    private const val TEST_IN = 60    // generous: the prompt is about 15 tokens
-    private const val TEST_OUT = 16
+    internal const val TEST_IN = 60    // generous: the prompt is about 15 tokens
+    internal const val TEST_OUT = 16
 
     /** The most a speed test of these models can cost, or null when a price isn't known. */
     fun testCost(ids: List<String>, models: List<Map<String, Any?>>): Double? = ids.sumOf { id ->

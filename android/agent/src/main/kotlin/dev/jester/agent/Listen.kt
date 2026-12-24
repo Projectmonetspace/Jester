@@ -351,10 +351,16 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
 class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient = Net.client(30.0),
                   private val budget: Budget? = null) {
 
-    val engine: String? = listOf("openrouter", "gemini", "groq").firstOrNull { pid ->
+    /** The speech models in order: yours, else Jester's. Only the first provider with a key is ever sent anything. */
+    val chain: List<String> = (cfg.roles["stt"]?.filter { it.substringBefore(":") in ENGINES }?.ifEmpty { null } ?: DEFAULTS)
+        .map { AgentConfig.splitRef(it) }.map { (p, m) -> "$p:" + cfg.resolveModel(p, m) }
+
+    val engine: String? = chain.map { it.substringBefore(":") }.firstOrNull { pid ->
         val env = cfg.providers[pid]?.get("key_env") as? String
         env != null && !cfg.keys(env).isNullOrEmpty()
     }
+
+    private val models = chain.filter { it.substringBefore(":") == engine }.map { it.substringAfter(":") }
 
     private fun base(pid: String) = (cfg.providers[pid]?.str("base_url") ?: "").trimEnd('/')
     private fun key(pid: String) = (cfg.providers[pid]?.get("key_env") as? String)?.let { cfg.keys(it) } ?: ""
@@ -366,12 +372,7 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
     }
 
     /** The model your next sentence goes to, or null without a key. */
-    val model: String? get() = when (engine) {
-        "openrouter" -> "openrouter:" + OPENROUTER.first()
-        "gemini" -> "gemini:" + cfg.resolveModel("gemini", AgentConfig.FREE_FLASH)
-        "groq" -> "groq:$GROQ"
-        else -> null
-    }
+    val model: String? get() = models.firstOrNull()?.let { "$engine:$it" }
 
     /** The model's last reply before cleaning ("NONE", a transcript…), for the hands-free log. */
     @Volatile var lastRaw = ""; private set
@@ -398,13 +399,31 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
         val audio = Base64.getEncoder().encodeToString(wav(pcm))
         var error: Exception? = null
         var emptyTries = 0
-        for ((i, model) in OPENROUTER.withIndex()) {
-            val text = try { chat(model, audio) } catch (e: AuthError) { throw e } catch (e: Exception) { error = e; continue }
-            if (text.isEmpty() && emptyTries == 0 && i < OPENROUTER.lastIndex) { emptyTries++; continue } // a second opinion
+        for ((i, model) in models.withIndex()) {
+            val text = try { if (hears(model)) transcription(model, audio) else chat(model, audio) } catch (e: AuthError) { throw e } catch (e: Exception) { error = e; continue }
+            if (text.isEmpty() && emptyTries == 0 && i < models.lastIndex) { emptyTries++; continue } // a second opinion
             return text
         }
         if (emptyTries > 0) return ""
         throw error ?: ProviderError("openrouter: no speech model answered", "openrouter")
+    }
+
+    /** A speech-to-text model with an endpoint of its own, not a chat model that takes sound. */
+    private fun hears(model: String) = cfg.modelCache["openrouter:$model"]?.get("kind") == "stt" && model !in OPENROUTER
+
+    private fun transcription(model: String, audio: String): String {
+        val body = mapOf("model" to model, "input_audio" to mapOf("data" to audio, "format" to "wav"))
+        val req = Request.Builder().url("${base("openrouter")}/audio/transcriptions").header("Authorization", "Bearer ${key("openrouter")}")
+            .post(Json.write(body).toRequestBody(JSON)).build()
+        client.newCall(req).execute().use { r ->
+            val text = r.body?.string() ?: ""
+            raiseForStatus(r.code, text, "openrouter", r.header("retry-after"))
+            val d = Json.parseOrNull(text).asMap() ?: throw ProviderError("openrouter: unexpected response shape", "openrouter")
+            val u = d.map("usage")
+            noteUse("openrouter", model, model, u.num("input_tokens") ?: u.num("prompt_tokens"), u.num("output_tokens") ?: u.num("completion_tokens"), u.num("cost"))
+            lastRaw = d.str("text")
+            return clean(lastRaw)
+        }
     }
 
     private fun chat(model: String, audio: String): String {
@@ -428,7 +447,7 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
     }
 
     private fun gemini(pcm: ByteArray): String {
-        val model = cfg.resolveModel("gemini", AgentConfig.FREE_FLASH)
+        val model = models.first()
         val audio = Base64.getEncoder().encodeToString(wav(pcm))
         val body = mapOf("contents" to listOf(mapOf("role" to "user", "parts" to listOf(mapOf("text" to PROMPT),
             mapOf("inline_data" to mapOf("mime_type" to "audio/wav", "data" to audio))))),
@@ -450,13 +469,13 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
 
     private fun groq(pcm: ByteArray): String {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("model", GROQ).addFormDataPart("response_format", "json")
+            .addFormDataPart("model", models.first()).addFormDataPart("response_format", "json")
             .addFormDataPart("file", "speech.wav", wav(pcm).toRequestBody("audio/wav".toMediaType())).build()
         val req = Request.Builder().url("${base("groq")}/audio/transcriptions").header("Authorization", "Bearer ${key("groq")}").post(body).build()
         client.newCall(req).execute().use { r ->
             val text = r.body?.string() ?: ""
             raiseForStatus(r.code, text, "groq", r.header("retry-after"))
-            noteUse("groq", GROQ, GROQ, null, null, if (cfg.providers["groq"]?.get("billing") == "free") 0.0 else null)
+            noteUse("groq", models.first(), models.first(), null, null, if (cfg.providers["groq"]?.get("billing") == "free") 0.0 else null)
             lastRaw = Json.parseOrNull(text).asMap()?.str("text")?.trim() ?: ""
             return lastRaw
         }
@@ -480,6 +499,8 @@ class CloudSpeech(private val cfg: AgentConfig, private val client: OkHttpClient
         private const val USD_PER_S = 0.00003
         /** 2.5 Flash-Lite first: no hidden reasoning (answers sooner) and cheaper audio than 3.1 Flash-Lite. */
         val OPENROUTER = listOf("google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "mistralai/voxtral-small-24b-2507")
+        val ENGINES = listOf("openrouter", "gemini", "groq")
+        val DEFAULTS = OPENROUTER.map { "openrouter:$it" } + ("gemini:" + AgentConfig.FREE_FLASH) + "groq:$GROQ"
         private val JSON = "application/json".toMediaType()
         /**
          * Neutral on purpose: a prompt that says "this is a command for an assistant called Jester" makes a model

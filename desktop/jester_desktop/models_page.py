@@ -60,25 +60,6 @@ THINKING = (("off", "Off (fastest)"), ("low", "Low"), ("high", "High"), ("defaul
 HOSTS = (("auto", "Jester's choice"), ("price", "Cheapest"), ("latency", "First to answer"), ("throughput", "Fastest writer"))
 
 
-def badges(m: Model, uncensored: str = "") -> list[str]:
-    out = []
-    if m.kind == "decision":
-        out.append("Decision")
-    if m.kind in ("chat", "decision"):
-        out.append("Sees screen" if m.vision else "Can't see screen: text mode, no screenshots sent")
-    if m.local:
-        out.append("Local")
-    elif m.open:
-        out.append("Open")
-    if m.free:
-        out.append("Free")
-    if uncensored:
-        out.append("Uncensored" if uncensored == "uncensored" else f"Uncensored: {uncensored}")
-    if m.thinks:
-        out.append("Thinks" if m.can_be_quiet else "Always thinks")
-    return out
-
-
 class Rows(QAbstractListModel):
     """The filtered models, plus one row under the open model that holds its details."""
 
@@ -619,7 +600,7 @@ class ModelsPage(QWidget):
     # ------------------------------------------------------------ what a row says
 
     def badges(self, m: Model) -> list[str]:
-        return badges(m, catalogue.uncensored(m, self.cfg().picker.get("uncensored") or []))
+        return catalogue.badges(m, catalogue.uncensored(m, self.cfg().picker.get("uncensored") or []))
 
     def figures(self, m: Model) -> tuple[str, str, str]:
         """(cost, intelligence, speed)."""

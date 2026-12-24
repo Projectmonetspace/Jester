@@ -27,6 +27,94 @@ object Slots {
         "grounder" to "grounder", "stt" to "stt")
     private val ROLES = mapOf("clicker" to listOf("chooser", "chooser_vision"), "planner" to listOf("planner"), "grounder" to listOf("grounder"))
 
+    /** The jobs you can give to a model on the phone, and what each does. */
+    val WHAT = mapOf("clicker" to "picks what to tap next", "planner" to "plans, types and takes the steps the clicker isn't sure of",
+        "grounder" to "finds a spot on the screenshot when the app doesn't list its buttons", "stt" to "turns your speech into text")
+    val KINDS = mapOf("clicker" to listOf("decision", "chat"), "planner" to listOf("chat"), "grounder" to listOf("chat"), "stt" to listOf("stt"))
+    const val MAX_CHAIN = 5
+    const val OFF = "off"
+
+    /** "" when the model can do this job, else why not. */
+    fun accepts(cfg: AgentConfig, slot: String, m: CatModel): String {
+        if (m.kind !in KINDS.getValue(slot)) return if (m.kind == "decision") "A decision model only picks from a list: it can be the clicker, not the planner."
+            else "This model does another kind of job."
+        if (slot == "grounder") {
+            if (!m.vision) return "It can't see screenshots."
+            if (cfg.modelInfo(m.provider, m.id).coords == "none") return "How it writes screen positions isn't known, so its taps could land in the wrong place."
+        }
+        if (slot == "stt" && m.provider !in CloudSpeech.ENGINES) return "Jester can't send speech to this provider from the phone."
+        return ""
+    }
+
+    /** Every model that can be chosen for a job, with the chat models Jester already uses to hear you. */
+    fun offers(slot: String, list: CatList): List<CatModel> = list.models.filter { it.kind in KINDS.getValue(slot) } +
+        if (slot == "stt") CloudSpeech.OPENROUTER.mapNotNull { list["openrouter:$it"]?.copy(kind = "stt") } else emptyList()
+
+    fun keySaved(cfg: AgentConfig, ref: String) = ref.substringBefore(":").let { it in cfg.providers && keyed(cfg, it) }
+
+    /** A job's models in order, as you or the preset wrote them ([resolved] is what is sent). */
+    fun chain(cfg: AgentConfig, slot: String): List<String> =
+        if (slot == "stt") cfg.roles["stt"] ?: CloudSpeech.DEFAULTS else cfg.roles[ROLES.getValue(slot).first()].orEmpty()
+
+    fun resolved(cfg: AgentConfig, ref: String): String = AgentConfig.splitRef(ref).let { (p, m) -> "$p:" + cfg.resolveModel(p, m) }
+
+    /** What the preset itself gives a job. */
+    fun preset(profile: String, slot: String): List<String> = if (slot == "stt") CloudSpeech.DEFAULTS
+        else AgentConfig.profiles().map(profile).map("roles").strings(ROLES.getValue(slot).first())
+
+    /** The choice first, then the fallbacks: your own if you edited them, else the preset's. */
+    fun with(ref: String, old: List<String>, preset: List<String>): List<String> {
+        val untouched = old.isNotEmpty() && old == (listOf(old[0]) + preset).distinct()
+        return (listOf(ref) + if (untouched || old.isEmpty()) preset else old.drop(1)).distinct().take(MAX_CHAIN)
+    }
+
+    /**
+     * Your own choices as config roles. [chains]: job -> models in order; empty: the preset's; [OFF] alone: nothing does the job.
+     * With a screenshot in the request only clickers that can see it are asked.
+     */
+    fun roles(chains: Map<String, List<String>>, sees: (String) -> Boolean): Map<String, List<String>> {
+        val out = linkedMapOf<String, List<String>>()
+        for ((slot, refs0) in chains) {
+            if (refs0.isEmpty()) continue
+            val refs = if (refs0 == listOf(OFF)) emptyList() else refs0
+            if (slot == "stt" && refs.isEmpty()) continue
+            if (slot == "clicker") { out["chooser"] = refs; out["chooser_vision"] = refs.filter(sees) } else out[slot] = refs
+        }
+        return out
+    }
+
+    /** What the lists say about a model you chose, in the words of the model cache, so the agent uses it rightly. */
+    fun facts(m: CatModel): Map<String, Any?> = linkedMapOf<String, Any?>("vision" to m.vision, "free" to m.free, "json_mode" to m.json,
+        "decisions" to (m.kind == "decision"), "kind" to m.kind).also {
+        if (m.kind != "stt" && m.priceIn != null && m.priceOut != null) { it["price_in"] = m.priceIn * 1e6; it["price_out"] = m.priceOut * 1e6 }
+    }
+
+    /** Whether Setup keeps the planner you have: one you chose stays while it exists, unless the account can only run free ones. */
+    fun keep(planner: List<String>, live: Set<String>, hasCredits: Boolean): Boolean {
+        val first = planner.firstOrNull() ?: return false
+        if (!first.startsWith("openrouter:")) return first != "gemini:" + AgentConfig.FREE_FLASH      // that one Jester chose, for want of a key
+        return first.substringAfter(":") in live && (hasCredits || first.endsWith(":free"))
+    }
+
+    private val QUESTION = mapOf("next" to mapOf("type" to "choice", "instructions" to "Which element does the task need?",
+        "criteria" to mapOf("e1" to "button 'Send'", "e2" to "button 'Cancel'")))
+
+    /** The most a test of one model can cost, or null when its price isn't known. */
+    fun testCost(m: CatModel): Double? = if (m.free) 0.0 else if (m.varies || m.priceIn == null || m.priceOut == null) null
+        else Picks.TEST_IN * m.priceIn + (if (m.kind == "decision") 0 else Picks.TEST_OUT) * m.priceOut + m.priceRequest
+
+    /** One tiny request, thinking off, only when you press "Test": seconds until its answer, or null when it gave none in 20 s. */
+    fun test(router: Router, ref: String): Double? {
+        val one = listOf(AgentConfig.splitRef(ref))
+        val t0 = System.nanoTime()
+        fun took() = (System.nanoTime() - t0) / 1e9
+        return try {
+            if (router.cfg.modelInfo(one[0].first, one[0].second).decisions) router.decide("speed test", "Task: send the message.", QUESTION, { took() > 20 }, one, 20.0)
+            else router.complete("speed test", listOf(Message("user", "Reply with the single word OK.")), Picks.TEST_OUT, cancel = { took() > 20 }, temperature = 0.0, chain = one)
+            took()
+        } catch (_: Cancelled) { null } catch (_: ProviderError) { null }
+    }
+
     /** "Qwen4 35B A3B" for openrouter:qwen/qwen4-35b-a3b once the list is loaded, else the id itself. */
     fun display(ref: String): String {
         val id = ref.substringAfter(":")
