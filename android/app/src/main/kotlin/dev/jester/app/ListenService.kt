@@ -258,7 +258,7 @@ class ListenService : Service() {
                 }
                 if (speaking && own != null && Talker.speaking && own.calledOver(seg, Talker.saying)) {
                     if (holding) TaskRunner.hold(true)
-                    began = own.begin()                // you talk over it: it stops, and what it said before that isn't part of your sentence
+                    began = own.begin(over = true)     // you talk over it: it stops, and what it said before that isn't part of your sentence
                     warm()
                     main.post { Talker.stop(); TaskRunner.onSpeech(true) }
                 }

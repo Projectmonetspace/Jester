@@ -246,6 +246,7 @@ class _Sentence:
     call: int = 0                  # the call that let it go without the wake word, if one did
     began: float = 0.0
     id: int = 0
+    over: bool = False             # its wake word was heard under Jester's own voice, whose last words may still be in front of it
     moments: Moments = field(default_factory=Moments)
 
 
@@ -509,7 +510,7 @@ class HandsFree:
             log.debug("speech model warm-up failed: %s", e)
 
     def _listen(self, gen: int) -> None:
-        was = free = False
+        was = free = over = False
         ahead: EarlyListener | None = None       # for commands that begin while you speak
         call, began = 0, 0.0          # the call that let this sentence go without the wake word, if one did
         spot = _Spotter()             # listens for the wake word while you are still speaking
@@ -530,7 +531,7 @@ class HandsFree:
             if speaking != was:
                 was = speaking
                 if speaking:
-                    self._id = new_sentence()
+                    self._id, over = new_sentence(), False
                     free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
                     began = self.clock()
                     call = self._calls if self._called and not self.engaged() else 0
@@ -549,7 +550,7 @@ class HandsFree:
                 if ago is not None:
                     self.on_barge()                    # it stops talking at once
                     self.segmenter.keep(ago + 0.25)    # its own words before that are not part of yours
-                    began = self.clock()
+                    began, over = self.clock(), True
                     spot.begin(self.ears)              # from here on as if you had just begun
                     if self.early is not None:
                         self.early.end()
@@ -574,7 +575,7 @@ class HandsFree:
                 self.on_level(self.segmenter.level)
             if sentence:
                 now = self.clock()
-                self._sentences.put(_Sentence(gen, sentence, free, call, began, self._id,
+                self._sentences.put(_Sentence(gen, sentence, free, call, began, self._id, over,
                                               Moments(spoken=now - self.segmenter.tail, heard=now)))
             elif speaking != was_before and not speaking and self.clouds and self.segmenter.short and self.busy():
                 self._sentences.put(_Sentence(gen, self.segmenter.short, None, id=self._id))    # a quick "Stop!"? Only this computer listens to it
@@ -606,6 +607,8 @@ class HandsFree:
                     continue
                 if g != self._gen or not self.active:
                     return
+                if this.over and not local.kind:
+                    local = Heard("wake", 0.0, True)
                 if local.kind == "stop" and self.busy():
                     self.close_window()
                     self.on_barge()

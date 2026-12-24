@@ -268,7 +268,9 @@ class PrivateGate(@Volatile private var ears: Ears, private val rules: HandsFree
     }
 
     /** What was true when you began to speak: whether you had been told it would be sent. */
-    class Began internal constructor(val free: Boolean, internal val call: Int, internal val at: Double)
+    class Began internal constructor(val free: Boolean, internal val call: Int, internal val at: Double,
+                                     /** Its name was heard under its own voice, whose last words may still be in front of it. */
+                                     internal val over: Boolean = false)
 
     private var calls = 0
     private var falseCall = -1
@@ -277,7 +279,8 @@ class PrivateGate(@Volatile private var ears: Ears, private val rules: HandsFree
     private var before = 0.0
     private var crashes = 0
 
-    @Synchronized fun begin(): Began = Began(rules.listeningFreely(), if (called && !rules.waiting()) calls else 0, rules.now())
+    @Synchronized fun begin(over: Boolean = false): Began =
+        Began(rules.listeningFreely(), if (called && !rules.waiting()) calls else 0, rules.now(), over)
 
     /** While you are still speaking (not locked: an earlier sentence may still be checked). It decides nothing. */
     fun spot(pcm: ByteArray): Boolean = ears.spot(pcm)
@@ -291,7 +294,7 @@ class PrivateGate(@Volatile private var ears: Ears, private val rules: HandsFree
             runCatching { ears.close() }
             ears = try { again() } catch (e: Throwable) { return Answer.Broken }
             return Answer.Stay
-        }
+        }.let { if (began?.over == true && it.kind.isEmpty()) LocalEars.Heard("wake", 0.0, true) else it }
         if (heard.kind == "stop" && busy()) { rules.closeWindow(); called = false; return Answer.Stop }
         if (began == null) return Answer.Stay
         // It counts as a follow-up if you were told so when you began, or it came right after "Jester", before that was understood.
@@ -318,7 +321,7 @@ class PrivateGate(@Volatile private var ears: Ears, private val rules: HandsFree
 class PrivateListener(private val gate: PrivateGate, private val rules: HandsFreeRules, private val speech: CloudSpeech,
                       private val onSending: (ByteArray) -> Unit = {}) : Closeable {
     /** You begin to speak. The connection is only made ready when what you say was going to be sent anyway. */
-    fun begin(): PrivateGate.Began = gate.begin().also { looks = if (it.free) LOOKS.size else 0 }
+    fun begin(over: Boolean = false): PrivateGate.Began = gate.begin(over).also { looks = if (it.free) LOOKS.size else 0 }
 
     private var looks = 0
 

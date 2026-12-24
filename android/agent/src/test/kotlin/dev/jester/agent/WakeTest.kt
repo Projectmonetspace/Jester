@@ -205,6 +205,13 @@ class WakeTest {
         assertEquals(0, speak("Say Jester, and what you want.", 0.5).first); assertEquals(0, looks.size)
     }
 
+    @Test fun aNameHeardUnderItsVoiceCountsAlsoWithItsLastWordsInFront() {
+        val r = Room()
+        val gate = PrivateGate(Said(Heard(""), Heard("")), r.rules, { false }) { error("no") }
+        assertEquals(PrivateGate.Answer.Stay, gate.check(ByteArray(32000), gate.begin()))
+        assertTrue((gate.check(ByteArray(32000), gate.begin(over = true)) as PrivateGate.Answer.Send).named)
+    }
+
     @Test fun itsNameAnywhereUnderItsOwnVoice() {
         for ((said, at) in listOf("[unk] set for seven jester open" to 2.0, "jester" to 0.0, "your tester is here" to null, "" to null)) {
             val ears = LocalEars(engine = Guesses(heard = said.split(" ").filter { it.isNotEmpty() }.mapIndexed { i, w -> w to i * 0.5 }))

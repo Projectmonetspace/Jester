@@ -314,7 +314,7 @@ class Over(Ears):
 
 @pytest.mark.parametrize("says", ["Your alarm is set for seven thirty.", "Say Jester, and what you want."])
 def test_its_name_ends_its_voice_and_only_what_follows_is_your_sentence(run, says):
-    cloud, ears = Cloud("Jester, open YouTube"), Over(0.5, Heard("wake", 0.0, True))
+    cloud, ears = Cloud("Jester, open YouTube"), Over(0.5, Heard("wake", 0.0, True) if "Jester" in says else Heard(""))   # "[unk] jester open": not at its start
     mic, talks, order = _FakeMic([]), [True], []
     hf = run(ears, cloud, mic=mic)
     hf.said, hf.speaking = (lambda: says), (lambda: talks[0])
