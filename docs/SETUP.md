@@ -141,10 +141,20 @@ types them into the address bar, or into the app's own search field if that show
 A model that says nothing for 8 seconds is left for the next one on your list (24 seconds for the last one). Where answers usually take
 longer to begin, as on a slow connection, Jester waits longer.
 
+It doesn't sit through those seconds: when a model hasn't begun to answer after 2.5 seconds, Jester also asks the next one on your list, and
+uses whichever answers first. The one that isn't used may still cost you its share, so a slow step can cost up to twice as much. To
+switch this off: *Settings → Advanced → Ask a second model when the first is slow* (`[planner] second_model = false`). With only one model, or
+one saved key, in the list there is nobody else to ask.
+
 **Interrupting.** The moment you start talking while Jester works, it holds its next click until it knows
 what you said. "Stop", "wait", "no no", "ruko" or "band karo" anywhere in a short sentence ("Jester, that's
-wrong, stop") stops it, wake word or not. **Esc Esc** always works too. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
+wrong, stop") stops it, wake word or not. "Then …" or "after that …" puts a task on the list for after this one. **Esc Esc** always works too. "Thanks" or "that's all" puts the pill away. "Stop listening" turns the microphone off;
 turn it back on from the tray icon (**Hands-free listening**) or hold **Ctrl+Alt+V** to talk.
+
+**Talking while Jester speaks.** Say its name and it falls silent and listens; its own words are taken out of what it heard. This works
+best when its voice in your microphone is quieter than yours. With loudspeakers turned up it can miss the name: use headphones,
+turn the voice down, or press the talk key. With Whisper on your own computer and no detector, it finishes its sentence first.
+While a task runs and the follow-up time is over, start with "Jester", as before, so that other talk stays on your computer.
 
 **Who hears you.** Turning speech into text is usually done by an online model, with your OpenRouter, Gemini or Groq key.
 Jester listens for its name on your computer, without that model: until it hears "Jester", no sound leaves the computer.
@@ -365,8 +375,11 @@ tokens and cost, and why if a fallback stepped in.
 is free and asks only that provider. In a terminal: `jester keys list`, `jester keys set groq`,
 `jester keys test groq`, `jester keys remove groq`.
 
-On Android, *Settings* shows the same line of models, the Top picks with **Measure speed**, and one row per provider.
-The full searchable list is on the computer only for now.
+**On Android**, *Settings → Models* has a card for each job: clicker, planner, pixel finder and voice. Tap one for the same list with
+the same tabs, filters and sorting. Tap a model for its details, then *Use as planner* (or another job), *Add as fallback* or *Test its
+speed*. The top of the list shows the order the job's models are asked in. *Voice* counts when hands-free runs on Jester's own
+detector or your key; Android's own recogniser needs none of these models. Only the computer has mixes saved under a name,
+thinking and host settings for each job, and a choice of model for spoken replies.
 
 **Thinking time.** Some models, DeepSeek and Qwen among them, "think" at length before every answer unless
 told not to. Jester switches thinking off (or, where a model can't switch it off, keeps it to low effort),
@@ -386,8 +399,8 @@ reasoning_effort = "low"   # off (default), low, high, or default (let the model
 **Profiles.** The default, **instant**, lets a small decision model (Liquid d1.3 on OpenRouter, a few
 hundredths of a cent per step) pick most clicks, and asks the planner only for planning, typing
 and anything unusual. It uses the same OpenRouter key. `profile = "fast-cheap"` in the config (or
-`jester --profile fast-cheap`; on Android, *Settings → Profile*) has the planner do every step.
-**Jester 0.5.0 (fast)** (*Models → Preset*, `jester models --preset jester-0.5`, or *Settings → Profile* on Android) goes back to
+`jester --profile fast-cheap`; on Android, *Settings → Models → Presets*) has the planner do every step.
+**Jester 0.5.0 (fast)** (*Models → Preset*, `jester models --preset jester-0.5`, or *Settings → Models → Presets* on Android) goes back to
 exactly the models version 0.5.0 used, and clears thinking, host and length settings you changed. `instant-free` uses free models
 for trying it out; they are rate-limited. `jester models --refresh` checks each profile model's price and
 whether it can see images against OpenRouter's live list.

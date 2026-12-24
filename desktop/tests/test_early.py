@@ -93,8 +93,9 @@ def ended(s):
 
 
 def test_the_app_opens_once_and_only_the_rest_is_done(pc):
-    assert pc.begin_early(early(), APPS)
-    until(lambda: pc.dev.did)
+    app = early()
+    assert pc.begin_early(app, APPS)
+    until(lambda: "window" in app.moments.at)          # not just started: its window is there while you still speak
     pc.submit(said("Open Chrome and search about transformers"))
     r = ended(pc)
     assert r.status == "done" and pc.dev.did == [("early", "Google Chrome")]

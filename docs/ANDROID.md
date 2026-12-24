@@ -67,7 +67,8 @@ deletes their saved keys).
      - **Free.**
 
      Jester uses the recommended model, or the free one if the account has no credits. Tap another to switch,
-     now or later in Settings → *Model*.
+     now or later in Settings → *Models*. There, each job (clicker, planner, pixel finder, voice) opens the full list, with search,
+     filters and a speed test ([more](SETUP.md)).
    - **A Gemini key** (free tier) sets Gemini Flash for planning and for finding things on the screen.
    - **Local, $0:** run Ollama or LM Studio on your computer, enter its address in Settings → *Local model
      server* (e.g. `http://192.168.1.20:11434/v1`), and choose *local-free*.
@@ -89,7 +90,7 @@ Nothing real is touched. Without a key it replays a scripted model, so you can s
 | **Do it / Show me** | *Show me* never taps: it puts a marker on the screen with an instruction, and you tap **Done** |
 | **Hands-free voice** (off until you choose it in setup or on the home screen) | just talk, no taps: the microphone stays open (a foreground service with a *Jester is listening* notification) and each sentence becomes a task, a correction or "stop". After a task the pill takes your next sentence for 30 s; otherwise start with "Jester, …". Talking while it works holds its next tap, and "stop" or "ruko" anywhere in a short sentence stops it (or **Stop task** in the notification). "Thanks" hides the pill, "stop listening" turns the mic off. Who turns speech into text: see *Voice* under the limits below |
 | 🎙 | talk instead of typing. *System* uses the phone's recogniser (on-device when the phone offers it); *Groq* uses Whisper (needs `GROQ_API_KEY`) |
-| Open the quick sheet while a task runs | tell it something new ("use my work account"); Jester stops waiting for the model and asks it again with your words. "Go back" and "scroll down" are done at once, "go to the home screen" ends the task and goes there |
+| Open the quick sheet while a task runs | tell it something new ("use my work account"); Jester stops waiting for the model and asks it again with your words. "Then open YouTube" goes on the list for after this task. "Go back" and "scroll down" are done at once, "go to the home screen" ends the task and goes there |
 | "save this as a skill called morning music" (after a task) | next time just say "morning music": the same task, guided by the steps that worked. *Settings → Skills* lists and deletes them ([more](TOOLS.md#skills)) |
 | "every day at 9 check my email", "remind me at 6 pm to call Mum" | done, or shown as a reminder, when it's time. Unlocked phone: a ten-second countdown with **Skip** and **Start now**. Locked: a notification starts it when you tap. *Settings → Schedules* lists them ([more](BACKGROUND.md)) |
 | "on my computer, …", "continue this on my computer" | your computer does it, once the two are connected (home screen → **Your computer**, [more](DEVICES.md)) |

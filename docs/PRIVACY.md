@@ -33,6 +33,9 @@ For the computer and for the phone with Jester's own detector. A test counts the
 "1" is one try at your speech model. If that model hears nothing, Jester asks the second one you chose, which makes 2.
 Sound is never written to disk. *Test my voice* uses only the detector: nothing is sent or saved.
 
+**While Jester speaks**, the same rules hold: the detector on your device listens for the name, and unless the follow-up time is open, only a sentence with the name is sent.
+Jester's own voice may be in the recording; its words are taken out of the text afterwards.
+
 On the phone, early commands use the unfinished texts that the phone's own recogniser gives anyway. Nothing more is recorded or sent
 for them. With Jester's own detector or an online model on the phone there are no early commands.
 

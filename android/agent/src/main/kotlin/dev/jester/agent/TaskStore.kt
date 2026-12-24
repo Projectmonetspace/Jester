@@ -4,7 +4,7 @@ import java.io.File
 
 /**
  * The running task on disk, so a crash or a killed app loses nothing and repeats nothing. Port of
- * jester_core/taskstore.py (the phone has no queue): "current" is the task running now with a checkpoint after
+ * jester_core/taskstore.py (the phone's list of next tasks lives in memory only: see NextTasks): "current" is the task running now with a checkpoint after
  * every action; "interrupted" is one that was cut off. It is offered back, never re-run on its own.
  */
 class TaskStore(private val file: File) {
