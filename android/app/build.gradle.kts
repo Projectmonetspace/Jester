@@ -74,7 +74,7 @@ dependencies {
     implementation(project(":agent"))
     // Lets the app call the wake word library, which is not in the APK: you can download it in Settings (WakeFiles.kt).
     implementation("net.java.dev.jna:jna:5.18.1@aar")
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
