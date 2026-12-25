@@ -30,18 +30,23 @@ def _name(e: Element) -> str:
     return " ".join((e.name or e.description or "").lower().split())
 
 
-def _beside(el: Element, obs: Observation) -> dict[str, bool]:
+def _once(obs: Observation) -> list[tuple[Element, str]]:
+    """The elements whose name stands only once on the screen, with that name."""
+    names = [(e, _name(e)) for e in obs.elements]
+    seen: dict[str, int] = {}
+    for _, n in names:
+        seen[n] = seen.get(n, 0) + 1
+    return [(e, n) for e, n in names if seen[n] == 1 and any(c.isalpha() for c in n)]
+
+
+def _beside(el: Element, obs: Observation, once: list[tuple[Element, str]]) -> dict[str, bool]:
     """What stands in the same row and only once on the screen: what tells one "Delete" from the next. True: plain words
     (what the row is about), False: another control."""
-    seen: dict[str, int] = {}
-    for e in obs.elements:
-        if n := _name(e):
-            seen[n] = seen.get(n, 0) + 1
     x, y, w, h = el.bounds
+    own = _name(el)
     out: dict[str, bool] = {}
-    for e in obs.elements:
-        n = _name(e)
-        if e.id == el.id or seen.get(n) != 1 or not any(c.isalpha() for c in n) or n == _name(el):
+    for e, n in once:
+        if e.id == el.id or n == own:
             continue
         ew, eh = e.bounds[2:]
         if ew * eh * 4 > obs.width * obs.height or abs(e.center[1] - el.center[1]) * 2 > max(h, eh):
@@ -74,8 +79,9 @@ def rematch(eid: int, old: Observation, new: Observation, strict: bool = False, 
         same = [e for e in new.elements if e.role == el.role and e.editable and not _name(e) and _overlap(e, el)]
     if not same:
         return None
-    row = _beside(el, old)
-    rows = {e.id: _beside(e, new) for e in same}
+    row = _beside(el, old, _once(old))
+    once = _once(new)
+    rows = {e.id: _beside(e, new, once) for e in same}
     best = min(same, key=lambda e: (-len(row.keys() & rows[e.id].keys()), _apart(e, el)))
     if not strict:
         return best.id
