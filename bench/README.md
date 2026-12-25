@@ -127,6 +127,21 @@ git worktree add ../jester-before fb4ab34
 uv run python bench/files_speed.py --before ../jester-before
 ```
 
+## Using the computer: speed without a model
+
+[`real_use_speed.py`](real_use_speed.py) compares two checkouts on the work Jester does itself: reading the controls of a window, taking
+the picture, the time until the first action and between two actions, typing, the pill, and finding files. A script answers in place
+of the model, so it needs no key and sends nothing.
+
+```bash
+git worktree add ../jester-before 8b1297e
+uv run python bench/real_use_speed.py --before ../jester-before --quick
+```
+
+On Windows it opens a form and a folder of its own and really uses the mouse and keyboard on them for a few minutes: leave both
+alone until it says it is finished. If another window comes to the front, it stops instead of typing into it. `--no-screen` leaves
+that out, and so does every other system. Without `--quick` it repeats everything more often.
+
 ## The dry run
 
 `--dry-run` replaces the model with each task's `dry_script`, a hand-written sequence of model answers,
