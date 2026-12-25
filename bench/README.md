@@ -135,7 +135,7 @@ of the model, so it needs no key and sends nothing.
 
 ```bash
 git worktree add ../jester-before 8b1297e
-uv run python bench/real_use_speed.py --before ../jester-before --quick
+uv run --all-packages python bench/real_use_speed.py --before ../jester-before --quick
 ```
 
 On Windows it opens a form and a folder of its own and really uses the mouse and keyboard on them for a few minutes: leave both
