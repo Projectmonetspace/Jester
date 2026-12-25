@@ -502,10 +502,22 @@ class Rows:
         r["same"].append(same)
 
 
+def part_of(some: list[str], every: list[str]) -> bool:
+    """Is this list of controls the other one, stopped before the end? The numbers don't count, they are given out afterwards. Nor do
+    labels: when a window has more than 150 controls they are left out first, so a list that stopped early can have more of them."""
+    def usable(lines: list[str]) -> list[str]:
+        return [re.sub(r"^\{'id': \d+, ", "{", x)[:250] for x in lines if "'clickable': False" not in x]
+    a, b = usable(some), iter(usable(every))
+    return len(some) <= len(every) and all(x in b for x in a)                 # in the same order
+
+
 def fewer(r: dict[str, dict[str, Any]]) -> bool:
-    """After gave one and the same answer every time, and before gave that too or found fewer controls: it stopped before the end."""
+    """After gave one and the same answer every time, and before gave that too or only a part of it."""
     b, a = r["before"], r["after"]
-    return len(set(a["same"])) == 1 and all(x == a["same"][0] or n < a["found"][0] for x, n in zip(b["same"], b["found"]))
+    if len(set(a["same"])) != 1 or not a["found"][0]:
+        return False
+    every = a["got"][a["same"][0]]
+    return all(x == a["same"][0] or n == 0 or part_of(b["got"][x], every) for x, n in zip(b["same"], b["found"]))
 
 
 def turns(n: int) -> list[tuple[str, ...]]:
@@ -698,11 +710,12 @@ def main() -> None:
         name = key.split("|")[1]
         print(f"\n{'* ' if fewer(r) else 'Not the same: '}{name}")
         for side in SIDES:
-            if any(r[side]["found"]):
+            if any(r["before"]["found"] + r["after"]["found"]):
                 print(f"  {side}: " + ", ".join(f"{n} controls {c}x" for n, c in Counter(r[side]["found"]).most_common()))
         if fewer(r):
-            print("  Before gave up when a window took longer than 0.8 s, and Jester saw only some of its controls, or none. After saw all of\n"
-                  "  them every time, and they are the same ones.")
+            print("  Before stopped 0.8 s after it began, also if the window had only just answered, and then Jester saw only some of its\n"
+                  "  controls, or none. After gave the same full list every time, and every control that before found is in it, in the same\n"
+                  "  order.")
             continue
         usual = Counter(r["after"]["same"]).most_common(1)[0][0]
         for side in SIDES:
