@@ -13,16 +13,19 @@ from __future__ import annotations
 
 import csv
 import fnmatch
+import heapq
 import io
 import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
 import time
 import zipfile
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
@@ -99,13 +102,23 @@ class Files:
         d = self._where(args.get("path"))
         if not d.is_dir():
             raise ToolError(f"{self.show(d)} is a file; use files.read")
-        rows = []
-        for e in sorted(d.iterdir(), key=lambda e: (e.is_file(), e.name.lower())):
-            if e.name.startswith("."):
-                continue
-            rows.append(_row(e, e.name))
-        extra = f"\n… and {len(rows) - MAX_LIST} more" if len(rows) > MAX_LIST else ""
-        return f"{d}:\n" + ("\n".join(rows[:MAX_LIST]) + extra if rows else "(empty)")
+        total = 0
+
+        def shown(entries: Iterable[os.DirEntry[str]]) -> Iterator[tuple[bool, str, int, os.DirEntry[str]]]:
+            nonlocal total
+            for i, e in enumerate(entries):
+                if i == 0:
+                    Path(e).is_file()       # asks the disk, which fails in a folder that can't be entered; e.is_file() needn't
+                is_file = _is_file(e)
+                if not e.name.startswith("."):
+                    total += 1
+                    yield is_file, e.name.lower(), i, e     # i: names that differ only in case keep the disk's order
+
+        with os.scandir(d) as entries:
+            first = heapq.nsmallest(MAX_LIST, shown(entries))       # sorted, without keeping or formatting the rest
+        rows = [_row(e, e.name) for *_, e in first]
+        extra = f"\n… and {total - MAX_LIST} more" if total > MAX_LIST else ""
+        return f"{d}:\n" + ("\n".join(rows) + extra if rows else "(empty)")
 
     def find(self, args: dict[str, Any], cancel: threading.Event | None = None) -> str:
         want = str(args.get("query") or "").strip().lower()
@@ -370,11 +383,18 @@ def _size(n: float) -> str:
     return f"{n:.1f} GB"
 
 
-def _row(p: Path, name: str) -> str:
+def _is_file(e: os.DirEntry[str]) -> bool:
     try:
-        st = p.stat()
+        return e.is_file()
+    except OSError:                 # a link in a circle is no file; one into a forbidden folder still fails
+        return Path(e).is_file()
+
+
+def _row(p: Path | os.DirEntry[str], name: str) -> str:
+    try:
+        st = os.stat(p)             # not DirEntry.stat(): on Windows its size and date can be old
         day = time.strftime("%Y-%m-%d", time.localtime(st.st_mtime))
-        return f"{name}/  {day}" if p.is_dir() else f"{name}  {_size(st.st_size)}  {day}"
+        return f"{name}/  {day}" if stat.S_ISDIR(st.st_mode) else f"{name}  {_size(st.st_size)}  {day}"
     except OSError:
         return name
 

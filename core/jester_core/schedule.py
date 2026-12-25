@@ -734,16 +734,27 @@ class Folders:
     downloads that aren't finished, don't count."""
 
     def __init__(self) -> None:
-        self._seen: dict[str, dict[str, int]] = {}    # folder → {name: size at the last look}
-        self._new: dict[str, dict[str, int]] = {}     # folder → {new name: size}, until it stops growing
+        self._seen: dict[str, dict[str, int | None]] = {}    # folder → {name: size if it was new, else None} at the last look
+        self._new: dict[str, dict[str, int]] = {}            # folder → {new name: size}, until it stops growing
 
-    def _look(self, folder: str) -> dict[str, int] | None:
+    def _look(self, folder: str, before: dict[str, int | None] | None, waiting: dict[str, int]) -> dict[str, int | None] | None:
+        """All names, with the size only for new files: asking for the size of every file is most of the work."""
+        now: dict[str, int | None] = {}
         try:
             with os.scandir(folder) as it:
-                return {e.name: e.stat().st_size for e in it if e.is_file() and not e.name.startswith((".", "~$"))
-                        and not e.name.lower().endswith(UNFINISHED)}
+                for e in it:
+                    n = e.name
+                    if not e.is_file() or n.startswith((".", "~$")) or n.lower().endswith(UNFINISHED):
+                        continue
+                    if before is not None and (n not in before or n in waiting):
+                        now[n] = e.stat().st_size
+                    else:
+                        if not now:
+                            e.stat()        # one is enough to notice a folder that can't be entered
+                        now[n] = None
         except OSError:
             return None
+        return now
 
     def new(self, folders: set[str]) -> dict[str, list[str]]:
         """{folder: new finished files} since the last look."""
@@ -752,17 +763,15 @@ class Folders:
             self._seen.pop(gone)
             self._new.pop(gone, None)
         for f in folders:
-            now = self._look(f)
+            before, waiting = self._seen.get(f), self._new.get(f, {})
+            now = self._look(f, before, waiting)
             if now is None:
                 continue
-            before = self._seen.get(f)
             self._seen[f] = now
             if before is None:
                 continue
-            waiting = self._new.setdefault(f, {})
-            done = [n for n, size in waiting.items() if now.get(n) == size and size > 0]
-            waiting = {n: now[n] for n in now if (n not in before or n in waiting) and n not in done}
-            self._new[f] = waiting
+            done = {n for n, size in waiting.items() if now.get(n) == size and size > 0}
+            self._new[f] = {n: size for n, size in now.items() if size is not None and n not in done}
             if done:
                 out[f] = sorted(done)
         return out
