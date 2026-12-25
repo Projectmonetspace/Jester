@@ -3,9 +3,9 @@
     git worktree add ../jester-before fb4ab34
     uv run python bench/files_speed.py --before ../jester-before
 
-It makes folders of small files in the temp folder and removes them again.
-"real" uses those files; "in memory" replaces the disk with ready answers, so only Python's own work is timed. Both checkouts
-take turns, every number is a median, and the results of both must be the same.
+It makes folders of small files in the temp folder and removes them again. "real" uses those files; "in memory"
+replaces the disk with ready answers, so only Python's own work is timed. Both checkouts take turns, every number is a
+median, and the results of both must be the same.
 """
 
 from __future__ import annotations
@@ -134,6 +134,7 @@ def child(work: Path, budget: float) -> None:
                 f.new({d})
                 for x in aside.iterdir():
                     x.rename(Path(d) / x.name)
+                aside.rmdir()
                 f.new({d})
                 disk: Any = None
             else:
