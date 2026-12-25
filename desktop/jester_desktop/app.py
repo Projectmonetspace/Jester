@@ -918,6 +918,7 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     app.later(20_000, lambda: app.look_for_updates())
     app.later(12_000 if note else 4000, lambda: app.start_schedules())    # let what is said at the start be read first
     app.later(1200, launcher.warm)       # so that "open Chrome" starts it at once
+    app.later(2500, lambda: app.session.warm())       # and so that the first task starts like the others
     hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
     if hands_free:
         word, to = app.handsfree.wake_word.capitalize(), app.handsfree.clouds
