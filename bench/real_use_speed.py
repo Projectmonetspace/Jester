@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import copy
 import ctypes
+import difflib
 import gc
 import hashlib
 import json
@@ -72,7 +73,8 @@ class Child:
         self.quick, self.rows = quick, {}
 
     def add(self, name: str, ms: list[float], cpu: float, kb: float | None, same: Any, note: str = "") -> None:
-        self.rows[name] = {"ms": ms, "cpu": cpu, "kb": kb, "same": digest(same), "note": note}
+        self.rows[name] = {"ms": ms, "cpu": cpu, "kb": kb, "same": digest(same), "note": note,
+                           "got": [str(x) for x in same] if isinstance(same, list) and len(same) < 1000 else [str(same)[:300]]}
 
     def time(self, name: str, fn: Callable[[], Any], n: int, same: Callable[[Any], Any], each: int = 1) -> Any:
         """fn() n times after one run that doesn't count, and up to three times more to see how much memory Python takes for it."""
@@ -237,7 +239,7 @@ def looks(c: Child, dev: Any, what: str) -> None:
         first = dev.observe()
         c.rows[f"real|{what}: controls found on the very first look"] = {"count": len(first.elements)}
         c.time(f"real|{what}: read the controls", dev.a11y.snapshot, n, nodes)
-        c.time(f"real|{what}: one whole look", dev.observe, n, lambda o: ([e.to_dict() for e in o.elements], o.app, o.image.size, o.image.mode))
+        c.time(f"real|{what}: one whole look", dev.observe, n, lambda o: [e.to_dict() for e in o.elements] + [o.app, o.image.size, o.image.mode])
         if what == "Form":
             c.time("real|Take a picture of the screen", dev.capturer.grab, n, lambda f: (f.image.size, f.image.mode))
     finally:
@@ -434,7 +436,7 @@ def run(repo: Path, work: Path, quick: bool, real: bool, start: bool = False) ->
 FIRST = "real|First task after the start: until its first action"
 
 
-def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, Any]]]) -> tuple[dict[str, Any], int]:
+def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, Any]]]) -> tuple[dict[str, Any], list[str]]:
     def both(xs: tuple[Any, Any], form: str) -> str:
         return "-" if None in xs else " → ".join(form.format(x) for x in xs)
 
@@ -443,7 +445,8 @@ def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, 
 
     print(f"{'Operation':<58}{'Before ms':>17}{'After ms':>17}{'Speedup':>9}  {'CPU ms before → after':>22}  "
           f"{'Python KB before → after':>25}  Same result")
-    out, wrong = {}, 0
+    out: dict[str, Any] = {}
+    wrong: list[str] = []
     for key in got["after"][0]:
         if key.startswith("extra|") or "count" in got["after"][0][key]:
             continue
@@ -452,7 +455,8 @@ def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, 
         ms = {s: ms[s] + [x for r in more.get(s, []) for x in r[key]["ms"]] for s in got}
         cpu, kb = ({s: (statistics.median(v) if None not in (v := [r[key][w] for r in got[s] + more.get(s, [])]) else None) for s in got} for w in ("cpu", "kb"))
         same = len({r[key]["same"] for side in got.values() for r in side}) == 1
-        wrong += not same
+        if not same:
+            wrong.append(key)
         if not ms["before"] or not ms["after"]:
             print(f"{key.replace('|', ': '):<58}  no numbers: the task wasn't finished")
             out[key] = {"same": same}
@@ -541,8 +545,12 @@ def main() -> None:
         f"{statistics.median(r['extra|peak']['mb'] for r in got[s]):.0f} MB {s}" for s in ("before", "after")))
     if args.json:
         args.json.write_text(json.dumps({"rows": result, "raw": got, "starts": first}, indent=1), encoding="utf-8")
+    for key in wrong:
+        b, n = (got[s][0][key]["got"] for s in ("before", "after"))
+        print(f"\nNot the same: {key.split('|')[1]}\n" + "\n".join([ln[:300] for ln in difflib.unified_diff(b, n, "before", "after", "", "", 0)][:14]))
     if wrong:
-        raise SystemExit(f"\n{wrong} results differ")
+        sys.stdout.flush()
+        raise SystemExit(f"\n{len(wrong)} results differ")
 
 
 def close(title: str) -> None:
