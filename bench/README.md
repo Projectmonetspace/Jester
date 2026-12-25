@@ -117,6 +117,16 @@ All on 24 December 2026, with real models on simulated screens. The first two wi
   instead of 33, still more than the planner alone. The planner alone passed 14 of 15 runs (one text message was left unsent; the
   same task passed in both runs that followed), with the clicker 11 of 11. Single runs, so small differences may be chance.
 
+## Folders: speed without a model
+
+[`files_speed.py`](files_speed.py) times how Jester lists a folder and notices new files, for one checkout against another, with 100 to
+10,000 files. It needs no keys and also checks that both give the same results:
+
+```bash
+git worktree add ../jester-before fb4ab34
+uv run python bench/files_speed.py --before ../jester-before
+```
+
 ## The dry run
 
 `--dry-run` replaces the model with each task's `dry_script`, a hand-written sequence of model answers,

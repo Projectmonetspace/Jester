@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime, timedelta
 
 import pytest
@@ -182,6 +183,37 @@ def test_new_files(tmp_path):
     assert f.new(here) == {str(d): ["big.zip"]}
     (d / "old.pdf").unlink()
     assert f.new(here) == {} and f.new({str(d / "gone")}) == {}
+
+
+def test_many_new_files_at_once(tmp_path):
+    f, d = Folders(), tmp_path
+    (d / "old.pdf").write_bytes(b"x")
+    here = {str(d)}
+    f.new(here)
+    for i in reversed(range(300)):
+        (d / f"scan{i:03d}.pdf").write_bytes(b"x")
+    (d / "empty.pdf").write_bytes(b"")
+    (d / "slow.pdf").write_bytes(b"x")
+    assert f.new(here) == {}
+    (d / "old.pdf").write_bytes(b"changed")       # it was there before, so it isn't new
+    (d / "slow.pdf").write_bytes(b"xx")
+    (d / "late.pdf").write_bytes(b"x")
+    assert f.new(here) == {str(d): [f"scan{i:03d}.pdf" for i in range(300)]}
+    assert f.new(here) == {str(d): ["late.pdf", "slow.pdf"]}
+    assert f.new(here) == {} and f._new[str(d)] == {"empty.pdf": 0}
+    assert f._seen[str(d)]["old.pdf"] is None     # its size was never asked for
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs a folder this user can't enter")
+def test_a_folder_that_could_not_be_entered_starts_afresh(tmp_path):
+    f, here = Folders(), {str(tmp_path)}
+    (tmp_path / "a.pdf").write_bytes(b"x")
+    tmp_path.chmod(0o444)
+    try:
+        assert f.new(here) == {} and f._seen == {}
+    finally:
+        tmp_path.chmod(0o755)
+    assert f.new(here) == f.new(here) == f.new(here) == {}
 
 
 def test_folder_names(tmp_path, s, monkeypatch):

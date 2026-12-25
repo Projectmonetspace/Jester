@@ -41,6 +41,43 @@ def test_list_find_read(box):
     assert "कल मीटिंग" in t["files.read"].run({"path": str(root / "todo.txt")})
 
 
+def test_a_big_folder_shows_the_first_150(box, monkeypatch):
+    f, root = box
+    for i in range(400):
+        (root / f"{'B' if i % 2 else 'b'}{i:03d}.txt").write_bytes(b"x")
+        (root / f".hidden{i}").write_bytes(b"x")
+    (root / "zoo").mkdir()
+    asked, real = [], os.stat
+    monkeypatch.setattr(os, "stat", lambda p, *a, **k: (asked.append(str(p)), real(p, *a, **k))[1])
+    head, *rows = f.list({}).splitlines()
+    assert head == f"{root}:" and [r.split("  ")[0] for r in rows[:4]] == ["Reports/", "zoo/", "b000.txt", "B001.txt"]
+    assert len(rows) == 151 and rows[-2].startswith("B147.txt  1 B  20") and rows[-1] == "… and 253 more"
+    assert len(asked) < 200                       # only what is shown is looked up
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need admin rights on Windows")
+def test_broken_links_are_listed_by_name(tmp_path):
+    f = Files([str(tmp_path)])
+    os.symlink("nowhere", tmp_path / "broken")
+    assert f.list({}) == f"{tmp_path.resolve()}:\nbroken"
+    os.symlink("circle", tmp_path / "circle")
+    (tmp_path / "a.txt").write_bytes(b"x")
+    assert [r.split("  ")[0] for r in f.list({}).splitlines()[1:]] == ["broken", "circle", "a.txt"]
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="needs a folder this user can't enter")
+@pytest.mark.skipif(sys.version_info >= (3, 14), reason="Path.is_file() no longer says so from Python 3.14 on")
+def test_a_folder_that_cannot_be_entered_says_so(tmp_path):
+    (tmp_path / "a.txt").write_bytes(b"x")
+    f = Files([str(tmp_path)])
+    tmp_path.chmod(0o444)
+    try:
+        with pytest.raises(PermissionError):
+            f.list({})
+    finally:
+        tmp_path.chmod(0o755)
+
+
 def test_long_files_come_in_pages(box):
     f, root = box
     (root / "long.txt").write_bytes(b"a" * 5500 + b"END")
