@@ -173,16 +173,17 @@ class DesktopDevice:
     def _still_full(self) -> bool:
         return bool(self.cfg.get("verify_typing", True)) and any(n.value.strip() for n in self._focused_fields())
 
-    def _drop_completion(self, text: str, cleared: bool, fields: list[Any]) -> None:
+    def _drop_completion(self, text: str, cleared: bool, fields: list[Any]) -> bool:
         """A browser completes a typed address to a page you were on before, and Enter would open that one. Delete
-        takes away what it added; at the end of a text it does nothing."""
+        takes away what it added; at the end of a text it does nothing. True: it was pressed."""
         if not text.strip() or "\n" in text:
-            return
+            return False
         for n in (f for f in fields if f.focused):
             added = cleared and len(n.value) > len(text) and n.value.lower().startswith(text.lower())
             if added or _ADDRESS_BAR.search(n.name):
                 self.input.hotkey(["delete"])
-                return
+                return True
+        return False
 
     # ---------------------------------------------------------------- sharing the mouse and keyboard
 
@@ -354,13 +355,15 @@ class DesktopDevice:
                 text = str(action.get("text", ""))
                 self.input.type_text(text, clear=bool(action.get("clear")), shift_enter=action.get("breaks") == "shift")
                 fields = self._fields() if text.strip() else []
-                self._drop_completion(text, bool(action.get("clear")), fields)
+                pressed = self._drop_completion(text, bool(action.get("clear")), fields)
                 wrong = self._landed_wrong(text, at, fields) if at is not None else ""
                 if wrong:                                    # before Enter: that would send the wrong field
                     return ActionResult(False, wrong)
                 if action.get("submit"):
                     self.input.hotkey(["enter"])
-                if text.strip() and not action.get("submit") and not self.typed_landed():
+                # What was just read answers it when the field with the keyboard has text in it. Else look once more: it may be slow.
+                there = not pressed and any(f.focused and f.value.strip() for f in fields)
+                if text.strip() and not action.get("submit") and not there and not self.typed_landed():
                     return ActionResult(False, "typed, but the focused field still looks empty: keyboard focus may be "
                                                "elsewhere. Click the field, then type again")
             elif name == "hotkey":
