@@ -48,6 +48,7 @@ class CursorOverlay(QWidget):
                   Qt.WidgetAttribute.WA_ShowWithoutActivating, Qt.WidgetAttribute.WA_NoSystemBackground):
             self.setAttribute(a)
         self._excluded = False
+        self._drawn: tuple[Any, ...] | None = None       # what the last picture showed
         self._cut = plat.CutOut(self)
 
     def place(self, geo: QRect) -> None:
@@ -55,7 +56,9 @@ class CursorOverlay(QWidget):
 
     def sync(self) -> None:
         if self.view.visible:
+            now = self.view.scene()
             if not self.isVisible():
+                self._drawn = None
                 self._cut.check()
                 plat.refuse_focus(int(self.winId()))
                 self.show()
@@ -63,7 +66,9 @@ class CursorOverlay(QWidget):
                     self._excluded = plat.exclude_from_capture(int(self.winId()))
                 if self.above is not None and self.above.isVisible():
                     self.above.raise_()
-            self.update()
+            if now != self._drawn:                       # it covers the whole screen: painting it again costs the most of all
+                self._drawn = now
+                self.update()
         elif self.isVisible():
             self.hide()
 
@@ -134,6 +139,7 @@ class HudWindow(QWidget):
         self._dodged = False
         self._link: Any = None
         self._capturing = False
+        self._quiet = False
         self.place()
 
     # ------------------------------------------------------------ public
@@ -378,12 +384,16 @@ class HudWindow(QWidget):
             self._excluded = plat.exclude_from_capture(int(self.winId()))
         self._wake()
 
-    def paintEvent(self, _e: Any) -> None:  # noqa: N802
+    def paintEvent(self, e: Any) -> None:  # noqa: N802
+        orb = not self._cut.on and self.view.only_orb and self.view.orb_rect().contains(e.rect())
         p = QPainter(self)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
         p.fillRect(self.rect(), Qt.GlobalColor.transparent)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        self._cut.paint(p, self.view.paint)
+        if orb:
+            self.view.paint(p, orb=True)
+        else:
+            self._cut.paint(p, self.view.paint)
         p.end()
         self._sync_input_region()
         self._sync_editor()
@@ -468,7 +478,11 @@ class HudWindow(QWidget):
         else:
             self.view.tick(dt)
             self.cursor_view.tick(dt)
-        self.update()
+        if not self._driver and not self._cut.on and self._quiet and self.view.only_orb:
+            self.update(self.view.orb_rect())
+        else:
+            self.update()
+        self._quiet = self.view.only_orb             # the frame in which the rest came to a stop is painted whole
         self._sync_anchor()
         if not self._capturing:
             self.overlay.sync()

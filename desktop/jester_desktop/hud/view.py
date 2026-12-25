@@ -190,6 +190,17 @@ class HudView:
             return True
         return self.expanded and any(s.get("status") == "running" for s in self.model.steps)
 
+    @property
+    def only_orb(self) -> bool:
+        """Nothing moves but the orb (thinking, acting, listening): the rest of the last picture is still right."""
+        return (self.model.state in ("listening", "thinking", "acting", "pointing") and "orb" in self._rects
+                and self.panel.value == self.panel.target == 0 and self.text_fade.done and self.color_fade.done
+                and all(s.settled for s in (self.appear, self.pill_w, self.orb_scale, self.warn, self.mic)))
+
+    def orb_rect(self) -> QRect:
+        """All that the orb, its ring and the number on it can touch. The words start further to the right."""
+        return self._scaled(self._rects["orb"].adjusted(-4, -4, 4, 4)).toAlignedRect()
+
     # ------------------------------------------------------------ time
 
     def tick(self, dt: float) -> None:
@@ -355,9 +366,11 @@ class HudView:
 
     # ------------------------------------------------------------ paint
 
-    def paint(self, p: QPainter) -> None:
+    def paint(self, p: QPainter, orb: bool = False) -> None:
+        """`orb`: only that part is painted anew (see only_orb)."""
         a = self.appear.value
-        self._rects = self._layout()
+        if not orb:
+            self._rects = self._layout()
         if a < 0.01:
             return
         p.save()
@@ -366,6 +379,11 @@ class HudView:
                          | QPainter.RenderHint.SmoothPixmapTransform)
         p.setOpacity(min(1.0, a))
         r = self._rects
+        if orb:
+            paint_surface(p, r["pill"], PILL_H / 2, self.solid)
+            self._paint_orb(p, r["orb"])
+            p.restore()
+            return
         if r["panel"].height() > 2:
             self._paint_panel(p, r["panel"])
         if "warning" in r:
