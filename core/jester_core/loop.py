@@ -437,6 +437,16 @@ def _short(lines: list[str]) -> list[str]:
 
 # --------------------------------------------------------------------------- the agent
 
+def warm(cfg: Config) -> None:
+    """What the first task would otherwise wait for: the rules read, checked and compiled once for this program. It looks at no
+    screen and asks nobody."""
+    spec.validate("action", {"action": "wait", "ms": 100})
+    gate = RiskGate(cfg.safety.get("extra_risk_words") or None, cfg.safety)
+    ok = Element(1, "button", (0, 0, 9, 9), name="OK", clickable=True)
+    gate.evaluate({"action": "click", "target": {"element": 1}}, Observation("desktop", 10, 10, [ok]))
+    privacy.clean("nothing to hide")
+
+
 class Agent:
     def __init__(self, cfg: Config, device: Device, interaction: Interaction | None = None,
                  router: Router | None = None, *, control: AgentControl | None = None,

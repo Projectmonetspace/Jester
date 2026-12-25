@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import queue
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -18,7 +19,7 @@ from typing import Any
 from jester_core import clauses, conductor, memory
 from jester_core.config import Config
 from jester_core.datatypes import ActionResult, Observation
-from jester_core.loop import Agent, AgentControl, Begun, TaskResult
+from jester_core.loop import Agent, AgentControl, Begun, TaskResult, warm
 from jester_core.memory import Memory
 from jester_core.safety.gate import RiskGate
 from jester_core.schedule import Schedules, parse
@@ -246,6 +247,18 @@ class Session:
 
     def start_listening(self) -> bool:
         return self.guard.start()
+
+    def warm(self) -> None:
+        """Load what the first task needs, once, in the background, so that its first action doesn't wait for it."""
+        def work() -> None:
+            try:
+                warm(self.cfg)
+                if sys.platform == "win32" and isinstance(self.device, DesktopDevice) and self.device.cfg.get("accessibility", True):
+                    from .a11y import uia
+                    uia.warm()
+            except Exception:  # noqa: BLE001 - then the first task does it, as before
+                log.debug("couldn't get ready early", exc_info=True)
+        threading.Thread(target=work, name="jester-warm", daemon=True).start()
 
     # ---------------------------------------------------------------- tasks
 
