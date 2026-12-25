@@ -458,7 +458,8 @@ def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, 
             out[key] = {"same": same}
             continue
         b, a = (statistics.median(ms[s]) for s in ("before", "after"))
-        print(f"{key.replace('|', ': '):<58}{f'{b:.1f}{p95(ms["before"])}':>17}{f'{a:.1f}{p95(ms["after"])}':>17}{b / max(a, 0.001):>8.2f}x  "
+        was, is_now = f"{b:.1f}{p95(ms['before'])}", f"{a:.1f}{p95(ms['after'])}"
+        print(f"{key.replace('|', ': '):<58}{was:>17}{is_now:>17}{b / max(a, 0.001):>8.2f}x  "
               f"{both((cpu['before'], cpu['after']), '{:.1f}'):>22}  {both((kb['before'], kb['after']), '{:.0f}'):>25}  "
               f"{'yes' if same else 'NO'}")
         out[key] = {"before_ms": b, "after_ms": a, "all_ms": ms, "cpu_ms": cpu, "python_kb": kb, "same": same,
