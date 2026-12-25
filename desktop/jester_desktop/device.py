@@ -5,13 +5,14 @@ import logging
 import re
 import sys
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
 from jester_core.datatypes import ActionResult, Observation
 from jester_core.tools import ToolError
 
 from . import a11y, launcher
-from .capture import Capturer, ScreenMap, mask_rects
+from .capture import Capturer, Frame, ScreenMap, mask_rects
 from .hud.platform import capture_exclusion_supported
 from .input import InjectionLog, InputDriver
 from .link import ScreenLink
@@ -32,6 +33,7 @@ class DesktopDevice:
     page: PageLink | None = None      # the browser extension, set by the runner while one may be connected
     _menus: list[tuple[float, float, float, float]] = []  # where menus and drop-down lists are, for the last look
     _later: tuple[tuple[float, float], tuple[float, float]] | None = None  # (your pointer's place, where it waits now)
+    _beside: ThreadPoolExecutor | None = None         # takes the picture while the controls are read, during a task
     _refs: dict[int, str] = {}        # element id → its place in the page, for the last look (replaced, never changed)
 
     def __init__(self, cfg: dict[str, Any] | None = None, link: ScreenLink | None = None,
@@ -62,6 +64,9 @@ class DesktopDevice:
     def end_task(self) -> None:
         self.capturer.unlock()
         self.input.release_all()
+        if self._beside is not None:
+            self._beside.shutdown(wait=False)        # its thread goes, and the screen handle with it
+            self._beside = None
         if self._later is not None:
             try:
                 self._put_back(self._home())
@@ -91,34 +96,47 @@ class DesktopDevice:
     # ---------------------------------------------------------------- observe
 
     def observe(self) -> Observation:
-        t0 = time.monotonic()
         masked = False
         page = self.page.begin() if self.page is not None else None
+        coming: Future[tuple[Frame, float]] | None = None
         if self.link is not None and not capture_exclusion_supported():
+            t0 = time.monotonic()
             with self.link.hidden_for_capture() as gone:
                 frame = self.capturer.grab()
             if not gone:
                 frame.image = mask_rects(frame.image, self.link.mask_rects_px(frame.map))
                 masked = True
+            grab_ms = (time.monotonic() - t0) * 1000
+        elif sys.platform == "win32":                # both mostly wait for other programs: at the same time, not in turn
+            if self._beside is None:
+                self._beside = ThreadPoolExecutor(1, "jester-picture")
+            coming = self._beside.submit(self._picture)
         else:
-            frame = self.capturer.grab()
+            frame, grab_ms = self._picture()
         t1 = time.monotonic()
+        snap = self.a11y.snapshot()
+        a11y_ms = (time.monotonic() - t1) * 1000
+        if coming is not None:
+            frame, grab_ms = coming.result()
         self.map = frame.map
         if self.link is not None:
             self.link.publish_map(frame.map)
-        snap = self.a11y.snapshot()
         if self.page is not None:
             snap = self.page.join(page, snap, sys.platform != "darwin")
         elements = a11y.to_elements(snap, frame.map, self.max_elements) if snap else []
         self._menus = [e.bounds for e in elements if e.role in ("menu_item", "combo_box")]
         self._refs = {e.id: e.native_id[len(PREFIX):] for e in elements if e.native_id.startswith(PREFIX)}
-        self.timings = {"grab_ms": (t1 - t0) * 1000, "a11y_ms": (time.monotonic() - t1) * 1000}
+        self.timings = {"grab_ms": grab_ms, "a11y_ms": a11y_ms}
         if masked:
             log.debug("HUD painted over in the screenshot")
         return Observation(
             platform="desktop", width=frame.image.width, height=frame.image.height, elements=elements,
             timestamp=frame.timestamp, app=(snap.app if snap else ""), window_title=(snap.title if snap else ""),
             a11y_available=bool(snap and elements), image=frame.image, scale=frame.map.sx)
+
+    def _picture(self) -> tuple[Frame, float]:
+        t0 = time.monotonic()
+        return self.capturer.grab(), (time.monotonic() - t0) * 1000
 
     # ---------------------------------------------------------------- act
 
