@@ -147,6 +147,16 @@ class CursorView:
                 or self.box_alpha.value > 0.01 or bool(self.toasts) or not self.reply_in.done
                 or any(m["age"] < 0.4 for m in self.marks))
 
+    def scene(self) -> tuple[Any, ...]:
+        """Everything the picture is made of. The same as last time: the same picture."""
+        moving = not self.reduce_motion
+        point = None if self.point is None else (sorted((k, str(v)) for k, v in self.point.items()), self.point_in.t, moving and self.t)
+        words = (self.reply, self.models, self.reply_in.t, self.anchor, self.anchor_alpha, self.screen_h) if self.reply or self.toasts else None
+        return (self.scale, self.show_cursor, self.reduce_motion, self.pos.value, self.alpha.value, self.ripples and [tuple(r) for r in self.ripples],
+                self.typing_box, self.box_alpha.value, moving and (self.t * 2) % 2 < 1.3 and self.box_alpha.value > 0.01, point, words,
+                [(m["x"], m["y"], m["shape"], m["text"], min(m["age"], 0.35)) for m in self.marks],
+                [(t["text"], min(1.0, t["age"] / 0.2, (t["ttl"] - t["age"]) / 0.4)) for t in self.toasts])
+
     def card_rects(self) -> list[QRectF]:
         """Where the reply card and toasts were drawn last frame (overlay coordinates)."""
         return list(self._card_rects)
