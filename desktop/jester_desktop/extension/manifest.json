@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Jester for Chrome and Edge",
   "short_name": "Jester",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Lets Jester, on this computer, read and use the page in front of you. Talks to Jester only, never to the internet.",
   "minimum_chrome_version": "116",
   "permissions": ["scripting", "storage", "alarms"],

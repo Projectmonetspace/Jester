@@ -81,6 +81,15 @@ def test_what_you_wrote_on_github_stays():
     assert gh.body == "All mine."
 
 
+def test_a_release_published_on_github_without_text_gets_the_notes():
+    gh = GitHub()
+    gh.body = ""                                             # made with the button on the website
+    add(gh, APK)
+    assert gh.body.startswith("Jester ") and "What's new in" in gh.body and rows(gh.body) == ["jester-<version>.apk"]
+    add(gh, DESKTOP)
+    assert len(rows(gh.body)) == 6 and gh.body.count("## Downloads") == 1
+
+
 def test_every_row_and_first_run_note_names_a_file_the_workflows_make():
     full = notes.render(notes.TEMPLATE.read_text(encoding="utf-8"), "1.2.3", APK + DESKTOP + MAC)
     template = notes.TEMPLATE.read_text(encoding="utf-8")

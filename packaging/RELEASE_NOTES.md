@@ -1,11 +1,29 @@
-Jester 0.7.0 is faster, listens for its name on your own device, hides sensitive text, and has a new look and a settings page for
-everything. Jester is a free, open-source assistant that sees your screen and does what you ask, with the AI model you choose.
+Jester 0.7.1 starts sooner and takes less time between steps, also on small Windows computers. Jester is a free, open-source
+assistant that sees your screen and does what you ask, with the AI model you choose.
 
-![Settings: the model for each job, top picks and the list of models](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.7.0/docs/images/settings/models.png)
+![Settings: the model for each job, top picks and the list of models](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.7.1/docs/images/settings/models.png)
 
-[Every settings page in pictures](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/SETTINGS.md) ·
-[test results](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/RESULTS.md) ·
-[setup guide](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/SETUP.md)
+[Every settings page in pictures](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/SETTINGS.md) ·
+[test results](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/RESULTS.md) ·
+[setup guide](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/SETUP.md)
+
+## What's new in 0.7.1
+
+A speed update, made with small Windows computers in mind. The numbers are from a Windows 10 laptop with 2 processors, 0.7.0 against the
+new version, without the time the AI model takes.
+
+- **The first action comes sooner:** after 1.3 seconds instead of 1.6 for the first task, and 0.7 instead of 0.8 for the next ones.
+- **Less waiting between two actions:** 1.1 seconds instead of 1.2. Filling in a field and checking it takes 1.1 seconds instead of 2.0.
+- **Windows: a slow window is no longer seen as empty.** When a window took longer than 0.8 seconds to answer, Jester saw only some of its
+  buttons, or none. On that laptop this happened in 6 of 10 looks at a folder window; now it saw all 205 controls in 10 of 10.
+- **The pill needs less than half the processor time** while Jester thinks and works.
+- **Folders:** finding files by name is about 2.5 times as fast, and listing a folder with 1,000 files almost 10 times.
+- **What it costs:** 7 to 10 MB more memory at most, and about half a second of work in the background once after each start.
+
+What Jester may do, when it asks you, and what it hides or sends are the same as before. The Android app is the same as 0.7.0, apart from
+its version number.
+
+Measure it yourself: [bench/README.md](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/bench/README.md#using-the-computer-speed-without-a-model).
 
 ## What's new in 0.7.0
 
@@ -297,7 +315,7 @@ these tools with a live model.
 - **Setup is cheaper and quicker to reopen:** model speeds are measured once a day.
 - **Android:** if Play Protect blocks the install, install over USB with `adb install`. Replies are shown
   in full on the pill.
-- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.7.0/docs/SETUP.md).
+- **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/SETUP.md).
 
 ## Downloads
 

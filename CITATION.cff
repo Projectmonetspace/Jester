@@ -5,8 +5,8 @@ type: software
 authors:
   - name: "Project Monet"
     website: "https://projectmonet.org/"
-version: 0.7.0
-date-released: "2026-12-24"
+version: 0.7.1
+date-released: "2026-12-25"
 license: Apache-2.0
 repository-code: "https://github.com/Projectmonetspace/Jester"
 url: "https://projectmonet.org/jester/"

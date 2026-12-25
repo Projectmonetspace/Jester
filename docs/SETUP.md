@@ -454,13 +454,13 @@ uv run jester setup
 **With pip, from the release files:**
 
 ```bash
-pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester_core-0.7.0-py3-none-any.whl https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester-0.7.0-py3-none-any.whl
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.7.1/jester_core-0.7.1-py3-none-any.whl https://github.com/Projectmonetspace/Jester/releases/download/v0.7.1/jester-0.7.1-py3-none-any.whl
 ```
 
 **The same, with speech-to-text on your computer:**
 
 ```bash
-pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester_core-0.7.0-py3-none-any.whl "jester[voice] @ https://github.com/Projectmonetspace/Jester/releases/download/v0.7.0/jester-0.7.0-py3-none-any.whl"
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.7.1/jester_core-0.7.1-py3-none-any.whl "jester[voice] @ https://github.com/Projectmonetspace/Jester/releases/download/v0.7.1/jester-0.7.1-py3-none-any.whl"
 ```
 
 Always give both files in one command. On Linux, voice also needs `sudo apt install libportaudio2`. These commands were tested on Linux
@@ -471,7 +471,7 @@ with Python 3.12.
 Every file since 0.6.0 comes with a signed proof of where it was built. With the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify jester-0.7.0-windows-x64-setup.exe --repo Projectmonetspace/Jester
+gh attestation verify jester-0.7.1-windows-x64-setup.exe --repo Projectmonetspace/Jester
 ```
 
 The checksums are in `SHA256SUMS-desktop.txt` (Windows and Linux), `SHA256SUMS-macos.txt` and `SHA256SUMS.txt` (Android) on the release.

@@ -32,7 +32,7 @@ body:
     attributes:
       label: Jester version
       description: "`jester-cli --version`, or the file name you downloaded"
-      placeholder: 0.7.0
+      placeholder: 0.7.1
     validations:
       required: true
   - type: input

@@ -2,12 +2,12 @@
 
 > Jester is a free, open-source AI assistant that sees your screen and operates your computer or Android phone for you, using any AI model you choose. It runs on Windows, macOS (not yet tried on a real Mac), Linux with X11, and Android 11 or later. It is made by Project Monet, licensed under Apache-2.0, and not connected to OpenAI.
 
-Key facts, for version 0.7.0 (December 2026):
+Key facts, for version 0.7.1 (December 2026):
 
 - Models: OpenRouter, OpenAI, Anthropic, Gemini, Ollama, LM Studio and any OpenAI-compatible server, including uncensored models.
 - Price: the app is free. A short task cost about $0.0002 with the default models. Local models cost nothing.
 - Safety: only a click approves sending, calling, deleting, buying, submitting or changing settings. Jester doesn't type passwords, PINs or card numbers.
-- Tested on 24 December 2026: 60 of 60 runs of its own 20-task benchmark on simulated screens, and ten everyday tasks on a real Linux desktop. It is a small test by its makers. There is no score on a public benchmark such as OSWorld.
+- Tested on 24 December 2026 with version 0.7.0: 60 of 60 runs of its own 20-task benchmark on simulated screens, and ten everyday tasks on a real Linux desktop. It is a small test by its makers. There is no score on a public benchmark such as OSWorld.
 - Privacy: the user's own device listens for the wake word; no sound leaves it before that. Memory, tasks and logs are encrypted on the device.
 - Compared with OpenAI Skydive: Jester is free, open, works with any model, and also runs on Linux and Android. Skydive is faster and watches live video.
 - Install: download it from GitHub Releases. The package called "jester" on PyPI is a different project.

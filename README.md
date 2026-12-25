@@ -283,7 +283,8 @@ More about it: [Jester on Android on our website](https://projectmonet.org/jeste
 
 ## Known limits
 
-- **Real hardware:** test builds of 0.7.0 were used on a Windows PC and on an Android phone; nobody has used Jester on a real Mac yet.
+- **Real hardware:** test builds of 0.7.0 were used on a Windows PC and on an Android phone, and the speed of 0.7.1 was measured on a
+  small Windows 10 laptop; nobody has used Jester on a real Mac yet.
 - **"Couldn't confirm this on the screen":** Jester adds this when its check finds no proof. In our tests it also appeared beside
   answers that were right.
 - **It may do a little more than you asked:** once in our tests it also saved a list that it was only asked to write.

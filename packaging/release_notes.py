@@ -5,7 +5,8 @@
 
 RELEASE_NOTES.md marks the parts that speak about files: <!-- files:NAME --> … <!-- /files:NAME -->. In such a part, a table
 row stays only if the first file it names in `backticks` is attached, and a bullet that ends in <!-- needs: FILE --> only if
-that file is. The rest of the notes is never touched, so what you changed on GitHub stays.
+that file is. The rest of the notes is never touched, so what you changed on GitHub stays. A release published on
+GitHub without any text gets all of it.
 
 The Android, desktop and Mac workflows run this at the same time, each when its own files are ready.
 """
@@ -70,7 +71,7 @@ def update(tag: str, run: Callable[..., str] = gh, wait: Callable[[float], None]
     """Another workflow may attach files or write the notes at the same moment, so look again until nothing is left to change."""
     for i in range(10):
         body, assets = _look(tag, run)
-        notes = render(body, tag.removeprefix("v"), assets)
+        notes = render(body if body.strip() else TEMPLATE.read_text(encoding="utf-8"), tag.removeprefix("v"), assets)
         if notes.strip() == body.strip():
             return
         _edit(tag, notes, run)

@@ -3,6 +3,24 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## [0.7.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.7.1) (2026-12-25)
+
+A speed update, made with small Windows computers in mind. The numbers are from a Windows 10 laptop with 2 processors, 0.7.0 against the
+new version, without the time the AI model takes.
+
+- **The first action comes sooner:** after 1.3 seconds instead of 1.6 for the first task, and 0.7 instead of 0.8 for the next ones.
+- **Less waiting between two actions:** 1.1 seconds instead of 1.2. Filling in a field and checking it takes 1.1 seconds instead of 2.0.
+- **Windows: a slow window is no longer seen as empty.** When a window took longer than 0.8 seconds to answer, Jester saw only some of its
+  buttons, or none. On that laptop this happened in 6 of 10 looks at a folder window; now it saw all 205 controls in 10 of 10.
+- **The pill needs less than half the processor time** while Jester thinks and works.
+- **Folders:** finding files by name is about 2.5 times as fast, and listing a folder with 1,000 files almost 10 times.
+- **What it costs:** 7 to 10 MB more memory at most, and about half a second of work in the background once after each start.
+
+What Jester may do, when it asks you, and what it hides or sends are the same as before. The Android app is the same as 0.7.0, apart from
+its version number.
+
+Measure it yourself: [bench/README.md](bench/README.md#using-the-computer-speed-without-a-model).
+
 ## [0.7.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.7.0) (2026-12-24)
 
 Faster, more private, with a new look and a settings page for everything ([in pictures](docs/SETTINGS.md)).
