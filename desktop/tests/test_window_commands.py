@@ -116,3 +116,102 @@ def test_hands_free_two_consecutive_windows_commands(win, monkeypatch):
         assert session.result.success and not fake.requests
     assert u.sent == [(4, 6), (2, 6)]
     session.stop()
+
+
+@pytest.mark.parametrize("text", [
+    "Minimize File Explorer, minimize Chrome, minimize ChatGPT.",
+    "Jester, minimize File Explorer. Minimise Google Chrome. Minimize Chat GPT!",
+    "minimize file explorer minimize chrome minimize chat g p t",
+    "Minimize File Manager, Chrome and ChatGPT",
+    "Jester, minimize Explorer. Jester, minimize Chrome.exe. Minimize ChatGPT.",
+    "Minimize File Explorer and then minimize Chrome, and minimize ChatGPT app",
+    "Minimize Explorer, minimize Chrome, minimize Chrome, minimize Chat-GPT",
+])
+def test_entire_minimize_list(text):
+    assert window_commands.commands(text) == [("minimize", "explorer"), ("minimize", "chrome"), ("minimize", "chatgpt")]
+
+
+@pytest.mark.parametrize("text", [
+    "Minimize Chrome and open ChatGPT", "Don't minimize Chrome, minimize Explorer",
+    "Minimize Chrome, no wait", "Minimize Chrome, don't minimize ChatGPT",
+    "Minimize Chrome then minimize this window", "Minimize Chrome and search for ChatGPT",
+    "How do I minimize Chrome and ChatGPT?", "Minimize Chrome or ChatGPT",
+])
+def test_no_partial_execution(text):
+    assert window_commands.commands(text) is None
+
+
+@pytest.mark.parametrize("missing,blocked", [(False, False), (True, False), (False, True)])
+def test_no_planner_on_repeated_or_unavailable_windows(win, monkeypatch, tmp_path, missing, blocked):
+    from jester_core import log
+    from jester_desktop import device
+    u, windows = win
+    if not missing:
+        windows.append((4, "chrome", "Chrome"))
+    windows.append((5, "ChatGPT", "ChatGPT"))
+    cfg = load(None, {"roles": {"planner": ["fake:m"]}, "safety": {"blocked_apps": ["chrome"] if blocked else []},
+                      "log": {"dir": str(tmp_path)}})
+    provider = FakeProvider("fake", script=[])
+    dev = DesktopDevice.__new__(DesktopDevice)
+    dev.pointer = "strict"
+    dev.observe = lambda: pytest.fail("unexpected capture")
+    dev.perform = lambda *args: pytest.fail("unexpected launch")
+    router = Router(cfg, providers={"fake": provider})
+    monkeypatch.setattr(device, "sys", SimpleNamespace(platform="win32"))
+    try:
+        agent = Agent(cfg, dev, router=router)
+        task = "Minimize File Explorer, minimize Chrome, minimize ChatGPT."
+        res = agent.run(task)
+        assert res.success == (not missing and not blocked)
+        expected = [(2, 6)] if missing or blocked else [(2, 6), (4, 6), (5, 6)]
+        assert u.sent == expected
+        res = agent.run("Minimize Chrome. Minimize Chat GPT.")
+        assert res.success == (not missing and not blocked)
+        assert u.sent == expected and not provider.requests
+        actions = [r for r in log.read(res.log_dir) if r["kind"] == "action"]
+        assert [r["action"]["name"] for r in actions] == (["chrome", "chatgpt"] if res.success else ["chrome"])
+        if res.success:
+            assert all(r["result"]["already"] for r in actions)
+    finally:
+        router.close()
+
+
+def test_rapid_queued_commands_without_waiting_for_speech_responses(win, monkeypatch):
+    import threading
+    from jester_desktop import device, runner
+    from jester_desktop.listen import HandsFree
+    from test_background import Hud
+    from test_early import Computer
+
+    entered, release = threading.Event(), threading.Event()
+
+    class PC(Computer):
+        window_command = DesktopDevice.window_command
+        run_window_command = DesktopDevice.run_window_command
+
+        def _wait_for_you(self, **kw):
+            entered.set()
+            return release.wait(4)
+
+    u, windows = win
+    windows.extend([(4, "chrome", "Chrome"), (5, "ChatGPT", "ChatGPT")])
+    monkeypatch.setattr(device, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))
+    cfg = load(None)
+    cfg.roles = {"planner": ["fake:m"]}
+    fake = FakeProvider("fake", script=[])
+    session = runner.Session(cfg, Hud(), device=PC(), router=Router(cfg, providers={"fake": fake}), resident=True)
+    hf = HandsFree(cfg, on_command=session.submit)
+    try:
+        hf.hear("Minimize File Explorer", free=True)
+        assert entered.wait(3)
+        hf.hear("Minimize Chrome, minimize Chat GPT.", free=True)
+        hf.hear("Minimize Chrome. Minimize ChatGPT", free=True)
+        assert len(session.queue) == 2
+        release.set()
+        assert session.wait(4).success
+        assert u.sent == [(2, 6), (4, 6), (5, 6)]
+        assert not fake.requests and not session.device.did
+    finally:
+        release.set()
+        session.stop()

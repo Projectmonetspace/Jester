@@ -94,6 +94,16 @@ Uncertain matches still use your speech engine. See [voice timing and early open
 An unknown or blocked window can fail locally. With blocked apps configured, the shortcut declines browser windows
 because it cannot verify the site. Longer requests can still use the planner.
 
+You can give a list such as “Minimize File Explorer, minimize Chrome, minimize ChatGPT”. Jester checks
+each existing window in order and skips ones that are already minimized. If a target is missing, blocked
+or ambiguous, the list stops there. It never launches an app to satisfy a recognized minimize list.
+
+To check what Jester heard, right-click the tray icon and choose **Task logs**. Select a timestamp
+to see the saved task, recorded steps and model usage. The summary is read locally when you open it.
+On Windows the default folder is `%APPDATA%\jester\logs`. Task logs can be encrypted. In PowerShell,
+run `.\jester-cli.exe log` in the portable folder to list recent tasks and `.\jester-cli.exe log last`
+to read the last one. Check for private information before sharing any excerpt.
+
 ### In a Windows program
 
 "In the background, in Notepad, write milk and eggs." Jester works in that program's window, also when it is behind others or

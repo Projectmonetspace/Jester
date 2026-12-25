@@ -182,6 +182,7 @@ class DesktopApp:
         self.tray: QSystemTrayIcon | None = None
         self._hf_action: QAction | None = None
         self._hf_shown = False      # the pill is showing hands-free "Listening…" (or "Transcribing…")
+        self._last_hf_id = 0
         self._hf_prev = "hidden"
         self._hf_reminder = False   # a reminder was on the pill before you spoke: it comes back
         self._hf_level_at = 0.0
@@ -625,6 +626,12 @@ class DesktopApp:
             self.hud.post({"state": "hidden"})
 
     def _hf_command(self, text: str) -> None:
+        # A delayed duplicate signal must not replay a completed utterance.
+        # A fresh utterance with the same words has its own ID.
+        if isinstance(text, Said) and text.id:
+            if text.id <= self._last_hf_id:
+                return
+            self._last_hf_id = text.id
         self._hf_shown = False
         self._spoken_to = True
         if self.bar.isVisible():
@@ -733,6 +740,7 @@ class DesktopApp:
                           ("Settings…", lambda _=False: self.open_setup()),
                           ("Tools…", self.open_tools),
                           ("Parallel tasks…", lambda _=False: self.open_tools(parallel=True)),
+                          ("Task logs…", self.open_logs),
                           ("Check for updates…", self.check_updates),
                           ("Quit Jester", self.quit)):
             act = QAction(label, menu)
@@ -748,6 +756,17 @@ class DesktopApp:
                              for name, start in (("command_bar", "New task"), ("stop", "Stop"))}
         self._sync_tray()
         return True
+
+    def open_logs(self) -> None:
+        from .task_logs import TaskLogs
+
+        if getattr(self, "_logs", None) is None:
+            self._logs = TaskLogs()
+            self._logs.setWindowIcon(jester_icon())
+        self._logs.refresh(self.cfg.log.get("dir") or "")
+        self._logs.show()
+        self._logs.raise_()
+        self._logs.activateWindow()
 
     def check_updates(self) -> None:
         """Only when you ask. It opens the download page; nothing is installed by itself."""

@@ -383,3 +383,35 @@ def test_detector_load_does_not_block_the_ui_or_reopen_a_disabled_mic(app, monke
     release.set()
     wait(app.qapp, lambda: finished)
     assert finished == (["closed"] if cancel else ["started"])
+
+
+def test_same_mic_event_only_runs_once_but_new_utterances_are_allowed(app, monkeypatch):
+    from jester_core.stats import Said
+    sent = []
+    monkeypatch.setattr(app, "run_task", sent.append)
+    first = Said("Minimize Chrome", 1)
+    second = Said("Minimize ChatGPT", 2)
+    for text in (first, first, second, first, Said("Minimize Chrome", 3)):
+        app._hf_command(text)
+    assert [x.id for x in sent] == [1, 2, 3]
+
+
+def test_tray_shows_local_task_logs_without_raw_model_text(app, tmp_path):
+    from jester_core import log
+    app.cfg.log["dir"] = str(tmp_path)
+    logger = log.StepLogger("20260314-103005-abcdef", directory=tmp_path)
+    logger.write(0, "task_start", message="Minimize chrome")
+    logger.write(1, "model", message="raw reply")
+    logger.write(1, "action", action={"action": "open_app", "name": "Chrome"})
+    logger.write(1, "action", action={"action": "open_app", "name": "Chrome"}, result={"ok": True})
+    logger.write(2, "action", action={"action": "minimize", "name": "chrome"},
+                 message="local window command", result={"ok": True, "already": True})
+    logger.write(2, "task_end", message="Finished", action={"models": ["Gemini (voice)"]})
+    logger.close()
+    next(item for item in app._tray_menu.actions() if item.text() == "Task logs…").trigger()
+    wait(app.qapp, lambda: "Gemini" in app._logs.details.toPlainText())
+    text = app._logs.details.toPlainText()
+    assert "Minimize chrome" in text and "already minimized" in text
+    assert text.count("open_app Chrome") == 1 and "raw reply" not in text
+    app._logs.close()
+    assert not app._logs.details.toPlainText()

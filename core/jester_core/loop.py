@@ -549,11 +549,11 @@ class Agent:
         # Resolve a literal local command before matching saved skills. A skill,
         # recovery note or previous task must never supply its target.
         window = getattr(self.device, "window_command", None)
-        command = None
+        commands = None
         if window and mode == "act" and not (self.begun or mark or self.earlier or self.given):
-            command = window(task)
+            commands = window(task)
         self._skill = None
-        if command is None and self.skills is not None:
+        if commands is None and self.skills is not None:
             try:
                 said, self._skill = self.skills.resolve(said)  # a skill's name stands for the words you saved it with
             except Exception:
@@ -564,7 +564,7 @@ class Agent:
         self._task = task
         self._warning = ""
         try:
-            self._facts = self.memory.recall(said) if self.memory and command is None else []
+            self._facts = self.memory.recall(said) if self.memory and commands is None else []
         except Exception:  # memory is a help, never a reason to fail a task
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
@@ -627,25 +627,32 @@ class Agent:
                 return finish(_Finish("done", f"You changed your mind, so I stopped there. {begun.app} stays open" if begun.changed
                                       else f"Opened {begun.app}", True))
 
-        # Only a standalone, explicit user command can take the native window route.
-        if command is not None:
+        # A recognized request is terminal, even when a target is missing or already minimized.
+        # Never ask a planner to launch an app in order to minimize it.
+        if commands:
             self._model = "Local Windows command"
-            if stop := self._between_steps(st):
-                return finish(stop)
-            t0 = time.monotonic()
-            self._moments.mark("act", t0)
-            try:
-                result = self.device.run_window_command(command, self.gate.blocked_apps, self.control)
-            except Exception:
-                log.exception("window command failed")
-                result = ActionResult(False, "Windows could not complete the window command.")
-            st.step = 1
-            self._time(1, "action_ms", (time.monotonic() - t0) * 1000)
-            logger.write(1, "action", message="local window command", result={"ok": result.ok, "error": result.error})
-            if self.control.stopped:
-                return finish(_Finish("stopped", "Stopped by you", False))
-            return finish(_Finish("done" if result.ok else "failed", result.data.get("summary") or result.error,
-                                  result.ok, result.ok))
+            summaries = []
+            for item in commands:
+                if stop := self._between_steps(st):
+                    return finish(stop)
+                t0 = time.monotonic()
+                self._moments.mark("act", t0)
+                try:
+                    result = self.device.run_window_command(item, self.gate.blocked_apps, self.control)
+                except Exception:
+                    log.exception("window command failed")
+                    result = ActionResult(False, "Windows could not complete the window command.")
+                st.step += 1
+                self._time(st.step, "action_ms", (time.monotonic() - t0) * 1000)
+                logger.write(st.step, "action", message="local window command",
+                             action={"action": item[0], "name": item[1]},
+                             result={"ok": result.ok, "error": result.error, "already": result.data.get("already", False)})
+                if self.control.stopped:
+                    return finish(_Finish("stopped", "Stopped by you", False))
+                summaries.append(result.data.get("summary") or result.error)
+                if not result.ok:
+                    return finish(_Finish("failed", " ".join(summaries), False, False))
+            return finish(_Finish("done", " ".join(summaries), True, True))
 
         # Windows can hand an explicit search to the named browser. Avoid the
         # installed app inventory, MCP wait and capture on this path. With any

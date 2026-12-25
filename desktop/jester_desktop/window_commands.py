@@ -19,6 +19,8 @@ _EN = re.compile(rf"(?:please )?({_VERB})(?: (?:the )?(.+))?")
 _HI = re.compile(rf"(.+?)(?: ko| को)? ({_VERB}) (?:kar do|karo|कर दो|करो)")
 _ALIASES = {"file explorer": "explorer", "file manager": "explorer", "file-explorer": "explorer", "windows explorer": "explorer", "google chrome": "chrome",
             "mozilla firefox": "firefox", "microsoft edge": "msedge", "edge": "msedge",
+            "chat gpt": "chatgpt", "chat g p t": "chatgpt", "chat-gpt": "chatgpt", "chatgpt app": "chatgpt",
+            "chat gpt app": "chatgpt", "chat g p t app": "chatgpt",
             "word": "winword", "powerpoint": "powerpnt", "vs code": "code", "visual studio code": "code",
             "फाइल एक्सप्लोरर": "explorer", "फ़ाइल एक्सप्लोरर": "explorer"}
 _CURRENT = {"window", "this", "this window", "current window", "active window", "it", "इस विंडो"}
@@ -49,6 +51,38 @@ def parse(text: str) -> tuple[str, str] | None:
     if re.fullmatch(r"[a-z0-9_+-]+(?:\.exe)?", name) and name not in ("files", "tabs", "session", "backup", "all"):
         return op, name.removesuffix(".exe")
     return None
+
+
+# Speech services may return one sentence, a list, or no punctuation at all.
+# Never infer a second "minimize" for an arbitrary clause or an unnamed window.
+_SEPARATOR = re.compile(r"\s*(?:[,;!।]|\.(?!exe\b))+\s*(?:(?:and then|and|then)\s+)?|\s+(?:and then|and|then)\s+|\s+(?=minimi[sz]e\s)")
+_LIST_NAMES = frozenset(_ALIASES.values()) | {"chrome", "firefox", "notepad", "chatgpt"}
+
+
+def commands(text: str) -> list[tuple[str, str]] | None:
+    """Recognize a whole request before acting. A mixed request stays with the normal planner."""
+    if one := parse(text):
+        return [one]
+    s = " ".join(text.casefold().split()).rstrip(".!?।")
+    if len(s) > 512 or not re.search(r"\bminimi[sz]e\b", s):
+        return None
+    s = re.sub(r"^(?:hey |ok |okay )?jester[,.:!]? ", "", s)
+    s = re.sub(r"\bjester[,.:!]? (?=minimi[sz]e )", "", s)
+    parts = _SEPARATOR.split(s)
+    if len(parts) < 2:
+        return None
+    out = []
+    for part in parts:
+        item = parse(part)
+        if item is None and out:
+            item = parse("minimize " + part)
+            if item is None or item[1] not in _LIST_NAMES:
+                return None
+        if not item or item[0] != "minimize" or not item[1]:
+            return None
+        if item not in out:
+            out.append(item)
+    return out
 
 
 def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool]) -> ActionResult:
@@ -88,6 +122,8 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
 
     if not pid or not u.IsWindowEnabled(hwnd) or u.GetForegroundWindow() != front or cancelled():
         return ActionResult(False, "Window or task changed. No action taken.")
+    if op == "minimize" and reached() and native._pid(hwnd) == pid:
+        return ActionResult(True, data={"summary": f"{app} is already minimized.", "already": True})
     if not reached() and native._pid(hwnd) == pid:
         if op == "focus":
             if u.IsIconic(hwnd):

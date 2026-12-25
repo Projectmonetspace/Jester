@@ -84,11 +84,11 @@ class DesktopDevice:
     def direct_browser_search(self) -> bool:
         return sys.platform == "win32"
 
-    def window_command(self, task: str) -> tuple[str, str] | None:
+    def window_command(self, task: str) -> list[tuple[str, str]] | None:
         if sys.platform != "win32":
             return None
-        from .window_commands import parse
-        return parse(task)
+        from .window_commands import commands
+        return commands(task)
 
     def run_window_command(self, command: tuple[str, str], blocked: list[str], control: Any) -> ActionResult:
         from .window_commands import run

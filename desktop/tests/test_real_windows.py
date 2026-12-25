@@ -415,3 +415,36 @@ def test_read_windows_capacity():
     assert capacity.processor()
     total, available = capacity.memory()
     assert 0 < available <= total
+
+
+def test_repeated_minimize_list_on_three_real_windows(monkeypatch):
+    """Use isolated test forms. Map their names only, leaving Win32 state checks and commands real."""
+    script = """Add-Type -AssemblyName System.Windows.Forms
+$forms = foreach ($name in 'notepad','chrome','chatgpt') {
+    $f = New-Object Windows.Forms.Form
+    $f.Text = 'Jester window test ' + $name
+    $f.Show()
+    $f
+}
+[Windows.Forms.Application]::Run()"""
+    proc = subprocess.Popen(["powershell", "-NoProfile", "-Command", script])
+    try:
+        end = time.monotonic() + 30
+        while True:
+            forms = [(h, title.removeprefix("Jester window test "), title)
+                     for h, _, title in native.windows() if title.startswith("Jester window test ") and native._pid(h) == proc.pid]
+            if len(forms) == 3:
+                break
+            assert time.monotonic() < end and proc.poll() is None
+            time.sleep(0.1)
+        u, _ = native._win()
+        time.sleep(0.4)
+        assert not any(u.IsIconic(h) for h, _, _ in forms)
+        monkeypatch.setattr(native, "windows", lambda: forms)
+        for repeat in (False, True):
+            result, _, _ = run("Minimize Notepad, minimize Chrome, minimize Chat GPT.", [])
+            assert result.success and result.steps == 3, result.summary
+            assert all(u.IsIconic(h) for h, _, _ in forms)
+            assert result.summary.count("already minimized") == (3 if repeat else 0)
+    finally:
+        proc.kill()
