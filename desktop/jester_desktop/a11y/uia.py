@@ -1,6 +1,6 @@
 """Windows accessibility through UI Automation (comtypes, MIT).
 
-One FindAllBuildCache call fetches every on-screen control of the foreground window with the
+One ElementFromHandleBuildCache call fetches every on-screen control of the foreground window with the
 properties we need, so the whole snapshot is a single cross-process round trip.
 Bounding rectangles are physical pixels, the same space mss and pynput use (Jester is
 per-monitor DPI aware).
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import threading
 from ctypes import wintypes
 from typing import Any
 
@@ -70,6 +71,18 @@ def uncovered(nodes: list[Node], box: tuple[float, float, float, float]) -> list
 
 
 SLOW_MS = 6000           # with patient=False, a program that doesn't answer in this time isn't waited for
+_making = threading.Lock()                       # comtypes writes the wrappers for UI Automation the first time: one thread at a time
+
+
+def warm() -> None:
+    """Load UI Automation now, so the first task doesn't wait for it. No window is read. Any thread; its client is thrown away."""
+    import comtypes
+    try:
+        UiaBackend()._client()
+    except Exception:  # noqa: BLE001 - then the first look does it, as before
+        log.debug("couldn't load UI Automation early", exc_info=True)
+    finally:
+        comtypes.CoUninitialize()
 
 
 class UiaBackend:
@@ -86,15 +99,15 @@ class UiaBackend:
             import comtypes
             import comtypes.client
             comtypes.CoInitialize()
-            self._mod = comtypes.client.GetModule("UIAutomationCore.dll")
-            if not self._patient:
-                try:                              # CUIAutomation8 (Windows 8 and later) has a time limit you can set
-                    two = comtypes.client.CreateObject("{e22ad333-b25f-460c-83d0-0581107395c9}", interface=self._mod.IUIAutomation2)
+            with _making:
+                self._mod = comtypes.client.GetModule("UIAutomationCore.dll")
+            try:                                  # CUIAutomation8 (Windows 8 and later) reads the same window in less time
+                two = comtypes.client.CreateObject("{e22ad333-b25f-460c-83d0-0581107395c9}", interface=self._mod.IUIAutomation2)
+                if not self._patient:             # and has a time limit you can set; its own is 20 s
                     two.ConnectionTimeout = two.TransactionTimeout = SLOW_MS
-                    self._uia = two
-                except Exception:  # noqa: BLE001 - then its own limit holds, 20 s
-                    log.debug("no time limit for UI Automation", exc_info=True)
-            if self._uia is None:
+                self._uia = two
+            except Exception:  # noqa: BLE001
+                log.debug("no CUIAutomation8, using the first one", exc_info=True)
                 self._uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}",
                                                          interface=self._mod.IUIAutomation)
             self._cache = self._uia.CreateCacheRequest()
@@ -102,6 +115,8 @@ class UiaBackend:
                 self._cache.AddProperty(p)
             onscreen = self._uia.CreatePropertyCondition(P_OFFSCREEN, False)
             self._cond = self._uia.CreateAndCondition(onscreen, self._uia.ControlViewCondition)
+            self._tree = self._cache.Clone()
+            self._tree.TreeScope, self._tree.TreeFilter = 7, self._cond      # the window and everything in it that is on screen
         return self._uia
 
     def snapshot(self, max_nodes: int = 3000, budget_s: float = 0.8) -> Snapshot | None:
@@ -113,30 +128,52 @@ class UiaBackend:
                 return Snapshot(ms=timer.ms)
             owner = _behind(hwnd)
             app, title = _window_info(owner or hwnd)
-            root = uia.ElementFromHandle(hwnd)
-            nodes = self._read(root, timer, max_nodes)
+            nodes, root = self._read(uia, hwnd, budget_s, max_nodes)
             if owner:
                 r = root.CurrentBoundingRectangle
-                nodes += uncovered(self._read(uia.ElementFromHandle(owner), timer, max_nodes),
-                                   (r.left, r.top, r.right - r.left, r.bottom - r.top))
+                nodes += uncovered(self._read(uia, owner, budget_s, max_nodes)[0], (r.left, r.top, r.right - r.left, r.bottom - r.top))
         except Exception as e:
             log.debug("UIA snapshot failed: %s", e)
             return None
         return Snapshot(nodes, app, title, timer.ms)
 
-    def _read(self, root: Any, timer: Timer, max_nodes: int) -> list[Node]:
+    def _all(self, uia: Any, hwnd: int) -> tuple[list[Any], Any]:
+        """(every on-screen control in the window, parents before children; the window), in one round trip."""
+        try:
+            root = uia.ElementFromHandleBuildCache(hwnd, self._tree)
+            out: list[Any] = []
+
+            def below(parent: Any) -> None:
+                kids = parent.GetCachedChildren()
+                for i in range(kids.Length if kids else 0):
+                    kid = kids.GetElement(i)
+                    out.append(kid)
+                    below(kid)
+            below(root)
+            if out:
+                return out, root
+        except Exception:  # noqa: BLE001 - some window can't be handed over whole: ask for its controls one level down
+            log.debug("couldn't read the window as a tree", exc_info=True)
+        root = uia.ElementFromHandle(hwnd)
         found = root.FindAllBuildCache(4, self._cond, self._cache)  # TreeScope_Descendants
+        return [found.GetElement(i) for i in range(found.Length)], root
+
+    def _read(self, uia: Any, hwnd: int, budget_s: float, max_nodes: int) -> tuple[list[Node], Any]:
+        found, root = self._all(uia, hwnd)
+        # The limit is for reading what has arrived. Counted from before the call, a window that took longer than the limit
+        # to answer (the first look on a slow computer) gave no controls at all, after all that waiting.
+        timer = Timer(budget_s)
         nodes: list[Node] = []
-        for i in range(min(found.Length, max_nodes)):
+        for el in found[:max_nodes]:
             if timer.over:
                 break
             try:
-                n = self._node(found.GetElement(i))
+                n = self._node(el)
             except Exception:
                 continue
             if n:
                 nodes.append(n)
-        return nodes
+        return nodes, root
 
     def _node(self, el: Any) -> Node | None:
         def get(pid: int) -> Any:
