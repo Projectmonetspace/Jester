@@ -71,19 +71,45 @@ def clean(text: str) -> str:
     return text
 
 
-def clean_screen(obs: Observation, words: bool = True) -> Observation:
+class Harmless:
+    """Words of the last look that had nothing sensitive in them. Most of a screen is the same on the next look, and those
+    words need no second check. Only what came out unchanged is kept, and only while your saved keys are the same."""
+
+    def __init__(self) -> None:
+        self.keys: list[str] = []
+        self.words: set[str] = set()
+
+
+def clean_screen(obs: Observation, words: bool = True, last: Harmless | None = None) -> Observation:
     """The same screen with the sensitive words replaced (if `words`), and their fields and password fields black on the
-    picture."""
+    picture. `last`: what the look before found harmless; it is updated."""
     black, out = [], []
+    keys = secrets.known()
+    before = last.words if last is not None and last.keys == keys else set()
+    fine: set[str] = set()
+
+    def checked(text: str) -> str:
+        if text in before or text in fine:
+            fine.add(text)
+            return text
+        new = clean(text)
+        if new == text:
+            fine.add(text)
+        return new
+
     for e in obs.elements:
-        new = replace(e, name=clean(e.name), value=clean(e.value), description=clean(e.description)) if words else e
+        name, value, description = (checked(e.name), checked(e.value), checked(e.description)) if words else (e.name, e.value, e.description)
+        differs = name != e.name or value != e.value or description != e.description
+        new = replace(e, name=name, value=value, description=description) if differs else e
         x, y, w, h = e.bounds
-        if e.password or (new != e and w * h <= MOST_OF_SCREEN * max(1, obs.width * obs.height)):
+        if e.password or (differs and w * h <= MOST_OF_SCREEN * max(1, obs.width * obs.height)):
             black.append(e.bounds)
         out.append(new)
     obs.elements = out
     if words:
-        obs.window_title = clean(obs.window_title)
+        obs.window_title = checked(obs.window_title)
+    if last is not None:
+        last.keys, last.words = keys, fine
     if black and obs.image is not None and obs.width:
         from .log import mask
         k = obs.image.width / obs.width

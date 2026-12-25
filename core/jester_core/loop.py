@@ -235,12 +235,22 @@ class TaskResult:
 
 # --------------------------------------------------------------------------- helpers
 
+class _Letters(dict[int, str]):
+    """For str.translate: letters, digits, _ and ' stay, everything else is a space. Worked out once for each character."""
+
+    def __missing__(self, code: int) -> str:
+        c = chr(code)
+        # combining marks count as letters: without them every Hindi vowel sign is lost
+        out = self[code] = "'" if c in "’‘" else c if c.isalnum() or c in "_'" or unicodedata.category(c)[0] == "M" else " "
+        return out
+
+
+_LETTERS = _Letters()
+
+
 def _fold(text: str) -> str:
     """Lower-case, quotes unified, punctuation and spacing collapsed: for matching evidence against the screen."""
-    t = text.lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
-    # combining marks count as letters: without them every Hindi vowel sign is lost
-    return " ".join("".join(c if c.isalnum() or c in "_'" or unicodedata.category(c)[0] == "M" else " "
-                            for c in t).split())
+    return " ".join(text.lower().translate(_LETTERS).split())
 
 
 _PATH = re.compile(r"""(?:~|\b[A-Za-z]:|(?<![\w.]))[/\\][^"“”*?<>|:]*\.\w{1,5}(?!\w)""")  # a file's, as in a title
@@ -338,6 +348,7 @@ class _State:
     step: int = 0
     turn: int = 0
     prev_obs: Observation | None = None
+    harmless: privacy.Harmless = field(default_factory=privacy.Harmless)
     pending_verify: tuple[int, dict[str, Any], float] | None = None  # (step, action, time acted)
     no_change: tuple[int, prompts.Step, Observation] | None = None  # the last action, if nothing was seen to happen yet
     grounded: set[str] = field(default_factory=set)  # descriptions already grounded in this task
@@ -882,7 +893,8 @@ class Agent:
             if not changed and st.last_sent_sig is not None:
                 changed = st.last_sent_sig != (obs.app, _sig(obs))
             obs.frame_hash, obs.changed = h, changed
-        obs = privacy.clean_screen(obs, words=bool(self.cfg.observation.get("hide_sensitive", True)))    # before any model sees it
+        obs = privacy.clean_screen(obs, words=bool(self.cfg.observation.get("hide_sensitive", True)),    # before any model sees it
+                                   last=st.harmless)
         if st.start_text is None:
             st.start_text = _fold(" ".join([obs.window_title, *(t for e in obs.elements for t in (e.name, e.value, e.description) if t)]))
         st.misread = False
