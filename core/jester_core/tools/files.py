@@ -41,10 +41,12 @@ MAX_READ_BYTES = 20_000_000
 MAX_WRITE_CHARS = 200_000
 MAX_LIST = 150
 MAX_WALK = 50_000                 # files looked at by one search
+MAX_FOUND = 40                    # of them shown
 BIN_DAYS = 30
 
 SECRET_NAMES = ("*.pem", "*.key", "*.pfx", "*.p12", "*.kdbx", "*.keystore", "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*",
                 "*.ovpn", "credentials*", "secrets*", "secret.*", "passwords*", "password.*", "wallet.dat", "*.env")
+_SECRET = re.compile("|".join(fnmatch.translate(os.path.normcase(x)) for x in SECRET_NAMES)).match
 PROGRAM_DATA = {"appdata", "application data", "programdata", "system volume information"}  # logins, app settings
 RUNS = {".exe", ".msi", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta", ".scr",
         ".lnk", ".url", ".reg", ".sh", ".bash", ".zsh", ".command", ".app", ".desktop", ".jar", ".py", ".pyw", ".rb",
@@ -129,31 +131,36 @@ class Files:
         pattern = want if any(c in want for c in "*?") else ""
         words = want.split()
         hits: list[tuple[float, str]] = []
+        for path, is_file in self._walk(bases, cancel):
+            low = os.path.basename(path).lower()
+            ok = fnmatch.fnmatch(low, pattern) if pattern else all(w in low for w in words)
+            if not ok and inside and is_file:
+                ok = _contains(Path(path), want)
+            if ok:
+                try:
+                    hits.append((os.stat(path).st_mtime, path))
+                except OSError:
+                    continue
+        if not hits:
+            return f"Nothing matches “{want}”." + ("" if inside else " inside: true also looks in the text of files.")
+        # The newest first; of equally new ones the row decides, so those at the edge are written out too.
+        last = heapq.nlargest(MAX_FOUND, (when for when, _ in hits))[-1]
+        rows = sorted(((when, _row(Path(p), str(Path(p)))) for when, p in hits if when >= last), reverse=True)[:MAX_FOUND]
+        more = f"\n… and {len(hits) - MAX_FOUND} more" if len(hits) > MAX_FOUND else ""
+        return "\n".join(row for _, row in rows) + more
+
+    def _walk(self, bases: list[Path], cancel: threading.Event | None) -> Iterator[tuple[str, bool]]:
+        """(path, is it a file) of everything a search may look at. Stops at MAX_WALK entries and when you stop the task."""
         seen = 0
         for base in bases:
             for folder, dirs, names in os.walk(base):
                 dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("node_modules", "__pycache__")]
-                for n in names + dirs:
+                for i, n in enumerate(names + dirs):
                     seen += 1
                     if seen > MAX_WALK or (cancel is not None and cancel.is_set()):
-                        break
-                    if n.startswith(".") or any(fnmatch.fnmatch(n.lower(), s) for s in SECRET_NAMES):
-                        continue
-                    p = Path(folder) / n
-                    low = n.lower()
-                    ok = fnmatch.fnmatch(low, pattern) if pattern else all(w in low for w in words)
-                    if not ok and inside and n in names:
-                        ok = _contains(p, want)
-                    if ok:
-                        try:
-                            hits.append((p.stat().st_mtime, _row(p, str(p))))
-                        except OSError:
-                            continue
-        hits.sort(reverse=True)
-        if not hits:
-            return f"Nothing matches “{want}”." + ("" if inside else " inside: true also looks in the text of files.")
-        more = f"\n… and {len(hits) - 40} more" if len(hits) > 40 else ""
-        return "\n".join(row for _, row in hits[:40]) + more
+                        return
+                    if not n.startswith(".") and not _SECRET(os.path.normcase(n.lower())):
+                        yield os.path.join(folder, n), i < len(names)
 
     def read(self, args: dict[str, Any], cancel: Any = None) -> str:
         p = self._where(args.get("path"))
