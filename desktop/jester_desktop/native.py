@@ -77,6 +77,7 @@ def _win() -> Any:
     for f, res, args in (
             (u.GetWindowDC, H, [H]), (u.ReleaseDC, ctypes.c_int, [H, H]), (u.PrintWindow, w.BOOL, [H, H, w.UINT]),
             (u.GetWindowRect, w.BOOL, [H, ctypes.POINTER(w.RECT)]), (u.IsWindow, w.BOOL, [H]), (u.IsWindowEnabled, w.BOOL, [H]), (u.IsIconic, w.BOOL, [H]),
+            (u.ShowWindowAsync, w.BOOL, [H, ctypes.c_int]), (u.IsZoomed, w.BOOL, [H]),
             (u.IsWindowVisible, w.BOOL, [H]), (u.ShowWindow, w.BOOL, [H, ctypes.c_int]), (u.GetForegroundWindow, H, []),
             (u.SetForegroundWindow, w.BOOL, [H]), (u.GetWindow, H, [H, w.UINT]), (u.GetParent, H, [H]), (u.GetDlgCtrlID, ctypes.c_int, [H]), (u.GetWindowLongW, ctypes.c_long, [H, ctypes.c_int]), (u.GetClassNameW, ctypes.c_int, [H, w.LPWSTR, ctypes.c_int]),
             (u.SetWindowPos, w.BOOL, [H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]),

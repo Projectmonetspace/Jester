@@ -563,8 +563,6 @@ class Agent:
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
         self._tools = {}
-        if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
-            self._tools = self.tools.pick(said)
         self._timing = {}
         moments, self.moments = self.moments or Moments(), None
         moments.mark("text")
@@ -623,6 +621,28 @@ class Agent:
                 return finish(_Finish("done", f"You changed your mind, so I stopped there. {begun.app} stays open" if begun.changed
                                       else f"Opened {begun.app}", True))
 
+        # Only a standalone, explicit user command can take the native window route.
+        window = getattr(self.device, "window_command", None)
+        if (window and mode == "act" and not (begun or mark or self._skill or self.earlier or self.given)
+                and (command := window(task)) is not None):
+            if stop := self._between_steps(st):
+                return finish(stop)
+            t0 = time.monotonic()
+            try:
+                result = self.device.run_window_command(command, self.gate.blocked_apps, self.control)
+            except Exception:
+                log.exception("window command failed")
+                result = ActionResult(False, "Windows could not complete the window command.")
+            st.step = 1
+            self._time(1, "action_ms", (time.monotonic() - t0) * 1000)
+            logger.write(1, "action", message="local window command", result={"ok": result.ok, "error": result.error})
+            if self.control.stopped:
+                return finish(_Finish("stopped", "Stopped by you", False))
+            return finish(_Finish("done" if result.ok else "failed", result.data.get("summary") or result.error,
+                                  result.ok, result.ok))
+
+        if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
+            self._tools = self.tools.pick(said)
         queued = fastpath.match(task, self.platform) if mode == "act" else None
         local = mode == "act" and self.platform in ("desktop", "android")
         have = self._app_names() if local and queued is None else []

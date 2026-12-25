@@ -33,6 +33,8 @@ have. You type or say what you want. A small pill at the top of the screen shows
   ([every case](docs/PRIVACY.md)).
 - **You approve what matters.** Only a real click does it. Words on a web page, a voice from a video or the AI model itself can't.
 - **English, Hindi and Hinglish.** "YouTube kholo" works, and runs without any model.
+- **Windows shortcuts.** Try “minimize File Explorer” without a model call. See [parallel tasks](docs/BACKGROUND.md#parallel-tasks-on-windows)
+  for running a browser task while you work in Firefox.
 - **More than clicks.** Schedules, reminders, background tabs, Word, Excel, PowerPoint and PDF files, MCP connections and saved
   skills ([tools](docs/TOOLS.md), [schedules](docs/BACKGROUND.md)).
 

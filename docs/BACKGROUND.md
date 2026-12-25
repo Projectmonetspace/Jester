@@ -55,12 +55,41 @@ some others close apps they think are idle, and *Force stop* cancels alarms: in 
 screen; Jester works in a browser tab of its own, with your files and connections.
 
 - It needs the [browser extension](TOOLS.md#your-browser-chrome-edge-brave-opera). It never touches your other tabs.
-- One at a time; more wait in line. "What's running in the background?" and "stop the background task" work, and
+- By default, one runs at a time and the rest wait in line. "What's running in the background?" and "stop the background task" work, and
   Esc twice stops it too.
 - An approval appears on the pill once no other task is using it, with a notification. It waits ten minutes; no
   answer means no.
 - Works in schedules: "every morning at 8, in the background, check the train to Pune".
 - Browsers slow down tabs nobody looks at, so some pages (video, maps, drawing) don't work there.
+
+### Parallel tasks on Windows
+
+For one background search and a separate desktop task, use the regular desktop app with the browser extension connected.
+Start with “in the background, find three bike shops in Pune”. While that runs, say “open Firefox”.
+Firefox uses the foreground. The search keeps its own tab in Chrome or Edge. This works with swarm off.
+A map canvas may stop updating in a hidden tab. Ask for text listings or keep Maps in front if you need the map itself.
+A task already using the desktop stays there. Only one task controls the desktop mouse and keyboard.
+
+**Swarm** runs two independent web tasks in two background tabs. It is off by default. In Act mode, with no other
+background work running, type `swarm: find bike shops in Pune | compare train times to Goa`. You can also say
+“swarm, find bike shops in Pune in parallel with compare train times to Goa”. Reload the extension after updating from source.
+
+- Use `swarm status`, `stop task 1`, `stop task 2` or `stop swarm`. Esc twice stops all tasks.
+- Both tabs share your browser profile and sign-ins. Pick independent work. Each task gets its own model calls and
+  task budget. Both count toward your daily limit. Only browser tools are available in the pair.
+  Approval cards appear one at a time with the task number.
+- Jester checks hardware locally on request. It keeps swarm off on Pentium and Celeron processors,
+  with fewer than four logical processors, below 7.5 GiB usable RAM (roughly 8 GiB installed), below 3 GiB
+  currently available, or if the check fails. These are conservative defaults. Heavy pages and local models
+  can still slow down a supported PC. Use one background task if that happens.
+
+### Local window commands on Windows
+
+In Act mode, try “minimize File Explorer”, “maximize this window”, “restore Notepad” or “switch to Firefox”.
+Jester checks the window state through Windows without taking a screenshot or calling the planner. Voice transcription
+still uses your configured speech engine. If several windows match, bring the one you mean to the front and repeat.
+An unknown or blocked window can fail locally. With blocked apps configured, the shortcut declines browser windows
+because it cannot verify the site. Longer requests can still use the planner.
 
 ### In a Windows program
 

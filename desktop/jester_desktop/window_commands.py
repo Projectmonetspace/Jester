@@ -1,0 +1,98 @@
+"""Explicit window commands from the user. No model actions, screenshots or synthetic input."""
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Callable
+
+from jester_core.datatypes import ActionResult
+
+from . import native
+
+_VERB = r"minimi[sz]e|maximi[sz]e|restore|focus|switch to|मिनिमाइज़|मैक्सिमाइज़"
+_EN = re.compile(rf"(?:please )?({_VERB})(?: (?:the )?(.+))?")
+_HI = re.compile(rf"(.+?)(?: ko| को)? ({_VERB}) (?:kar do|karo|कर दो|करो)")
+_ALIASES = {"file explorer": "explorer", "windows explorer": "explorer", "google chrome": "chrome",
+            "mozilla firefox": "firefox", "microsoft edge": "msedge", "edge": "msedge",
+            "word": "winword", "powerpoint": "powerpnt", "vs code": "code", "visual studio code": "code",
+            "फाइल एक्सप्लोरर": "explorer", "फ़ाइल एक्सप्लोरर": "explorer"}
+_CURRENT = {"window", "this", "this window", "current window", "active window", "it", "इस विंडो"}
+
+
+def parse(text: str) -> tuple[str, str] | None:
+    s = " ".join(text.casefold().split()).rstrip(".!।")
+    if len(s) > 96:
+        return None
+    if m := _EN.fullmatch(s):
+        op, name = m.groups()
+    elif m := _HI.fullmatch(s):
+        name, op = m.groups()
+    else:
+        return None
+    op = {"minimise": "minimize", "maximise": "maximize", "switch to": "focus",
+          "मिनिमाइज़": "minimize", "मैक्सिमाइज़": "maximize"}.get(op, op)
+    if name in _CURRENT or (not name and op in ("minimize", "maximize")):
+        return op, ""
+    if not name:
+        return None
+    name = name.removesuffix(" window")
+    if name in _ALIASES:
+        return op, _ALIASES[name]
+    # Match executable names only. Leave multi-step commands and "restore files" to the planner.
+    if re.fullmatch(r"[a-z0-9_+-]+(?:\.exe)?", name) and name not in ("files", "tabs", "session", "backup", "all"):
+        return op, name.removesuffix(".exe")
+    return None
+
+
+def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool]) -> ActionResult:
+    op, name = command
+    u, _ = native._win()
+    front = u.GetForegroundWindow()
+    windows = native.windows()
+
+    def allowed(h: int, app: str, title: str) -> bool:
+        return bool(app and (app.lower() != "explorer" or native._class(h) in ("CabinetWClass", "ExploreWClass"))
+                    and native._class(h) not in ("Progman", "WorkerW", "Shell_TrayWnd"))
+
+    matches = [(h, app, title) for h, app, title in windows if (app.casefold() == name if name else h == front)
+               and allowed(h, app, title)]
+    if not matches:
+        return ActionResult(False, f"No open {name or 'active'} window found.")
+    if len(matches) > 1:
+        matches = [w for w in matches if w[0] == front]
+        if not matches:
+            return ActionResult(False, "Several windows match. Bring the one you want to the front and try again.")
+    hwnd, app, title = matches[0]
+    pid = native._pid(hwnd)
+    if blocked:
+        current = next((w for w in windows if w[0] == front), None)
+        # Browser hostnames may only be visible to the extension. Fail closed without a page observation.
+        if not current or not current[1] or any(
+                a.casefold() in native.BROWSERS or any(b in f"{a} {t}".casefold() for b in blocked)
+                for _, a, t in [current, matches[0]]):
+            return ActionResult(False, "Can't confirm the windows are allowed by your blocked apps setting.")
+
+    def reached() -> bool:
+        if op == "minimize":
+            return bool(u.IsIconic(hwnd))
+        if op == "focus":
+            return not u.IsIconic(hwnd) and u.GetForegroundWindow() == hwnd
+        return not u.IsIconic(hwnd) and bool(u.IsZoomed(hwnd)) == (op == "maximize")
+
+    if not pid or not u.IsWindowEnabled(hwnd) or u.GetForegroundWindow() != front or cancelled():
+        return ActionResult(False, "Window or task changed. No action taken.")
+    if not reached() and native._pid(hwnd) == pid:
+        if op == "focus":
+            if u.IsIconic(hwnd):
+                u.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
+            u.SetForegroundWindow(hwnd)
+        else:
+            u.ShowWindowAsync(hwnd, {"minimize": 6, "maximize": 3, "restore": 9}[op])
+    deadline = time.monotonic() + 0.6
+    while not cancelled() and native._pid(hwnd) == pid:
+        if reached():
+            return ActionResult(True, data={"summary": f"{op.capitalize()}{'ed' if op == 'focus' else 'd'} {app}."})
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.01)
+    return ActionResult(False, f"Windows didn't confirm {op} for {app}.")

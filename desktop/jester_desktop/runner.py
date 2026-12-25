@@ -277,6 +277,12 @@ class Session:
         if isinstance(text, Said):
             with self._lock:
                 self._last_id = max(self._last_id, text.id)
+        if self.resident and (reply := self.background.swarm_control(text, mode)) is not None:
+            if self.hud.view.model.state in ("approval", "paused"):
+                self._toast(reply)
+            else:
+                self._answer(reply)
+            return "answer"
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
@@ -472,6 +478,9 @@ class Session:
             return
         if job.phone:
             self.tell(f"Done on {job.where}" if res.success else f"It didn't finish on {job.where}", res.summary or job.text, False)
+            return
+        if job.lane:
+            self.tell(f"Browser task {job.lane} " + ("finished" if res.success else "didn't finish"), res.summary or job.text)
             return
         self.tell("Done in the background" if res.success else "A background task didn't finish",
                   res.summary or job.text)

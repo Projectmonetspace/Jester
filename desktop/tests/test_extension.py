@@ -379,6 +379,33 @@ def test_a_background_tab_never_touches_yours(rig):
     assert "Travel desk" in bg.observe().window_title
 
 
+def test_concurrent_background_tabs_keep_their_own_fields(rig):
+    from concurrent.futures import ThreadPoolExecutor
+    from jester_desktop.background import BackgroundDevice
+
+    b, link, _, url = rig
+    b.do("goto", url=url + "?mine")
+    b.js("document.getElementById('name').focus()")
+    tabs = [BackgroundDevice(link), BackgroundDevice(link)]
+    together = threading.Barrier(2, timeout=8)
+
+    def fill(tab, city):
+        together.wait()
+        tab.ask("bg_open", {"url": url.replace("page_test", "background_test")}, 20)
+        assert act(tab, bg_look(tab), "Going to", "type", text=city).ok
+        together.wait()
+        assert el(bg_look(tab), "Going to").value == city
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(fill, tabs, ["Goa", "Pune"]))
+        assert tabs[0].tab != tabs[1].tab
+        assert b.js("[document.visibilityState, document.activeElement.id, location.search]") == ["visible", "name", "?mine"]
+    finally:
+        for tab in tabs:
+            tab.close()
+
+
 def test_paused_by_unpairing(rig):
     b, link, dev, url = rig
     link.forget_all()

@@ -401,3 +401,10 @@ def test_apps_open_at_once_and_the_right_one_comes_forward(book):
     finally:
         for w in new:
             native._win()[0].PostMessageW(w.id, 0x0010, 0, 0)       # WM_CLOSE
+
+
+def test_local_minimize(book):
+    u, _ = native._win()
+    assert u.GetForegroundWindow() == book
+    res, _, _ = run("minimize this window", [])
+    assert res.success and res.verified and u.IsIconic(book), res.summary

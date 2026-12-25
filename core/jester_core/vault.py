@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 NAME = "JESTER_DATA_KEY"
 MAGIC = b"JESTER1\0"
 LINE = "J1:"
-FILES = ("memory.json", "tasks.json", "background.json", "schedules.json", "skills.json")
+FILES = ("memory.json", "tasks.json", "background.json", "swarm-2.json", "schedules.json", "skills.json")
 
 WAIT_S = 120.0                   # macOS may ask you whether Jester may use the keychain; a question nobody sees must not hang it
 

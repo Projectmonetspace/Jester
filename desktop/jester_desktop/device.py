@@ -80,6 +80,19 @@ class DesktopDevice:
         now = launcher.in_front()
         return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
 
+    def window_command(self, task: str) -> tuple[str, str] | None:
+        if sys.platform != "win32":
+            return None
+        from .window_commands import parse
+        return parse(task)
+
+    def run_window_command(self, command: tuple[str, str], blocked: list[str], control: Any) -> ActionResult:
+        from .window_commands import run
+        control.wait_hold()
+        if control.disturbed or control.paused or not self._wait_for_you(keys_only=True):
+            return ActionResult(False, "Window command interrupted.")
+        return run(command, blocked, lambda: control.disturbed or control.paused or control.held)
+
     def app_names(self) -> list[str]:
         return [a.name for a in launcher.installed_apps()]
 
