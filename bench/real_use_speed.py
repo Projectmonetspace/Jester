@@ -1,7 +1,7 @@
 """How fast Jester is while it uses the computer: one checkout against another, on the same work, without a model.
 
     git worktree add ../jester-before 8b1297e
-    uv run python bench/real_use_speed.py --before ../jester-before --quick
+    uv run --all-packages python bench/real_use_speed.py --before ../jester-before --quick
 
 "real" is this computer: its screen, its mouse and keyboard, and two windows this script opens (a form of its own and a
 folder of made-up files). Windows only. "made up" is a drawn screen or a made-up folder, so only Jester's own work is timed.
