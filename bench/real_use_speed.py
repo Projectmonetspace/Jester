@@ -34,6 +34,7 @@ import tempfile
 import threading
 import time
 import tracemalloc
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -493,19 +494,25 @@ class Rows:
         self.rows: dict[str, dict[str, dict[str, Any]]] = {}
 
     def add(self, name: str, side: str, ms: float | list[float], cpu: float, same: str, got: list[str] | None = None, found: int = 0) -> None:
-        r = self.rows.setdefault(name, {s: {"ms": [], "cpu": [], "same": [], "got": got or [], "found": found, "kb": None} for s in SIDES})[side]
-        if not r["same"]:
-            r["got"], r["found"] = got or [], found
+        r = self.rows.setdefault(name, {s: {"ms": [], "cpu": [], "same": [], "found": [], "got": {}, "kb": None} for s in SIDES})[side]
+        r["got"].setdefault(same, got or [])
+        r["found"].append(found)
         r["ms"] += ms if isinstance(ms, list) else [ms]
         r["cpu"].append(cpu)
         r["same"].append(same)
+
+
+def fewer(r: dict[str, dict[str, Any]]) -> bool:
+    """After gave one and the same answer every time, and before gave that too or found fewer controls: it stopped before the end."""
+    b, a = r["before"], r["after"]
+    return len(set(a["same"])) == 1 and all(x == a["same"][0] or n < a["found"][0] for x, n in zip(b["same"], b["found"]))
 
 
 def turns(n: int) -> list[tuple[str, ...]]:
     return [SIDES if i % 2 == 0 else SIDES[::-1] for i in range(n)]
 
 
-def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: Rows, failed: list[str], began: float) -> dict[str, Any]:
+def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, controls: bool, rows: Rows, failed: list[str], began: float) -> dict[str, Any]:
     def part(text: str) -> None:
         say(f"{now() - began:4.0f} s  {text}")
 
@@ -540,7 +547,7 @@ def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: R
     both: dict[str, Jester] = {}
     hwnd = 0
     try:
-        if real:
+        if real and not controls:
             for i, pair in enumerate([SIDES, *turns(3 if quick else 6)]):
                 part("Start Jester and do one thing (this time doesn't count)" if i == 0 else f"Start Jester and do one thing, {i} of {3 if quick else 6}")
                 for side in pair:
@@ -556,7 +563,7 @@ def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: R
         if real:
             hwnd = both["before"]("front", title=TITLE)["hwnd"]
             n = 3 if quick else 8
-            for i, pair in enumerate([SIDES, *turns(n)]):
+            for i, pair in enumerate([] if controls else [SIDES, *turns(n)]):
                 part("A task: fill in the form " + ("(this time doesn't count)" if i == 0 else f"({i} of {n})"))
                 for side in pair:
                     task(both[side], side, hwnd, False, count=i > 0)
@@ -568,7 +575,7 @@ def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: R
                 ops([f"real|{what}: read the controls", f"real|{what}: one whole look"] + ["real|Picture of the screen"] * (what == "Form"), 10 if quick else 30)
                 for side in SIDES:
                     both[side]("end")
-            for state in PILL:
+            for state in () if controls else PILL:
                 part(f"real: the pill while Jester {state}")
                 for pair in turns(2 if quick else 5):
                     for side in pair:
@@ -577,7 +584,7 @@ def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: R
                         extra["frames"][side].append(r["frames"])
         for side in SIDES:
             extra["peak"][side] = both[side]("peak")["mb"]
-        ops([f"made up|{x}" for x in ("Work per action, no picture", "Work per action, with picture", "Has the screen changed?",
+        ops([] if controls else [f"made up|{x}" for x in ("Work per action, no picture", "Work per action, with picture", "Has the screen changed?",
                                       "Pack a picture for the model", "Find files, by name", "Find files, everything", "Find files, by their text")],
             8 if quick else 25)
     finally:
@@ -603,7 +610,6 @@ def table(rows: Rows) -> tuple[dict[str, Any], list[str]]:
         if not a or not b:
             print(f"{title:<38}  no numbers: the task wasn't finished")
             continue
-        blind = not key.startswith("made") and (r["before"]["found"] == 0) != (r["after"]["found"] == 0)
         same = len({x for s in SIDES for x in r[s]["same"]}) == 1
         if not same:
             wrong.append(key)
@@ -612,8 +618,8 @@ def table(rows: Rows) -> tuple[dict[str, Any], list[str]]:
         q = statistics.quantiles(pairs, n=4, method="inclusive") if len(pairs) > 1 else pairs * 3
         cpu, kb = [statistics.fmean(r[s]["cpu"]) for s in SIDES], [r[s]["kb"] for s in SIDES]
         print(f"{title:<38}{f'{mb:.1f}' + p95(b):>16}{f'{ma:.1f}' + p95(a):>15}{mb / max(ma, 0.001):>7.2f}x{f'{q[0]:.2f}-{q[2]:.2f}':>13}"
-              f"{both(cpu, '{:.1f}'):>17}{both(kb, '{:.0f}'):>17} {'yes' if same else 'NO *' if blind else 'NO'}")
-        out[key] = {"before_ms": mb, "after_ms": ma, "pairs": [q[0], q[2]], "cpu_ms": cpu, "python_kb": kb, "same": same, "all": r}
+              f"{both(cpu, '{:.1f}'):>17}{both(kb, '{:.0f}'):>17} {'yes' if same else 'more *' if fewer(r) else 'NO'}")
+        out[key] = {"before_ms": mb, "after_ms": ma, "pairs": [q[0], q[2]], "cpu_ms": cpu, "python_kb": kb, "same": same, "found": {s: r[s]["found"] for s in SIDES}, "all_ms": {s: r[s]["ms"] for s in SIDES}}
     return out, wrong
 
 
@@ -623,6 +629,7 @@ def main() -> None:
     a.add_argument("--after", type=Path, default=Path(__file__).resolve().parents[1], help="folder of the newer one (this one)")
     a.add_argument("--quick", action="store_true", help="fewer repeats: for a slow computer")
     a.add_argument("--no-screen", action="store_true", help="only the made-up parts: opens no window, uses no mouse")
+    a.add_argument("--controls", action="store_true", help="only how it reads the two windows: about a minute")
     a.add_argument("--json", type=Path, help="also save the numbers here")
     a.add_argument("--child", type=Path, help=argparse.SUPPRESS)
     args = a.parse_args()
@@ -639,6 +646,8 @@ def main() -> None:
     if code(repos["before"]) == code(repos["after"]):
         a.error("both folders hold the same code, so there is nothing to compare")
     real = WINDOWS and not args.no_screen
+    if args.controls and not real:
+        a.error("--controls needs a Windows screen")
     if not real:
         say("Only the made-up parts" + ("" if WINDOWS else ": the real ones need Windows"))
     work = Path(tempfile.mkdtemp(prefix="jester-speed-")).resolve()
@@ -654,7 +663,7 @@ def main() -> None:
             script.write_text(FORM.replace("TITLE", TITLE), encoding="utf-8")
             form = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)])
             os.startfile(str(work / work.name))  # type: ignore[attr-defined]
-        extra = measure(repos, work, args.quick, real, rows, failed, began)
+        extra = measure(repos, work, args.quick, real, args.controls, rows, failed, began)
     finally:
         if form is not None:
             form.kill()
@@ -685,11 +694,23 @@ def main() -> None:
     if args.json:
         args.json.write_text(json.dumps({"rows": result, "extra": extra, "failed": failed}, indent=1), encoding="utf-8")
     for key in wrong:
-        b, n = (rows.rows[key][s] for s in SIDES)
-        if b["found"] == 0 and n["found"]:
-            print(f"\n* {key.split('|')[1]}: before found no control at all, after {n['found']}. The window took longer than the 0.8 s it was given")
+        r = rows.rows[key]
+        name = key.split("|")[1]
+        print(f"\n{'* ' if fewer(r) else 'Not the same: '}{name}")
+        for side in SIDES:
+            if any(r[side]["found"]):
+                print(f"  {side}: " + ", ".join(f"{n} controls {c}x" for n, c in Counter(r[side]["found"]).most_common()))
+        if fewer(r):
+            print("  Before gave up when a window took longer than 0.8 s, and Jester saw only some of its controls, or none. After saw all of\n"
+                  "  them every time, and they are the same ones.")
             continue
-        print(f"\nNot the same: {key.split('|')[1]}\n" + "\n".join([*difflib.unified_diff(b["got"], n["got"], "before", "after", "", "", 0)][:14]))
+        usual = Counter(r["after"]["same"]).most_common(1)[0][0]
+        for side in SIDES:
+            for other, lines in r[side]["got"].items():
+                if other != usual:
+                    print(f"  {side}, {r[side]['same'].count(other)}x, against what after found most often:")
+                    print("\n".join([*difflib.unified_diff(r["after"]["got"][usual], lines, "usual", side, "", "", 0)][2:12]))
+    wrong = [key for key in wrong if not fewer(rows.rows[key])]
     if wrong:
         sys.stdout.flush()
         raise SystemExit(f"\n{len(wrong)} results differ")
