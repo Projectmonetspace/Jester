@@ -142,6 +142,9 @@ On Windows it opens a form and a folder of its own and really uses the mouse and
 alone until it says it is finished. If another window comes to the front, it stops instead of typing into it. `--no-screen` leaves
 that out, and so does every other system. Without `--quick` it repeats everything more often.
 
+"Same" says whether both gave the same result. "more *" means the version before found only the first part of a window's controls, or
+none, and the other one found those and the rest. `--controls` runs only that part, in about a minute.
+
 ## The dry run
 
 `--dry-run` replaces the model with each task's `dry_script`, a hand-written sequence of model answers,
