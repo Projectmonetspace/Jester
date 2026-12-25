@@ -156,5 +156,5 @@ class Capturer:
     def grab(self) -> Frame:
         mon = self.monitor
         shot = self._sct().grab({"left": mon.left, "top": mon.top, "width": mon.width, "height": mon.height})
-        img = Image.frombytes("RGB", shot.size, shot.rgb)
+        img = Image.frombytes("RGB", shot.size, shot.raw, "raw", "BGRX")         # shot.rgb would copy the whole screen once more
         return Frame(img, ScreenMap(mon, img.width, img.height), time.time())
