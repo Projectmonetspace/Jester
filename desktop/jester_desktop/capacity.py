@@ -30,7 +30,7 @@ def processor() -> str:
         return str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip().casefold()
 
 
-def swarm_problem() -> str:
+def swarm_problem(details: list[str] | None = None) -> str:
     if sys.platform != "win32":
         return "Swarm is available on Windows only. Use “in the background, …” for one task."
     try:
@@ -41,6 +41,8 @@ def swarm_problem() -> str:
         cpu, cpus, total, available = "", 0, 0, 0
     if not cpu or not cpus or not total:
         return "Swarm stays off because Jester couldn't check this PC. Use “in the background, …” for one task."
+    if details is not None:
+        details.append(f"{cpu} · {cpus} logical processors · {total/GIB:.1f} GiB usable · {available/GIB:.1f} GiB available")
     if "pentium" in cpu or "celeron" in cpu:
         return "Swarm isn't supported on Pentium or Celeron PCs. Use “in the background, …” for one task."
     # Windows reports usable memory, excluding RAM reserved by hardware.
@@ -49,4 +51,22 @@ def swarm_problem() -> str:
                 f"It needs {MIN_CPU} logical processors and about {MIN_RAM} GiB RAM. Use “in the background, …” for one task.")
     if available < MIN_FREE * GIB:
         return f"Swarm stays off. Close other apps until {MIN_FREE} GiB of RAM is available, or run one task."
+    return ""
+
+
+def early_problem() -> str:
+    """A second, continuous speech decoder is expensive on entry-level Windows CPUs."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        cpu = processor()
+        cpus = getattr(os, "process_cpu_count", os.cpu_count)() or 0
+    except (OSError, ImportError):
+        cpu, cpus = "", 0
+    if not cpu or not cpus:
+        return "Early opening is off because Jester couldn't check the processor."
+    if "pentium" in cpu or "celeron" in cpu or cpus < MIN_CPU:
+        return (f"Early opening is off to keep this PC responsive ({cpu}, {cpus} logical processors). "
+                f"The second speech decoder needs at least {MIN_CPU} logical processors and is disabled on Pentium and Celeron. "
+                "You can still give commands normally.")
     return ""

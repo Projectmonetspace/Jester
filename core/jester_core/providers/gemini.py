@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Generator
+from typing import TYPE_CHECKING, Any, Generator
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from .base import Provider, ProviderError, Request, Response, Usage, http_client, raise_for_status
 
@@ -51,6 +52,7 @@ class GeminiProvider(Provider):
         return body
 
     def _complete(self, req: Request) -> Response:
+        import httpx
         body = self._body(req)
         model = req.model if req.model.startswith("models/") else f"models/{req.model}"
         try:
@@ -76,6 +78,7 @@ class GeminiProvider(Provider):
 
     def stream(self, req: Request) -> Generator[str, None, Response]:
         """streamGenerateContent with server-sent events; returns the final Response."""
+        import httpx
         model = req.model if req.model.startswith("models/") else f"models/{req.model}"
         t0 = time.monotonic()
         parts: list[str] = []

@@ -11,9 +11,10 @@ spec/fixtures/picks.json.
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from . import reasoning, spec
 
@@ -165,6 +166,7 @@ def describe(s: dict[str, Any]) -> str:
 
 def fetch_models(client: httpx.Client | None = None, timeout: float = 20.0) -> list[dict[str, Any]]:
     """OpenRouter's public model list (no key needed)."""
+    import httpx
     c = client or httpx.Client(timeout=timeout)
     try:
         r = c.get(f"{BASE_URL}/models", timeout=timeout)
@@ -179,6 +181,7 @@ def fetch_models(client: httpx.Client | None = None, timeout: float = 20.0) -> l
 
 def key_info(key: str, client: httpx.Client | None = None, timeout: float = 15.0) -> dict[str, Any]:
     """Check a key. Returns {"ok", "error", "has_credits", "label", "limit_remaining"}."""
+    import httpx
     c = client or httpx.Client(timeout=timeout)
     try:
         r = c.get(f"{BASE_URL}/key", headers={"Authorization": f"Bearer {key}"}, timeout=timeout)

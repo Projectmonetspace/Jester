@@ -64,7 +64,9 @@ screen; Jester works in a browser tab of its own, with your files and connection
 
 ### Parallel tasks on Windows
 
-For one background search and a separate desktop task, use the regular desktop app with the browser extension connected.
+Open **Tools → Parallel tasks** or select **Parallel tasks** from the tray. The page shows what is available,
+the processor and memory check, and why a button is disabled. Use **Check this PC again** after freeing memory.
+Connect the browser extension to run a background search and a separate desktop task.
 Start with “in the background, find three bike shops in Pune”. While that runs, say “open Firefox”.
 Firefox uses the foreground. The search keeps its own tab in Chrome or Edge. This works with swarm off.
 A map canvas may stop updating in a hidden tab. Ask for text listings or keep Maps in front if you need the map itself.
@@ -86,8 +88,9 @@ background work running, type `swarm: find bike shops in Pune | compare train ti
 ### Local window commands on Windows
 
 In Act mode, try “minimize File Explorer”, “maximize this window”, “restore Notepad” or “switch to Firefox”.
-Jester checks the window state through Windows without taking a screenshot or calling the planner. Voice transcription
-still uses your configured speech engine. If several windows match, bring the one you mean to the front and repeat.
+Jester checks the window state through Windows without taking a screenshot or calling the planner. With online transcription configured,
+hands-free can recognize “Jester, minimize Chrome” and “Jester, minimize File Explorer” in the local wake check.
+Uncertain matches still use your speech engine. See [voice timing and early opening](VOICE-LATENCY.md). If several windows match, bring the one you mean to the front and repeat.
 An unknown or blocked window can fail locally. With blocked apps configured, the shortcut declines browser windows
 because it cannot verify the site. Longer requests can still use the planner.
 

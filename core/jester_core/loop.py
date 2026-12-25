@@ -546,8 +546,14 @@ class Agent:
         mode = mode or self.cfg.mode
         task_id = task_id or new_task_id()
         said, mark, note = task.partition(taskstore.MARK)
+        # Resolve a literal local command before matching saved skills. A skill,
+        # recovery note or previous task must never supply its target.
+        window = getattr(self.device, "window_command", None)
+        command = None
+        if window and mode == "act" and not (self.begun or mark or self.earlier or self.given):
+            command = window(task)
         self._skill = None
-        if self.skills is not None:
+        if command is None and self.skills is not None:
             try:
                 said, self._skill = self.skills.resolve(said)  # a skill's name stands for the words you saved it with
             except Exception:
@@ -558,7 +564,7 @@ class Agent:
         self._task = task
         self._warning = ""
         try:
-            self._facts = self.memory.recall(said) if self.memory else []
+            self._facts = self.memory.recall(said) if self.memory and command is None else []
         except Exception:  # memory is a help, never a reason to fail a task
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
@@ -622,12 +628,12 @@ class Agent:
                                       else f"Opened {begun.app}", True))
 
         # Only a standalone, explicit user command can take the native window route.
-        window = getattr(self.device, "window_command", None)
-        if (window and mode == "act" and not (begun or mark or self._skill or self.earlier or self.given)
-                and (command := window(task)) is not None):
+        if command is not None:
+            self._model = "Local Windows command"
             if stop := self._between_steps(st):
                 return finish(stop)
             t0 = time.monotonic()
+            self._moments.mark("act", t0)
             try:
                 result = self.device.run_window_command(command, self.gate.blocked_apps, self.control)
             except Exception:
@@ -641,6 +647,22 @@ class Agent:
             return finish(_Finish("done" if result.ok else "failed", result.data.get("summary") or result.error,
                                   result.ok, result.ok))
 
+        # Windows can hand an explicit search to the named browser. Avoid the
+        # installed app inventory, MCP wait and capture on this path. With any
+        # blocked apps, keep the full observation (it can include the site's URL).
+        tried_search = False
+        if (mode == "act" and self.platform == "desktop" and not self.gate.blocked_apps
+                and not (mark or self._skill or self.given or self.earlier or self.control.disturbed)
+                and getattr(self.device, "direct_browser_search", False)):
+            opened = begun.app if begun is not None else ""
+            quick = search.match(task, opened)
+            if quick and not quick.inside and search.is_browser(quick.app or opened):
+                if stop := self._between_steps(st):
+                    return finish(stop)
+                tried_search = True
+                if result := self._search_directly(st, quick, opened, Observation("desktop", 0, 0)):
+                    return finish(result)
+
         if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
             self._tools = self.tools.pick(said)
         queued = fastpath.match(task, self.platform) if mode == "act" else None
@@ -653,7 +675,7 @@ class Agent:
         if first:
             queued = [{"action": "open_app", "name": first, "reason": f"Opening {first}"[:60]}]      # then it is looked at again
         tapped: list[str] = []
-        direct = web is not None and hasattr(self.device, "search")
+        direct = not tried_search and web is not None and hasattr(self.device, "search")
 
         try:
             while True:

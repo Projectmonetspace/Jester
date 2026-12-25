@@ -435,3 +435,46 @@ def test_missing_or_broken_files_turn_only_early_commands_off(monkeypatch):
     assert hf._open_ears() == {"early": True} and said == ["Hindi stop words are off for now: damaged"]
     broken.add("early")
     assert hf._open_ears() == {} and len(said) == 3
+
+
+def test_named_browser_search_needs_no_desktop_capture_or_planner(pc):
+    pc.dev.direct_browser_search = True
+    pc.dev.observe = lambda: pytest.fail("captured the desktop")
+    pc.dev.search = lambda app, query, inside: pc.dev.did.append(("search", query)) or ActionResult(True)
+    assert pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and search about transformer in llm"))
+    assert ended(pc).success
+    assert pc.dev.did == [("early", "Google Chrome"), ("search", "transformer in llm")]
+    assert not pc.asked
+
+
+def test_talk_key_only_copies_new_audio_blocks():
+    from jester_desktop.ptt import Recorder
+    rec = Recorder()
+    rec._chunks.extend([b"first", b"second"])
+    cursor, pcm = rec.since(0)
+    assert pcm == b"firstsecond" and rec.since(cursor) == (cursor, b"")
+    rec._chunks.append(b"third")
+    assert rec.since(cursor) == (cursor + 1, b"third")
+    assert rec.pcm() == b"firstsecondthird"
+
+
+def test_cancel_discards_audio_waiting_to_decode():
+    ready, release, finished = threading.Event(), threading.Event(), threading.Event()
+    sent = []
+
+    class Stream:
+        def feed(self, block):
+            ready.set()
+            assert release.wait(3)
+            return "open chrome and"
+
+        def close(self):
+            finished.set()
+
+    listener = EarlyListener(lambda: APPS, sent.append)
+    listener.begin(SimpleNamespace(streams=lambda _: (Stream(), Stream())), 1, bytes(32000))
+    assert ready.wait(3)
+    listener.drop()
+    release.set()
+    assert finished.wait(3) and sent == []

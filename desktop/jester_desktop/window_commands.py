@@ -9,10 +9,15 @@ from jester_core.datatypes import ActionResult
 
 from . import native
 
+# The only complete voice commands eligible to skip cloud transcription.
+SPOKEN = tuple("minimize " + name for name in (
+    "chrome", "google chrome", "file explorer", "windows explorer", "explorer", "firefox", "microsoft edge", "notepad",
+))
+
 _VERB = r"minimi[sz]e|maximi[sz]e|restore|focus|switch to|मिनिमाइज़|मैक्सिमाइज़"
 _EN = re.compile(rf"(?:please )?({_VERB})(?: (?:the )?(.+))?")
 _HI = re.compile(rf"(.+?)(?: ko| को)? ({_VERB}) (?:kar do|karo|कर दो|करो)")
-_ALIASES = {"file explorer": "explorer", "windows explorer": "explorer", "google chrome": "chrome",
+_ALIASES = {"file explorer": "explorer", "file manager": "explorer", "file-explorer": "explorer", "windows explorer": "explorer", "google chrome": "chrome",
             "mozilla firefox": "firefox", "microsoft edge": "msedge", "edge": "msedge",
             "word": "winword", "powerpoint": "powerpnt", "vs code": "code", "visual studio code": "code",
             "फाइल एक्सप्लोरर": "explorer", "फ़ाइल एक्सप्लोरर": "explorer"}
@@ -20,7 +25,9 @@ _CURRENT = {"window", "this", "this window", "current window", "active window", 
 
 
 def parse(text: str) -> tuple[str, str] | None:
-    s = " ".join(text.casefold().split()).rstrip(".!।")
+    s = " ".join(text.casefold().split()).rstrip(".!?।")
+    s = re.sub(r"^(?:(?:hey |ok |okay )?jester[,.:!]? )?(?:(?:can|could|would) you )?", "", s)
+    s = re.sub(r",? please$", "", s).replace("please, ", "please ")
     if len(s) > 96:
         return None
     if m := _EN.fullmatch(s):

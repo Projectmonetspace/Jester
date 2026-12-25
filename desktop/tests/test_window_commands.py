@@ -86,3 +86,33 @@ def test_real_loop_no_model_or_observation(win, monkeypatch, blocked):
 def test_cancelled(win):
     assert not window_commands.run(("minimize", "explorer"), [], lambda: True).ok
     assert not win[0].sent
+
+
+def test_hands_free_two_consecutive_windows_commands(win, monkeypatch):
+    from jester_desktop import device, runner
+    from jester_desktop.listen import HandsFree
+    from test_background import Hud
+    from test_early import Computer
+
+    class PC(Computer):
+        window_command = DesktopDevice.window_command
+        run_window_command = DesktopDevice.run_window_command
+
+        def _wait_for_you(self, **kw):
+            return True
+
+    u, windows = win
+    windows.append((4, "chrome", "Chrome"))
+    monkeypatch.setattr(device, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))
+    cfg = load(None)
+    cfg.roles = {"planner": ["fake:m"]}
+    fake = FakeProvider("fake", script=[])
+    session = runner.Session(cfg, Hud(), device=PC(), router=Router(cfg, providers={"fake": fake}), resident=True)
+    hf = HandsFree(cfg, on_command=session.submit)
+    for command in ("Jester, minimize Chrome.", "Jester, minimize File Explorer."):
+        hf.hear(command, called=True, free=False)
+        session.wait(3)
+        assert session.result.success and not fake.requests
+    assert u.sent == [(4, 6), (2, 6)]
+    session.stop()

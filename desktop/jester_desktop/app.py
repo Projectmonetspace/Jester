@@ -33,6 +33,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import launcher, look
 from .commandbar import CommandBar, hotkey_label
+from . import capacity
 from .early import EarlyListener
 from .guard import DEFAULT_HOTKEYS
 from .hud import platform as plat
@@ -62,6 +63,7 @@ class Bridge(QObject):
     voiceFinal = Signal(object)
     voiceError = Signal(str)
     voiceStatus = Signal(str)
+    detectorReady = Signal(object, object, str)
     hfCommand = Signal(object)    # a str that knows which sentence it was (stats.Said)
     hfSpeech = Signal(bool)
     hfLevel = Signal(float)
@@ -184,6 +186,8 @@ class DesktopApp:
         self._hf_reminder = False   # a reminder was on the pill before you spoke: it comes back
         self._hf_level_at = 0.0
         self._hf_user_off = False   # you said "stop listening" or unticked it: stays off until you turn it on
+        self._loading: HandsFree | None = None
+        b.detectorReady.connect(self._detector_ready)
         b.hfCommand.connect(self._hf_command)
         b.hfSpeech.connect(self._hf_speech)
         b.hfLevel.connect(self._hf_level)
@@ -375,11 +379,14 @@ class DesktopApp:
 
     def _make_handsfree(self, cfg: Config) -> HandsFree:
         b = self.bridge
-        return HandsFree(cfg, on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
+        from .window_commands import SPOKEN
+        self._early_problem = capacity.early_problem()
+        shortcuts = SPOKEN if sys.platform == "win32" and cfg.mode == "act" else ()
+        return HandsFree(cfg, shortcuts=shortcuts, on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
                          on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
                          on_sending=b.hfSending.emit, on_called=b.hfCalled.emit,
-                         on_early=self._hf_early, apps=_app_names,
+                         on_early=None if self._early_problem or cfg.mode != "act" else self._hf_early, apps=_app_names,
                          on_barge=self.speaker.stop, said=self.speaker.said, speaking=lambda: self.speaker.speaking,
                          engaged=self._hf_engaged, busy=lambda: self.session.running)
 
@@ -392,7 +399,7 @@ class DesktopApp:
 
     def _talk_ears(self) -> LocalEars | None:
         """What listens ahead while you hold the talk key: hands-free's own detector, or one like it. Not the window's thread."""
-        if self._voice_to != "hud" or self.cfg.mode != "act" or not _on((self.cfg.voice or {}).get("early", False)):
+        if self._early_problem or self._voice_to != "hud" or self.cfg.mode != "act" or not _on((self.cfg.voice or {}).get("early", False)):
             return None
         ears = self.handsfree.ears
         if ears is not None and getattr(ears, "early", False):
@@ -419,6 +426,48 @@ class DesktopApp:
 
     def hands_free_wanted(self) -> bool:
         return _on((self.cfg.voice or {}).get("hands_free", False)) and bool(engine_for(self.cfg))
+
+    def prepare_voice(self) -> None:
+        """Start the Qt loop while the local wake model loads. Only the UI thread may start the mic."""
+        hf = self.handsfree
+        if not self.hands_free_wanted() or self._closed or self._hf_user_off or self._mic_lent or hf.active:
+            return
+        if not hf.clouds or hf.ears is not None:
+            self.start_hands_free(greet=True)
+            return
+        if self._loading is hf:
+            return
+        self._loading = hf
+        self._sync_tray()
+
+        def load() -> None:
+            try:
+                ears = hf._open_ears()
+            except Exception as exc:
+                if not self._closed:
+                    self.bridge.detectorReady.emit(hf, None, str(exc))
+                return
+            if self._closed:
+                ears.close()
+                return
+            self.bridge.detectorReady.emit(hf, ears, "")
+
+        threading.Thread(target=load, name="jester-wake-load", daemon=True).start()
+
+    def _detector_ready(self, hf: HandsFree, ears: LocalEars | None, error: str) -> None:
+        current = self._loading is hf
+        if current:
+            self._loading = None
+        if (not current or self._closed or hf is not self.handsfree or hf.active
+                or self._hf_user_off or self._mic_lent or not self.hands_free_wanted()):
+            if ears is not None:
+                ears.close()
+            return
+        if ears is None:
+            self._hf_error(error or "The wake word detector could not start")
+            return
+        hf.ears = ears
+        self.start_hands_free(greet=not self.ptt.active and not self.bar.isVisible())
 
     def start_hands_free(self, greet: bool = False) -> bool:
         """Open the microphone for hands-free use (jester app only). False if voice can't work yet."""
@@ -454,6 +503,7 @@ class DesktopApp:
         return True
 
     def stop_hands_free(self) -> None:
+        self._loading = None
         self.handsfree.stop()
         self.session.ready_text = "Ready for the next task"
         self.session.away_text = ""
@@ -463,7 +513,7 @@ class DesktopApp:
 
     def toggle_hands_free(self) -> None:
         """The tray tick: the same setting as in Setup, so it is still so after a restart."""
-        if self.handsfree.active:
+        if self.handsfree.active or self._loading is self.handsfree:
             self._hf_user_off = True
             self._keep_hands_free(False)
             self.stop_hands_free()
@@ -637,10 +687,12 @@ class DesktopApp:
     def _sync_tray(self) -> None:
         on = self.handsfree.active
         if self._hf_action is not None:
-            self._hf_action.setChecked(on)
+            self._hf_action.setChecked(on or self._loading is self.handsfree)
         word = self.handsfree.wake_word.capitalize()
         if self._mic_to:
             text = f"What you say goes to {self._mic_to}"
+        elif self._loading is self.handsfree:
+            text = "Loading the wake word detector… Microphone off"
         elif on and self.handsfree.clouds:
             text = f"Listening for “{word}” on this computer"
         elif on:
@@ -680,6 +732,7 @@ class DesktopApp:
                           (f"Stop  (Esc Esc / {hotkey_label(self.hotkeys['stop'])})", self.session.stop),
                           ("Settings…", lambda _=False: self.open_setup()),
                           ("Tools…", self.open_tools),
+                          ("Parallel tasks…", lambda _=False: self.open_tools(parallel=True)),
                           ("Check for updates…", self.check_updates),
                           ("Quit Jester", self.quit)):
             act = QAction(label, menu)
@@ -740,13 +793,24 @@ class DesktopApp:
         self._setup.raise_()
         self._setup.activateWindow()
 
-    def open_tools(self) -> None:
+    def _parallel_task(self, text: str) -> None:
+        if self.session.ui.asking or self.session.background.asking:
+            self.session._toast("Answer the pending question before starting a new task")
+            return
+        self._typed(text)
+
+    def open_tools(self, *, parallel: bool = False) -> None:
         """Browser, folders, connections, skills."""
         from .tools_window import ToolsWindow
 
         if getattr(self, "_tools", None) is None:
             self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together)
             self._tools.setWindowIcon(jester_icon())
+        self._tools.on_task = self._parallel_task if self.session.resident else None
+        if parallel:
+            self._tools.shell.show_page(self._tools.parallel_index)
+        if self._tools.shell.pages.currentIndex() == self._tools.parallel_index:
+            self._tools.check_pc()
         self._tools.on_schedules = lambda: self.scheduler.wake() if self.scheduler is not None else None
         self._tools.refresh()
         self._tools.show()
@@ -901,10 +965,11 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     tray = app.add_tray()
     from jester_core import onboard
 
-    if onboard.needs_setup(cfg):
+    needs_setup = onboard.needs_setup(cfg)
+    if needs_setup:
         say("No model is set up yet: the setup window is open. Paste an OpenRouter or Gemini key there.")
         app.later(100, lambda: app.open_setup())
-    elif onboard.ask_voice(cfg):      # the key was there already, so Setup never opened: ask here, or "Jester" gets no answer
+    elif not cfg.voice.get("hands_free") and not cfg.voice.get("asked"):      # the key was there already, so Setup never opened: ask here, or "Jester" gets no answer
         say("How do you want to talk to Jester? The setup window is open.")
         app.later(100, lambda: app.open_setup("voice"))
     hk = app.hotkeys
@@ -919,10 +984,10 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     app.later(12_000 if note else 4000, lambda: app.start_schedules())    # let what is said at the start be read first
     app.later(1200, launcher.warm)       # so that "open Chrome" starts it at once
     app.later(2500, lambda: app.session.warm())       # and so that the first task starts like the others
-    hands_free = False if onboard.needs_setup(cfg) else app.start_hands_free(greet=True)
-    if hands_free:
+    if not needs_setup and app.hands_free_wanted():
+        app.prepare_voice()
         word, to = app.handsfree.wake_word.capitalize(), app.handsfree.clouds
-        say(f"Hands-free: say “{word}, …”. This computer listens for that word; until it hears it, nothing goes to {names(to)}."
+        say(f"Starting hands-free: say “{word}, …”. This computer listens for that word; until it hears it, nothing goes to {names(to)}."
             if to else "Hands-free: just talk" + (f" (say “{word}, …” when the pill is away)." if word else ".")
             + " Speech becomes text on this computer.")
         say("“Stop listening” turns the microphone off.")
@@ -936,5 +1001,5 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     if not (listening or tray):
         app.bar.closed.connect(lambda: None if app.session.running else app.quit())  # no other way back in
     if open_bar:
-        app.later(150, lambda: app.bar.open())
+        app.later(0, lambda: app.bar.open())
     return app.exec()

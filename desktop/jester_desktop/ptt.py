@@ -99,6 +99,12 @@ class Recorder:
         with self._lock:
             return b"".join(self._chunks)
 
+    def since(self, index: int) -> tuple[int, bytes]:
+        """Only new microphone blocks. Never copy the whole sentence on every tick."""
+        with self._lock:
+            end, chunks = len(self._chunks), self._chunks[index:]
+        return end, b"".join(chunks)
+
     @property
     def seconds(self) -> float:
         return self._size / 2 / self.rate
@@ -213,12 +219,18 @@ class PushToTalk:
         while self.active and gen == self._gen:
             self.on_level(self.recorder.level)
             ahead = ready[0] if ready else None
-            if ahead is not None and self.early is not None and len(said := self.recorder.pcm()) > seen:
-                if seen == 0:
-                    self.early.begin(ahead, self._id, said)
+            if ahead is not None and self.early is not None and (not seen or self.early.listening):
+                if hasattr(self.recorder, "since"):
+                    end, block = self.recorder.since(seen)
                 else:
-                    self.early.feed(said[seen:])
-                seen = len(said)
+                    whole = self.recorder.pcm()
+                    end, block = len(whole), whole[seen:]
+                if block and self.active and gen == self._gen:
+                    if seen == 0:
+                        self.early.begin(ahead, self._id, block)
+                    else:
+                        self.early.feed(block)
+                    seen = end
             if self.recorder.full:
                 self.on_status(f"That's {self.recorder.max_bytes / 2 / self.recorder.rate:.0f} seconds: transcribing")
                 self.stop()
@@ -230,7 +242,7 @@ class PushToTalk:
                 busy.set()
                 threading.Thread(target=self._partial, args=(gen, self.recorder.pcm(), busy), daemon=True).start()
             time.sleep(0.05)
-        if self.early is not None and not self.active:
+        if self.early is not None and not self.active and self.early.listening:
             self.early.drop()             # if it began in the moment you let go
 
     def _ears(self) -> Any:

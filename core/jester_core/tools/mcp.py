@@ -34,10 +34,11 @@ import time
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from .. import __version__, spec
 from ..paths import config_dir
@@ -357,6 +358,7 @@ class _Http:
     answer_requests = False
 
     def __init__(self, cfg: dict[str, Any], client: httpx.Client | None = None) -> None:
+        import httpx
         self.url = str(cfg["url"])
         u = urlparse(self.url)
         if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost", "::1"):
@@ -367,6 +369,7 @@ class _Http:
 
     def request(self, msg: dict[str, Any], timeout: float, cancel: threading.Event | None,
                 headers: dict[str, str] | None = None) -> dict[str, Any]:
+        import httpx
         box: list[Any] = []
 
         def work() -> None:
@@ -388,6 +391,7 @@ class _Http:
         return box[0]
 
     def _post(self, msg: dict[str, Any], timeout: float, extra: dict[str, str]) -> dict[str, Any]:
+        import httpx
         h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **self.headers, **extra}
         if self.session:
             h["Mcp-Session-Id"] = self.session
@@ -427,12 +431,14 @@ class _Http:
             raise McpError(f"HTTP {r.status_code}: {why}", code=r.status_code)
 
     def notify(self, msg: dict[str, Any], headers: dict[str, str] | None = None) -> None:
+        import httpx
         try:
             self._post(msg, 15, headers or {})
         except (McpError, httpx.HTTPError):
             pass
 
     def close(self) -> None:
+        import httpx
         if self.session:  # the old protocol's sessions end with a DELETE
             try:
                 self.client.delete(self.url, headers={**self.headers, "Mcp-Session-Id": self.session}, timeout=3)

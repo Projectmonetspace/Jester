@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from .base import Provider, ProviderError, Request, Response, Usage, http_client, raise_for_status
 
@@ -28,6 +29,7 @@ class AnthropicProvider(Provider):
                 "content-type": "application/json", **self.headers}
 
     def _complete(self, req: Request) -> Response:
+        import httpx
         system = "\n\n".join(m.text for m in req.messages if m.role == "system")
         messages = []
         for m in req.messages:

@@ -50,13 +50,13 @@ def run(monkeypatch):
     monkeypatch.setattr("jester_desktop.listen.clouds", lambda cfg: ["OpenRouter"])
     made = []
 
-    def go(ears: Ears, cloud: Cloud, sentences: int = 1, *, engaged=False, busy=False, wake_word="jester", mic=None):
+    def go(ears: Ears, cloud: Cloud, sentences: int = 1, *, engaged=False, busy=False, wake_word="jester", mic=None, shortcuts=()):
         from jester_desktop.listen import HandsFree
         cfg = load(None)
         cfg.voice = {**cfg.voice, "wake_word": wake_word}
         ev: queue.Queue = queue.Queue()
         blocks = _blocks(0.3, 0) + sum((_sentence_blocks() for _ in range(sentences)), [])
-        hf = HandsFree(cfg, on_command=lambda t: ev.put(("command", t)), on_ignored=lambda t: ev.put(("ignored", t)),
+        hf = HandsFree(cfg, shortcuts=shortcuts, on_command=lambda t: ev.put(("command", t)), on_ignored=lambda t: ev.put(("ignored", t)),
                        on_wake=lambda: ev.put(("wake", "")), on_error=lambda m: ev.put(("error", m)),
                        on_sending=lambda: ev.put(("sending", "")),
                        engaged=lambda: engaged, busy=busy if callable(busy) else lambda: busy, mic=mic or _FakeMic(blocks), transcriber=cloud, ears=ears)
@@ -377,3 +377,12 @@ def test_the_app_shows_listening_when_it_hears_its_name():
     app.bridge.hfIgnored.emit("")                         # it wasn't you after all: as before
     qapp.processEvents()
     assert app.hud.view.model.state != "listening" and not app._hf_shown
+
+
+@pytest.mark.parametrize("target", ["chrome", "file explorer"])
+def test_named_windows_shortcut_skips_online_transcription(run, target):
+    cmd = "minimize " + target
+    cloud = Cloud()
+    hf = run(Ears(Heard("wake", 0, True, shortcut="jester " + cmd)), cloud, shortcuts=(cmd,))
+    assert hf.events.get(timeout=5) == ("command", cmd)
+    assert cloud.sent == []

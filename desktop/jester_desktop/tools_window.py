@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import autostart, firewall, look, peer
+from . import autostart, capacity, firewall, look, peer
 from .page import install_extension
 from .shell import Shell
 from .together import Together
@@ -83,6 +83,8 @@ class ToolsWindow(QDialog):
         self._filling = False
         self._adding: dict[str, dict[str, Any]] = {}
         self._shown: Any = None
+        self.on_task: Callable[[str], Any] | None = None
+        self._hardware: str | None = None
         self.on_schedules: Callable[[], None] = lambda: None    # they changed: the running app looks at once
         self.setWindowTitle("Jester tools")
         look.dress(self)
@@ -93,7 +95,8 @@ class ToolsWindow(QDialog):
                            "something still asks you first.", look.balls_pixmap(36))
         for name, icon, build in (("Browser", "globe", self._browser_tab), ("Folders", "folder", self._folders_tab),
                                   ("Connections", "plug", self._mcp_tab), ("Skills", "wand-sparkles", self._skills_tab),
-                                  ("Schedule", "calendar-clock", self._schedule_tab), ("Phone", "smartphone", self._phone_tab)):
+                                  ("Schedule", "calendar-clock", self._schedule_tab), ("Phone", "smartphone", self._phone_tab),
+                                  ("Parallel tasks", "sliders-horizontal", self._parallel_tab)):
             page = QWidget()
             page.setObjectName("pane")
             lay = QVBoxLayout(page)
@@ -102,6 +105,8 @@ class ToolsWindow(QDialog):
             lay.addWidget(_label(name, "title"))
             build(lay)
             self.shell.add_page(name, icon, scrolled(page))
+        self.parallel_index = self.shell.pages.count() - 1
+        self.shell.pages.currentChanged.connect(self._page_changed)
         self.shell.add_to_bar(QWidget(), 1)
         done = _button("Done", self.accept)
         done.setAutoDefault(False)
@@ -113,6 +118,77 @@ class ToolsWindow(QDialog):
         self._timer = QTimer(self)  # browsers and servers come and go by themselves
         self._timer.timeout.connect(lambda: self.isVisible() and self.refresh())
         self._timer.start(700)
+
+    def _page_changed(self, index: int) -> None:
+        if index == self.parallel_index:
+            self.check_pc()
+
+    def _parallel_tab(self, lay: QVBoxLayout) -> None:
+        lay.addWidget(_label("Keep using Firefox or another desktop app while Jester works in its own browser tab. "
+                             "Only the foreground task uses your mouse and keyboard."))
+        self.single_state = _label("", "status")
+        lay.addWidget(self.single_state)
+        self.first_task = QLineEdit()
+        self.first_task.setPlaceholderText("First web task, e.g. find bike shops in Pune")
+        self.first_task.setAccessibleName("First web task")
+        lay.addWidget(self.first_task)
+        self.single_run = _button("Run in background", lambda: self._start_web(False))
+        lay.addLayout(_row(self.single_run, None))
+        lay.addWidget(_label("Swarm mode", "title"))
+        self.swarm_state = _label("", "status")
+        self.hardware = _label("", "dim")
+        self.hardware.setTextFormat(Qt.TextFormat.PlainText)
+        lay.addWidget(self.swarm_state)
+        lay.addWidget(self.hardware)
+        lay.addWidget(_label("Two separate tabs, shared sign-ins. Both tasks use your model budget. "
+                             "Requires Windows, 4 logical processors, 7.5 GiB usable RAM and 3 GiB available. "
+                             "Off on Pentium and Celeron. Jester checks again before each start.", "dim"))
+        self.second_task = QLineEdit()
+        self.second_task.setPlaceholderText("Second independent web task")
+        self.second_task.setAccessibleName("Second web task")
+        lay.addWidget(self.second_task)
+        self.swarm_run = _button("Run both tasks", lambda: self._start_web(True), primary=True)
+        lay.addLayout(_row(self.swarm_run, _button("Check this PC again", self.check_pc), None))
+        self.parallel_note = _label("", "dim")
+        lay.addWidget(self.parallel_note)
+        lay.addWidget(_label("You can also type “swarm: first task | second task”, “swarm status”, "
+                             "“stop task 1”, “stop task 2” or “stop swarm”.", "dim"))
+        lay.addStretch(1)
+
+    def check_pc(self) -> None:
+        details: list[str] = []
+        self._hardware = capacity.swarm_problem(details)
+        self.hardware.setText(" ".join(details))
+        self._parallel_state()
+
+    def _parallel_state(self) -> None:
+        cfg, link = self.cfg(), self.kit().browser
+        reason = ""
+        if self.on_task is None or not cfg.desktop.get("stay_open", True):
+            reason = "Turn on “Stay ready after a task” in Settings and restart Jester."
+        elif cfg.mode != "act":
+            reason = "Switch to Act mode."
+        elif not link or not link.connected:
+            reason = "Connect the extension under Tools → Browser."
+        self.single_state.setText("Background task disabled. " + reason if reason else "Background task available")
+        self.single_run.setEnabled(not reason)
+        self.first_task.setEnabled(not reason)
+        why = self._hardware or reason
+        self.swarm_state.setText("Disabled. " + why if why else "Available on this PC. Starts only when requested.")
+        self.swarm_run.setEnabled(not why)
+        self.second_task.setEnabled(not why)
+
+    def _start_web(self, pair: bool) -> None:
+        self.check_pc()
+        if self.on_task is None or not (self.swarm_run if pair else self.single_run).isEnabled():
+            return
+        first, second = self.first_task.text().strip(), self.second_task.text().strip()
+        if not first or (pair and not second):
+            self.parallel_note.setText("Enter both tasks." if pair else "Enter the first task.")
+            return
+        self.parallel_note.clear()
+        self.hide()
+        self.on_task(f"swarm: {first} | {second}" if pair else f"in the background, {first}")
 
     # ------------------------------------------------------------ browser
 
@@ -534,6 +610,8 @@ class ToolsWindow(QDialog):
 
     def refresh(self) -> None:
         cfg, kit = self.cfg(), self.kit()
+        if self.shell.pages.currentIndex() == self.parallel_index:
+            self._parallel_state()
         link = kit.browser
         if link is None:
             state = "Off: [browser] or [tools] is disabled in config.toml."

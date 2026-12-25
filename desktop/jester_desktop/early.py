@@ -28,6 +28,7 @@ class EarlyListener:
     def __init__(self, apps: Callable[[], Sequence[str]], on_app: Callable[[Said], None]) -> None:
         self.apps, self.on_app = apps, on_app
         self._blocks: queue.Queue[bytes | None] | None = None
+        self._cancel = threading.Event()
 
     @property
     def listening(self) -> bool:
@@ -37,8 +38,9 @@ class EarlyListener:
         """pcm16: the sentence so far, from where the wake word ended."""
         self.drop()                               # this one starts the command again: what the other heard no longer counts
         self._blocks = blocks = queue.Queue()
+        self._cancel = cancel = threading.Event()
         blocks.put(pcm16)
-        threading.Thread(target=self._run, args=(ears, sentence, blocks), name="jester-early", daemon=True).start()
+        threading.Thread(target=self._run, args=(ears, sentence, blocks, cancel), name="jester-early", daemon=True).start()
 
     def feed(self, block: bytes) -> None:
         if self._blocks is not None:
@@ -52,11 +54,12 @@ class EarlyListener:
 
     def drop(self) -> None:
         """It was not a command after all."""
+        self._cancel.set()
         blocks, self._blocks = self._blocks, None
         if blocks is not None:
             blocks.put(b"")
 
-    def _run(self, ears: Any, sentence: int, blocks: queue.Queue[bytes | None]) -> None:
+    def _run(self, ears: Any, sentence: int, blocks: queue.Queue[bytes | None], cancel: threading.Event) -> None:
         both: tuple[Any, ...] = ()
         try:
             have = list(self.apps())
@@ -66,11 +69,11 @@ class EarlyListener:
             early, at, waiting = clauses.Early(have), 0, b""
 
             def go(app: int | None) -> None:
-                if app is not None:
+                if app is not None and not cancel.is_set():
                     log.info("early: opening %s", have[app])
                     now = time.monotonic()
                     self.on_app(Said(have[app], sentence, Moments(heard=now, text=now)))
-            while not early.over and at / 2 / SAMPLE_RATE < LONGEST_S:
+            while not cancel.is_set() and not early.over and at / 2 / SAMPLE_RATE < LONGEST_S:
                 if not waiting:
                     block = blocks.get()
                     if block is None:

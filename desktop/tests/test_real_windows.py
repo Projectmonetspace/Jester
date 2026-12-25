@@ -408,3 +408,10 @@ def test_local_minimize(book):
     assert u.GetForegroundWindow() == book
     res, _, _ = run("minimize this window", [])
     assert res.success and res.verified and u.IsIconic(book), res.summary
+
+
+def test_read_windows_capacity():
+    from jester_desktop import capacity
+    assert capacity.processor()
+    total, available = capacity.memory()
+    assert 0 < available <= total

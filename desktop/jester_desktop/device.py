@@ -80,6 +80,10 @@ class DesktopDevice:
         now = launcher.in_front()
         return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
 
+    @property
+    def direct_browser_search(self) -> bool:
+        return sys.platform == "win32"
+
     def window_command(self, task: str) -> tuple[str, str] | None:
         if sys.platform != "win32":
             return None

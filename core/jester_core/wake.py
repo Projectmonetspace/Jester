@@ -30,7 +30,7 @@ import threading
 import zipfile
 from array import array
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +82,7 @@ class Heard:
 
     kind: str
     start: float = 0.0
+    shortcut: str = field(default="", kw_only=True)
     named: bool = False       # the wake word was in it ("Jester, stop"): a call too, when there is nothing to stop
 
 
@@ -274,6 +275,12 @@ class _Vosk:
         self.c.vosk_recognizer_accept_waveform(rec, pcm16, len(pcm16))
         return dict(json.loads(self.c.vosk_recognizer_final_result(rec)))
 
+    def confident_words(self, rec: Any, pcm16: bytes) -> tuple[list[tuple[str, float]], bool]:
+        """Use the same final decode for wake detection and an exact, high-confidence shortcut."""
+        rows = self._final(rec, pcm16).get("result", [])
+        words = [(w["word"], max(0.0, float(w["start"]) - self.before[rec])) for w in rows]
+        return words, bool(rows) and all(float(w.get("conf", 0)) >= 0.95 for w in rows)
+
     def words(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
         """The words and when each began, in seconds from the start of this sound. (The library's own clock runs on over
         a reset: from the second sentence on, its times count from the first.)"""
@@ -357,7 +364,7 @@ class LocalEars:
     dictation, for commands that begin while you speak."""
 
     def __init__(self, word: str = "jester", *, hindi: bool = False, engine: Any = None, hindi_engine: Any = None,
-                 stops: Iterable[str] = (), early: bool = False) -> None:
+                 stops: Iterable[str] = (), early: bool = False, shortcuts: Iterable[str] = ()) -> None:
         self.word = " ".join(re.findall(r"[a-z']+", word.lower())) or "jester"
         self._lock = threading.Lock()
         self._recs: list[tuple[Any, Any]] = []         # (engine, recogniser), to close
@@ -376,7 +383,13 @@ class LocalEars:
         phrases = [self.word, *(f"{g} {self.word}" for g in ("hey", "okay", "hello", *_BEFORE)),
                    *(f"{self.word} {a}" for a in _AFTER), *self.near, *_STOP, *self.stops,
                    *(w for w in _EVERYDAY if w not in used), *_PHRASES]
-        self._rec = self._open(engine, phrases)
+        self.shortcuts = {f"{self.word} {cmd}" for cmd in shortcuts}
+        # Let negation, corrections and continuations compete with the shortcut.
+        # Leave the streaming wake spotter and stop recognizer unchanged.
+        extra = [*sorted(self.shortcuts), "do not", "don't", "never", "cancel", "wait", "and", "then", "or",
+                 "no", "why", "how", "is", "to", "please", "open", "now", "files", "folder", "tabs",
+                 "the", "my", "this", "all", "close", "maximize", "new", "app", "window"] if self.shortcuts else []
+        self._rec = self._open(engine, [*phrases, *extra])
         self._stop_rec = self._open(engine, [*phrases, *_SOUNDS], guesses=10)
         self._spot_rec = self._open(engine, phrases)
         self._spot_lock = threading.Lock()             # it runs while an earlier sentence may still be in hear()
@@ -399,12 +412,20 @@ class LocalEars:
         with self._lock:
             if not self._recs:
                 return Heard("")
-            words = self.engine.words(self._rec, pcm16)
+            sure = False
+            if self.shortcuts:
+                words, sure = self.engine.confident_words(self._rec, pcm16)
+            else:
+                words = self.engine.words(self._rec, pcm16)
             heard = decide(words, self.word, self.near, self.stops)
             if not heard.kind:
                 return Heard("stop") if self._short_stop(pcm16) else heard
             if heard.kind == "wake" and len(words) <= NAMED_WORDS and self._named_stop(pcm16):
                 return Heard("stop", 0.0, True)
+            if sure and heard.kind == "wake" and heard.named:
+                text = " ".join(w for w, _ in words)
+                if text in self.shortcuts:
+                    return Heard("wake", heard.start, True, shortcut=text)
             return heard
 
     def spot(self, pcm16: bytes) -> bool:

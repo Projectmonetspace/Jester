@@ -308,6 +308,12 @@ class Session:
                 if not self.queue:
                     self.start(text, mode)
                     return "start"
+        window = getattr(self.device, "window_command", None)
+        if (mode or self.cfg.mode) == "act" and window and window(text):
+            # Keep the desktop single-owner. An explicit command from the user
+            # needs no model to decide whether it belongs to a running task.
+            self.apply(conductor.Route("queue", text), mode)
+            return "queued"
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
         return "routing"
@@ -723,6 +729,7 @@ class Session:
             self._gen += 1
             gen = self._gen
         self.hud.post({"state": "thinking", "text": "Starting…", "task": words, "clear_notes": True,
+                       "model": "", "models": [], "steps": [], "tokens": 0, "cost_usd": 0,
                        "queue": self.queued_texts()})
 
         def work() -> None:

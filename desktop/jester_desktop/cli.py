@@ -34,7 +34,7 @@ from typing import Any
 
 from jester_core import __version__
 from jester_core import config as jconfig
-from jester_core import doctor, memory, models, onboard, schedule, stats
+from jester_core import memory, onboard, schedule, stats
 from jester_core.memory import Memory
 from jester_core.loop import Agent, AgentControl, NullInteraction
 from jester_core.schedule import Lock, Schedules
@@ -822,6 +822,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    from jester_core import doctor
     cfg = _load(args)
     scope = f"profile {args.profile}" if args.profile else "every profile"
     print(f"Config: {cfg.source or '(defaults; run `jester config init` to customise)'} │ active profile: {cfg.profile}")
@@ -889,6 +890,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 def cmd_models(args: argparse.Namespace) -> int:
+    from jester_core import models
     cfg = _load(args)
     from jester_core import slots
     if args.preset:

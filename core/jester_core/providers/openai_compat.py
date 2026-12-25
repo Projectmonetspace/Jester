@@ -6,9 +6,10 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
-from typing import Any, Generator
+from typing import TYPE_CHECKING, Any, Generator
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from .base import (BadRequest, Decision, Message, Provider, ProviderError, Request, Response, Usage,
                    http_client, raise_for_status)
@@ -106,6 +107,7 @@ class OpenAICompatProvider(Provider):
                 req = _without_reasoning(req)
 
     def _complete_once(self, req: Request) -> Response:
+        import httpx
         try:
             r = self._client_or_new().post(f"{self.base_url}/chat/completions", headers=self._headers(),
                                            json=self._body(req), timeout=req.timeout_s)
@@ -127,6 +129,7 @@ class OpenAICompatProvider(Provider):
 
     def decide(self, model: str, state: Any, questions: dict[str, Any], timeout_s: float | None = None) -> Decision:
         """OpenRouter's Decisions API (POST /api/v1/decisions), separate from chat completions."""
+        import httpx
         if self.id != "openrouter":
             raise BadRequest(f"{self.id}: no Decisions API", self.id)
         t0 = time.monotonic()
@@ -164,6 +167,7 @@ class OpenAICompatProvider(Provider):
                 req = _without_reasoning(req)
 
     def _stream_once(self, req: Request, started: list[bool]) -> Generator[str, None, Response]:
+        import httpx
         t0 = time.monotonic()
         text: list[str] = []
         usage = Usage()
