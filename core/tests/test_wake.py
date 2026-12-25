@@ -347,3 +347,14 @@ def test_only_confident_complete_named_shortcuts(words, sure, expected):
     e.confident_words = lambda rec, pcm: ([(w, 0.1) for w in words.split()], sure)
     ears = wake.LocalEars(engine=e, shortcuts=("minimize chrome",))
     assert ears.hear(b"").shortcut == (words if expected else "")
+
+
+def test_shortcut_grammar_competes_with_full_negative_phrases_and_similar_verbs():
+    engine = _Engine()
+    grammars = []
+    engine.recognizer = lambda phrases, guesses=0: grammars.append(set(phrases)) or "rec"
+    ears = wake.LocalEars("Maria", engine=engine, shortcuts=iter(["minimize chrome"]))
+    assert {"maria minimize chrome", "maria do not minimize", "maria don't minimize",
+            "maria summarize", "maria maximize"} <= grammars[0]
+    assert all("maria minimize chrome" not in grammar for grammar in grammars[1:])
+    ears.close()

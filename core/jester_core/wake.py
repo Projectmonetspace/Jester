@@ -383,12 +383,22 @@ class LocalEars:
         phrases = [self.word, *(f"{g} {self.word}" for g in ("hey", "okay", "hello", *_BEFORE)),
                    *(f"{self.word} {a}" for a in _AFTER), *self.near, *_STOP, *self.stops,
                    *(w for w in _EVERYDAY if w not in used), *_PHRASES]
+        shortcuts = tuple(shortcuts)
         self.shortcuts = {f"{self.word} {cmd}" for cmd in shortcuts}
         # Let negation, corrections and continuations compete with the shortcut.
         # Leave the streaming wake spotter and stop recognizer unchanged.
         extra = [*sorted(self.shortcuts), "do not", "don't", "never", "cancel", "wait", "and", "then", "or",
                  "no", "why", "how", "is", "to", "please", "open", "now", "files", "folder", "tabs",
                  "the", "my", "this", "all", "close", "maximize", "new", "app", "window"] if self.shortcuts else []
+        if self.shortcuts:
+            # A standalone "don't" in a constrained vocabulary can disappear
+            # between the name and the verb even with 1.0 reported confidence.
+            # Give the decoder the competing transitions in their actual order.
+            verbs = sorted({cmd.split()[0] for cmd in shortcuts if cmd.strip()})
+            negatives = ("do not", "don't", "never", "no", "don't ever", "stop", "not", "cancel", "please don't", "do nothing")
+            other = ("summarize", "summarise", "maximize", "open", "close", "organize", "customize", "synchronize", "recognize")
+            extra.extend(f"{self.word} {prefix} {verb}" for prefix in negatives for verb in verbs)
+            extra.extend(f"{self.word} {verb}" for verb in other)
         self._rec = self._open(engine, [*phrases, *extra])
         self._stop_rec = self._open(engine, [*phrases, *_SOUNDS], guesses=10)
         self._spot_rec = self._open(engine, phrases)

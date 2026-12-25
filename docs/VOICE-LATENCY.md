@@ -62,3 +62,10 @@ These steps are proposals. They do not run in the portable builds.
    and approvals behind the final transcript. Test revisions, duplicates, stale callbacks, barge-in and blocked apps
    in `desktop/tests/test_early.py`, `test_hands_free_privacy.py` and provider tests. Keep inference opt-in until
    repeated measurements show a latency win without degrading idle load or producing more false actions.
+
+## Offline speech check
+
+Run `python bench/windows_voice.py` in the desktop environment with the local Vosk wake files, espeak-ng and
+ffmpeg installed. It synthesizes both minimize commands, negations, other verbs and continuations in two voices at
+two rates. It reports shortcut coverage, wrong actions and the final local decode time. It cannot establish accuracy
+for a real microphone or measure the silence interval, UI, network or Windows latency.
