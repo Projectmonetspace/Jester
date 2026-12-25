@@ -228,8 +228,13 @@ def in_front(hwnd: int) -> None:
 
 
 def nodes(snap: Any) -> list[Any]:
-    return [(n.role, n.bounds, n.name, n.value, n.description, n.enabled, n.editable, n.checked, n.password, n.selected, n.native_id)
+    """Everything but native_id, Windows' internal name for a control: the newer client gives it for more of them, so it is counted."""
+    return [(n.role, n.bounds, n.name, n.value, n.description, n.enabled, n.focused, n.editable, n.checked, n.password, n.selected)
             for n in snap.nodes]
+
+
+def shown(obs: Any) -> list[Any]:
+    return [{k: v for k, v in e.to_dict().items() if k != "native_id"} for e in obs.elements] + [obs.app, obs.image.size, obs.image.mode]
 
 
 def looks(c: Child, dev: Any, what: str) -> None:
@@ -238,8 +243,9 @@ def looks(c: Child, dev: Any, what: str) -> None:
     try:
         first = dev.observe()
         c.rows[f"real|{what}: controls found on the very first look"] = {"count": len(first.elements)}
+        c.rows[f"real|{what}: controls with an internal name"] = {"count": sum(bool(e.native_id) for e in first.elements)}
         c.time(f"real|{what}: read the controls", dev.a11y.snapshot, n, nodes)
-        c.time(f"real|{what}: one whole look", dev.observe, n, lambda o: [e.to_dict() for e in o.elements] + [o.app, o.image.size, o.image.mode])
+        c.time(f"real|{what}: one whole look", dev.observe, n, shown)
         if what == "Form":
             c.time("real|Take a picture of the screen", dev.capturer.grab, n, lambda f: (f.image.size, f.image.mode))
     finally:
