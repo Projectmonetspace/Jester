@@ -59,6 +59,32 @@ for ($i = 0; $i -lt 60; $i++) {
 now = time.perf_counter
 
 
+def cpu_clock() -> Callable[[], float]:
+    """Milliseconds of processor time of this process so far. Windows' usual clock for it moves in steps of 16 ms and misses short
+    bursts of work, so there its count of processor cycles is used, against what the processor counts in a known time."""
+    if not WINDOWS:
+        return lambda: time.process_time() * 1000
+    k = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
+    k.GetCurrentProcess.restype = k.GetCurrentThread.restype = ctypes.c_void_p
+    k.QueryProcessCycleTime.argtypes = k.QueryThreadCycleTime.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    n = ctypes.c_uint64()
+
+    def cycles(ask: Any, handle: Any) -> int:
+        ask(handle, ctypes.byref(n))
+        return n.value
+
+    rates = []
+    for _ in range(9):                                                  # the most: in the others something else ran in between
+        t, c = now(), cycles(k.QueryThreadCycleTime, k.GetCurrentThread())
+        while now() - t < 0.01:
+            pass
+        rates.append((cycles(k.QueryThreadCycleTime, k.GetCurrentThread()) - c) / (now() - t) / 1000)
+    return lambda: cycles(k.QueryProcessCycleTime, k.GetCurrentProcess()) / max(rates)
+
+
+cpu_ms: Callable[[], float] = lambda: time.process_time() * 1000        # a child puts the exact one here
+
+
 def say(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
@@ -77,6 +103,7 @@ class Child:
         self.ops: dict[str, tuple[Callable[[], Any], Callable[[Any], Any], int]] = {}
         self.dev: Any = None
         self.window: Any = None
+        self.frames = 0
 
     def op(self, name: str, fn: Callable[[], Any], same: Callable[[Any], Any], each: int = 1) -> None:
         self.ops[name] = (fn, same, each)
@@ -86,9 +113,9 @@ class Child:
     def once(self, name: str) -> dict[str, Any]:
         fn, same, each = self.ops[name]
         gc.collect()
-        c, t = time.process_time(), now()
+        c, t = cpu_ms(), now()
         out = fn()
-        ms, cpu = (now() - t) * 1000 / each, (time.process_time() - c) * 1000 / each
+        ms, cpu = (now() - t) * 1000 / each, (cpu_ms() - c) / each
         got = same(out)
         return {"ms": ms, "cpu": cpu, "same": digest(got), "found": len(getattr(out, "nodes", None) or getattr(out, "elements", None) or ()),
                 "got": [str(x)[:300] for x in got] if isinstance(got, list) and len(got) < 1000 else [str(got)[:300]]}
@@ -120,7 +147,7 @@ class Child:
         ready = getattr(loop, "warm", None)
         if ready is None:
             return {}
-        t, p = now(), time.process_time()                               # as the program does, 2.5 s after it starts
+        t, p = now(), cpu_ms()                               # as the program does, 2.5 s after it starts
 
         def early() -> None:
             from jester_desktop.a11y import uia
@@ -129,7 +156,7 @@ class Child:
         th = threading.Thread(target=early)
         th.start()
         th.join()
-        return {"ms": (now() - t) * 1000, "cpu": (time.process_time() - p) * 1000}
+        return {"ms": (now() - t) * 1000, "cpu": cpu_ms() - p}
 
     def front(self, title: str) -> dict[str, Any]:
         return {"hwnd": bring(title)}
@@ -245,6 +272,12 @@ def pill(c: Child, state: str, seconds: float) -> dict[str, Any]:
     from PySide6.QtWidgets import QApplication
     if c.window is None:
         c.app = QApplication.instance() or QApplication(["speed", "-platform", "windows:dpiawareness=2"])  # type: ignore[attr-defined]
+        frame = HudWindow._frame
+
+        def counted(self: Any, *a: Any) -> Any:
+            c.frames += 1
+            return frame(self, *a)
+        HudWindow._frame = counted  # type: ignore[method-assign]
         c.window = HudWindow(reduce_motion=False)
 
     def spin(s: float) -> None:
@@ -254,13 +287,14 @@ def pill(c: Child, state: str, seconds: float) -> dict[str, Any]:
 
     c.window.show_state(PILL[state])
     spin(1.5)
-    t0, c0 = now(), time.process_time()
+    c.frames = 0
+    t0, c0 = now(), cpu_ms()
     spin(seconds)
-    part = (time.process_time() - c0) / (now() - t0) * 1000             # ms of processor time for each second
+    part, frames = (cpu_ms() - c0) / (now() - t0), c.frames / (now() - t0)   # ms of processor time for each second
     size = (c.window.view.model.state, c.window.width(), c.window.height())
     c.window.show_state({"state": "hidden"})
     spin(0.8)
-    return {"ms": part, "cpu": part, "same": digest(size), "got": [str(size)]}
+    return {"ms": part, "cpu": part, "same": digest(size), "got": [str(size)], "frames": frames}
 
 
 # ------------------------------------------------------------------ Windows itself
@@ -358,11 +392,11 @@ def real_task(hwnd: int, actions: int) -> dict[str, Any]:
 
     time.sleep, AgentControl.sleep = slept, paused  # type: ignore[assignment, method-assign]
     try:
-        t0, c0 = now(), time.process_time()
+        t0, c0 = now(), cpu_ms()
         th = threading.Thread(target=work, name="jester-speed")
         th.start()
         th.join()
-        cpu = (time.process_time() - c0) * 1000
+        cpu = cpu_ms() - c0
     finally:
         time.sleep, AgentControl.sleep = sleep, control_sleep  # type: ignore[method-assign]
     if not res or res[0].status != "done":
@@ -502,7 +536,7 @@ def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: R
                 rows.rows[name][side]["kb"] = both[side]("memory", name=name)["kb"]
 
     waits: dict[str, list[float]] = {s: [] for s in SIDES}
-    extra: dict[str, Any] = {"waits": waits, "ready": [], "first look": {}, "peak": {}}
+    extra: dict[str, Any] = {"waits": waits, "ready": [], "first look": {}, "peak": {}, "frames": {s: [] for s in SIDES}}
     both: dict[str, Jester] = {}
     hwnd = 0
     try:
@@ -540,6 +574,7 @@ def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: R
                     for side in pair:
                         r = both[side]("pill", state=state, seconds=2)
                         rows.add(f"real|Pill while it {state}, each second", side, r["ms"], r["cpu"], r["same"], r["got"])
+                        extra["frames"][side].append(r["frames"])
         for side in SIDES:
             extra["peak"][side] = both[side]("peak")["mb"]
         ops([f"made up|{x}" for x in ("Work per action, no picture", "Work per action, with picture", "Has the screen changed?",
@@ -558,8 +593,8 @@ def table(rows: Rows) -> tuple[dict[str, Any], list[str]]:
     def p95(ms: list[float]) -> str:
         return f" ({statistics.quantiles(ms, n=20)[-1]:.1f})" if len(ms) >= 20 else ""
 
-    print(f"{'':<68}{'Middle half':>13}{'CPU ms':>17}{'Memory KB':>16}\n"
-          f"{'Operation':<38}{'Before ms':>16}{'After ms':>15} Speedup{'of the pairs':>12}{'before -> after':>17}{'before -> after':>17} Same")
+    print(f"{'':<69}{'Middle half':>13}{'CPU ms':>17}{'Memory KB':>16}\n"
+          f"{'Operation':<38}{'Before ms':>16}{'After ms':>15} Speedup{'of the pairs':>13}{'before -> after':>17}{'before -> after':>17} Same")
     out: dict[str, Any] = {}
     wrong: list[str] = []
     for key, r in rows.rows.items():
@@ -576,7 +611,7 @@ def table(rows: Rows) -> tuple[dict[str, Any], list[str]]:
         pairs = sorted(x / max(y, 0.001) for x, y in zip(b, a))
         q = statistics.quantiles(pairs, n=4, method="inclusive") if len(pairs) > 1 else pairs * 3
         cpu, kb = [statistics.fmean(r[s]["cpu"]) for s in SIDES], [r[s]["kb"] for s in SIDES]
-        print(f"{title:<38}{f'{mb:.1f}' + p95(b):>16}{f'{ma:.1f}' + p95(a):>15}{mb / max(ma, 0.001):>7.2f}x{f'{q[0]:.2f}-{q[2]:.2f}':>12}"
+        print(f"{title:<38}{f'{mb:.1f}' + p95(b):>16}{f'{ma:.1f}' + p95(a):>15}{mb / max(ma, 0.001):>7.2f}x{f'{q[0]:.2f}-{q[2]:.2f}':>13}"
               f"{both(cpu, '{:.1f}'):>17}{both(kb, '{:.0f}'):>17} {'yes' if same else 'NO *' if blind else 'NO'}")
         out[key] = {"before_ms": mb, "after_ms": ma, "pairs": [q[0], q[2]], "cpu_ms": cpu, "python_kb": kb, "same": same, "all": r}
     return out, wrong
@@ -592,6 +627,8 @@ def main() -> None:
     a.add_argument("--child", type=Path, help=argparse.SUPPRESS)
     args = a.parse_args()
     if args.child:
+        global cpu_ms
+        cpu_ms = cpu_clock()
         return Child(args.child).serve()
     sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]    # sent to a file, Windows can't write every letter
     if not args.before:
@@ -638,6 +675,8 @@ def main() -> None:
     for side, w in extra["waits"].items():
         if w:
             print(f"Between two actions, {side}: {statistics.median(w):.0f} ms of it are waits on purpose")
+    if extra["frames"]["after"]:
+        print("The pill moved " + ", ".join(f"{statistics.median(f):.0f} times a second {s}" for s, f in extra["frames"].items()))
     if extra["ready"]:
         print("New work in the background, once after each start: {:.0f} ms ({:.0f} ms CPU)".format(*map(statistics.median, zip(*extra["ready"]))))
     print("Most memory of the whole program: " + ", ".join(f"{mb:.0f} MB {s}" for s, mb in extra["peak"].items()))
