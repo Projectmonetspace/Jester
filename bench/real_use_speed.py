@@ -9,7 +9,8 @@ The model is a script that answers at once: no key, no network, no cost, and nob
 left is Jester's own time and the waits it makes on purpose, and those are shown apart.
 
 Leave the mouse and keyboard alone while it runs. It types into its own form only, and stops if that window isn't in front.
-Both checkouts take turns; the results of both must be the same. Everything it makes is removed at the end.
+Both checkouts are open at the same time and take turns at every single measurement, so a slow moment of the computer hits both.
+Their results must be the same. Everything it makes is removed at the end.
 """
 
 from __future__ import annotations
@@ -69,33 +70,95 @@ def digest(x: Any) -> str:
 # ------------------------------------------------------------------ one checkout, in a process of its own
 
 class Child:
-    def __init__(self, quick: bool) -> None:
-        self.quick, self.rows = quick, {}
+    """Does what the other process asks, one measurement at a time."""
 
-    def add(self, name: str, ms: list[float], cpu: float, kb: float | None, same: Any, note: str = "") -> None:
-        self.rows[name] = {"ms": ms, "cpu": cpu, "kb": kb, "same": digest(same), "note": note,
-                           "got": [str(x) for x in same] if isinstance(same, list) and len(same) < 1000 else [str(same)[:300]]}
+    def __init__(self, work: Path) -> None:
+        self.work = work
+        self.ops: dict[str, tuple[Callable[[], Any], Callable[[Any], Any], int]] = {}
+        self.dev: Any = None
+        self.window: Any = None
 
-    def time(self, name: str, fn: Callable[[], Any], n: int, same: Callable[[Any], Any], each: int = 1) -> Any:
-        """fn() n times after one run that doesn't count, and up to three times more to see how much memory Python takes for it."""
-        say(f"    {name}")
-        out = fn()
+    def op(self, name: str, fn: Callable[[], Any], same: Callable[[Any], Any], each: int = 1) -> None:
+        self.ops[name] = (fn, same, each)
+
+    # what can be asked for
+
+    def once(self, name: str) -> dict[str, Any]:
+        fn, same, each = self.ops[name]
         gc.collect()
-        ms, c = [], time.process_time()
-        for _ in range(n):
-            t = now()
-            out = fn()
-            ms.append((now() - t) * 1000 / each)
-        cpu = (time.process_time() - c) * 1000 / n / each
-        kbs = []
+        c, t = time.process_time(), now()
+        out = fn()
+        ms, cpu = (now() - t) * 1000 / each, (time.process_time() - c) * 1000 / each
+        got = same(out)
+        return {"ms": ms, "cpu": cpu, "same": digest(got), "found": len(getattr(out, "nodes", None) or getattr(out, "elements", None) or ()),
+                "got": [str(x)[:300] for x in got] if isinstance(got, list) and len(got) < 1000 else [str(got)[:300]]}
+
+    def memory(self, name: str) -> dict[str, Any]:
+        fn, kbs = self.ops[name][0], []
         for _ in range(1 if name.startswith("real|") else 3):           # the least: now and then Python enlarges a table of its own
             gc.collect()
             tracemalloc.start()
             fn()
             kbs.append(tracemalloc.get_traced_memory()[1] / 1024)
             tracemalloc.stop()
-        self.add(name, ms, cpu, min(kbs), same(out))
-        return out
+        return {"kb": min(kbs)}
+
+    def start(self, real: bool) -> dict[str, Any]:
+        import jester_core.loop as loop
+        if not real:
+            made_up(self, self.work / "files")
+            return {}
+        import jester_desktop.device as device
+        import jester_desktop.runner  # noqa: F401 - the program has it loaded too when you give a task
+        from jester_core import config
+        self.dev = device.DesktopDevice({})
+        made_up(self, self.work / "files")
+        for what in ("Form", "Folder window"):
+            self.op(f"real|{what}: read the controls", self.dev.a11y.snapshot, nodes)
+            self.op(f"real|{what}: one whole look", self.dev.observe, shown)
+        self.op("real|Picture of the screen", self.dev.capturer.grab, lambda f: (f.image.size, f.image.mode))
+        ready = getattr(loop, "warm", None)
+        if ready is None:
+            return {}
+        t, p = now(), time.process_time()                               # as the program does, 2.5 s after it starts
+
+        def early() -> None:
+            from jester_desktop.a11y import uia
+            ready(config.load(None, {}))
+            uia.warm()
+        th = threading.Thread(target=early)
+        th.start()
+        th.join()
+        return {"ms": (now() - t) * 1000, "cpu": (time.process_time() - p) * 1000}
+
+    def front(self, title: str) -> dict[str, Any]:
+        return {"hwnd": bring(title)}
+
+    def begin(self) -> dict[str, Any]:
+        self.dev.begin_task()
+        return {}
+
+    def end(self) -> dict[str, Any]:
+        self.dev.end_task()
+        return {}
+
+    def task(self, hwnd: int, actions: int) -> dict[str, Any]:
+        return real_task(hwnd, actions)
+
+    def pill(self, state: str, seconds: float) -> dict[str, Any]:
+        return pill(self, state, seconds)
+
+    def peak(self) -> dict[str, Any]:
+        return {"mb": peak_mb()}
+
+    def serve(self) -> None:
+        import jester_core
+        out, sys.stdout = sys.stdout, sys.stderr                         # nothing else may write between the answers
+        for line in sys.stdin:
+            ask = json.loads(line)
+            print(json.dumps(getattr(self, ask.pop("do"))(**ask) | {"from": str(Path(jester_core.__file__).parents[2])}), file=out, flush=True)
+        if self.window is not None:
+            self.window.close()
 
 
 def drawn(n: int = 120) -> Any:
@@ -158,44 +221,46 @@ def made_up(c: Child, folder: Path) -> None:
         return res.status, res.steps, [[(m.role, m.text, [i.data_b64 for i in m.images]) for m in q.messages]
                                        for q in fake.requests]
 
-    n = 5 if c.quick else 12
-    for what, send in (("no picture", "never"), ("with picture", "always")):
-        got = c.time(f"made up|Work per action, {what}", lambda p=send: task(p), n, lambda x: x, each=8)
+    def done(got: Any) -> Any:
         assert got[:2] == ("done", 9), got[:2]
-    c.time("made up|Has the screen changed?", lambda: (frames.dhash(img), frames.small_change(img, img)), n, lambda x: x)
-    c.time("made up|Pack a picture for the model", lambda: frames.encode(img).b64, n, lambda x: x)
+        return got
+
+    for what, send in (("no picture", "never"), ("with picture", "always")):
+        c.op(f"made up|Work per action, {what}", lambda p=send: task(p), done, each=8)
+    c.op("made up|Has the screen changed?", lambda: (frames.dhash(img), frames.small_change(img, img)), lambda x: x)
+    c.op("made up|Pack a picture for the model", lambda: frames.encode(img).b64, lambda x: x)
     files = Files([str(folder)])
     for what, args in (("by name", {"query": "report"}), ("everything", {"query": "*"}), ("by their text", {"query": "blue whale", "inside": True})):
-        c.time(f"made up|Find files, {what}", lambda a=args: files.find(a), n, lambda x: x.replace(str(folder), ""))
+        c.op(f"made up|Find files, {what}", lambda a=args: files.find(a), lambda x: x.replace(str(folder), ""))
 
 
-def pill(c: Child) -> None:
-    """How much of one processor core the pill takes while Jester thinks and acts."""
+PILL = {"thinks": {"state": "thinking", "text": "Thinking…", "task": "x"},
+        "acts": {"state": "acting", "text": "Click Open", "task": "x", "cursor": {"x": 300, "y": 500, "click": True}}}
+
+
+def pill(c: Child, state: str, seconds: float) -> dict[str, Any]:
+    """How much of one processor core the pill takes while Jester thinks or acts."""
     from jester_desktop.hud.window import HudWindow
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
+    if c.window is None:
+        c.app = QApplication.instance() or QApplication(["speed", "-platform", "windows:dpiawareness=2"])  # type: ignore[attr-defined]
+        c.window = HudWindow(reduce_motion=False)
 
-    def spin(ms: int) -> None:
+    def spin(s: float) -> None:
         loop = QEventLoop()
-        QTimer.singleShot(ms, loop.quit)
+        QTimer.singleShot(int(s * 1000), loop.quit)
         loop.exec()
 
-    w = HudWindow(reduce_motion=False)
-    seconds = 2 if c.quick else 4
-    for name, doc in (("thinks", {"state": "thinking", "text": "Thinking…", "task": "x"}),
-                      ("acts", {"state": "acting", "text": "Click Open", "task": "x", "cursor": {"x": 300, "y": 500, "click": True}})):
-        say(f"    real|The pill while Jester {name}")
-        w.show_state(doc)
-        spin(1500)
-        t0, c0 = now(), time.process_time()
-        spin(seconds * 1000)
-        part = (time.process_time() - c0) / (now() - t0) * 1000         # ms of processor time for each second
-        c.add(f"real|Pill while it {name}, each second", [part], part, None, (w.view.model.state, w.width(), w.height()))
-    w.show_state({"state": "hidden"})
-    spin(600)
-    w.close()
-    del app
+    c.window.show_state(PILL[state])
+    spin(1.5)
+    t0, c0 = now(), time.process_time()
+    spin(seconds)
+    part = (time.process_time() - c0) / (now() - t0) * 1000             # ms of processor time for each second
+    size = (c.window.view.model.state, c.window.width(), c.window.height())
+    c.window.show_state({"state": "hidden"})
+    spin(0.8)
+    return {"ms": part, "cpu": part, "same": digest(size), "got": [str(size)]}
 
 
 # ------------------------------------------------------------------ Windows itself
@@ -237,23 +302,8 @@ def shown(obs: Any) -> list[Any]:
     return [{k: v for k, v in e.to_dict().items() if k != "native_id"} for e in obs.elements] + [obs.app, obs.image.size, obs.image.mode]
 
 
-def looks(c: Child, dev: Any, what: str) -> None:
-    n = 6 if c.quick else 12
-    dev.begin_task()
-    try:
-        first = dev.observe()
-        c.rows[f"real|{what}: controls found on the very first look"] = {"count": len(first.elements)}
-        c.rows[f"real|{what}: controls with an internal name"] = {"count": sum(bool(e.native_id) for e in first.elements)}
-        c.time(f"real|{what}: read the controls", dev.a11y.snapshot, n, nodes)
-        c.time(f"real|{what}: one whole look", dev.observe, n, shown)
-        if what == "Form":
-            c.time("real|Picture of the screen", dev.capturer.grab, n, lambda f: (f.image.size, f.image.mode))
-    finally:
-        dev.end_task()
-
-
-def real_task(c: Child, hwnd: int, first: bool, again: int) -> None:
-    """Fill in four things of the form through the whole of Jester, from the words to the last check."""
+def real_task(hwnd: int, actions: int) -> dict[str, Any]:
+    """Fill in up to four things of the form through the whole of Jester, from the words to the last check."""
     from jester_core import config
     from jester_core.loop import Agent, AgentControl, NullInteraction
     from jester_core.providers.fake import FakeProvider
@@ -261,9 +311,8 @@ def real_task(c: Child, hwnd: int, first: bool, again: int) -> None:
     from jester_desktop.device import DesktopDevice
 
     cfg = config.load(None, {"roles": {"planner": ["fake:m"], "chooser": []}, "observation": {"send_image": "never"}})
-    got: dict[str, list[float]] = {"start": [], "between": [], "type": [], "click": [], "cpu": [], "waits": []}
-    ends = []
-    waited = [0.0]
+    did: list[tuple[str, float, float, float, float]] = []               # what, start, end, waited until then, waited after
+    waited, why = [0.0], [""]
     sleep, control_sleep = time.sleep, AgentControl.sleep
 
     def slept(s: float) -> None:
@@ -274,77 +323,54 @@ def real_task(c: Child, hwnd: int, first: bool, again: int) -> None:
         waited[0] += s
         return control_sleep(self, s)
 
+    dev = DesktopDevice(cfg.desktop)
+    perform = dev.perform
+
+    def acted(a: Any, points: Any) -> Any:
+        in_front(hwnd)
+        t, w = now(), waited[0]
+        r = perform(a, points)
+        did.append((a["action"], t, now(), w, waited[0]))
+        assert r.ok, r
+        return r
+
+    dev.perform = acted  # type: ignore[method-assign]
+
+    def answer(req: Any) -> str:
+        def el(name: str) -> int:
+            m = re.search(r"\[?(\d+)\]?[^\n]*" + name + r"\b", req.messages[-1].text)
+            if m is None:
+                why[0] = f"{name} isn't in what the model is shown"
+                raise RuntimeError(why[0])
+            return int(m[1])
+        steps = (lambda: {"action": "type", "target": {"element": el("Field 2")}, "text": "blue whale", "clear": True},
+                 lambda: {"action": "click", "target": {"element": el("Open 5")}},
+                 lambda: {"action": "type", "target": {"element": el("Field 7")}, "text": "green tea", "clear": True},
+                 lambda: {"action": "click", "target": {"element": el("Open 10")}})[:actions]
+        a = steps[len(did)]() if len(did) < len(steps) else {"action": "done", "summary": "ok", "success": True}
+        return json.dumps({"thought": "x", "plan": "y", "actions": [a]})
+
+    res: list[Any] = []
+
+    def work() -> None:
+        router = Router(cfg, providers={"fake": FakeProvider("fake", responder=answer)})
+        res.append(Agent(cfg, dev, NullInteraction(), router, settle_s=0.35).run("fill in the form"))
+
     time.sleep, AgentControl.sleep = slept, paused  # type: ignore[assignment, method-assign]
     try:
-        for _ in range(again):
-            dev = DesktopDevice(cfg.desktop)
-            did: list[tuple[str, float, float, float, float]] = []       # what, start, end, waited until then, waited after
-            idle = [0.0]
-            perform, ready = dev.perform, dev.make_ready
-
-            def acted(a: Any, points: Any, perform: Any = perform, did: Any = did) -> Any:
-                in_front(hwnd)
-                t, w = now(), waited[0]
-                r = perform(a, points)
-                did.append((a["action"], t, now(), w, waited[0]))
-                assert r.ok, r
-                return r
-
-            def yours(a: Any, ready: Any = ready, idle: Any = idle) -> bool:
-                t = now()
-                try:
-                    return ready(a)
-                finally:
-                    idle[0] += now() - t
-
-            dev.perform, dev.make_ready = acted, yours  # type: ignore[method-assign]
-
-            def answer(req: Any, did: Any = did) -> str:
-                def el(name: str) -> int:
-                    m = re.search(r"\[?(\d+)\]?[^\n]*" + name + r"\b", req.messages[-1].text)
-                    if m is None:
-                        raise RuntimeError(f"{name} isn't in what the model is shown")
-                    return int(m[1])
-                steps = (lambda: {"action": "type", "target": {"element": el("Field 2")}, "text": "blue whale", "clear": True},
-                         lambda: {"action": "click", "target": {"element": el("Open 5")}},
-                         lambda: {"action": "type", "target": {"element": el("Field 7")}, "text": "green tea", "clear": True},
-                         lambda: {"action": "click", "target": {"element": el("Open 10")}})
-                a = steps[len(did)]() if len(did) < len(steps) else {"action": "done", "summary": "ok", "success": True}
-                return json.dumps({"thought": "x", "plan": "y", "actions": [a]})
-
-            res: list[Any] = []
-            t0, c0 = now(), time.process_time()
-
-            def work(dev: Any = dev, res: Any = res, answer: Any = answer) -> None:
-                router = Router(cfg, providers={"fake": FakeProvider("fake", responder=answer)})
-                res.append(Agent(cfg, dev, NullInteraction(), router, settle_s=0.35).run("fill in the form"))
-
-            th = threading.Thread(target=work, name="jester-speed")
-            th.start()
-            th.join()
-            if not res or res[0].status != "done":
-                ends.append(("not done", res[0].status if res else "it stopped", len(did)))
-                say(f"    the task ended early: {ends[-1]}")
-                continue
-            got["cpu"].append((time.process_time() - c0) * 1000 / len(did))
-            got["start"].append((did[0][1] - t0) * 1000)
-            for i, (what, start, end, before, after) in enumerate(did):
-                got[what].append((end - start) * 1000)
-                if i:
-                    got["between"].append((start - did[i - 1][2]) * 1000)
-                    got["waits"].append((before - did[i - 1][4]) * 1000)
-            ends.append((res[0].status, res[0].steps, [d[0] for d in did], idle[0] > 0.5 * len(did) and "you used the mouse or keyboard"))
+        t0, c0 = now(), time.process_time()
+        th = threading.Thread(target=work, name="jester-speed")
+        th.start()
+        th.join()
+        cpu = (time.process_time() - c0) * 1000
     finally:
         time.sleep, AgentControl.sleep = sleep, control_sleep  # type: ignore[method-assign]
-    if first:
-        c.add(FIRST, got["start"], got["cpu"][0] if got["cpu"] else 0, None, ends)
-        return
-    cpu = statistics.median(got["cpu"]) if got["cpu"] else 0
-    c.add("real|Later tasks: the first action", got["start"], cpu, None, ends)
-    note = f"of these, {statistics.median(got['waits']):.0f} ms are waits on purpose" if got["waits"] else ""
-    c.add("real|Between two actions", got["between"], cpu, None, ends, note)
-    c.add("real|Type into a field and check it", got["type"], cpu, None, ends)
-    c.add("real|Click", got["click"], cpu, None, ends)
+    if not res or res[0].status != "done":
+        return {"failed": why[0] or (f"it ended with {res[0].status}" if res else "it stopped")}
+    after = list(zip(did, did[1:]))
+    return {"start": (did[0][1] - t0) * 1000, "cpu": cpu / len(did), "between": [(b[1] - a[2]) * 1000 for a, b in after],
+            "waits": [(b[3] - a[4]) * 1000 for a, b in after], "end": digest((res[0].status, res[0].steps, [d[0] for d in did])),
+            **{kind: [(d[2] - d[1]) * 1000 for d in did if d[0] == kind] for kind in ("type", "click")}}
 
 
 def peak_mb() -> float:
@@ -360,46 +386,6 @@ def peak_mb() -> float:
     m = Counters(cb=ctypes.sizeof(Counters))
     k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(m), m.cb)
     return m.n0 / 1048576                                               # PeakWorkingSetSize
-
-
-def child(out: Path, work: Path, quick: bool, real: bool, start: bool) -> None:
-    c = Child(quick)
-    import jester_core
-    import jester_core.loop as loop
-    say(f"    using {Path(jester_core.__file__).parents[2]}")
-    if real:
-        import jester_desktop.device as device
-        import jester_desktop.runner  # noqa: F401 - the program has it loaded too when you give a task
-        from jester_core import config
-        hwnd = bring(TITLE)
-        ready = getattr(loop, "warm", None)
-        if ready is not None:                                           # as the program does, 2.5 s after it starts
-            say("    getting ready, as the program does after its start")
-            t, p = now(), time.process_time()
-
-            def early() -> None:
-                from jester_desktop.a11y import uia
-                ready(config.load(None, {}))
-                uia.warm()
-            th = threading.Thread(target=early)
-            th.start()
-            th.join()
-            c.rows["extra|getting ready"] = {"once": (now() - t) * 1000, "cpu": (time.process_time() - p) * 1000}
-        say("    real|A task: fill in the form")
-        real_task(c, hwnd, True, 1)
-        if start:
-            out.write_text(json.dumps(c.rows), encoding="utf-8")
-            return
-        real_task(c, hwnd, False, 2 if quick else 4)
-        bring(TITLE)
-        dev = device.DesktopDevice({})
-        looks(c, dev, "Form")
-        bring(work.name)
-        looks(c, dev, "Folder window")
-        pill(c)
-    made_up(c, work / "files")
-    c.rows["extra|peak"] = {"mb": peak_mb()}
-    out.write_text(json.dumps(c.rows), encoding="utf-8")
 
 
 # ------------------------------------------------------------------ both checkouts
@@ -429,50 +415,170 @@ def code(repo: Path) -> str:
     return h.hexdigest()
 
 
-def run(repo: Path, work: Path, quick: bool, real: bool, start: bool = False) -> dict[str, Any]:
-    out = work / "out.json"
-    out.unlink(missing_ok=True)
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(repo / "core"), str(repo / "desktop"))), "PYTHONUTF8": "1",
-           "JESTER_CONFIG_DIR": str(work / "config"), "JESTER_DATA_DIR": str(work / "data"), "JESTER_SPEC_DIR": str(repo / "spec")}
-    cmd = [sys.executable, str(Path(__file__).resolve()), "--child", str(out), "--work", str(work)]
-    subprocess.run(cmd + ["--quick"] * quick + ["--real"] * real + ["--start"] * start, env=env, check=True, cwd=work)
-    return json.loads(out.read_text(encoding="utf-8"))
+SIDES = ("before", "after")
 
 
-FIRST = "real|First task: its first action"
+class Jester:
+    """One checkout, open in a process of its own."""
+
+    def __init__(self, repo: Path, work: Path, real: bool) -> None:
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(repo / "core"), str(repo / "desktop"))), "PYTHONUTF8": "1",
+               "JESTER_CONFIG_DIR": str(work / "config"), "JESTER_DATA_DIR": str(work / "data"), "JESTER_SPEC_DIR": str(repo / "spec")}
+        self.p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--child", str(work)], env=env, cwd=work,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        self.ready = self("start", real=real)
+        if Path(self.ready["from"]) != repo:
+            raise SystemExit(f"It used {self.ready['from']} in place of {repo}")
+
+    def __call__(self, do: str, **args: Any) -> dict[str, Any]:
+        assert self.p.stdin and self.p.stdout
+        try:
+            self.p.stdin.write(json.dumps({"do": do, **args}) + "\n")
+            self.p.stdin.flush()
+        except OSError:
+            pass
+        line = self.p.stdout.readline()
+        if not line:
+            self.p.wait(30)
+            raise SystemExit("It stopped early: the reason is above")
+        return json.loads(line)
+
+    def quit(self) -> None:
+        assert self.p.stdin
+        try:
+            self.p.stdin.close()
+            self.p.wait(15)
+        except (OSError, subprocess.TimeoutExpired):
+            self.p.kill()
 
 
-def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, Any]]]) -> tuple[dict[str, Any], list[str]]:
-    def both(xs: tuple[Any, Any], form: str) -> str:
+class Rows:
+    """What was measured, in pairs: number i of one side was taken right beside number i of the other."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict[str, dict[str, Any]]] = {}
+
+    def add(self, name: str, side: str, ms: float | list[float], cpu: float, same: str, got: list[str] | None = None, found: int = 0) -> None:
+        r = self.rows.setdefault(name, {s: {"ms": [], "cpu": [], "same": [], "got": got or [], "found": found, "kb": None} for s in SIDES})[side]
+        if not r["same"]:
+            r["got"], r["found"] = got or [], found
+        r["ms"] += ms if isinstance(ms, list) else [ms]
+        r["cpu"].append(cpu)
+        r["same"].append(same)
+
+
+def turns(n: int) -> list[tuple[str, ...]]:
+    return [SIDES if i % 2 == 0 else SIDES[::-1] for i in range(n)]
+
+
+def measure(repos: dict[str, Path], work: Path, quick: bool, real: bool, rows: Rows, failed: list[str], began: float) -> dict[str, Any]:
+    def part(text: str) -> None:
+        say(f"{now() - began:4.0f} s  {text}")
+
+    def task(j: Jester, side: str, hwnd: int, first: bool, count: bool = True) -> None:
+        r = j("task", hwnd=hwnd, actions=1 if first else 4)
+        if "failed" in r:
+            failed.append(f"{side}, {'first task' if first else 'later task'}: {r['failed']}")
+            say(f"        {failed[-1]}")
+            return
+        if not count:
+            return
+        rows.add("real|First task: its first action" if first else "real|Later tasks: the first action", side, r["start"], r["cpu"], r["end"])
+        if not first:
+            for name, what in (("Between two actions", "between"), ("Type into a field and check it", "type"), ("Click", "click")):
+                rows.add(f"real|{name}", side, r[what], r["cpu"], r["end"])
+            waits[side] += r["waits"]
+
+    def ops(names: list[str], n: int) -> None:
+        for name in names:
+            part(name.replace("|", ": "))
+            for side in SIDES:
+                both[side]("once", name=name)                            # doesn't count
+            for pair in turns(n):
+                for side in pair:
+                    r = both[side]("once", name=name)
+                    rows.add(name, side, r["ms"], r["cpu"], r["same"], r["got"], r["found"])
+            for side in SIDES:
+                rows.rows[name][side]["kb"] = both[side]("memory", name=name)["kb"]
+
+    waits: dict[str, list[float]] = {s: [] for s in SIDES}
+    extra: dict[str, Any] = {"waits": waits, "ready": [], "first look": {}, "peak": {}}
+    both: dict[str, Jester] = {}
+    hwnd = 0
+    try:
+        if real:
+            for i, pair in enumerate([SIDES, *turns(3 if quick else 6)]):
+                part("Start Jester and do one thing (this time doesn't count)" if i == 0 else f"Start Jester and do one thing, {i} of {3 if quick else 6}")
+                for side in pair:
+                    j = Jester(repos[side], work, True)
+                    try:
+                        if side == "after" and "ms" in j.ready:
+                            extra["ready"].append((j.ready["ms"], j.ready["cpu"]))
+                        task(j, side, j("front", title=TITLE)["hwnd"], True, count=i > 0)
+                    finally:
+                        j.quit()
+        part("Open both")
+        both = {side: Jester(repos[side], work, real) for side in SIDES}
+        if real:
+            hwnd = both["before"]("front", title=TITLE)["hwnd"]
+            n = 3 if quick else 8
+            for i, pair in enumerate([SIDES, *turns(n)]):
+                part("A task: fill in the form " + ("(this time doesn't count)" if i == 0 else f"({i} of {n})"))
+                for side in pair:
+                    task(both[side], side, hwnd, False, count=i > 0)
+            for what, title in (("Form", TITLE), ("Folder window", work.name)):
+                both["before"]("front", title=title)
+                for side in SIDES:
+                    both[side]("begin")
+                extra["first look"][what] = {side: both[side]("once", name=f"real|{what}: one whole look")["found"] for side in SIDES}
+                ops([f"real|{what}: read the controls", f"real|{what}: one whole look"] + ["real|Picture of the screen"] * (what == "Form"), 10 if quick else 30)
+                for side in SIDES:
+                    both[side]("end")
+            for state in PILL:
+                part(f"real: the pill while Jester {state}")
+                for pair in turns(2 if quick else 5):
+                    for side in pair:
+                        r = both[side]("pill", state=state, seconds=2)
+                        rows.add(f"real|Pill while it {state}, each second", side, r["ms"], r["cpu"], r["same"], r["got"])
+        for side in SIDES:
+            extra["peak"][side] = both[side]("peak")["mb"]
+        ops([f"made up|{x}" for x in ("Work per action, no picture", "Work per action, with picture", "Has the screen changed?",
+                                      "Pack a picture for the model", "Find files, by name", "Find files, everything", "Find files, by their text")],
+            8 if quick else 25)
+    finally:
+        for j in both.values():
+            j.quit()
+    return extra
+
+
+def table(rows: Rows) -> tuple[dict[str, Any], list[str]]:
+    def both(xs: list[Any], form: str) -> str:
         return "-" if None in xs else " -> ".join(form.format(x) for x in xs)
 
     def p95(ms: list[float]) -> str:
         return f" ({statistics.quantiles(ms, n=20)[-1]:.1f})" if len(ms) >= 20 else ""
 
-    print(f"{'':<55}{'':>24}{'CPU ms':>17}{'Memory KB':>17}\n"
-          f"{'Operation':<39}{'Before ms':>16}{'After ms':>16}{'Speedup':>8}{'before -> after':>17}{'before -> after':>17} Same")
+    print(f"{'':<68}{'Middle half':>13}{'CPU ms':>17}{'Memory KB':>16}\n"
+          f"{'Operation':<38}{'Before ms':>16}{'After ms':>15} Speedup{'of the pairs':>12}{'before -> after':>17}{'before -> after':>17} Same")
     out: dict[str, Any] = {}
     wrong: list[str] = []
-    for key in got["after"][0]:
-        if key.startswith("extra|") or "count" in got["after"][0][key]:
+    for key, r in rows.rows.items():
+        b, a = (r[s]["ms"] for s in SIDES)
+        title = key.replace("|", ": ")
+        if not a or not b:
+            print(f"{title:<38}  no numbers: the task wasn't finished")
             continue
-        ms = {s: [x for r in got[s] for x in r[key]["ms"]] for s in got}
-        more = {s: first[s] for s in got} if key == FIRST else {}
-        ms = {s: ms[s] + [x for r in more.get(s, []) for x in r[key]["ms"]] for s in got}
-        cpu, kb = ({s: (statistics.median(v) if None not in (v := [r[key][w] for r in got[s] + more.get(s, [])]) else None) for s in got} for w in ("cpu", "kb"))
-        same = len({r[key]["same"] for side in got.values() for r in side}) == 1
+        blind = not key.startswith("made") and (r["before"]["found"] == 0) != (r["after"]["found"] == 0)
+        same = len({x for s in SIDES for x in r[s]["same"]}) == 1
         if not same:
             wrong.append(key)
-        if not ms["before"] or not ms["after"]:
-            print(f"{key.replace('|', ': '):<39}  no numbers: the task wasn't finished")
-            out[key] = {"same": same}
-            continue
-        b, a = (statistics.median(ms[s]) for s in ("before", "after"))
-        was, is_now = f"{b:.1f}{p95(ms['before'])}", f"{a:.1f}{p95(ms['after'])}"
-        print(f"{key.replace('|', ': '):<39}{was:>16}{is_now:>16}{b / max(a, 0.001):>7.2f}x"
-              f"{both((cpu['before'], cpu['after']), '{:.1f}'):>17}{both((kb['before'], kb['after']), '{:.0f}'):>17} {'yes' if same else 'NO'}")
-        out[key] = {"before_ms": b, "after_ms": a, "all_ms": ms, "cpu_ms": cpu, "python_kb": kb, "same": same,
-                    "note": {s: got[s][0][key]["note"] for s in got}}
+        mb, ma = statistics.median(b), statistics.median(a)
+        pairs = sorted(x / max(y, 0.001) for x, y in zip(b, a))
+        q = statistics.quantiles(pairs, n=4, method="inclusive") if len(pairs) > 1 else pairs * 3
+        cpu, kb = [statistics.fmean(r[s]["cpu"]) for s in SIDES], [r[s]["kb"] for s in SIDES]
+        print(f"{title:<38}{f'{mb:.1f}' + p95(b):>16}{f'{ma:.1f}' + p95(a):>15}{mb / max(ma, 0.001):>7.2f}x{f'{q[0]:.2f}-{q[2]:.2f}':>12}"
+              f"{both(cpu, '{:.1f}'):>17}{both(kb, '{:.0f}'):>17} {'yes' if same else 'NO *' if blind else 'NO'}")
+        out[key] = {"before_ms": mb, "after_ms": ma, "pairs": [q[0], q[2]], "cpu_ms": cpu, "python_kb": kb, "same": same, "all": r}
     return out, wrong
 
 
@@ -484,25 +590,22 @@ def main() -> None:
     a.add_argument("--no-screen", action="store_true", help="only the made-up parts: opens no window, uses no mouse")
     a.add_argument("--json", type=Path, help="also save the numbers here")
     a.add_argument("--child", type=Path, help=argparse.SUPPRESS)
-    a.add_argument("--work", type=Path, help=argparse.SUPPRESS)
-    a.add_argument("--real", action="store_true", help=argparse.SUPPRESS)
-    a.add_argument("--start", action="store_true", help=argparse.SUPPRESS)
     args = a.parse_args()
-    sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]    # sent to a file, Windows can't write every letter
     if args.child:
-        return child(args.child, args.work, args.quick, args.real, args.start)
+        return Child(args.child).serve()
+    sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]    # sent to a file, Windows can't write every letter
     if not args.before:
         a.error("--before is needed")
-    if not (args.before / "core" / "jester_core").is_dir():
-        a.error(f"there is no Jester in {args.before.resolve()}")
-    if code(args.before) == code(args.after):
+    repos = {side: getattr(args, side).resolve() for side in SIDES}
+    if not (repos["before"] / "core" / "jester_core").is_dir():
+        a.error(f"there is no Jester in {repos['before']}")
+    if code(repos["before"]) == code(repos["after"]):
         a.error("both folders hold the same code, so there is nothing to compare")
     real = WINDOWS and not args.no_screen
     if not real:
         say("Only the made-up parts" + ("" if WINDOWS else ": the real ones need Windows"))
     work = Path(tempfile.mkdtemp(prefix="jester-speed-")).resolve()
-    got: dict[str, list[dict[str, Any]]] = {"before": [], "after": []}
-    first: dict[str, list[dict[str, Any]]] = {"before": [], "after": []}
+    rows, failed = Rows(), []
     form = None
     began = now()
     try:
@@ -514,16 +617,7 @@ def main() -> None:
             script.write_text(FORM.replace("TITLE", TITLE), encoding="utf-8")
             form = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)])
             os.startfile(str(work / work.name))  # type: ignore[attr-defined]
-            say("Warming up: the first start after a while is slow for both, so these two don't count")
-            for side in ("before", "after"):
-                run(getattr(args, side).resolve(), work, args.quick, real, start=True)
-            say("Starting each once or twice more")
-            for side in ("after", "before") * (1 if args.quick else 2):
-                first[side].append(run(getattr(args, side).resolve(), work, args.quick, real, start=True))
-        turns = ("before", "after") if args.quick else ("before", "after", "after", "before")
-        for i, side in enumerate(turns):
-            say(f"Part {i + 1} of {len(turns)}: Jester {side} the changes ({now() - began:.0f} s so far)")
-            got[side].append(run(getattr(args, side).resolve(), work, args.quick, real))
+        extra = measure(repos, work, args.quick, real, rows, failed, began)
     finally:
         if form is not None:
             form.kill()
@@ -533,28 +627,30 @@ def main() -> None:
         shutil.rmtree(work, ignore_errors=True)
     print(f"{platform.system()} {platform.release()}, {os.cpu_count()} processors, Python {platform.python_version()}, "
           f"{'quick' if args.quick else 'full'} run, {now() - began:.0f} s\n")
-    result, wrong = table(got, first)
-    print("\nMedians; the 95th percentile in brackets where there are 20 numbers or more. 'real' is this computer's screen, 'made up'\n"
-          "a drawn one. The model is a script that answers at once, so no model, network or approval time is in any number. The CPU\n"
-          "of the task rows is for one action, all of Jester together. Memory is the most Python took for it; pictures are kept\n"
-          "outside Python and are only in the last line.")
-    for key, row in got["after"][0].items():
-        if "count" in row:
-            print(f"{key.split('|')[1]}: {' / '.join(str(r[key]['count']) for r in got['before'])} before, "
-                  f"{' / '.join(str(r[key]['count']) for r in got['after'])} after")
-    for side in ("before", "after"):
-        note = result.get("real|Between two actions", {}).get("note", {}).get(side)
-        if note:
-            print(f"Between two actions, {side}: {note}")
-    if once := got["after"][0].get("extra|getting ready"):
-        print(f"New work in the background, once after each start: {once['once']:.0f} ms ({once['cpu']:.0f} ms CPU)")
-    print("Most memory of the whole program: " + ", ".join(
-        f"{statistics.median(r['extra|peak']['mb'] for r in got[s]):.0f} MB {s}" for s in ("before", "after")))
+    result, wrong = table(rows)
+    print("\nMedians; the 95th percentile in brackets where there are 20 numbers or more. Both take turns; 'middle half of the pairs' is how\n"
+          "much the speedup varies from turn to turn: if 1.00 lies inside it, there may be no difference. 'real' is this computer's\n"
+          "screen, 'made up' a drawn one. The model is a script that answers at once, so no model, network or approval time is in any\n"
+          "number. The CPU of the task rows is for one action, all of Jester together. Memory is the most Python took for it; pictures are\n"
+          "kept outside Python and are only in the last line.")
+    for what, n in extra["first look"].items():
+        print(f"{what}: controls found on the first look: {n['before']} before, {n['after']} after")
+    for side, w in extra["waits"].items():
+        if w:
+            print(f"Between two actions, {side}: {statistics.median(w):.0f} ms of it are waits on purpose")
+    if extra["ready"]:
+        print("New work in the background, once after each start: {:.0f} ms ({:.0f} ms CPU)".format(*map(statistics.median, zip(*extra["ready"]))))
+    print("Most memory of the whole program: " + ", ".join(f"{mb:.0f} MB {s}" for s, mb in extra["peak"].items()))
+    for text in failed:
+        print(f"A task that failed, not counted: {text}")
     if args.json:
-        args.json.write_text(json.dumps({"rows": result, "raw": got, "starts": first}, indent=1), encoding="utf-8")
+        args.json.write_text(json.dumps({"rows": result, "extra": extra, "failed": failed}, indent=1), encoding="utf-8")
     for key in wrong:
-        b, n = (got[s][0][key]["got"] for s in ("before", "after"))
-        print(f"\nNot the same: {key.split('|')[1]}\n" + "\n".join([ln[:300] for ln in difflib.unified_diff(b, n, "before", "after", "", "", 0)][:14]))
+        b, n = (rows.rows[key][s] for s in SIDES)
+        if b["found"] == 0 and n["found"]:
+            print(f"\n* {key.split('|')[1]}: before found no control at all, after {n['found']}. The window took longer than the 0.8 s it was given")
+            continue
+        print(f"\nNot the same: {key.split('|')[1]}\n" + "\n".join([*difflib.unified_diff(b["got"], n["got"], "before", "after", "", "", 0)][:14]))
     if wrong:
         sys.stdout.flush()
         raise SystemExit(f"\n{len(wrong)} results differ")
