@@ -159,13 +159,13 @@ def made_up(c: Child, folder: Path) -> None:
                                        for q in fake.requests]
 
     n = 5 if c.quick else 12
-    for what, send in (("no picture sent", "never"), ("a picture each time", "always")):
+    for what, send in (("no picture", "never"), ("with picture", "always")):
         got = c.time(f"made up|Work per action, {what}", lambda p=send: task(p), n, lambda x: x, each=8)
         assert got[:2] == ("done", 9), got[:2]
     c.time("made up|Has the screen changed?", lambda: (frames.dhash(img), frames.small_change(img, img)), n, lambda x: x)
     c.time("made up|Pack a picture for the model", lambda: frames.encode(img).b64, n, lambda x: x)
     files = Files([str(folder)])
-    for what, args in (("by name", {"query": "report"}), ("everything", {"query": "*"}), ("by what is in them", {"query": "blue whale", "inside": True})):
+    for what, args in (("by name", {"query": "report"}), ("everything", {"query": "*"}), ("by their text", {"query": "blue whale", "inside": True})):
         c.time(f"made up|Find files, {what}", lambda a=args: files.find(a), n, lambda x: x.replace(str(folder), ""))
 
 
@@ -191,7 +191,7 @@ def pill(c: Child) -> None:
         t0, c0 = now(), time.process_time()
         spin(seconds * 1000)
         part = (time.process_time() - c0) / (now() - t0) * 1000         # ms of processor time for each second
-        c.add(f"real|The pill while Jester {name}, each second", [part], part, None, (w.view.model.state, w.width(), w.height()))
+        c.add(f"real|Pill while it {name}, each second", [part], part, None, (w.view.model.state, w.width(), w.height()))
     w.show_state({"state": "hidden"})
     spin(600)
     w.close()
@@ -247,7 +247,7 @@ def looks(c: Child, dev: Any, what: str) -> None:
         c.time(f"real|{what}: read the controls", dev.a11y.snapshot, n, nodes)
         c.time(f"real|{what}: one whole look", dev.observe, n, shown)
         if what == "Form":
-            c.time("real|Take a picture of the screen", dev.capturer.grab, n, lambda f: (f.image.size, f.image.mode))
+            c.time("real|Picture of the screen", dev.capturer.grab, n, lambda f: (f.image.size, f.image.mode))
     finally:
         dev.end_task()
 
@@ -340,7 +340,7 @@ def real_task(c: Child, hwnd: int, first: bool, again: int) -> None:
         c.add(FIRST, got["start"], got["cpu"][0] if got["cpu"] else 0, None, ends)
         return
     cpu = statistics.median(got["cpu"]) if got["cpu"] else 0
-    c.add("real|Later tasks: until the first action", got["start"], cpu, None, ends)
+    c.add("real|Later tasks: the first action", got["start"], cpu, None, ends)
     note = f"of these, {statistics.median(got['waits']):.0f} ms are waits on purpose" if got["waits"] else ""
     c.add("real|Between two actions", got["between"], cpu, None, ends, note)
     c.add("real|Type into a field and check it", got["type"], cpu, None, ends)
@@ -439,18 +439,18 @@ def run(repo: Path, work: Path, quick: bool, real: bool, start: bool = False) ->
     return json.loads(out.read_text(encoding="utf-8"))
 
 
-FIRST = "real|First task after the start: until its first action"
+FIRST = "real|First task: its first action"
 
 
 def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, Any]]]) -> tuple[dict[str, Any], list[str]]:
     def both(xs: tuple[Any, Any], form: str) -> str:
-        return "-" if None in xs else " → ".join(form.format(x) for x in xs)
+        return "-" if None in xs else " -> ".join(form.format(x) for x in xs)
 
     def p95(ms: list[float]) -> str:
         return f" ({statistics.quantiles(ms, n=20)[-1]:.1f})" if len(ms) >= 20 else ""
 
-    print(f"{'Operation':<58}{'Before ms':>17}{'After ms':>17}{'Speedup':>9}  {'CPU ms before → after':>22}  "
-          f"{'Python KB before → after':>25}  Same result")
+    print(f"{'':<55}{'':>24}{'CPU ms':>17}{'Memory KB':>17}\n"
+          f"{'Operation':<39}{'Before ms':>16}{'After ms':>16}{'Speedup':>8}{'before -> after':>17}{'before -> after':>17} Same")
     out: dict[str, Any] = {}
     wrong: list[str] = []
     for key in got["after"][0]:
@@ -464,14 +464,13 @@ def table(got: dict[str, list[dict[str, Any]]], first: dict[str, list[dict[str, 
         if not same:
             wrong.append(key)
         if not ms["before"] or not ms["after"]:
-            print(f"{key.replace('|', ': '):<58}  no numbers: the task wasn't finished")
+            print(f"{key.replace('|', ': '):<39}  no numbers: the task wasn't finished")
             out[key] = {"same": same}
             continue
         b, a = (statistics.median(ms[s]) for s in ("before", "after"))
         was, is_now = f"{b:.1f}{p95(ms['before'])}", f"{a:.1f}{p95(ms['after'])}"
-        print(f"{key.replace('|', ': '):<58}{was:>17}{is_now:>17}{b / max(a, 0.001):>8.2f}x  "
-              f"{both((cpu['before'], cpu['after']), '{:.1f}'):>22}  {both((kb['before'], kb['after']), '{:.0f}'):>25}  "
-              f"{'yes' if same else 'NO'}")
+        print(f"{key.replace('|', ': '):<39}{was:>16}{is_now:>16}{b / max(a, 0.001):>7.2f}x"
+              f"{both((cpu['before'], cpu['after']), '{:.1f}'):>17}{both((kb['before'], kb['after']), '{:.0f}'):>17} {'yes' if same else 'NO'}")
         out[key] = {"before_ms": b, "after_ms": a, "all_ms": ms, "cpu_ms": cpu, "python_kb": kb, "same": same,
                     "note": {s: got[s][0][key]["note"] for s in got}}
     return out, wrong
@@ -489,6 +488,7 @@ def main() -> None:
     a.add_argument("--real", action="store_true", help=argparse.SUPPRESS)
     a.add_argument("--start", action="store_true", help=argparse.SUPPRESS)
     args = a.parse_args()
+    sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]    # sent to a file, Windows can't write every letter
     if args.child:
         return child(args.child, args.work, args.quick, args.real, args.start)
     if not args.before:
@@ -534,9 +534,10 @@ def main() -> None:
     print(f"{platform.system()} {platform.release()}, {os.cpu_count()} processors, Python {platform.python_version()}, "
           f"{'quick' if args.quick else 'full'} run, {now() - began:.0f} s\n")
     result, wrong = table(got, first)
-    print("\nMedians; the 95th percentile in brackets where there are 20 numbers or more. “real” is this computer's screen, “made up” is "
-          "a drawn one.\nThe model is a script that answers at once, so no model, network or approval time is in any number. The CPU of the "
-          "task rows is\nfor one action, all of Jester together. Python KB leaves out the pictures, which are kept outside Python.")
+    print("\nMedians; the 95th percentile in brackets where there are 20 numbers or more. 'real' is this computer's screen, 'made up'\n"
+          "a drawn one. The model is a script that answers at once, so no model, network or approval time is in any number. The CPU\n"
+          "of the task rows is for one action, all of Jester together. Memory is the most Python took for it; pictures are kept\n"
+          "outside Python and are only in the last line.")
     for key, row in got["after"][0].items():
         if "count" in row:
             print(f"{key.split('|')[1]}: {' / '.join(str(r[key]['count']) for r in got['before'])} before, "
