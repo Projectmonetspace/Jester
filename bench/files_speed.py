@@ -5,7 +5,8 @@
 
 It makes folders of small files in the temp folder and removes them again. "real" uses those files; "in memory"
 replaces the disk with ready answers, so only Python's own work is timed. Both checkouts take turns, every number is a
-median, and the results of both must be the same.
+median, and the results of both must be the same. Making the files takes long on a slow disk: --most 1000 needs 4,300 of
+them instead of 54,300.
 """
 
 from __future__ import annotations
@@ -39,6 +40,10 @@ def file_names(n: int) -> list[str]:
         name = f"{'Report' if i % 3 else 'photo'} {i * 7919 % n:05d}"
         out.append("." + name if i % 50 == 7 else name + "/" if i % 20 == 3 else name + (".pdf", ".JPG", ".txt")[i % 3])
     return out
+
+
+def say(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
 
 
 # ------------------------------------------------------------------ the disk, with ready answers
@@ -110,12 +115,12 @@ def timed(run: Any, reset: Any, budget: float) -> dict[str, Any]:
             "same": hashlib.sha256(repr(out).encode("utf-8", "replace")).hexdigest()}
 
 
-def child(work: Path, budget: float) -> None:
+def child(work: Path, budget: float, most: int) -> None:
     from jester_core.schedule import Folders
     from jester_core.tools.files import Files
 
     res: dict[str, Any] = {}
-    for n in LIST:
+    for n in (n for n in LIST if n <= most):
         d = work / f"list{n}"
         files = Files([str(d)], work / "bin")
         res[f"list|{n}|0|real"] = timed(lambda: files.list({}), lambda: None, budget)
@@ -123,7 +128,7 @@ def child(work: Path, budget: float) -> None:
         with Memory(where, file_names(n)):
             res[f"list|{n}|0|in memory"] = timed(lambda: files.list({}), lambda: None, budget)
 
-    for n, done in WATCH:
+    for n, done in (w for w in WATCH if w[0] <= most):
         d = str(work / f"watch{n}-{done}")
         for kind in ("real", "in memory"):
             old, new = [f"old {i:05d}.pdf" for i in range(n - done)], [f"new {i * 7919 % done:05d}.pdf" for i in range(done)]
@@ -171,8 +176,9 @@ def child(work: Path, budget: float) -> None:
 
 # ------------------------------------------------------------------ both checkouts
 
-def make(work: Path) -> None:
-    for n in LIST:
+def make(work: Path, most: int) -> None:
+    for n in (n for n in LIST if n <= most):
+        say(f"  a folder of {n:,}")
         d = work / f"list{n}"
         d.mkdir()
         for i, name in enumerate(file_names(n)):
@@ -181,7 +187,8 @@ def make(work: Path) -> None:
             else:
                 (d / name).write_bytes(b"x" * (300 + i % 900))
                 os.utime(d / name, (DAY + i * 60, DAY + i * 60))
-    for n, done in WATCH:
+    for n, done in (w for w in WATCH if w[0] <= most):
+        say(f"  a folder of {n:,}, {done:,} of them new")
         d = work / f"watch{n}-{done}"
         (d / "new").mkdir(parents=True)
         for i in range(n - done):
@@ -190,10 +197,10 @@ def make(work: Path) -> None:
             (d / "new" / f"new {i:05d}.pdf").write_bytes(b"x" * (300 + i % 900))
 
 
-def run(checkout: Path, work: Path, budget: float) -> dict[str, Any]:
+def run(checkout: Path, work: Path, budget: float, most: int) -> dict[str, Any]:
     env = {**os.environ, "PYTHONPATH": str(checkout / "core"), "JESTER_HOME": str(work / "home"), "PYTHONHASHSEED": "0"}
-    p = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--child", str(work), "--budget", str(budget)],
-                       env=env, capture_output=True, text=True)
+    p = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--child", str(work), "--budget", str(budget),
+                        "--most", str(most)], env=env, capture_output=True, text=True)
     if p.returncode:
         raise SystemExit(p.stderr)
     return json.loads(p.stdout)
@@ -205,21 +212,25 @@ def main() -> None:
     a.add_argument("--after", type=Path, default=Path(__file__).resolve().parents[1], help="folder of the newer one (this one)")
     a.add_argument("--rounds", type=int, default=5)
     a.add_argument("--budget", type=float, default=0.12, help="seconds for each measurement in each round")
+    a.add_argument("--most", type=int, default=LIST[-1], choices=LIST, help="files in the biggest folder")
     a.add_argument("--json", type=Path, help="also save the numbers here")
     a.add_argument("--child", type=Path, help=argparse.SUPPRESS)
     args = a.parse_args()
     if args.child:
-        return child(args.child, args.budget)
+        return child(args.child, args.budget, args.most)
     if not args.before:
         a.error("--before is needed")
     work = Path(tempfile.mkdtemp(prefix="jester-speed-")).resolve()
     got: dict[str, list[dict[str, Any]]] = {"before": [], "after": []}
     try:
-        make(work)
+        say("Making small files (the slow part on a slow disk):")
+        make(work, args.most)
         for i in range(args.rounds):
+            say(f"Measuring, round {i + 1} of {args.rounds}")
             for side in (("before", "after"), ("after", "before"))[i % 2]:
-                got[side].append(run(getattr(args, side).resolve(), work, args.budget))
+                got[side].append(run(getattr(args, side).resolve(), work, args.budget, args.most))
     finally:
+        say("Removing the files\n")
         shutil.rmtree(work, ignore_errors=True)
     print(f"{platform.system()} {platform.release()}, Python {platform.python_version()}, {args.rounds} rounds\n")
     print(f"{'what':<6}{'files':>7}{'done':>6}  {'disk':<10}{'before ms':>11}{'after ms':>10}{'faster':>8}"
