@@ -86,18 +86,34 @@ def _command(line: str) -> str:
 _TURNS = {"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
 
 
+def _phrase_words(phrase: str) -> str:
+    return r"(?: \S+){1,3} ".join(re.escape(_norm(part)) for part in phrase.split("…"))
+
+
 @cache
 def _phrase_re(phrase: str) -> re.Pattern[str]:
-    words = r"(?: \S+){1,3} ".join(re.escape(_norm(part)) for part in phrase.split("…"))
+    words = _phrase_words(phrase)
     if _NO_SPACES.search(phrase):
         return re.compile(words)
     return re.compile(rf"^{words}$" if phrase.startswith("=") else rf"(?<![^\s']){words}(?![^\s'])")
+
+
+@lru_cache(512)
+def _any_re(phrases: tuple[str, ...]) -> re.Pattern[str]:
+    """Finds something exactly when one of _phrase_re of these does."""
+    free = [_phrase_words(p) for p in phrases if _NO_SPACES.search(p)]
+    whole = [_phrase_words(p) for p in phrases if not _NO_SPACES.search(p) and p.startswith("=")]
+    words = [_phrase_words(p) for p in phrases if not _NO_SPACES.search(p) and not p.startswith("=")]
+    parts = ([rf"(?<![^\s'])(?:{'|'.join(words)})(?![^\s'])"] if words else []) + ([f"^(?:{'|'.join(whole)})$"] if whole else []) + free
+    return re.compile("|".join(parts))
 
 
 def _has_phrase(text: str, phrases: list[str]) -> str | None:
     """The first of `phrases` that is in the text as whole words. "=word" has to be the whole text."""
     t = _norm(text)
     if not t:
+        return None
+    if len(phrases) > 3 and not _any_re(tuple(phrases)).search(t):      # most texts have none of them: one search says so
         return None
     for p in phrases:
         if _phrase_re(p).search(t):
