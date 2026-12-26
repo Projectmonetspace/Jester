@@ -64,6 +64,13 @@ screen; Jester works in a browser tab of its own, with your files and connection
 
 ### Parallel tasks
 
+[Watch the one-minute demo](hud/jester-parallel-swarm.mp4?raw=true) · [Download captions](hud/jester-parallel-swarm.vtt?raw=true)
+
+Jester looks up a ferry while minimizing the file manager. Then two tabs check museum hours and a transit fare.
+The recording uses Jester on Linux, Chromium with the Jester extension, sample sites and synthetic voices.
+We replayed Gemini transcripts through the hands-free command handler and used DeepSeek through OpenRouter
+for the live lookups. The test simulated a supported CPU for Swarm. The hardware check stays active in the app.
+
 On Windows, macOS or Linux, open **Tools → Parallel tasks** or select **Parallel tasks** from the tray. The page shows what is available,
 the processor and memory check, and why a button is disabled. Use **Check this PC again** after freeing memory.
 Connect the browser extension to run a background search and a separate desktop task.
@@ -81,7 +88,7 @@ for hands-free or Always for spoken replies with the talk key. Leave the command
 2. Say “Jester, first task, check the weather in Pune”.
 3. Say “Jester, second task, look up trains to Mumbai”. Both jobs start together.
 
-Each follow-up has a 90-second window. Say “Jester, stop swarm” to discard the draft or stop both jobs.
+Each follow-up has a 90-second window. You can also give both tasks in one sentence using “in parallel with”. Say “Jester, stop swarm” to discard the draft or stop both jobs.
 Say “Jester, parallel tasks” to hear how to start one background task. The paired Android app accepts
 the same voice commands. Its tabs run on the connected computer.
 
