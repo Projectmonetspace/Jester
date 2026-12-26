@@ -150,6 +150,32 @@ class TogetherTest {
 
     private fun model(vararg replies: Map<String, Any?>) { model = FakeModel(*replies) }
 
+    @Test fun pairedBrowserJobs() {
+        val tasks = listOf("read the news", "find bike shops")
+        assertTrue(Together.startWeb(tasks).isNotEmpty())
+        Together.checkWeb()
+        hears("web_check")
+        tell("t" to "web_status", "single" to "", "pair" to "Pentium")
+        until("hardware check") { Together.view.value.web?.pair == "Pentium" }
+        assertEquals("Pentium", Together.startWeb(tasks))
+        assertTrue(Together.view.value.there.isEmpty())
+        Together.checkWeb()
+        hears("web_check")
+        tell("t" to "web_status", "single" to "", "pair" to "")
+        until("Swarm ready") { Together.view.value.web?.pair == "" }
+        assertEquals("", Together.startWeb(tasks))
+        val jobs = hears("web_start").list("jobs").map { it.asMap()!! }
+        assertEquals(tasks, jobs.map { it.str("text") })
+        val ids = jobs.map { it.str("id") }
+        assertEquals(2, ids.toSet().size)
+        assertEquals(ids, Together.view.value.there.map { it.id })
+        assertTrue(Together.stopThere(ids.last()))
+        assertEquals(ids.last(), hears("stop").str("id"))
+        assertEquals(ids.first(), Together.view.value.there.single().id)
+        tell("t" to "state", "id" to ids.first(), "state" to "ended", "ok" to true, "text" to "Done")
+        until("both tasks gone") { Together.view.value.there.isEmpty() }
+    }
+
     @Test fun onMyComputer() {
         assertTrue("Test PC" in TaskRunner.handleMemory("on my computer, find the invoice")!!)
         val t = hears("task")

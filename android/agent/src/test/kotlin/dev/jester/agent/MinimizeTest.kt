@@ -46,6 +46,8 @@ class MinimizeTest {
 
     @Test fun leaveMixedRequestsAlone() {
         assertNull(Minimize.targets("minimize chrome and open mail"))
+        assertNull(Minimize.targets("minimize chrome and tell me the time"))
+        assertEquals(setOf("chrome", "chatgpt"), Minimize.targets("minimize Chrome and Chat GPT"))
         assertNull(Minimize.targets("don't minimize chrome"))
         assertNull(Minimize.targets("minimize chrome, minimize this"))
         assertTrue(Minimize.matches(Minimize.targets("minimise Chat GPT")!!, "com.openai.chatgpt", ""))

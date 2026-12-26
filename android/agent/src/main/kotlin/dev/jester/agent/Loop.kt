@@ -567,7 +567,8 @@ class Agent(
         if (cfg.safety.strings("blocked_apps").any { it.isNotBlank() && where.contains(it, ignoreCase = true) } ||
             gate.evaluate(action, front).decision != "allow") return Finish("failed", "Blocked by your app settings.", false)
         control.waitHold()
-        if (device.front()?.app != front.app || control.disturbed || control.paused)
+        val current = device.front()
+        if (current?.app != front.app || current.windowTitle != front.windowTitle || control.disturbed || control.paused)
             return Finish("stopped", "The task or foreground app changed.", false)
         val t0 = nowMs()
         times.mark("act", t0)
