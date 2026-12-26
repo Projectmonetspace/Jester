@@ -13,7 +13,7 @@ editor." Jester 0.7.0, default models, Linux._
 
 **[Download](https://github.com/Projectmonetspace/Jester/releases/latest)** ·
 **[Setup guide](docs/SETUP.md)** ·
-[Parallel tasks and Swarm voice demo (1 min)](docs/hud/jester-parallel-swarm.mp4?raw=true) ·
+[Parallel tasks and Swarm recordings](docs/BACKGROUND.md#parallel-tasks) ·
 **[Website](https://projectmonet.org/jester/)** ·
 [Settings in pictures](docs/SETTINGS.md) ·
 [Common questions](docs/FAQ.md) ·

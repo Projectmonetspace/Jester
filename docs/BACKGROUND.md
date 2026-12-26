@@ -64,12 +64,12 @@ screen; Jester works in a browser tab of its own, with your files and connection
 
 ### Parallel tasks
 
-[Watch the one-minute demo](hud/jester-parallel-swarm.mp4?raw=true) · [Download captions](hud/jester-parallel-swarm.vtt?raw=true)
+- [Museum visits](hud/jester-museums.mp4?raw=true) — Jester checks adult admission at The Met while minimizing the file manager, then looks up Friday hours at the British Museum and the National Gallery in two tabs.
+- [Python packages](hud/jester-packages.mp4?raw=true) — Jester checks Python.org and then looks up the Django and Flask install commands on their official pages.
 
-Jester looks up a ferry while minimizing the file manager. Then two tabs check museum hours and a transit fare.
-The recording uses Jester on Linux, Chromium with the Jester extension, sample sites and synthetic voices.
-We replayed Gemini transcripts through the hands-free command handler and used DeepSeek through OpenRouter
-for the live lookups. The test simulated a supported CPU for Swarm. The hardware check stays active in the app.
+Both videos are uninterrupted, silent screen recordings of Jester running on Linux with Chromium and DeepSeek via OpenRouter.
+The test enters commands in Jester’s command bar and switches tabs so you can see the pages. Jester handles the lookups and the window command.
+The test machine had a two-CPU quota. For Swarm only, the test process lowered the minimum from four CPUs to two. The app keeps its normal hardware checks.
 
 On Windows, macOS or Linux, open **Tools → Parallel tasks** or select **Parallel tasks** from the tray. The page shows what is available,
 the processor and memory check, and why a button is disabled. Use **Check this PC again** after freeing memory.
