@@ -477,3 +477,19 @@ def test_swarm_dialogue_cancellation_and_limits(rig, monkeypatch):
     rig.submit("swarm")
     bg._draft = (0, "expired")
     assert bg.swarm_control("second task make a note") is None and bg.second is None
+
+
+def test_stop_during_setup_still_reaches_running_desktop(rig, monkeypatch):
+    from jester_desktop.listen import HandsFree
+    pc(monkeypatch)
+    rig.submit("swarm")
+    rig.submit("first task read the ferry timetable")
+    assert rig.background._draft
+    busy(rig, 1.5)
+    rig.control = runner.AgentControl()
+    rig.current = "write a note"
+    hf = HandsFree(rig.cfg, on_command=rig.submit, busy=lambda: rig.running)
+    assert hf.hear("Jester, stop", free=False) == "stop"
+    assert not rig.background._draft
+    until(lambda: rig.control.stopped, 1)
+    assert rig.background.second is None

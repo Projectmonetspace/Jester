@@ -482,7 +482,7 @@ class Background:
                         capacity.swarm_problem() or "Swarm is off. Say “Swarm” to get started.")
             self._draft = None
             if why := self.web_problem(True, mode):
-                return why
+                return "Swarm runs two web tasks in separate tabs. " + why
             self._draft = time.monotonic() + 90, ""
             return _GUIDE
         if m := re.fullmatch(r"swarm(?: mode)?(?:[:,] *| +)(.+)", text, re.I):
@@ -497,6 +497,8 @@ class Background:
                 return self._swarm(self._draft[1] + " | " + second[1], mode)
             if text.casefold() in ("stop", "cancel", "cancel swarm", "stop swarm"):
                 self._draft = None
+                if self.session.running and text.casefold() in ("stop", "cancel"):
+                    return None  # the foreground task must still receive its stop
                 return "Swarm setup cancelled. No tasks started."
             self._draft = None  # unrelated requests never become a task in the pair
         if re.fullmatch(r"(?:parallel tasks?|parallel mode)", text, re.I):

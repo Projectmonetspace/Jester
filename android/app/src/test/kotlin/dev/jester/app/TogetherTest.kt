@@ -155,6 +155,11 @@ class TogetherTest {
         tell("t" to "web_status", "single" to "", "pair" to "")
         until("ready") { Together.view.value.web?.pair == "" }
         fun heard(text: String) = TaskRunner.handleMemory(text)!!
+        assertTrue("two web tasks" in heard("Swarm"))
+        heard("First task, check the ferry schedule.")
+        TaskRunner.onHeard("stop", "")
+        assertNull(Together.handle("Second task, check the fares."))
+        assertTrue(Together.view.value.there.isEmpty())
         assertTrue("two web tasks" in heard("Swarm the fuck out of it."))
         assertTrue("cancelled" in heard("Stop swarm."))
         assertTrue("two web tasks" in heard("Swarm"))

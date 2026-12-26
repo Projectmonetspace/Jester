@@ -390,7 +390,10 @@ object TaskRunner {
                 val err = submit(app, text, begun)
                 if (err != null) message(err) else if (isRunning) MainActivity.current?.moveTaskToBack(true) // let it see your app
             }
-            "stop" -> if (isRunning) apply(app, Conductor.Route("stop"), "act") else stop()      // what waits after it goes on, as on the computer
+            "stop" -> {
+                Together.discardWebDraft()
+                if (isRunning) apply(app, Conductor.Route("stop"), "act") else stop()
+            }
             "wake" -> if (isRunning) note("I'm listening") else {
                 shown = true
                 publish(mapOf("state" to "listening", "text" to "Yes? I'm listening", "buttons" to listOf("hide")))
@@ -459,7 +462,7 @@ object TaskRunner {
 
     fun stop(reason: String = "Stopped by you") {
         main.post { Scheduled.skip() }  // only if a scheduled task is counting down
-        main.post { Talker.stop(); next.drop(); waitsShown() }      // before the task's thread can end and start the next one
+        main.post { Together.discardWebDraft(); Talker.stop(); next.drop(); waitsShown() }      // before the task's thread can end and start the next one
         control?.stop()
         answer?.complete(null)
     }

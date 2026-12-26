@@ -210,6 +210,8 @@ object Together {
         }
     }
 
+    internal fun discardWebDraft() = voice.clear()
+
     fun checkWeb() {
         _view.value = _view.value.copy(web = null)
         if (_view.value.connected) send(mapOf("t" to "web_check"))

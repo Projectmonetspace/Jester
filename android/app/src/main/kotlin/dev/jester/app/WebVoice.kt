@@ -54,7 +54,7 @@ internal class WebVoice {
             if (swarm.isNotEmpty()) return swarm.joinToString(". ") { "Task ${it.lane}: ${it.doing.ifBlank { it.text }.take(90)}" }
             if (key == "swarm status") return if (until > 0) "Waiting for the next swarm task." else "No swarm is running."
             clear()
-            problem(true)?.let { return it }
+            problem(true)?.let { return "Swarm runs two web tasks in separate tabs on your computer. $it" }
             until = SystemClock.elapsedRealtime() + 90_000
             return "Swarm runs two web tasks in separate tabs on your computer. Say first task and what to find, then second task and what to compare. Say stop swarm to cancel."
         }
@@ -68,7 +68,7 @@ internal class WebVoice {
         }
         if (body == null && until > 0 && key in setOf("stop", "cancel")) {
             clear()
-            return "Swarm setup cancelled."
+            return if (TaskRunner.isRunning) null else "Swarm setup cancelled."
         }
         if ((body == null && (until == 0L || !first.matches(s))) || body?.startsWith("of ", true) == true) {
             clear()
