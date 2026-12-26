@@ -984,13 +984,23 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     tray = app.add_tray()
     from jester_core import onboard
 
+    setup_page = None
     needs_setup = onboard.needs_setup(cfg)
     if needs_setup:
         say("No model is set up yet: the setup window is open. Paste an OpenRouter or Gemini key there.")
-        app.later(100, lambda: app.open_setup())
-    elif not cfg.voice.get("hands_free") and not cfg.voice.get("asked"):      # the key was there already, so Setup never opened: ask here, or "Jester" gets no answer
+        setup_page = ""
+    elif not cfg.voice.get("hands_free") and not cfg.voice.get("asked"):
         say("How do you want to talk to Jester? The setup window is open.")
-        app.later(100, lambda: app.open_setup("voice"))
+        setup_page = "voice"
+    defer_bar = setup_page is not None and not (listening or tray)
+    if setup_page is not None:
+        def first_setup() -> None:
+            app.open_setup(setup_page)
+            if defer_bar:
+                # Setup takes focus. Opening the fallback bar before it would dismiss
+                # the bar and quit the whole app before the user could save settings.
+                app._setup.finished.connect(lambda _: app.bar.open() if not app._closed else None)
+        app.later(100, first_setup)
     hk = app.hotkeys
     note = app.session.recovery_note()
     if note:  # a crash cut a task off last time: offer it back, never re-run it on its own
@@ -1014,11 +1024,12 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
         say(f"Jester is ready.  {hotkey_label(hk['command_bar'])}: new task  ·  hold {hotkey_label(hk['talk'])}: talk"
             f"  ·  Esc Esc or {hotkey_label(hk['stop'])}: stop  ·  {hotkey_label(hk['panel'])}: details")
     else:
-        say("Global hotkeys are unavailable on this desktop (see README: Wayland). The command bar is open instead.")
+        say("The command bar will open after setup." if defer_bar else
+            "Global hotkeys are unavailable on this desktop (see README: Wayland). The command bar is open instead.")
         open_bar = True
     say("Tray icon: click for a new task." if tray else "Ctrl+C here quits Jester.")
     if not (listening or tray):
         app.bar.closed.connect(lambda: None if app.session.running else app.quit())  # no other way back in
-    if open_bar:
+    if open_bar and not defer_bar:
         app.later(0, lambda: app.bar.open())
     return app.exec()
