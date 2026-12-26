@@ -143,9 +143,17 @@ def until(fn, s=6.0):
     raise AssertionError("never happened")
 
 
-def busy(s, seconds):
-    s.thread = threading.Thread(target=lambda: time.sleep(seconds))
-    s.thread.start()
+@pytest.fixture
+def busy(rig):
+    """Hold the desktop until the test releases it, even on a slow machine."""
+    finished = threading.Event()
+    rig.thread = threading.Thread(target=finished.wait)
+    rig.thread.start()
+    try:
+        yield finished.set
+    finally:
+        finished.set()
+        rig.thread.join()
 
 
 @pytest.mark.parametrize("say,task", [
@@ -161,12 +169,11 @@ def test_what_counts_as_a_background_task(say, task):
     assert wanted(say) == task
 
 
-def test_it_works_beside_you_and_tells_you_the_result(rig):
+def test_it_works_beside_you_and_tells_you_the_result(rig, busy):
     s = rig
     s.script += [reply(OPEN), reply(DONE)]
-    busy(s, 0.8)
     assert s.submit("in the background, check my mail") == "answer"
-    until(lambda: s.told)
+    until(lambda: s.told and s.background._thread is None)
     assert s.told == [("Done in the background", "Two new messages")]
     assert s.tab.log[0] == "bg_open" and s.tab.log[-1] == "bg_close"          # only read: its tab is closed again
     assert "work in the background" in s.seen[0][0].text and "No screenshot" not in s.seen[0][1].text
@@ -174,14 +181,14 @@ def test_it_works_beside_you_and_tells_you_the_result(rig):
     until(lambda: not s.background.running)
 
 
-def test_sending_waits_for_your_click_and_for_the_pill_to_be_free(rig):
+def test_sending_waits_for_your_click_and_for_the_pill_to_be_free(rig, busy):
     s = rig
     s.script += [reply(OPEN), reply(SEND), reply(DONE)]
-    busy(s, 0.8)
     s.submit("in the background, send the message")
     until(lambda: s.told)
     assert s.told[0][0] == "Jester needs you" and s.hud.shown[0] != "approval"  # your own task has the pill
     s.on_button("approve", False)                                              # so this click isn't for it
+    busy()
     until(lambda: s.hud.shown[0] == "approval")
     s.on_button("approve", False)                                              # the card has only just appeared
     time.sleep(0.3)
@@ -322,7 +329,7 @@ def test_swarm_requires_two_tasks_act_and_browser(rig, monkeypatch):
     assert rig.background.second is None and not rig.seen
 
 
-def test_swarm_runs_independent_tabs_alongside_foreground(rig, monkeypatch):
+def test_swarm_runs_independent_tabs_alongside_foreground(rig, busy, monkeypatch):
     pc(monkeypatch)
     opened = threading.Barrier(2, timeout=4)
     closed = []
@@ -337,11 +344,35 @@ def test_swarm_runs_independent_tabs_alongside_foreground(rig, monkeypatch):
         return original(op, args)
     rig.tab.do = do
     rig.script += [reply(OPEN), reply(OPEN), reply(DONE), reply(DONE)]
-    busy(rig, 0.8)
     assert rig.submit("swarm, check my email in parallel with check the news") == "answer"
     until(lambda: len(rig.told) == 2)
     assert sorted(closed) == [7, 8]
     assert sorted(t for t, _ in rig.told) == ["Browser task 1 finished", "Browser task 2 finished"]
+
+
+@pytest.mark.parametrize("first", [1, 2])
+def test_swarm_shows_both_answers_in_task_order(rig, monkeypatch, first):
+    pc(monkeypatch)
+    release = threading.Event()
+    long = "Gallery " + "x" * 610
+
+    def one(self, job, control, approved):
+        if job.lane != first:
+            assert release.wait(5)
+        return runner.TaskResult(job.text, "done", long if job.lane == 1 else "Museum closes at 9", True,
+                                 1, runner.UsageTracker())
+
+    monkeypatch.setattr(Background, "_one", one)
+    rig.submit(PAIR)
+    until(lambda: len(rig.told) == 1)
+    release.set()
+    until(lambda: all(bg._thread is None for bg in rig.background._lanes()))
+    assert len(rig.told) == 2
+    assert rig.hud.last["text"] == "Swarm results"
+    reply = rig.hud.last["reply"]
+    assert len(reply) <= 600
+    assert reply.startswith("Task 1: Gallery ") and reply.endswith("…\nTask 2: Museum closes at 9")
+    assert all("Task 1:" not in text for _, text in rig.told)  # separate notifications
 
 
 def test_swarm_stop_one_then_stop_all(rig, monkeypatch):
@@ -479,13 +510,12 @@ def test_swarm_dialogue_cancellation_and_limits(rig, monkeypatch):
     assert bg.swarm_control("second task make a note") is None and bg.second is None
 
 
-def test_stop_during_setup_still_reaches_running_desktop(rig, monkeypatch):
+def test_stop_during_setup_still_reaches_running_desktop(rig, busy, monkeypatch):
     from jester_desktop.listen import HandsFree
     pc(monkeypatch)
     rig.submit("swarm")
     rig.submit("first task read the ferry timetable")
     assert rig.background._draft
-    busy(rig, 1.5)
     rig.control = runner.AgentControl()
     rig.current = "write a note"
     hf = HandsFree(rig.cfg, on_command=rig.submit, busy=lambda: rig.running)

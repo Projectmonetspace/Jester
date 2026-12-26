@@ -486,7 +486,13 @@ class Session:
             self.tell(f"Done on {job.where}" if res.success else f"It didn't finish on {job.where}", res.summary or job.text, False)
             return
         if job.lane:
-            self.tell(f"Browser task {job.lane} " + ("finished" if res.success else "didn't finish"), res.summary or job.text)
+            title = f"Browser task {job.lane} " + ("finished" if res.success else "didn't finish")
+            text = res.summary or job.text
+            if job.replies is None:
+                self.tell(title, text)
+            else:
+                with job.replies.lock:
+                    self.tell(title, text, swarm_reply=job.replies.add(job.lane, res.success, text))
             return
         self.tell("Done in the background" if res.success else "A background task didn't finish",
                   res.summary or job.text)
@@ -497,13 +503,14 @@ class Session:
         if elsewhere and self.together is not None:
             self.together.news(title, text)
 
-    def tell(self, title: str, text: str, elsewhere: bool = True) -> None:
+    def tell(self, title: str, text: str, elsewhere: bool = True, *, swarm_reply: str = "") -> None:
         """News that can come at any time: a notification, and on the pill if it is free."""
         self.news(title, text, elsewhere)
         if self.running or self.hud.view.model.state not in ("hidden", "ready", "done"):
             self._toast(f"{title}: {text}")
             return
-        self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": ["hide"]})
+        self.hud.post({"state": "ready", "text": "Swarm results" if swarm_reply else title,
+                       "reply": swarm_reply or text[:600], "buttons": ["hide"]})
         self.ui.say(text)
 
     def card_done(self, before: str) -> None:

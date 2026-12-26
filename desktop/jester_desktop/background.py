@@ -343,6 +343,18 @@ class BackgroundInteraction:
 # ------------------------------------------------------------------------------ running them
 
 @dataclass
+class SwarmReplies:
+    """Shared by just the two jobs in one pair. Publish their updates in order."""
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    lines: dict[int, str] = field(default_factory=dict)
+
+    def add(self, lane: int, success: bool, text: str) -> str:
+        line = f"Task {lane}" + (": " if success else " didn't finish: ") + " ".join(text.split())
+        self.lines[lane] = line if len(line) <= 299 else line[:298] + "…"
+        return "\n".join(self.lines[i] for i in (1, 2)) if len(self.lines) == 2 else ""
+
+
+@dataclass
 class Job:
     text: str
     where: str = ""                                                      # "" = a browser tab; else a worker's name
@@ -355,6 +367,7 @@ class Job:
     browser_only: bool = False
     lane: int = 0  # 1 or 2 for an explicitly requested pair of independent web tasks
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
+    replies: SwarmReplies | None = None
 
 
 class Background:
@@ -454,9 +467,11 @@ class Background:
                 self.second = Background(self.session, TaskStore(data_dir() / "swarm-2.json"))
                 self.second.cards = self.cards
                 self.second._tabs, self.second._tabs_lock = self._tabs, self._tabs_lock
+            replies = SwarmReplies()
             for lane, bg in enumerate(self._lanes(), 1):
                 job = jobs[lane - 1]
                 job.lane = lane
+                job.replies = replies
                 bg._enqueue(job)
         return ""
 
