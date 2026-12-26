@@ -128,6 +128,7 @@ private fun ParallelTasks(v: Together.View) {
     val single = v.web?.single ?: pending
     val pair = v.web?.pair ?: pending
     Section("Parallel tasks")
+    Note("Say “Jester, swarm” for two tasks, or “Jester, in the background…” for one.")
     Note("Android controls one foreground app. Browser tasks run in separate tabs on the paired computer while you keep using the phone.")
     Note(if (single.isEmpty()) "One background tab available." else "Background task disabled. $single")
     Note(if (pair.isEmpty()) "Swarm available. Both tabs share sign-ins and use the computer’s model budget." else "Swarm disabled. $pair")

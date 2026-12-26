@@ -143,7 +143,7 @@ object TaskRunner {
 
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
                        onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null): String? {
-        if (!demo && onEnd == null && resumed == null && handleMemory(task) != null) return null
+        if (!demo && onEnd == null && resumed == null && handleMemory(task, mode == "act") != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
         val app = JesterApp.instance
@@ -309,9 +309,9 @@ object TaskRunner {
 
     /** "remember …", "save this as a skill called …", "every morning at 9 …", "remind me at 6 to …": answered here and
      *  shown, never run as a screen task. */
-    fun handleMemory(text: String): String? {
+    fun handleMemory(text: String, act: Boolean = !JesterApp.instance.prefs.showMode): String? {
         val done = skills.handle(text, lastGood, busy = isRunning)
-        val later = if (done == null && Memory.parse(text) == null) Together.handle(text) ?: Scheduled.handle(text) ?: return null else null
+        val later = if (done == null && Memory.parse(text) == null) Together.handle(text, act) ?: Scheduled.handle(text) ?: return null else null
         val reply = done ?: later ?: if (JesterApp.instance.prefs.memoryOn) memory.handle(text) ?: return null
             else "Memory is off. Turn it on in Jester's settings."
         main.post { if (isRunning) note(reply) else message(reply, "done") }

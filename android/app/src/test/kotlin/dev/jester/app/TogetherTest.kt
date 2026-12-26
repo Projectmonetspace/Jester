@@ -150,6 +150,33 @@ class TogetherTest {
 
     private fun model(vararg replies: Map<String, Any?>) { model = FakeModel(*replies) }
 
+    @Test fun spokenBrowserTasks() {
+        app.prefs.showMode = false
+        tell("t" to "web_status", "single" to "", "pair" to "")
+        until("ready") { Together.view.value.web?.pair == "" }
+        fun heard(text: String) = TaskRunner.handleMemory(text)!!
+        assertTrue("two web tasks" in heard("Swarm the fuck out of it."))
+        assertTrue("cancelled" in heard("Stop swarm."))
+        assertTrue("two web tasks" in heard("Swarm"))
+        assertTrue("second task" in heard("First task, find the closing time on museum.example."))
+        assertTrue(Together.view.value.there.isEmpty())
+        heard("Second task. Check metro.example for the price of a day pass.")
+        val jobs = hears("web_start").list("jobs").map { it.asMap()!! }
+        assertEquals(2, jobs.size)
+        assertTrue("museum.example" in jobs[0].str("text") && "metro.example" in jobs[1].str("text"))
+        assertTrue("metro.example" in heard("Swarm status."))
+        heard("Stop task two.")
+        assertEquals(jobs[1].str("id"), hears("stop").str("id"))
+        heard("Stop swarm.")
+        assertEquals(jobs[0].str("id"), hears("stop").str("id"))
+        heard("In the background, check harbor.example for the next ferry to Bay Island.")
+        assertEquals(1, hears("web_start").list("jobs").size)
+        heard("Stop background task.")
+        hears("stop")
+        assertTrue(Together.view.value.there.isEmpty())
+        assertTrue("Act mode" in Together.handle("swarm", false)!!)
+    }
+
     @Test fun pairedBrowserJobs() {
         val tasks = listOf("read the news", "find bike shops")
         assertTrue(Together.startWeb(tasks).isNotEmpty())

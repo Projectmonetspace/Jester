@@ -72,6 +72,19 @@ Firefox uses the foreground. The search keeps its own tab in Chrome or Edge. Thi
 A map canvas may stop updating in a hidden tab. Ask for text listings or keep Maps in front if you need the map itself.
 A task already using the desktop stays there. Only one task controls the desktop mouse and keyboard.
 
+### Voice controls
+
+Turn on hands-free in Act mode, or use the talk key without the wake word. Set **Read replies aloud** to Auto
+for hands-free or Always for spoken replies with the talk key. Leave the command bar closed for direct commands.
+
+1. Say “Jester, swarm”. Jester explains what the two tabs can do. No paid planning starts yet.
+2. Say “Jester, first task, check the weather in Pune”.
+3. Say “Jester, second task, look up trains to Mumbai”. Both jobs start together.
+
+Each follow-up has a 90-second window. Say “Jester, stop swarm” to discard the draft or stop both jobs.
+Say “Jester, parallel tasks” to hear how to start one background task. The paired Android app accepts
+the same voice commands. Its tabs run on the connected computer.
+
 **Swarm** runs two independent web tasks in two background tabs. It is off by default. In Act mode, with no other
 background work running, type `swarm: find bike shops in Pune | compare train times to Goa`. You can also say
 “swarm, find bike shops in Pune in parallel with compare train times to Goa”. Reload the extension after updating from source.

@@ -55,6 +55,17 @@ _WHAT = re.compile(r"^(?:what(?:'s|’s| is) (?:running|happening|going on) in t
                    r"|(?:how is|how's) the background (?:task|job)(?: going)?)[?.]?$", re.I)
 
 
+# Speech engines differ on punctuation and on "one" versus "1". A bare
+# invocation starts a local dialogue. Never guess work from history or the screen.
+_SWARM = re.compile(r"(?:start |enable )?swarm(?: mode| the fuck out of it)?", re.I)
+_FIRST = re.compile(r"(?:first task|task (?:one|1))[:,. ]+(.+)", re.I)
+_SECOND = re.compile(r"(?:second task|task (?:two|2))[:,. ]+(.+)", re.I)
+_SPLIT = re.compile(r"\s*\|\s*|[, .;]+(?:in parallel with|(?:and )?(?:second task|task (?:two|2))[:,.]?) +", re.I)
+_GUIDE = ("Swarm runs two web tasks at once in separate tabs while you keep working. "
+          "Say “first task” and what to find, then “second task” and what to compare. Say “stop swarm” to cancel.")
+_HELP = "Say “Swarm, first web task in parallel with second web task”, or use “swarm: first web task | second web task”."
+
+
 def wanted(text: str) -> str | None:
     """The task, if you asked for it to run in the background."""
     return next((m[1].strip() for m in (p.match(text.strip()) for p in _START) if m), None)
@@ -358,6 +369,7 @@ class Background:
         self._thread: threading.Thread | None = None
         self.cards = threading.Lock()
         self.second: Background | None = None
+        self._draft: tuple[float, str] | None = None
         self._tabs: list[BackgroundDevice] = []
         self._tabs_lock = threading.Lock()
         self.store = store if store is not None else TaskStore(data_dir() / "background.json") if session.resident else None
@@ -398,10 +410,19 @@ class Background:
         return (self, self.second) if self.second else (self,)
 
     def _swarm(self, text: str, mode: str | None) -> str:
-        help_text = "Use “swarm: first web task | second web task”. Each gets a browser tab. Say “stop swarm” to stop both."
-        tasks = [part.strip() for part in re.split(r"\|| in parallel with ", text, flags=re.I)]
-        if len(tasks) != 2 or not all(tasks):
-            return help_text
+        self._draft = None
+        tasks = [part.strip() for part in _SPLIT.split(text)]
+        if first := _FIRST.fullmatch(tasks[0]):
+            tasks[0] = first[1]
+            if len(tasks) == 1:
+                if why := self.web_problem(True, mode):
+                    return why
+                self._draft = time.monotonic() + 90, first[1]
+                return "Got the first task. Say “second task” followed by the other web task, or “stop swarm”."
+        if len(tasks) != 2 or not all(tasks) or any(len(task) > 4000 for task in tasks):
+            return _HELP
+        if tasks[0].casefold() == tasks[1].casefold():
+            return "Those tasks sound identical. Please give me two different web tasks."
         why = self.start_web([Job(text) for text in tasks], mode)
         return why or "Started two web tasks. Say “swarm status”, “stop task 1”, “stop task 2” or “stop swarm”."
 
@@ -449,17 +470,45 @@ class Background:
         return active
 
     def swarm_control(self, text: str, mode: str | None = None) -> str | None:
-        if m := re.fullmatch(r"swarm[:,] *(.*)", text, re.I):
-            return self._swarm(m[1], mode)
-        if re.fullmatch(r"swarm(?: status)?[?!.]?", text, re.I):
+        text = text.strip().rstrip("!?.").strip()
+        if self._draft and time.monotonic() >= self._draft[0]:
+            self._draft = None
+        if _SWARM.fullmatch(text) or text.casefold() == "swarm status":
             active = self._swarm_status()
-            return "\n".join(active) or capacity.swarm_problem() or "Swarm is off. Use “swarm: first web task | second web task”."
-        if m := re.fullmatch(r"stop (?:swarm|(?:swarm )?task ([12]))[!.]?", text, re.I):
+            if active:
+                return "\n".join(active)
+            if text.casefold() == "swarm status":
+                return ("Waiting for the next swarm task." if self._draft else
+                        capacity.swarm_problem() or "Swarm is off. Say “Swarm” to get started.")
+            self._draft = None
+            if why := self.web_problem(True, mode):
+                return why
+            self._draft = time.monotonic() + 90, ""
+            return _GUIDE
+        if m := re.fullmatch(r"swarm(?: mode)?(?:[:,] *| +)(.+)", text, re.I):
+            if not m[1].lower().startswith("of "):
+                return self._swarm(m[1], mode)
+        if self._draft:
+            if _FIRST.fullmatch(text):
+                return self._swarm(text, mode)
+            if second := _SECOND.fullmatch(text):
+                if not self._draft[1]:
+                    return "Please give me the first task first."
+                return self._swarm(self._draft[1] + " | " + second[1], mode)
+            if text.casefold() in ("stop", "cancel", "cancel swarm", "stop swarm"):
+                self._draft = None
+                return "Swarm setup cancelled. No tasks started."
+            self._draft = None  # unrelated requests never become a task in the pair
+        if re.fullmatch(r"(?:parallel tasks?|parallel mode)", text, re.I):
+            return self.web_problem(False, mode) or (
+                "Say “in the background” followed by a web task. You can give me a desktop task while it runs.")
+        if m := re.fullmatch(r"(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|[12]))", text, re.I):
+            number = {"one": "1", "two": "2"}.get((m[1] or "").lower(), m[1])
             stopped = []
             for bg in self._lanes():
                 with bg._lock:
                     job = bg.current or next(iter(bg.queue), None)
-                    if job and job.lane and (not m[1] or job.lane == int(m[1])):
+                    if job and job.lane and (not number or job.lane == int(number)):
                         bg.stop_current(job)
                         bg.drop(lambda j: j is job)
                         stopped.append(str(job.lane))
@@ -519,6 +568,7 @@ class Background:
 
     def stop(self) -> None:
         with self._lock:
+            self._draft = None
             if self.second:
                 self.second.stop()
             dropped, self.queue = self.queue, []

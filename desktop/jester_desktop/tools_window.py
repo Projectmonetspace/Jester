@@ -151,7 +151,7 @@ class ToolsWindow(QDialog):
         lay.addLayout(_row(self.swarm_run, _button("Check this PC again", self.check_pc), None))
         self.parallel_note = _label("", "dim")
         lay.addWidget(self.parallel_note)
-        lay.addWidget(_label("You can also type “swarm: first task | second task”, “swarm status”, "
+        lay.addWidget(_label("Say “Jester, swarm” for a walkthrough. Try “swarm status”, "
                              "“stop task 1”, “stop task 2” or “stop swarm”.", "dim"))
         lay.addStretch(1)
 

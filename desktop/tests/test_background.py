@@ -409,3 +409,71 @@ def test_normal_commands_do_not_probe_hardware(rig, monkeypatch):
     rig.submit("in the background, check my mail")
     until(lambda: rig.told)
     assert rig.background.second is None
+
+
+@pytest.mark.parametrize("activation", ["Swarm!", "Swarm the fuck out of it.", "Start swarm mode"])
+def test_guided_hands_free_swarm(rig, monkeypatch, activation):
+    from jester_desktop.listen import HandsFree
+    pc(monkeypatch)
+    heard, jobs = [], []
+    rig.ui.say = heard.append
+    hf = HandsFree(rig.cfg, on_command=rig.submit)
+    def say(words):
+        assert hf.hear("Jester, " + words, free=False) == "command"
+    def run(self, job, control, approved):
+        jobs.append(job)
+        control.sleep(8)
+        return None
+    monkeypatch.setattr(Background, "_one", run)
+    say(activation)
+    assert "two web tasks" in heard[-1] and not jobs
+    say("First task, check the weather.")
+    assert "second task" in heard[-1] and not jobs
+    say("Second task, find train times.")
+    until(lambda: len(jobs) == 2)
+    assert sorted((j.lane, j.text) for j in jobs) == [(1, "check the weather"), (2, "find train times")]
+    say("Swarm status?")
+    assert "weather" in heard[-1] and "train" in heard[-1]
+    say("Stop task two.")
+    until(lambda: not rig.background.second.running)
+    assert rig.background.running
+    say("Stop swarm.")
+    until(lambda: not rig.background.running)
+    assert not rig.seen
+
+
+def test_hands_free_swarm_no_punctuation_and_parallel(rig, monkeypatch):
+    from jester_desktop.listen import HandsFree
+    pc(monkeypatch)
+    hf = HandsFree(rig.cfg, on_command=rig.submit)
+    tasks = []
+    monkeypatch.setattr(rig.background, "start_web", lambda jobs, mode: tasks.extend(j.text for j in jobs) or "")
+    hf.hear("Jester swarm read news in parallel with check mail", free=False)
+    hf.hear("Jester swarm first task read news second task check mail", free=False)
+    assert tasks == ["read news", "check mail"] * 2
+    hf.hear("Jester parallel tasks", free=False)
+    assert "background" in rig.hud.shown[1]
+    monkeypatch.setattr(rig.background, "submit", lambda job: tasks.append(job.text) or "Started")
+    hf.hear("Jester in the background find bike shops", free=False)
+    assert tasks[-1] == "find bike shops" and not rig.seen
+
+
+def test_swarm_dialogue_cancellation_and_limits(rig, monkeypatch):
+    pc(monkeypatch)
+    bg = rig.background
+    rig.submit("swarm")
+    rig.submit("task one check the news")
+    rig.submit("cancel swarm")
+    assert bg._draft is None and bg.second is None
+    rig.submit("swarm")
+    rig.submit("task one check the news")
+    pc(monkeypatch, cpu="pentium")
+    rig.submit("task two check the weather")
+    assert "Pentium" in rig.hud.shown[1] and not bg._draft and bg.second is None
+    rig.submit("swarm the fuck out of it")
+    assert "Pentium" in rig.hud.shown[1] and not bg._draft and not rig.seen
+    assert bg.swarm_control("swarm of bees") is None
+    pc(monkeypatch)
+    rig.submit("swarm")
+    bg._draft = (0, "expired")
+    assert bg.swarm_control("second task make a note") is None and bg.second is None
