@@ -5,13 +5,13 @@
 In Settings → Voice, look for early app opening. Use Act mode, English and an installed app with an unambiguous name.
 Hands-free uses this path with the on-device wake detector and a configured online transcription service. The talk
 hotkey works with the command bar closed. The slim build can download the extra speech files from Voice.
-The extended build includes them. Pentium, Celeron and Windows machines with fewer than four logical processors
+The extended build includes them. On Windows, macOS and Linux, Pentium, Celeron and machines with fewer than four logical processors
 skip this second decoder. Ordinary commands remain available.
 
 For “Jester, open Chrome and search about transformer in LLM”, only opening Chrome can begin before the final text.
 A local rule can dispatch it without DeepSeek. Jester waits for the final query before sending a search.
 A correction can arrive after a window opens. Jester leaves that window alone and checks the full request again.
-See [privacy](PRIVACY.md) and [parallel tasks](BACKGROUND.md#parallel-tasks-on-windows).
+See [privacy](PRIVACY.md) and [parallel tasks](BACKGROUND.md#parallel-tasks).
 
 ## Where the time goes
 

@@ -23,6 +23,7 @@ import dev.jester.agent.Interaction
 import dev.jester.agent.Json
 import dev.jester.agent.Kept
 import dev.jester.agent.Memory
+import dev.jester.agent.Minimize
 import dev.jester.agent.Moments
 import dev.jester.agent.NextTasks
 import dev.jester.agent.Observation
@@ -227,6 +228,10 @@ object TaskRunner {
 
     /** You said or typed something while a task runs. Clear messages are filed at once; one short model call decides about the others. */
     private fun meanwhile(context: Context, text: String, mode: String) {
+        if (mode == "act" && Minimize.targets(text) != null) {
+            apply(context, Conductor.Route("queue", text), mode)
+            return
+        }
         val quick = Conductor.quick(text, next.texts, lastTask?.first ?: "")
         if (quick != null) { apply(context, quick, mode); return }
         note("Got it: $text")

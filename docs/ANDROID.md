@@ -124,6 +124,23 @@ Chrome, Gmail, Maps, Phone, Messages, Gallery, Contacts, Instagram, Spotify, Pla
 Calendar. Longer requests (`Sam ko message bhejo`), or an app name Jester can't spell in Latin letters,
 go to the model as usual.
 
+### Local minimize and task logs
+
+In Act mode, say “minimize Chrome” with Chrome in front, or “minimize this app”. Jester uses Android's Home
+action once. It checks the foreground app again before acting and never launches an app for this shortcut.
+For a list it can only background the matching foreground app. Speech transcription may still use your provider.
+Open **Task logs** on the home screen to inspect recent saved steps and model use. This only reads existing logs.
+
+### Parallel tasks and Swarm
+
+Open **Your computer → Parallel tasks** and pair a computer running the updated desktop app. On the computer,
+enable Act mode and Stay ready after a task, and connect the Jester extension in Chrome or Edge.
+Start one browser task or enter two independent tasks and tap **Run both tasks**. You can stop either separately.
+The phone remains available for one foreground task. Each browser task runs on the paired computer and uses its
+model settings. The two tabs share browser sign-ins. Swarm stays off when the computer fails the
+[hardware check](BACKGROUND.md#parallel-tasks). Tap **Check computer again** after freeing memory.
+The phone does not run a second accessibility controller or a background browser.
+
 ## How it works
 
 | Piece | Code |

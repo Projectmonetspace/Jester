@@ -141,7 +141,7 @@ class ToolsWindow(QDialog):
         lay.addWidget(self.swarm_state)
         lay.addWidget(self.hardware)
         lay.addWidget(_label("Two separate tabs, shared sign-ins. Both tasks use your model budget. "
-                             "Requires Windows, 4 logical processors, 7.5 GiB usable RAM and 3 GiB available. "
+                             "Requires 4 logical processors, 7.5 GiB usable RAM and 3 GiB available. "
                              "Off on Pentium and Celeron. Jester checks again before each start.", "dim"))
         self.second_task = QLineEdit()
         self.second_task.setPlaceholderText("Second independent web task")

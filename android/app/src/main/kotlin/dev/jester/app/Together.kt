@@ -58,7 +58,9 @@ object Together {
     data class Ask(val id: String, val q: String, val kind: String, val prompt: String, val category: String, val details: String,
                    val task: String, val until: Long, val since: Long = SystemClock.uptimeMillis())
 
-    data class View(val computer: String? = null, val connected: Boolean = false, val there: List<There> = emptyList(), val ask: Ask? = null)
+    data class Web(val single: String, val pair: String)
+    data class View(val computer: String? = null, val connected: Boolean = false, val there: List<There> = emptyList(),
+                    val ask: Ask? = null, val web: Web? = null)
 
     private class Here(val id: String, val text: String, val done: List<Map<String, Any?>>, val kept: Map<String, String>) {
         val since = SystemClock.uptimeMillis()
@@ -113,7 +115,7 @@ object Together {
             override fun onChunk(fileId: String, data: ByteArray) = Files.chunk(fileId, data)
             override fun onState(connected: Boolean) {
                 if (!connected) Files.lost()
-                mine { _view.value = _view.value.copy(connected = connected); if (connected) { shared = null; sent = null; share(); Files.send() } }
+                mine { _view.value = _view.value.copy(connected = connected, web = null); if (connected) { shared = null; sent = null; share(); Files.send() } }
             }
             override fun onComputer(computer: Computer) = mine { save(computer); _view.value = _view.value.copy(computer = computer.name) }
             override fun onForgotten() = mine { drop(); tell("Your computer has forgotten this phone", "Connect it again in Jester → Your computer.") }
@@ -200,6 +202,27 @@ object Together {
         }
     }
 
+    fun checkWeb() {
+        _view.value = _view.value.copy(web = null)
+        if (_view.value.connected) send(mapOf("t" to "web_check"))
+    }
+
+    /** A separate message keeps these requests out of the foreground planner on older computers. */
+    fun startWeb(tasks: List<String>): String {
+        val v = _view.value
+        val status = v.web ?: return "Check the paired computer first."
+        if (!v.connected || tasks.size !in 1..2 || tasks.any { it.isBlank() || it.length > 4000 })
+            return "Connect the computer and enter one or two tasks of up to 4,000 characters each."
+        val why = if (tasks.size == 1) status.single else status.pair
+        if (why.isNotBlank()) return why
+        if (v.there.size + tasks.size > MAX_WAITING) return "Wait for another task to finish."
+        val pending = tasks.map { There(Devices.random(8), it.trim()) }
+        if (!send(mapOf("t" to "web_start", "jobs" to pending.map { mapOf("id" to it.id, "text" to it.text) })))
+            return "The computer disconnected. No tasks were queued."
+        _view.value = v.copy(there = v.there + pending)
+        return ""
+    }
+
     /** Give the computer a task. */
     fun give(text: String, done: List<Any?> = emptyList(), kept: Map<String, String> = emptyMap()): String {
         val id = Devices.random(8)
@@ -227,6 +250,8 @@ object Together {
 
     internal fun message(msg: Map<String, Any?>) {
         when (msg.str("t")) {
+            "web_status" -> if (_view.value.connected && msg["single"] is String && msg["pair"] is String)
+                _view.value = _view.value.copy(web = Web(msg.str("single"), msg.str("pair")))
             "task" -> take(msg)
             "stop" -> stopHere(msg.str("id"))
             "answer" -> active?.second?.answer(msg)

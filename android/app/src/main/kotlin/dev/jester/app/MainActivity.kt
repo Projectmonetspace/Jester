@@ -254,6 +254,7 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Text("Jester", fontSize = 26.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
+            TaskLogs()
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         Spacer(Modifier.height(8.dp))

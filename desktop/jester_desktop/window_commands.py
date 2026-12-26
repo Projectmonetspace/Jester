@@ -14,6 +14,16 @@ SPOKEN = tuple("minimize " + name for name in (
     "chrome", "google chrome", "file explorer", "windows explorer", "explorer", "firefox", "microsoft edge", "notepad",
 ))
 
+
+def spoken(platform: str) -> tuple[str, ...]:
+    if platform == "win32":
+        return SPOKEN
+    if platform not in ("darwin", "linux"):
+        return ()
+    extra = ("finder", "safari") if platform == "darwin" else ("files", "file manager")
+    return tuple("minimize " + name for name in ("chrome", "google chrome", "firefox", "microsoft edge", *extra))
+
+
 _VERB = r"minimi[sz]e|maximi[sz]e|restore|focus|switch to|मिनिमाइज़|मैक्सिमाइज़"
 _EN = re.compile(rf"(?:please )?({_VERB})(?: (?:the )?(.+))?")
 _HI = re.compile(rf"(.+?)(?: ko| को)? ({_VERB}) (?:kar do|karo|कर दो|करो)")
@@ -59,9 +69,16 @@ _SEPARATOR = re.compile(r"\s*(?:[,;!।]|\.(?!exe\b))+\s*(?:(?:and then|and|then
 _LIST_NAMES = frozenset(_ALIASES.values()) | {"chrome", "firefox", "notepad", "chatgpt"}
 
 
-def commands(text: str) -> list[tuple[str, str]] | None:
+def commands(text: str, *, unix: bool = False) -> list[tuple[str, str]] | None:
     """Recognize a whole request before acting. A mixed request stays with the normal planner."""
+    if unix:
+        # "Files" is a desktop file manager. Don't reinterpret "restore files".
+        if not re.search(r"minimi[sz]e|मिनिमाइज़", text, re.I):
+            return None
+        text = re.sub(r"\bfiles\b", "file manager", text, flags=re.I)
     if one := parse(text):
+        if unix and one[0] != "minimize":
+            return None
         return [one]
     s = " ".join(text.casefold().split()).rstrip(".!?।")
     if len(s) > 512 or not re.search(r"\bminimi[sz]e\b", s):
@@ -76,7 +93,7 @@ def commands(text: str) -> list[tuple[str, str]] | None:
         item = parse(part)
         if item is None and out:
             item = parse("minimize " + part)
-            if item is None or item[1] not in _LIST_NAMES:
+            if item is None or item[1] not in _LIST_NAMES and not (unix and item[1] in ("finder", "safari", "nautilus", "dolphin", "thunar")):
                 return None
         if not item or item[0] != "minimize" or not item[1]:
             return None

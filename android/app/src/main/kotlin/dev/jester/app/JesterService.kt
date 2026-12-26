@@ -255,7 +255,7 @@ class JesterService : AccessibilityService(), Device {
     override fun appName(app: String): String? = known().firstOrNull { it.first == app }?.second
 
     /** Which app is in front, without a picture. Null: it can't be told. */
-    fun front(): Observation? = tree.read(0).let { if (it.app.isEmpty()) null else Observation("android", 0, 0, app = it.app, windowTitle = it.title) }
+    override fun front(): Observation? = tree.read(0).let { if (it.app.isEmpty()) null else Observation("android", 0, 0, app = it.app, windowTitle = it.title) }
 
     /** Open this one app and nothing else. */
     fun openEarly(pkg: String): ActionResult = openApp(pkg, "")

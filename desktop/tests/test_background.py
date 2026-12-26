@@ -299,7 +299,7 @@ PAIR = "swarm: check mail | read news"
 @pytest.mark.parametrize("hardware,why", [
     ({"cpu": "intel(r) pentium(r) silver"}, "Pentium"),
     ({"cpu": "celeron"}, "Celeron"),
-    ({"count": 2}, "logical processors"), ({"ram": 4}, "GiB usable"),
+    ({"count": 2}, "logical processors"), ({"ram": 4, "free": 3}, "GiB usable"),
     ({"free": 2}, "Close other apps"), ({"count": None}, "couldn't check"),
 ])
 def test_swarm_stays_off(rig, monkeypatch, hardware, why):

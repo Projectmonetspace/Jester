@@ -380,9 +380,9 @@ class DesktopApp:
 
     def _make_handsfree(self, cfg: Config) -> HandsFree:
         b = self.bridge
-        from .window_commands import SPOKEN
+        from .window_commands import spoken
         self._early_problem = capacity.early_problem()
-        shortcuts = SPOKEN if sys.platform == "win32" and cfg.mode == "act" else ()
+        shortcuts = spoken(sys.platform) if cfg.mode == "act" else ()
         return HandsFree(cfg, shortcuts=shortcuts, on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
                          on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,

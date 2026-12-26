@@ -419,6 +419,46 @@ class Together:
 
     # ---------------------------------------------------------------- a task from a phone, here
 
+    def _web_start(self, who: str, items: Any) -> None:
+        """Only explicit tab requests from a paired phone. Never route a refusal to the desktop planner."""
+        from .background import Job
+
+        if not isinstance(items, list) or len(items) not in (1, 2):
+            return
+        tasks = []
+        for item in items:
+            if not isinstance(item, dict):
+                return
+            tid, text = item.get("id"), item.get("text")
+            if not (isinstance(tid, str) and 0 < len(tid) <= 64 and isinstance(text, str) and text.strip() and len(text) <= 4000):
+                return
+            tasks.append(Here(tid, who, text.strip(), []))
+        ids = {h.id for h in tasks}
+        with self._lock:
+            if len(ids) != len(tasks) or any(tid in self._known or tid in self._active for tid in ids):
+                return
+            self._known = [*self._known[-200:], *ids]
+            self._active.update({h.id: h for h in tasks})
+
+        def job(h: Here) -> Job:
+            def ended(res: TaskResult | None, _approved: bool) -> None:
+                with self._lock:
+                    self._active.pop(h.id, None)
+                if res is None:
+                    self._ended(h, False, "stopped", "Stopped on the computer")
+                else:
+                    self._ended(h, res.success, res.status, res.summary, res.steps)
+            h.job = Job(h.text, remote=RemoteAsk(self, who, h.id, h.text, live=True), on_end=ended, browser_only=True)
+            return h.job
+
+        why = (self.session.background.start_web([job(h) for h in tasks]) if self.session.resident
+               else "Enable Stay ready after a task on the computer.")
+        if why:
+            for h in tasks:
+                with self._lock:
+                    self._active.pop(h.id, None)
+                self._ended(h, False, "failed", why)
+
     def _take(self, who: str, msg: dict[str, Any]) -> None:
         tid, text = str(msg.get("id") or ""), " ".join(str(msg.get("text") or "").split())[:4000]
         with self._lock:
@@ -508,8 +548,12 @@ class Together:
         elif active is not None and active.who == who:
             if active.job is None:
                 self.session.stop_task(active.text)
-            elif not self.session.background.drop(lambda j: j is active.job):
-                self.session.background.stop_current(active.job)
+            else:
+                bg = self.session.background
+                if active.job.lane == 2 and bg.second is not None:
+                    bg = bg.second
+                if not bg.drop(lambda j: j is active.job):
+                    bg.stop_current(active.job)
 
     def drop_waiting(self) -> None:
         """Esc twice: nothing that waits starts any more."""
@@ -540,7 +584,14 @@ class Together:
 
     def _message(self, who: str, msg: dict[str, Any]) -> None:
         t = msg["t"]
-        if t == "task":
+        if t == "web_check":
+            bg = self.session.background
+            why = "" if self.session.resident else "Enable Stay ready after a task on the computer."
+            self.peers.send(who, {"t": "web_status", "single": why or bg.web_problem(False),
+                                  "pair": why or bg.web_problem(True)})
+        elif t == "web_start":
+            self._web_start(who, msg.get("jobs"))
+        elif t == "task":
             self._take(who, msg)
         elif t in ("state", "ask", "asked"):
             with self._lock:

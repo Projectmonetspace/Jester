@@ -29,6 +29,9 @@ interface Device {
      */
     fun perform(action: Map<String, Any?>, points: Map<String, Point>): ActionResult
 
+    /** Foreground identity only. No screenshot or full accessibility tree. */
+    fun front(): Observation? = null
+
     /** The installed apps, and what the app in front ([Observation.app]) is called (null: can't tell). With them, "open Play Store and
      *  search X" needs no model. */
     fun appNames(): List<String> = emptyList()
@@ -285,7 +288,9 @@ class Agent(
 
     fun run(task0: String, mode: String? = null, taskId: String? = null): TaskResult {
         val words = task0.substringBefore(TaskStore.RESUME_MARK)
-        val found = try { skills?.resolve(words) } catch (e: Exception) { null }
+        val minimize = if (platform == "android" && (mode ?: cfg.mode) == "act" && begun == null &&
+            earlier.isEmpty() && words == task0) Minimize.targets(words) else null
+        val found = if (minimize != null) null else try { skills?.resolve(words) } catch (e: Exception) { null }
         said = found?.first ?: words
         skill = found?.second
         val early = begun.also { begun = null }
@@ -295,7 +300,7 @@ class Agent(
         val m = mode ?: cfg.mode
         val id = taskId ?: StepLog.newTaskId()
         this.task = task
-        facts = try { memory?.recall(said) ?: emptyList() } catch (e: Exception) { emptyList() }
+        facts = if (minimize != null) emptyList() else try { memory?.recall(said) ?: emptyList() } catch (e: Exception) { emptyList() }
         warning = ""
         val started = nowMs()
         screenMs = 0.0
@@ -340,6 +345,13 @@ class Agent(
             log.write(1, "action", "action" to did, "result" to mapOf("ok" to true), "message" to "begun while you were speaking")
             if (task.isBlank()) return finish(Finish("done", if (early.changed) "You changed your mind, so I stopped there. ${early.app} stays open"
                 else "Opened ${early.app}", true))
+        }
+
+        if (minimize != null) {
+            betweenSteps(st)?.let { return finish(it) }
+            return finish(try { minimizeFront(st, minimize) } catch (_: Exception) {
+                Finish("failed", "Could not check the foreground app. Nothing else was opened.", false)
+            })
         }
 
         var queued = if (m == "act") Fastpath.match(task, platform) else null
@@ -542,6 +554,31 @@ class Agent(
         text.lowercase().replace(Regex("[’‘]"), "'").replace(Regex("[^\\p{L}\\p{M}\\p{N}_']+"), " ").trim()
 
     // ------------------------------------------------------------------ per-turn pieces
+
+    private fun minimizeFront(st: LoopState, targets: Set<String>): Finish {
+        model = "Local Android command"
+        val front = device.front()?.takeIf { it.app.isNotBlank() }
+            ?: return Finish("failed", "Cannot identify the app in front.", false)
+        val label = device.appName(front.app).orEmpty()
+        if (!Minimize.matches(targets, front.app, label))
+            return Finish("failed", "That app isn't in front. Nothing was opened.", false)
+        val action = mapOf("action" to "home", "reason" to "Minimizing the foreground app")
+        val where = "${front.app} ${front.windowTitle} $label"
+        if (cfg.safety.strings("blocked_apps").any { it.isNotBlank() && where.contains(it, ignoreCase = true) } ||
+            gate.evaluate(action, front).decision != "allow") return Finish("failed", "Blocked by your app settings.", false)
+        control.waitHold()
+        if (device.front()?.app != front.app || control.disturbed || control.paused)
+            return Finish("stopped", "The task or foreground app changed.", false)
+        val t0 = nowMs()
+        times.mark("act", t0)
+        val result = device.perform(action, emptyMap())
+        st.step++
+        time(st.step, "action_ms", nowMs() - t0)
+        st.log.write(st.step, "action", "action" to action, "result" to mapOf("ok" to result.ok), "message" to "local minimize")
+        if (!result.ok) return Finish("failed", result.error.ifBlank { "Android refused Home." }, false)
+        val message = if (targets.size > 1) "Sent only the foreground app to the background." else "Sent the foreground app to the background."
+        return Finish("done", message, true)
+    }
 
     private fun betweenSteps(st: LoopState): Finish? {
         if (control.stopped) return Finish("stopped", "Stopped by you", false)

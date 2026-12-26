@@ -62,9 +62,9 @@ screen; Jester works in a browser tab of its own, with your files and connection
 - Works in schedules: "every morning at 8, in the background, check the train to Pune".
 - Browsers slow down tabs nobody looks at, so some pages (video, maps, drawing) don't work there.
 
-### Parallel tasks on Windows
+### Parallel tasks
 
-Open **Tools → Parallel tasks** or select **Parallel tasks** from the tray. The page shows what is available,
+On Windows, macOS or Linux, open **Tools → Parallel tasks** or select **Parallel tasks** from the tray. The page shows what is available,
 the processor and memory check, and why a button is disabled. Use **Check this PC again** after freeing memory.
 Connect the browser extension to run a background search and a separate desktop task.
 Start with “in the background, find three bike shops in Pune”. While that runs, say “open Firefox”.
@@ -84,6 +84,20 @@ background work running, type `swarm: find bike shops in Pune | compare train ti
   with fewer than four logical processors, below 7.5 GiB usable RAM (roughly 8 GiB installed), below 3 GiB
   currently available, or if the check fails. These are conservative defaults. Heavy pages and local models
   can still slow down a supported PC. Use one background task if that happens.
+
+On [Android](ANDROID.md), open **Your computer → Parallel tasks**. The paired computer runs these browser
+tasks and rechecks its hardware before starting a pair. Update both devices first.
+
+### Local minimize on macOS and Linux
+
+In Act mode, say “minimize Finder, Chrome and Safari” on macOS or “minimize Files and Firefox” on X11.
+Jester checks the state of each existing window. It won't open an app to minimize it. Bring a window to the
+front first if several windows belong to the same app. For a blocked app or an unavailable window, Jester
+stops the list at that step. You can review the steps in **Task logs** from the tray or menu bar.
+
+On macOS, allow Jester under **System Settings → Privacy & Security → Accessibility**. On Linux,
+the shortcut needs an X11 window manager. A Wayland session reports the restriction and stops.
+Voice transcription may still use your configured speech provider.
 
 ### Local window commands on Windows
 

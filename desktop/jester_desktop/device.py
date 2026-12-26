@@ -84,14 +84,23 @@ class DesktopDevice:
     def direct_browser_search(self) -> bool:
         return sys.platform == "win32"
 
+    @property
+    def window_label(self) -> str:
+        return {"win32": "Local Windows command", "darwin": "Local macOS command"}.get(sys.platform, "Local Linux command")
+
     def window_command(self, task: str) -> list[tuple[str, str]] | None:
-        if sys.platform != "win32":
-            return None
         from .window_commands import commands
-        return commands(task)
+        if sys.platform == "win32":
+            return commands(task)
+        if sys.platform in ("darwin", "linux"):
+            return commands(task, unix=True)
+        return None
 
     def run_window_command(self, command: tuple[str, str], blocked: list[str], control: Any) -> ActionResult:
-        from .window_commands import run
+        if sys.platform == "win32":
+            from .window_commands import run
+        else:
+            from .unix_windows import run
         control.wait_hold()
         if control.disturbed or control.paused or not self._wait_for_you(keys_only=True):
             return ActionResult(False, "Window command interrupted.")

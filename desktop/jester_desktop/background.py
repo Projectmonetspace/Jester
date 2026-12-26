@@ -341,6 +341,7 @@ class Job:
     done: list[Any] = field(default_factory=list)                        # what was already done, if you passed it on
     kept: dict[str, str] = field(default_factory=dict)                   # and the exact values it had kept (kept.py)
     window: int = 0                                                      # it works in this open window (native.py)
+    browser_only: bool = False
     lane: int = 0  # 1 or 2 for an explicitly requested pair of independent web tasks
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
 
@@ -398,26 +399,45 @@ class Background:
 
     def _swarm(self, text: str, mode: str | None) -> str:
         help_text = "Use “swarm: first web task | second web task”. Each gets a browser tab. Say “stop swarm” to stop both."
-        if problem := capacity.swarm_problem():
-            return problem
-        if (mode or self.session.cfg.mode) != "act":
-            return "Switch to act mode to use swarm."
-        kit = self.session.kit
-        if kit is None or kit.browser is None or not kit.browser.connected:
-            return "Connect the Jester browser extension in Chrome or Edge first. " + help_text
         tasks = [part.strip() for part in re.split(r"\|| in parallel with ", text, flags=re.I)]
         if len(tasks) != 2 or not all(tasks):
             return help_text
+        why = self.start_web([Job(text) for text in tasks], mode)
+        return why or "Started two web tasks. Say “swarm status”, “stop task 1”, “stop task 2” or “stop swarm”."
+
+    def web_problem(self, pair: bool, mode: str | None = None) -> str:
+        if pair and (problem := capacity.swarm_problem()):
+            return problem
+        if (mode or self.session.cfg.mode) != "act":
+            return "Switch to act mode on the computer."
+        kit = self.session.kit
+        if kit is None or kit.browser is None or not kit.browser.connected:
+            return "Connect the Jester browser extension in Chrome or Edge on the computer."
+        if pair and any(bg._thread is not None for bg in self._lanes()):
+            return "Background work is still running. Wait for it to finish before starting a swarm."
+        return ""
+
+    def start_web(self, jobs: list[Job], mode: str | None = None) -> str:
+        """One or two browser-only jobs. Return a refusal or an empty string on success."""
         with self._lock:
-            if any(bg._thread is not None for bg in self._lanes()):
-                return "Background work is still running. Wait for it to finish before starting a swarm."
+            if len(jobs) not in (1, 2):
+                return "Choose one or two web tasks."
+            if why := self.web_problem(len(jobs) == 2, mode):
+                return why
+            if len(jobs) == 1:
+                if why := self.refuse(jobs[0]):
+                    return why
+                self._enqueue(jobs[0])
+                return ""
             if self.second is None:
                 self.second = Background(self.session, TaskStore(data_dir() / "swarm-2.json"))
                 self.second.cards = self.cards
                 self.second._tabs, self.second._tabs_lock = self._tabs, self._tabs_lock
             for lane, bg in enumerate(self._lanes(), 1):
-                bg._enqueue(Job(tasks[lane - 1], lane=lane))
-        return "Started two web tasks. Say “swarm status”, “stop task 1”, “stop task 2” or “stop swarm”."
+                job = jobs[lane - 1]
+                job.lane = lane
+                bg._enqueue(job)
+        return ""
 
     def _swarm_status(self) -> list[str]:
         active = []
@@ -594,7 +614,7 @@ class Background:
         kit = self.session.kit
         assert kit is not None
         dev = BackgroundDevice(kit.browser)
-        if _job.lane:
+        if _job.lane or _job.browser_only:
             # Independent browser tabs only: no file writes or shared MCP connections.
             from jester_core.tools.browser import own_tab_tools
             return dev, ToolBox(own_tab_tools(dev.ask, self.session.cfg.safety.get("blocked_apps")))

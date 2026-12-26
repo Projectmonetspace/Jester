@@ -630,7 +630,7 @@ class Agent:
         # A recognized request is terminal, even when a target is missing or already minimized.
         # Never ask a planner to launch an app in order to minimize it.
         if commands:
-            self._model = "Local Windows command"
+            self._model = getattr(self.device, "window_label", "Local window command")
             summaries = []
             for item in commands:
                 if stop := self._between_steps(st):
@@ -641,7 +641,7 @@ class Agent:
                     result = self.device.run_window_command(item, self.gate.blocked_apps, self.control)
                 except Exception:
                     log.exception("window command failed")
-                    result = ActionResult(False, "Windows could not complete the window command.")
+                    result = ActionResult(False, "Could not complete the window command.")
                 st.step += 1
                 self._time(st.step, "action_ms", (time.monotonic() - t0) * 1000)
                 logger.write(st.step, "action", message="local window command",

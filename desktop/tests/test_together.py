@@ -398,3 +398,46 @@ def test_finding_the_file_you_mean(tmp_path):
 
 def test_what_is_kept_on_disk_is_readable(pair):
     assert json.loads((pair.t.peers._store).read_text())["phones"]
+
+
+def test_phone_check_and_hardware_recheck(pair, monkeypatch):
+    from test_background import pc
+    pc(monkeypatch)
+    pair.phone.say({"t": "web_check"})
+    status = pair.phone.get("web_status")
+    assert status["single"] == status["pair"] == ""
+    pc(monkeypatch, cpu="pentium")
+    pair.phone.say({"t": "web_start", "jobs": [{"id": "a", "text": "mail"}, {"id": "b", "text": "news"}]})
+    for _ in range(2):
+        end = pair.phone.get("state")
+        assert not end["ok"] and "Pentium" in end["text"]
+    assert not pair.seen and not pair.tab.log
+    pair.script += [reply(OPEN), reply(DONE)]
+    pair.phone.say({"t": "web_start", "jobs": [{"id": "c", "text": "check mail"}]})
+    assert pair.phone.get("state", where=lambda m: m["state"] == "ended")["ok"]
+
+
+def test_phone_can_stop_each_browser_job(pair, monkeypatch):
+    from jester_desktop.background import Background
+    from test_background import pc
+    pc(monkeypatch)
+    seen = []
+
+    def run(self, job, control, approved):
+        seen.append((job.remote.id, job.browser_only, job.lane))
+        control.sleep(8)
+        return None
+    monkeypatch.setattr(Background, "_one", run)
+    msg = {"t": "web_start", "jobs": [{"id": "a", "text": "one"}, {"id": "b", "text": "two"}]}
+    pair.phone.say(msg)
+    until(lambda: len(seen) == 2)
+    assert sorted(seen) == [("a", True, 1), ("b", True, 2)]
+    pair.phone.say({"t": "stop", "id": "b"})
+    assert pair.phone.get("state")["id"] == "b"
+    assert pair.background.running
+    pair.phone.say({"t": "stop", "id": "a"})
+    assert pair.phone.get("state")["id"] == "a"
+    pair.phone.say(msg)
+    pair.phone.say({"t": "web_check"})
+    pair.phone.get("web_status")
+    assert len(seen) == 2

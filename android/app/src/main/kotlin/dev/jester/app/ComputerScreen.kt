@@ -63,9 +63,9 @@ internal fun ComputerCard(onOpen: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(v.computer ?: "Your computer", fontWeight = FontWeight.SemiBold)
                 Text(when {
-                    v.computer == null -> "Give it tasks from here, and approve from anywhere."
+                    v.computer == null -> "Connect for parallel tasks and Swarm."
                     v.there.isNotEmpty() -> v.there.last().run { doing.ifEmpty { "Sent: $text" } }
-                    v.connected -> "Connected. Say “on my computer, …”"
+                    v.connected -> "Connected · Parallel tasks and Swarm"
                     else -> "Not connected right now"
                 }, fontSize = 13.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -109,7 +109,43 @@ internal fun ComputerScreen(onBack: () -> Unit) {
             Text("Your computer", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(8.dp))
+        ParallelTasks(v)
         if (v.computer == null) Connect() else Connected(v)
+    }
+}
+
+@Composable
+private fun ParallelTasks(v: Together.View) {
+    var first by remember(v.computer) { mutableStateOf("") }
+    var second by remember(v.computer) { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(v.computer, v.connected) { if (v.connected) Together.checkWeb() }
+    val pending = when {
+        v.computer == null -> "Pair a computer below to run browser tasks."
+        !v.connected -> "Reconnect the computer to check availability."
+        else -> "Waiting for the computer. If this persists, update Jester there and check again."
+    }
+    val single = v.web?.single ?: pending
+    val pair = v.web?.pair ?: pending
+    Section("Parallel tasks")
+    Note("Android controls one foreground app. Browser tasks run in separate tabs on the paired computer while you keep using the phone.")
+    Note(if (single.isEmpty()) "One background tab available." else "Background task disabled. $single")
+    Note(if (pair.isEmpty()) "Swarm available. Both tabs share sign-ins and use the computer’s model budget." else "Swarm disabled. $pair")
+    if (v.connected) {
+        OutlinedTextField(first, { first = it }, Modifier.fillMaxWidth(), enabled = single.isEmpty(),
+            label = { Text("First web task") })
+        Button(onClick = {
+            error = Together.startWeb(listOf(first))
+            if (error.isEmpty()) first = ""
+        }, enabled = single.isEmpty() && first.isNotBlank()) { Text("Run in background") }
+        OutlinedTextField(second, { second = it }, Modifier.fillMaxWidth(), enabled = pair.isEmpty(),
+            label = { Text("Second web task") })
+        Button(onClick = {
+            error = Together.startWeb(listOf(first, second))
+            if (error.isEmpty()) { first = ""; second = "" }
+        }, enabled = pair.isEmpty() && first.isNotBlank() && second.isNotBlank()) { Text("Run both tasks") }
+        TextButton(onClick = { error = ""; Together.checkWeb() }) { Text("Check computer again") }
+        if (error.isNotEmpty()) Note(error)
     }
 }
 
