@@ -66,28 +66,34 @@ class Pending:
         self.op, self.args = op, args
         self.sent = False
         self.dropped = False
-        self._done = threading.Event()
-        self._reply: dict[str, Any] = {}
+        self._cv = threading.Condition()
+        self._reply: dict[str, Any] | None = None
 
-    def settle(self, reply: dict[str, Any]) -> None:
-        self._reply = reply
-        self._done.set()
+    def settle(self, reply: dict[str, Any]) -> bool:
+        """False if cancellation or timeout won the race with this reply."""
+        with self._cv:
+            if self.dropped:
+                return False
+            self._reply = reply
+            self._cv.notify_all()
+            return True
 
     def result(self, timeout: float, cancel: threading.Event | None = None) -> Any:
         """The answer. ToolError if the browser said no; TimeoutError if it didn't answer (see .sent)."""
         end = time.monotonic() + timeout
-        while not self._done.wait(min(0.1, max(0.0, end - time.monotonic())) if cancel else timeout):
-            if cancel is not None and cancel.is_set():
-                self.dropped = True
-                raise ToolError("stopped")
-            if time.monotonic() >= end:
-                break
-        if not self._done.is_set():
-            self.dropped = True
-            raise TimeoutError("the browser didn't answer")
-        if self._reply.get("ok"):
-            return self._reply.get("data")
-        raise ToolError(str(self._reply.get("error") or "the browser couldn't do it")[:300])
+        with self._cv:
+            while self._reply is None:
+                if cancel is not None and cancel.is_set():
+                    self.dropped = True
+                    raise ToolError("stopped")
+                left = end - time.monotonic()
+                if left <= 0:
+                    self.dropped = True
+                    raise TimeoutError("the browser didn't answer")
+                self._cv.wait(min(0.1, left) if cancel is not None else left)
+            if self._reply.get("ok"):
+                return self._reply.get("data")
+            raise ToolError(str(self._reply.get("error") or "the browser couldn't do it")[:300])
 
 
 class _Client:
@@ -370,8 +376,15 @@ class Link:
             p = c.asked.pop(str(doc.get("id")), None) if c else None
             if c:
                 c.seen = self._clock()
-        if p is not None:
-            p.settle(doc)
+        if p is None or p.settle(doc):
+            return
+        # A stop during the first navigation can arrive before the worker knows its tab ID.
+        # Only the originating extension can close it. It checks ownership and skips active tabs.
+        if p.op == "bg_open" and p.args.get("tab") is None and doc.get("ok"):
+            data = doc.get("data")
+            tab = data.get("id") if isinstance(data, dict) else None
+            if type(tab) is int and tab >= 0:
+                self.post("bg_close", {"tab": tab}, kid)
 
 
 def _obj(body: str) -> dict[str, Any]:
