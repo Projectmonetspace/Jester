@@ -448,3 +448,76 @@ $forms = foreach ($name in 'notepad','chrome','chatgpt') {
             assert result.summary.count("already minimized") == (3 if repeat else 0)
     finally:
         proc.kill()
+
+
+def test_voice_desktop_is_free_during_each_browser_mode(book, monkeypatch):
+    """A live Win32 form and the real session. Only the tabs and planner are offline fixtures."""
+    import threading
+
+    from jester_desktop.listen import HandsFree
+    from jester_desktop.runner import Session
+    from test_background import Hud, Kit, Tab, pc, reply, until
+
+    pc(monkeypatch)
+    u, _ = native._win()
+    cfg = load(None, {"planner": {"chooser": False, "settle_s": 0}})
+    cfg.roles = {"planner": ["fake:m"]}
+    cfg.providers["fake"] = {"kind": "fake"}
+    release = threading.Event()
+    opened, closed = [], []
+
+    class Tabs(Tab):
+        def do(self, op, args):
+            if op == "bg_open":
+                assert args["tab"] is None
+                name = args["url"].split("/")[2]
+                tab = {"harbor.example": 1, "museum.example": 2, "metro.example": 3}[name]
+                opened.append(tab)
+                assert release.wait(20)
+                return {"id": tab, "title": name, "url": args["url"]}
+            if op == "bg_close":
+                closed.append(args["tab"])
+            return super().do(op, args)
+
+    def model(req):
+        text = req.messages[-1].text
+        for tab_id, name in enumerate(("harbor.example", "museum.example", "metro.example"), 1):
+            if name in text and tab_id not in opened:
+                return reply({"action": "tool", "name": "browser.open", "args": {"url": "https://" + name + "/"},
+                              "reason": "Read the requested page"})
+        return reply(DONE)
+
+    provider = FakeProvider("fake", responder=model)
+    router = Router(cfg, providers={"fake": provider})
+    s = Session(cfg, Hud(), router=router, resident=True, kit=Kit(Tabs()))
+    hf = HandsFree(cfg, on_command=s.submit)
+    def say(words):
+        assert hf.hear("Jester, " + words, free=False) == "command"
+
+    try:
+        for count in (1, 3):
+            release.clear()
+            if count == 1:
+                say("in the background, check harbor.example for the next ferry to Bay Island.")
+            else:
+                say("swarm")
+                say("first task, find the closing time on museum.example.")
+                say("second task. Check metro.example for the price of a day pass.")
+            until(lambda: len(opened) == count, 10)
+            assert u.GetForegroundWindow() == book and not u.IsIconic(book)
+            calls = len(provider.requests)
+            say("minimize this window")
+            result = s.wait(10)
+            assert result and result.success and u.IsIconic(book)
+            assert s.background.running and len(provider.requests) == calls
+            release.set()
+            until(lambda: len(closed) == count and not s.background.running, 10)
+            assert u.IsIconic(book)
+            if count == 1:
+                u.ShowWindow(book, 9)
+                front(u, book)
+        assert sorted(opened) == sorted(closed) == [1, 2, 3]
+    finally:
+        release.set()
+        s.stop()
+        router.close()
