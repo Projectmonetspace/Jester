@@ -176,6 +176,7 @@ def test_it_works_beside_you_and_tells_you_the_result(rig, busy):
     until(lambda: s.told and s.background._thread is None)
     assert s.told == [("Done in the background", "Two new messages")]
     assert s.tab.log[0] == "bg_open" and s.tab.log[-1] == "bg_close"          # only read: its tab is closed again
+    assert "use browser.read before scrolling or clicking" in s.seen[0][0].text
     assert "work in the background" in s.seen[0][0].text and "No screenshot" not in s.seen[0][1].text
     assert all(d.get("_keep") for d in s.hud.docs)                            # nothing took the pill from your task
     until(lambda: not s.background.running)
