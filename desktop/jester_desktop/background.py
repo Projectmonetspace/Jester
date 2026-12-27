@@ -176,7 +176,9 @@ class BackgroundDevice:
             elif name == "scroll":
                 r = self.ask("bg_scroll", {**at, "direction": action.get("direction", "down"),
                                            "amount": int(action.get("amount", 3) or 3)})
-                return ActionResult(True) if r and r.get("moved") else ActionResult(False, "it doesn't scroll any further")
+                if r and r.get("moved") is True:
+                    return ActionResult(True, data={"scrolled": True})
+                return ActionResult(False, "it doesn't scroll any further")
             elif name == "type":
                 if action.get("text") or action.get("clear") or "target" in action:
                     self.ask("bg_type", {**at, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})

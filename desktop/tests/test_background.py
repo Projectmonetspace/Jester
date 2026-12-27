@@ -182,6 +182,35 @@ def test_it_works_beside_you_and_tells_you_the_result(rig, busy):
     until(lambda: not s.background.running)
 
 
+def test_confirmed_scroll_counts_even_when_only_fixed_controls_are_visible(rig):
+    original = rig.tab.do
+
+    def do(op, args):
+        if op == "bg_scroll":
+            return {"moved": True}
+        return original(op, args)
+
+    rig.tab.do = do
+    scroll = reply({"action": "scroll", "direction": "down", "amount": 3})
+    rig.script += [reply(OPEN), *([scroll] * 6), reply(DONE)]
+    rig.submit("in the background, check my mail")
+    until(lambda: rig.told)
+    assert rig.told == [("Done in the background", "Two new messages")]
+    assert not rig.script
+
+
+@pytest.mark.parametrize("quote,expected_calls", [("Two new messages", 4), ("Three new messages", 5)])
+def test_background_lookup_below_the_fold(rig, quote, expected_calls):
+    rig.tab.label = "View inbox"
+    click = {"action": "click", "target": {"element": 1}, "reason": "View inbox"}
+    read = {"action": "tool", "name": "browser.read", "args": {}, "reason": "Read messages"}
+    rig.script += [reply(OPEN), reply(click), reply(read), reply({**DONE, "evidence": quote}), reply(DONE)]
+    rig.submit("in the background, check my mail")
+    until(lambda: rig.told)
+    assert rig.told == [("Done in the background", "Two new messages")]
+    assert len(rig.seen) == expected_calls
+
+
 def test_sending_waits_for_your_click_and_for_the_pill_to_be_free(rig, busy):
     s = rig
     s.script += [reply(OPEN), reply(SEND), reply(DONE)]

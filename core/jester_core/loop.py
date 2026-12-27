@@ -852,6 +852,18 @@ class Agent:
             if last is not None and last.outcome == "no visible change" and st.verify_retries < 1 and self._still_nothing(st):
                 return self._send_back(st, action, "not finished: nothing on the screen changed after your last step")
             return False         # it is said that nobody could confirm it
+        if all(s.action.get("action") == "tool" for s in acts):
+            return None  # tool-only answers need no additional screen capture
+        # A read in our own tab includes text below the fold. A quote from the last
+        # successful read can answer a lookup, but cannot prove an approved action.
+        if (self.platform == "browser" and not st.done_ok and not self._skill and st.results.items
+                and all(s.action.get("action") in {"click", "scroll", "tool"} for s in acts)
+                and st.history[-1].action.get("action") == "tool" and st.history[-1].action.get("name") == "browser.read"):
+            read = st.results.items[-1]
+            if read.ok and read.name == "browser.read":
+                body = read.text.partition("\n\n")[2]
+                if evidence.casefold() in " ".join(body.split()).casefold():
+                    return None
         try:
             obs = self.device.observe()
         except Exception:
@@ -859,8 +871,6 @@ class Agent:
             return None
         if self.cfg.observation.get("hide_sensitive", True):
             obs = privacy.clean_screen(obs)      # as the model saw it: its evidence may quote “[hidden code]”
-        if all(s.action.get("action") == "tool" for s in acts):
-            return None  # nothing was done on the screen, so the screen can't show it
         if not obs.elements and not obs.window_title:
             return None  # nothing readable to check against (a canvas, a game)
         texts = [obs.window_title, obs.app] + [t for e in obs.elements for t in (e.name, e.value, e.description)]
@@ -1713,7 +1723,10 @@ class Agent:
             except Exception:  # a full disk must not stop the task
                 log.debug("checkpoint failed", exc_info=True)
         acted_at = time.monotonic()
-        if spec.actions()[name].get("expects_change"):
+        # Background tabs have no screenshot. Scrolling can move text behind the
+        # same fixed controls. The extension measures the actual scroll offsets.
+        scrolled = name == "scroll" and self.platform == "browser" and result.data.get("scrolled") is True
+        if spec.actions()[name].get("expects_change") and not scrolled:
             st.pending_verify = (step, action, acted_at)
         else:
             st.failures = 0

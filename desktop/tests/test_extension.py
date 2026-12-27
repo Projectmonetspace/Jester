@@ -154,7 +154,11 @@ def test_pairing_then_everything_a_task_needs(rig):
     assert not r.ok and "didn't land" in r.error and b.js("window.log") == [False]
     obs = look(dev)
     assert act(dev, obs, "Trusted only").ok
-    time.sleep(0.2)
+    # The X server and the renderer deliver the native click asynchronously.
+    # Wait for its receipt without ever repeating the click.
+    end = time.monotonic() + 2
+    while b.js("window.log") == [False] and time.monotonic() < end:
+        time.sleep(0.03)
     assert b.js("window.log") == [False, True]
 
     # a button that turned into another one is not clicked
