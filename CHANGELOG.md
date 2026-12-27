@@ -3,7 +3,7 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## Unreleased
+## [0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) (2026-12-27)
 
 - Run a browser task while you work, or use Swarm for two independent web tasks on supported computers.
   Start and stop them by voice, from the desktop or from a paired Android phone.

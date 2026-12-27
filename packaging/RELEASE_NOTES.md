@@ -1,11 +1,85 @@
-Jester 0.7.1 starts sooner and takes less time between steps, also on small Windows computers. Jester is a free, open-source
-assistant that sees your screen and does what you ask, with the AI model you choose.
+Jester 0.8.0 introduces voice-controlled Parallel Tasks and Swarm. Keep working while Jester searches in a browser tab,
+or send two independent web tasks to separate tabs. You choose the AI model.
 
-![Settings: the model for each job, top picks and the list of models](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.7.1/docs/images/settings/models.png)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/SETUP.md) · [Voice commands and hardware checks](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/BACKGROUND.md#parallel-tasks)
 
-[Every settings page in pictures](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/SETTINGS.md) ·
-[test results](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/RESULTS.md) ·
-[setup guide](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/SETUP.md)
+## What's new in 0.8.0
+
+- **Parallel Tasks.** Say “Jester, in the background, find bike shops in Pune”, then “Jester, open Firefox”.
+  The search continues in Chrome or Edge. One task at a time controls the desktop mouse and keyboard.
+- **Swarm.** Say “Jester, swarm” for instructions. Give a first task and a second task within 90 seconds of each prompt.
+  Both start together. Say “Jester, swarm status” or “Jester, stop swarm”. The tabs share browser sign-ins.
+  Each task makes its own model calls and both count toward your daily limit.
+- **Android.** Update both devices. Open **Your computer → Parallel tasks** or use voice. Your paired computer runs the tabs.
+- **Local minimize.** Try “Jester, minimize Chrome”. Jester can minimize existing windows on Windows, macOS and Linux X11
+  without asking a planning model. Android handles the foreground app. Your voice service may still transcribe the command.
+
+### How to get started
+
+Connect or reload the Jester extension in Chrome or Edge. Use Act mode, turn on Stay ready, then open **Tools → Parallel tasks**.
+For the spoken examples, enable hands-free voice. You can also type the tasks.
+
+Swarm is off by default. It requires at least four logical processors, 7.5 GiB usable RAM and 3 GiB available.
+It stays off on Pentium and Celeron computers or if the check fails. You can still use one background task.
+
+### Watch two real runs
+
+[Check museum admission and Friday hours](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.8.0/docs/hud/jester-museums.mp4) ·
+[Find Python package installation commands](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.8.0/docs/hud/jester-packages.mp4)
+
+Both silent recordings show typed commands on Linux. In a separate pre-release test, two live museum lookups took
+**7.104 seconds median** together across five runs, from the first Swarm browser request to the last desktop result.
+We used Chromium and DeepSeek via OpenRouter, with a lower CPU threshold for the test machine. This excludes speech
+and initial planning. [Read the method](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/SWARM-BENCHMARK.md)
+or [see all 21 development attempts, including a failure and retry](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/data/swarm-2026-12-27.csv).
+
+[Windows folder timings](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/RESULTS.md#windows-folder-performance) · [Changelog](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/CHANGELOG.md)
+
+## Downloads
+
+<!-- files:downloads -->
+| File | For |
+|---|---|
+| `jester-<version>.apk` | Android 11 or later. Open it on the phone; if Play Protect blocks it, run `adb install jester-<version>.apk` from a computer |
+| `jester-<version>-windows-x64-setup.exe` | Windows 10/11. Run it; it installs for your user only |
+| `jester-<version>-windows-x64.zip` | the same without installing: unzip, then open `Jester\Jester.exe` |
+| `jester-<version>-macos-arm64.dmg` (or `.zip`) | Macs with Apple silicon (macOS 12 or later). Drag Jester to Applications |
+| `jester_<version>_amd64.deb` | Ubuntu 22.04 or later, Debian 12, Mint 21, with X11: `sudo apt install ./jester_<version>_amd64.deb` |
+| `jester-<version>-linux-x64.tar.gz` | other Linux with X11. Unpack, then run `Jester/Jester` |
+| `jester-*.whl`, `jester_core-*.whl` | Python 3.11+: `pip install jester_core-*.whl jester-*.whl`, then `jester setup` |
+<!-- /files:downloads -->
+
+## First run
+
+Open Jester and paste an **OpenRouter** key (`sk-or-…`, from openrouter.ai/keys) or a **Gemini** key
+(`AIza…`, free tier, from aistudio.google.com/apikey). Jester checks the key, loads the models and picks
+one for you. It shows the recommended, fastest (timed on your key), cheapest, smartest and free models;
+choose another any time. On the desktop: tray icon → *Settings…* → *Models*. On Android: Settings → *Models*.
+Without OpenRouter credits, Jester picks a free model (daily request limit).
+
+Desktop: **Ctrl+Alt+J** opens the command bar, **Esc Esc** stops. In a terminal, `jester-cli` (in the
+same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
+
+## These builds are not signed yet
+
+<!-- files:first_run -->
+- **Windows:** SmartScreen may warn. Choose *More info* → *Run anyway*. <!-- needs: jester-<version>-windows-x64.zip -->
+- **macOS:** the first open is blocked. Open System Settings → Privacy & Security → *Open Anyway*, or run
+  `xattr -dr com.apple.quarantine /Applications/Jester.app`. Then allow Jester under *Accessibility*,
+  *Screen Recording* and *Input Monitoring*. <!-- needs: jester-<version>-macos-arm64.dmg -->
+- **Linux:** if Qt reports a missing `xcb` plugin, install `libxcb-cursor0`; for voice, `libportaudio2`. Wayland sessions are limited;
+  use an X11 session. <!-- needs: jester-<version>-linux-x64.tar.gz -->
+- **Android:** if it says *App not installed*, the Jester on your phone was signed with another key (every version up to
+  0.5.0 was signed with a throwaway one). Uninstall it first; that also deletes its saved key and settings. Not on Google Play by design (it restricts Accessibility apps). <!-- needs: jester-<version>.apk -->
+<!-- /files:first_run -->
+
+Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
+to turn it into text. To keep audio on your computer, install from Python with local speech-to-text
+([how](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/SETUP.md#install-with-python)). Earlier versions are in use on Windows and on Android phones; macOS has not
+been tried by hand yet. Please report what you find.
+
+<details>
+<summary>Earlier releases through 0.7.1</summary>
 
 ## What's new in 0.7.1
 
@@ -317,45 +391,4 @@ these tools with a live model.
   in full on the pill.
 - **Setup guide** for every system: [docs/SETUP.md](https://github.com/Projectmonetspace/Jester/blob/v0.7.1/docs/SETUP.md).
 
-## Downloads
-
-<!-- files:downloads -->
-| File | For |
-|---|---|
-| `jester-<version>.apk` | Android 11 or later. Open it on the phone; if Play Protect blocks it, run `adb install jester-<version>.apk` from a computer |
-| `jester-<version>-windows-x64-setup.exe` | Windows 10/11. Run it; it installs for your user only |
-| `jester-<version>-windows-x64.zip` | the same without installing: unzip, then open `Jester\Jester.exe` |
-| `jester-<version>-macos-arm64.dmg` (or `.zip`) | Macs with Apple silicon (macOS 12 or later). Drag Jester to Applications |
-| `jester_<version>_amd64.deb` | Ubuntu 22.04 or later, Debian 12, Mint 21, with X11: `sudo apt install ./jester_<version>_amd64.deb` |
-| `jester-<version>-linux-x64.tar.gz` | other Linux with X11. Unpack, then run `Jester/Jester` |
-| `jester-*.whl`, `jester_core-*.whl` | Python 3.11+: `pip install jester_core-*.whl jester-*.whl`, then `jester setup` |
-<!-- /files:downloads -->
-
-## First run
-
-Open Jester and paste an **OpenRouter** key (`sk-or-…`, from openrouter.ai/keys) or a **Gemini** key
-(`AIza…`, free tier, from aistudio.google.com/apikey). Jester checks the key, loads the models and picks
-one for you. It shows the recommended, fastest (timed on your key), cheapest, smartest and free models;
-choose another any time. On the desktop: tray icon → *Settings…* → *Models*. On Android: Settings → *Models*.
-Without OpenRouter credits, Jester picks a free model (daily request limit).
-
-Desktop: **Ctrl+Alt+J** opens the command bar, **Esc Esc** stops. In a terminal, `jester-cli` (in the
-same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
-
-## These builds are not signed yet
-
-<!-- files:first_run -->
-- **Windows:** SmartScreen may warn. Choose *More info* → *Run anyway*. <!-- needs: jester-<version>-windows-x64.zip -->
-- **macOS:** the first open is blocked. Open System Settings → Privacy & Security → *Open Anyway*, or run
-  `xattr -dr com.apple.quarantine /Applications/Jester.app`. Then allow Jester under *Accessibility*,
-  *Screen Recording* and *Input Monitoring*. <!-- needs: jester-<version>-macos-arm64.dmg -->
-- **Linux:** if Qt reports a missing `xcb` plugin, install `libxcb-cursor0`; for voice, `libportaudio2`. Wayland sessions are limited;
-  use an X11 session. <!-- needs: jester-<version>-linux-x64.tar.gz -->
-- **Android:** if it says *App not installed*, the Jester on your phone was signed with another key (every version up to
-  0.5.0 was signed with a throwaway one). Uninstall it first; that also deletes its saved key and settings. Not on Google Play by design (it restricts Accessibility apps). <!-- needs: jester-<version>.apk -->
-<!-- /files:first_run -->
-
-Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
-to turn it into text. To keep audio on your computer, install from Python with local speech-to-text
-([how](https://github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md#install-with-python)). Earlier versions are in use on Windows and on Android phones; macOS has not
-been tried by hand yet. Please report what you find.
+</details>

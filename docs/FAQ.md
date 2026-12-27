@@ -63,7 +63,7 @@ is spent waiting for the model. [Times for each task](RESULTS.md).
 
 ## Can I use Parallel Tasks and Swarm by voice?
 
-Yes. With the source build after 0.7.1, use Act mode, Stay ready and the Chrome or Edge extension.
+Yes. In Jester 0.8.0 or later, use Act mode, Stay ready and the Chrome or Edge extension.
 For one background lookup, say “Jester, in the background, find bike shops in Pune”. To run two web tasks,
 enable Swarm in **Tools → Parallel tasks**, say “Jester, swarm”, then give the first and second tasks when prompted.
 A paired Android phone can start the same tasks on the computer. [Voice controls](BACKGROUND.md#voice-controls).

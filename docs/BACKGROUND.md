@@ -64,7 +64,7 @@ screen; Jester works in a browser tab of its own, with your files and connection
 
 ### Parallel tasks
 
-**Available in source after 0.7.1.** Parallel Tasks lets you keep using the desktop during a browser lookup.
+**New in Jester 0.8.0.** Parallel Tasks lets you keep using the desktop during a browser lookup.
 Swarm runs two browser tasks at once on supported computers. [Read the live website benchmark](SWARM-BENCHMARK.md).
 
 - [Museum visits](hud/jester-museums.mp4?raw=true) — Jester checks adult admission at The Met while minimizing the file manager, then looks up Friday hours at the British Museum and the National Gallery in two tabs.
@@ -97,7 +97,7 @@ the same voice commands. Its tabs run on the connected computer.
 
 **Swarm** runs two independent web tasks in two background tabs. It is off by default. In Act mode, with no other
 background work running, type `swarm: find bike shops in Pune | compare train times to Goa`. You can also say
-“swarm, find bike shops in Pune in parallel with compare train times to Goa”. Reload the extension after updating from source.
+“swarm, find bike shops in Pune in parallel with compare train times to Goa”. Reload the extension after updating Jester.
 
 - Use `swarm status`, `stop task 1`, `stop task 2` or `stop swarm`. Esc twice stops all tasks.
 - Both tabs share your browser profile and sign-ins. Pick independent work. Each task gets its own model calls and

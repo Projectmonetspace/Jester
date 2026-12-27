@@ -22,7 +22,7 @@ in Chromium during each attempt. These are the answers on the test dates. Check 
 
 We tested [cda6aa4](https://github.com/Projectmonetspace/Jester/commit/cda6aa458a2a79c9d8999d192b5abb9f4f22a485).
 Its file tree matches [the merge](https://github.com/Projectmonetspace/Jester/commit/6f075b02e9f88a5d827e70da38b092d6ddb91022).
-The 0.7.1 downloads predate these controls.
+These controls shipped in [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0). The measurements used the pre-release source.
 
 | Attempt | Seconds for both Swarm tasks | Facts matched including The Met |
 |---|---:|---:|
