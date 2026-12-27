@@ -153,18 +153,24 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
     if op == "minimize" and reached() and native._pid(hwnd) == pid:
         return ActionResult(True, data={"summary": f"{app} is already minimized.", "already": True})
     # Minimizing a named, non-active window needs neither keys nor focus.
-    if wait and (op != "minimize" or hwnd == front or not name):
+    inactive = op == "minimize" and hwnd != front and bool(name)
+    if wait and not inactive:
         if not wait() or cancelled() or u.GetForegroundWindow() != front or not u.IsWindowEnabled(hwnd):
             return ActionResult(False, "Window command interrupted.")
-        if blocked and (hwnd, app, title) not in native.windows():
-            return ActionResult(False, "Window changed. No action taken.")
-    if not reached() and native._pid(hwnd) == pid:
+        if blocked:
+            fresh = native.windows()
+            if current not in fresh or (hwnd, app, title) not in fresh:
+                return ActionResult(False, "Window changed. No action taken.")
+    if cancelled() or u.GetForegroundWindow() != front or native._pid(hwnd) != pid:
+        return ActionResult(False, "Window or task changed. No action taken.")
+    if not reached():
         if op == "focus":
             if u.IsIconic(hwnd):
                 u.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
             u.SetForegroundWindow(hwnd)
         else:
-            u.ShowWindowAsync(hwnd, {"minimize": 6, "maximize": 3, "restore": 9}[op])
+            # SW_SHOWMINNOACTIVE leaves the window you're typing in active.
+            u.ShowWindowAsync(hwnd, 7 if inactive else {"minimize": 6, "maximize": 3, "restore": 9}[op])
     deadline = time.monotonic() + 0.6
     while not cancelled() and native._pid(hwnd) == pid:
         if reached():

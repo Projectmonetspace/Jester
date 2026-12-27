@@ -33,7 +33,7 @@ def win(monkeypatch):
     u.GetForegroundWindow = lambda: u.front
     u.IsWindowVisible = lambda h: True
     u.IsWindowEnabled = lambda h: True
-    u.IsIconic = lambda h: u.state.get(h) == 6
+    u.IsIconic = lambda h: u.state.get(h) in (6, 7)
     u.IsZoomed = lambda h: u.state.get(h) == 3
     u.SetForegroundWindow = lambda h: setattr(u, "front", h)
 
@@ -54,7 +54,7 @@ def test_window_state_and_ambiguity(win):
         return window_commands.run((op, "explorer"), [], lambda: False).ok
     for op in ("minimize", "minimize", "maximize", "restore", "focus"):
         assert run(op)
-    assert u.sent == [(2, 6), (2, 3), (2, 9)]
+    assert u.sent == [(2, 7), (2, 3), (2, 9)]
     windows.append((4, "explorer", "Downloads"))
     u.front = 1
     assert not run("minimize")
@@ -78,7 +78,7 @@ def test_real_loop_no_model_or_observation(win, monkeypatch, blocked):
         res = agent.run("minimize File Explorer")
         assert res.success == (not blocked), res.summary
         assert res.verified == (not blocked)
-        assert win[0].sent == ([] if blocked else [(2, 6)])
+        assert win[0].sent == ([] if blocked else [(2, 7)])
         assert not provider.requests
     finally:
         router.close()
@@ -115,7 +115,7 @@ def test_hands_free_two_consecutive_windows_commands(win, monkeypatch):
         hf.hear(command, called=True, free=False)
         session.wait(3)
         assert session.result.success and not fake.requests
-    assert u.sent == [(4, 6), (2, 6)]
+    assert u.sent == [(4, 7), (2, 7)]
     session.stop()
 
 
@@ -164,7 +164,7 @@ def test_no_planner_on_repeated_or_unavailable_windows(win, monkeypatch, tmp_pat
         task = "Minimize File Explorer, minimize Chrome, minimize ChatGPT."
         res = agent.run(task)
         assert res.success == (not missing and not blocked)
-        expected = [(2, 6)] if missing or blocked else [(2, 6), (4, 6), (5, 6)]
+        expected = [(2, 7)] if missing or blocked else [(2, 7), (4, 7), (5, 7)]
         assert u.sent == expected
         res = agent.run("Minimize Chrome. Minimize Chat GPT.")
         assert res.success == (not missing and not blocked)
@@ -212,7 +212,7 @@ def test_rapid_queued_commands_without_waiting_for_speech_responses(win, monkeyp
         assert len(session.queue) == 2
         release.set()
         assert session.wait(4).success
-        assert u.sent == [(2, 6), (4, 6), (5, 6)]
+        assert u.sent == [(2, 6), (4, 7), (5, 7)]
         assert not fake.requests and not session.device.did
     finally:
         release.set()
@@ -235,4 +235,4 @@ def test_minimize_batch_scans_once_skips_typing_wait_and_rejects_reused_handle(w
     assert not run("notepad").ok and waits == [1]
     monkeypatch.setattr(native, "_pid", lambda h: 500)
     assert not run("chrome").ok
-    assert u.sent == [(2, 6), (4, 6)]
+    assert u.sent == [(2, 7), (4, 7)]

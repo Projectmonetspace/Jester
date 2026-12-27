@@ -290,6 +290,11 @@ class Session:
             else:
                 self._answer(reply)
             return "answer"
+        if text.casefold().rstrip("!?.") in ("stop", "cancel") and self.running:
+            with self._lock:
+                if gen == self._gen and self.running:
+                    self.apply(conductor.Route("stop"))
+            return "answer"
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
@@ -658,8 +663,7 @@ class Session:
     def _persist(self) -> None:
         if self.store is not None:
             with self._lock:
-                q = list(self.queue)
-            self.store.save_queue(q)
+                self.store.save_queue(list(self.queue))
 
     def _toast(self, text: str) -> None:
         self._persist()
@@ -797,6 +801,11 @@ class Session:
         with self._lock:
             soft = self._soft_stop
             self.current = ""
+            if res is not None and res.status == "stopped" and not soft and gen == self._gen:
+                # A hard stop inside the agent also cancels pending routing.
+                self._cancel_epoch += 1
+                self.queue.clear()
+                self._persist()
             if self.queue:
                 if res is not None and not res.success and res.status != "stopped":
                     self._toast(f"Didn't finish: {res.summary}"[:120])
@@ -859,9 +868,6 @@ class Session:
 
     def stop(self) -> None:
         """Esc Esc / the Stop key: stop now and drop the queue."""
-        self.background.stop()
-        if self.together is not None:
-            self.together.drop_waiting()
         with self._lock:
             self._cancel_epoch += 1
             self.queue.clear()
@@ -873,7 +879,10 @@ class Session:
             self.guard.disarm()
             self.device.input.release_all()
             self.ui.answers.put(("stop", ""))
-            self._persist()
+        self.background.stop()
+        if self.together is not None:
+            self.together.drop_waiting()
+        self._persist()
         if not self.running:
             self.hud.post({"state": "hidden"})
 

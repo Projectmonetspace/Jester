@@ -973,6 +973,8 @@ def test_answer_goes_to_a_pending_question(monkeypatch):
     s.ui.last_state, s.ui.asking = "paused", True
     assert s.submit("the blue one") == "answer"
     assert s.ui.answers.get_nowait() == ("answer", "the blue one")
+    assert s.submit("stop") == "answer"
+    assert s.control.stopped and s.ui.answers.get_nowait() == ("stop", "")
     s.thread.join()
 
 

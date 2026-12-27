@@ -318,16 +318,21 @@ def test_a_new_install_that_finds_a_key_still_asks_how_you_want_to_talk(cloud, m
     from jester_core import onboard
     opened = []
     monkeypatch.setattr(appmod.DesktopApp, "open_setup", lambda self, page="": opened.append(page))
-    monkeypatch.setattr(appmod.DesktopApp, "exec", lambda self: 0, raising=False)
+    def process_setup(app):
+        try:
+            end = time.monotonic() + 0.3
+            while time.monotonic() < end:
+                app.qapp.processEvents()
+            return 0
+        finally:
+            app.quit()  # stop delayed startup timers before another test uses the event loop
+
+    monkeypatch.setattr(appmod.DesktopApp, "exec", process_setup)
 
     def start():
         opened.clear()
-        qapp = appmod.ensure_qapp()
         monkeypatch.setattr(appmod.DesktopApp, "add_tray", lambda self: True)
         appmod.run_resident(jconfig.load(), say=lambda t: None)
-        end = time.monotonic() + 0.3
-        while time.monotonic() < end:
-            qapp.processEvents()
         return list(opened)
 
     assert onboard.settle_hands_free() is False
