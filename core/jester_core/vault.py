@@ -156,24 +156,33 @@ def _unseal(data: bytes, name: str) -> bytes:
 
 def read(p: Path) -> str:
     """The text of a file kept with write(). Raises OSError as open() does; Locked is one of them."""
+    return read_bytes(p).decode("utf-8")
+
+
+def read_bytes(p: Path) -> bytes:
     e = _enc(p)
     if not e.exists():
-        return p.read_text(encoding="utf-8")
+        return p.read_bytes()
     raw = e.read_bytes()
     if not raw.startswith(MAGIC):
         raise Locked(f"{e.name} isn't one of Jester's files")
-    return _unseal(raw[len(MAGIC):], p.name).decode("utf-8")
+    return _unseal(raw[len(MAGIC):], p.name)
 
 
 def write(p: Path, text: str) -> None:
     """Keep it, encrypted if that is on. In one step: a crash leaves the old contents. Raises OSError."""
+    write_bytes(p, text.encode("utf-8"))
+
+
+def write_bytes(p: Path, content: bytes) -> Path:
+    """Return the stored path. Encrypt before creating a temporary file."""
     with _lock:
         p.parent.mkdir(parents=True, exist_ok=True)
         e = _enc(p)
         lock_up = _on
         if e.exists():
             try:
-                read(p)
+                read_bytes(p)
                 lock_up = lock_up or not _off
             except Locked:                           # never destroy what another key could still open
                 if _key is None:                     # the keychain doesn't answer now: it may next time, so don't touch it
@@ -182,13 +191,14 @@ def write(p: Path, text: str) -> None:
                 log.warning("%s couldn't be read; it is kept beside the new one", e.name)
         to, old = (e, p) if lock_up else (p, e)
         tmp = to.with_name(to.name + ".tmp")
-        data = MAGIC + _seal(text.encode("utf-8"), p.name) if lock_up else text.encode("utf-8")
+        data = MAGIC + _seal(content, p.name) if lock_up else content
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         tmp.replace(to)
         if old.exists():
             old.unlink()
+        return to
 
 
 def seal_line(text: str, name: str) -> str:

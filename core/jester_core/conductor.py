@@ -53,6 +53,16 @@ def new_task(message: str) -> str | None:
     return m if any(p.search(m.rstrip(" .!?")) for p in _TASK) and not _REFERS.search(m) else None
 
 
+_GLOBAL_STOP = re.compile(r"(?:please )?(?:stop|cancel|abort) (?:it )?(?:everything|every thing|all(?: (?:the )?tasks)?)", re.I)
+_TARGET_STOP = re.compile(r"(?:stop|cancel) (?:swarm|(?:swarm )?task (?:one|two|[12]))"
+                          r"|(?:stop|cancel|end) (?:the |that |my |all )*background (?:tasks?|jobs?|work)", re.I)
+
+
+def stop_scope(text: str) -> str:
+    words = text.strip().rstrip("!?.").strip()
+    return "all" if _GLOBAL_STOP.fullmatch(words) else "background" if _TARGET_STOP.fullmatch(words) else ""
+
+
 def plain(message: str, platform: str = "desktop") -> bool:
     """An order that needs no thinking: a new task, a stop, "go back"."""
     m = " ".join(message.split())

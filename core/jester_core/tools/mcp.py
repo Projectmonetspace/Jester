@@ -371,35 +371,49 @@ class _Http:
                 headers: dict[str, str] | None = None) -> dict[str, Any]:
         import httpx
         box: list[Any] = []
+        session: list[str] = []
+        deadline = time.monotonic() + timeout
+
+        def check() -> float:
+            if cancel is not None and cancel.is_set():
+                raise McpError("stopped", code=-1)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise McpError("the server timed out", code=-1)
+            return left
 
         def work() -> None:
             try:
-                box.append(self._post(msg, timeout, headers or {}))
+                box.append(self._post(msg, check(), headers or {}, check, session))
             except BaseException as e:  # noqa: BLE001 - handed to the caller
                 box.append(e)
 
         t = threading.Thread(target=work, name="jester-mcp-http", daemon=True)
         t.start()
         while t.is_alive():
-            t.join(0.05)
-            if cancel is not None and cancel.is_set():
-                raise McpError("stopped", code=-1)
+            t.join(min(0.05, check()))
+        check()
         if isinstance(box[0], httpx.HTTPError):
             raise McpError(f"can't reach the server ({type(box[0]).__name__})")
         if isinstance(box[0], BaseException):
             raise box[0]
+        if session:
+            self.session = session[0]
         return box[0]
 
-    def _post(self, msg: dict[str, Any], timeout: float, extra: dict[str, str]) -> dict[str, Any]:
+    def _post(self, msg: dict[str, Any], timeout: float, extra: dict[str, str],
+              check: Callable[[], float] | None = None, session: list[str] | None = None) -> dict[str, Any]:
         import httpx
         h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **self.headers, **extra}
         if self.session:
             h["Mcp-Session-Id"] = self.session
         deadline = time.monotonic() + timeout
         with self.client.stream("POST", self.url, headers=h, content=json.dumps(msg).encode(),
-                                timeout=httpx.Timeout(timeout, connect=15)) as r:
-            if r.headers.get("mcp-session-id") and msg.get("method") == "initialize":
-                self.session = r.headers["mcp-session-id"]
+                                timeout=httpx.Timeout(timeout, connect=min(15, timeout))) as r:
+            if check:
+                check()
+            if session is not None and r.headers.get("mcp-session-id") and msg.get("method") == "initialize":
+                session.append(r.headers["mcp-session-id"])
             if r.status_code == 202 or "id" not in msg:
                 return {}
             kind = r.headers.get("content-type", "")
@@ -407,6 +421,8 @@ class _Http:
                 data: list[str] = []
                 size = 0
                 for line in r.iter_lines():
+                    if check:
+                        check()
                     size += len(line)
                     if size > MAX_MESSAGE or time.monotonic() > deadline:
                         raise McpError("the answer was too long or too slow")
@@ -418,11 +434,15 @@ class _Http:
                         if got.get("id") == msg["id"] and "method" not in got:
                             return got
                 raise McpError("the server ended without an answer")
-            raw = b""
+            raw = bytearray()
             for chunk in r.iter_bytes():
-                raw += chunk
-                if len(raw) > MAX_MESSAGE:
+                if check:
+                    check()
+                if time.monotonic() >= deadline:
+                    raise McpError("the server timed out", code=-1)
+                if len(raw) + len(chunk) > MAX_MESSAGE:
                     raise McpError("the answer was too long")
+                raw.extend(chunk)
             doc = _json(raw.decode("utf-8", "replace"))
             if isinstance(doc.get("error"), dict) or r.status_code < 400 and "result" in doc:
                 return doc

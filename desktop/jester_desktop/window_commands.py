@@ -11,7 +11,7 @@ from . import native
 
 # The only complete voice commands eligible to skip cloud transcription.
 SPOKEN = tuple("minimize " + name for name in (
-    "chrome", "google chrome", "file explorer", "windows explorer", "explorer", "firefox", "microsoft edge", "notepad",
+    "chrome", "google chrome", "file explorer", "windows explorer", "explorer", "firefox", "microsoft edge", "notepad", "chat g p t",
 ))
 
 
@@ -21,7 +21,7 @@ def spoken(platform: str) -> tuple[str, ...]:
     if platform not in ("darwin", "linux"):
         return ()
     extra = ("finder", "safari") if platform == "darwin" else ("files", "file manager")
-    return tuple("minimize " + name for name in ("chrome", "google chrome", "firefox", "microsoft edge", *extra))
+    return tuple("minimize " + name for name in ("chrome", "google chrome", "firefox", "microsoft edge", "chat g p t", *extra))
 
 
 _VERB = r"minimi[sz]e|maximi[sz]e|restore|focus|switch to|मिनिमाइज़|मैक्सिमाइज़"
@@ -102,11 +102,20 @@ def commands(text: str, *, unix: bool = False) -> list[tuple[str, str]] | None:
     return out
 
 
-def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool]) -> ActionResult:
+def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool], *,
+        inventory: dict[int, tuple[str, str, int]] | None = None,
+        wait: Callable[[], bool] | None = None) -> ActionResult:
     op, name = command
     u, _ = native._win()
     front = u.GetForegroundWindow()
-    windows = native.windows()
+    # Blocked apps need fresh titles for each decision. Otherwise reuse
+    # discovery only for this list, and check each window's owner before use.
+    if inventory is None or blocked:
+        windows = native.windows()
+    else:
+        if not inventory:
+            inventory.update({h: (app, title, native._pid(h)) for h, app, title in native.windows()})
+        windows = [(h, app, title) for h, (app, title, _) in inventory.items()]
 
     def allowed(h: int, app: str, title: str) -> bool:
         return bool(app and (app.lower() != "explorer" or native._class(h) in ("CabinetWClass", "ExploreWClass"))
@@ -122,6 +131,8 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
             return ActionResult(False, "Several windows match. Bring the one you want to the front and try again.")
     hwnd, app, title = matches[0]
     pid = native._pid(hwnd)
+    if inventory is not None and not blocked and (inventory[hwnd][2] != pid or not u.IsWindowVisible(hwnd)):
+        return ActionResult(False, "Window changed. No action taken.")
     if blocked:
         current = next((w for w in windows if w[0] == front), None)
         # Browser hostnames may only be visible to the extension. Fail closed without a page observation.
@@ -141,6 +152,12 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
         return ActionResult(False, "Window or task changed. No action taken.")
     if op == "minimize" and reached() and native._pid(hwnd) == pid:
         return ActionResult(True, data={"summary": f"{app} is already minimized.", "already": True})
+    # Minimizing a named, non-active window needs neither keys nor focus.
+    if wait and (op != "minimize" or hwnd == front or not name):
+        if not wait() or cancelled() or u.GetForegroundWindow() != front or not u.IsWindowEnabled(hwnd):
+            return ActionResult(False, "Window command interrupted.")
+        if blocked and (hwnd, app, title) not in native.windows():
+            return ActionResult(False, "Window changed. No action taken.")
     if not reached() and native._pid(hwnd) == pid:
         if op == "focus":
             if u.IsIconic(hwnd):

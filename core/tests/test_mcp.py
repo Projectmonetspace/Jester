@@ -281,3 +281,27 @@ def test_kit_brings_it_all_together(tmp_path):
     assert not k.mcp.servers["Demo"].tools()
     off = Kit(config.load(overrides={"tools": {"enabled": False}, "files": {"folders": [str(tmp_path)]}}))
     assert off.box.all() == {}
+
+
+def test_http_deadline_covers_slow_json_and_ignores_late_session():
+    release = threading.Event()
+
+    class Slow(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'{"result":'
+            release.wait(2)
+            yield b'{}}'
+
+    def handle(request):
+        return httpx.Response(200, headers={"mcp-session-id": "late"}, stream=Slow())
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        server = mcp._Http({"url": "https://example.org"}, client)
+        start = time.monotonic()
+        try:
+            with pytest.raises(McpError, match="timed out") as err:
+                server.request({"id": 1, "method": "initialize"}, 0.05, None)
+            assert err.value.code == -1 and time.monotonic() - start < 1
+        finally:
+            release.set()
+        assert server.session is None

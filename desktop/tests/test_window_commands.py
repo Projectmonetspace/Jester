@@ -31,6 +31,7 @@ def win(monkeypatch):
     windows = [(1, "notepad", "Notes"), (2, "explorer", "Documents"), (3, "explorer", "Desktop")]
     u = SimpleNamespace(front=1, state={}, sent=[])
     u.GetForegroundWindow = lambda: u.front
+    u.IsWindowVisible = lambda h: True
     u.IsWindowEnabled = lambda h: True
     u.IsIconic = lambda h: u.state.get(h) == 6
     u.IsZoomed = lambda h: u.state.get(h) == 3
@@ -184,6 +185,7 @@ def test_rapid_queued_commands_without_waiting_for_speech_responses(win, monkeyp
     from test_early import Computer
 
     entered, release = threading.Event(), threading.Event()
+    win[0].front = 2  # leave the foreground typing guard engaged
 
     class PC(Computer):
         window_command = DesktopDevice.window_command
@@ -215,3 +217,22 @@ def test_rapid_queued_commands_without_waiting_for_speech_responses(win, monkeyp
     finally:
         release.set()
         session.stop()
+
+
+def test_minimize_batch_scans_once_skips_typing_wait_and_rejects_reused_handle(win, monkeypatch):
+    u, windows = win
+    windows.append((4, "chrome", "Chrome"))
+    reads, waits, inventory = [], [], {}
+    monkeypatch.setattr(native, "windows", lambda: reads.append(1) or windows)
+
+    def run(name):
+        return window_commands.run(("minimize", name), [], lambda: False, inventory=inventory,
+                                   wait=lambda: waits.append(1) or False)
+
+    assert run("explorer").ok
+    assert run("chrome").ok
+    assert not waits and reads == [1]
+    assert not run("notepad").ok and waits == [1]
+    monkeypatch.setattr(native, "_pid", lambda h: 500)
+    assert not run("chrome").ok
+    assert u.sent == [(2, 6), (4, 6)]

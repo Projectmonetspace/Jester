@@ -49,7 +49,7 @@ have. You type or say what you want. A small pill at the top of the screen shows
 
 **Parallel Tasks** keeps a browser lookup running while you use another app. Say “Jester, in the background, find bike shops
 in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web tasks in separate tabs on supported computers.
-Say “Jester, swarm” for instructions, or open **Tools → Parallel tasks**. A paired Android phone can control the computer’s tabs.
+In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) includes these controls. Update the app
 and reload the browser extension. Swarm is off by default.
@@ -195,7 +195,7 @@ There is no account, no telemetry and no Jester server. *Settings → Privacy* s
   amounts and messages do go to the model you chose.
 - **Encrypted on your device:** memory, tasks, schedules, skills, logs and the command history, with a key in the system's keychain
   (on Android: the Keystore). Without a keychain the files stay plain, and the Privacy page says so.
-- **Not saved:** screenshots, unless you turn that on. Logs are deleted after 7 days.
+- **Not saved:** screenshots, unless you turn that on. On desktop, cleanup runs when tasks start, with a default retention of 7 days.
 - **Nothing leaves** if you use a local model and [local speech recognition](docs/SETUP.md#install-with-python).
 
 ![The Privacy page: who gets your words, your screenshots and your voice, and what is kept on the computer](docs/images/settings/privacy.png)

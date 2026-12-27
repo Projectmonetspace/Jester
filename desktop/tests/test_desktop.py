@@ -1035,3 +1035,37 @@ def test_the_session_hands_its_tools_to_the_agent(monkeypatch):
     s.start("play lofi")
     s.wait(5)
     assert seen["tools"] is kit.box and s._last_good == ("play lofi", ["h"], "")
+
+
+def test_stop_discards_a_route_that_returns_late(monkeypatch):
+    from jester_core import conductor
+    s, _, launched = _idle_session(monkeypatch)
+    entered, release = threading.Event(), threading.Event()
+
+    def route(*args, **kwargs):
+        entered.set()
+        release.wait(3)
+        return conductor.Route("queue", "minimize Chrome")
+
+    monkeypatch.setattr(conductor, "route", route)
+    monkeypatch.setattr(s, "_conductor_router", lambda: None)
+    t = threading.Thread(target=s._route, args=("next task", None, s._cancel_epoch, s._gen))
+    t.start()
+    assert entered.wait(2)
+    s.submit("stop everything")
+    release.set()
+    t.join(3)
+    assert not t.is_alive() and not launched and not s.queue
+
+
+def test_submission_inside_finished_callback_is_not_stranded(monkeypatch):
+    from jester_core.conductor import Route
+    from jester_core.loop import TaskResult
+    from jester_core.usage import UsageTracker
+    s, _, launched = _idle_session(monkeypatch, resident=False)
+    s.on_finished = lambda res: s.apply(Route("queue", "minimize Chrome"))
+    res = TaskResult("t", "done", "Finished", True, 1, UsageTracker())
+    t = s.thread = threading.Thread(target=s._after, args=(res, s._gen))
+    t.start()
+    t.join(3)
+    assert launched == ["minimize Chrome"] and not s.queue

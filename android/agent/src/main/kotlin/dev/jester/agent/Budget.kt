@@ -14,7 +14,7 @@ import java.time.LocalDate
 /** A call was not sent because it could pass a spending limit. Never a reason to try the next model. */
 class BudgetExceeded(message: String) : AllProvidersFailed(message)
 
-/** What was spent per day, on disk. Thread-safe; tolerant of a missing or broken file. A null file: memory only. */
+/** What was spent per day, on disk. Only a new file starts at zero. A null file: memory only. */
 class Ledger(private val file: File? = null, private val today: () -> LocalDate = LocalDate::now) {
     private var mem: Map<String, Double> = emptyMap()
     private var unsaved = false                  // full storage doesn't make it free
@@ -22,8 +22,16 @@ class Ledger(private val file: File? = null, private val today: () -> LocalDate 
     private fun read(): Map<String, Double> {
         if (file == null || unsaved) return mem
         return try {
-            Json.parse(file.readText()).asMap()!!.mapValues { (it.value as Number).toDouble() }
-        } catch (e: Exception) { emptyMap() }
+            if (!file.exists() && mem.isEmpty()) return emptyMap()
+            val data = Json.parse(file.readText()).asMap()!!
+            require(data.isNotEmpty())
+            data.mapValues { (day, value) ->
+                require(LocalDate.parse(day).toString() == day)
+                (value as Number).toDouble().also { require(it.isFinite() && it >= 0) }
+            }
+        } catch (e: Exception) {
+            throw BudgetExceeded("Cannot verify spend.json. Restore a valid spending log before using paid models. Free models still work.")
+        }
     }
 
     @Synchronized fun spentToday(): Double = read()[today().toString()] ?: 0.0
@@ -34,21 +42,27 @@ class Ledger(private val file: File? = null, private val today: () -> LocalDate 
      *  and what was spent before. */
     @Synchronized fun take(usd: Double, cap: Double?): Pair<String?, Double> {
         val day = today().toString()
-        val before = read()[day] ?: 0.0
+        val current = read()
+        val before = current[day] ?: 0.0
         if (cap != null && before + usd > cap) return null to before
-        write(day, usd)
+        write(day, usd, current, reserving = true)
         return day to before
     }
 
     /** The real cost is known: change what was counted for that day by this much. */
     @Synchronized fun correct(day: String, usd: Double) { if (usd != 0.0) write(day, usd) }
 
-    private fun write(day: String, usd: Double) {
-        val data = read().toSortedMap()
+    private fun write(day: String, usd: Double, current: Map<String, Double> = read(), reserving: Boolean = false) {
+        val data = current.toSortedMap()
         data[day] = maxOf(0.0, pyRound((data[day] ?: 0.0) + usd, 8))
         val oldest = today().minusDays(KEEP_DAYS).toString()
-        mem = data.filterKeys { it >= oldest }
-        if (file != null) unsaved = !writeAtomically(file, Json.write(mem))
+        val updated = data.filterKeys { it >= oldest }
+        if (file != null) {
+            val saved = writeAtomically(file, Json.write(updated))
+            if (!saved && reserving) throw BudgetExceeded("Cannot save spending. Check storage before using paid models.")
+            unsaved = !saved
+        }
+        mem = updated
     }
 
     private companion object { const val KEEP_DAYS = 31L }
@@ -108,7 +122,8 @@ class Budget(limits: Map<String, Any?> = emptyMap(), val ledger: Ledger = Ledger
 
     internal fun free(usd: Double, cost: Double, day: String) {
         synchronized(this) { held -= usd }
-        ledger.correct(day, cost - usd)
+        try { ledger.correct(day, cost - usd) }
+        catch (_: BudgetExceeded) { /* Keep the reservation. Never replay an already billed call. */ }
     }
 
     fun worstCase(tokensIn: Int, maxOut: Int, priceIn: Double?, priceOut: Double?): Double =
@@ -131,5 +146,5 @@ internal fun writeAtomically(file: File, text: String): Boolean = try {
     file.parentFile?.mkdirs()
     val tmp = File(file.path + ".tmp")
     tmp.writeText(text)
-    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) } else true
+    tmp.renameTo(file)
 } catch (e: Exception) { false }

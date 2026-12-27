@@ -21,7 +21,19 @@ def test_ledger_keeps_days_apart_and_survives_a_broken_file(tmp_path):
     lg.add(0.1)
     assert Ledger(tmp_path / "spend.json", today=lambda: day[0]).spent_today() == pytest.approx(0.1)
     (tmp_path / "spend.json").write_text("not json")
-    assert lg.spent_today() == 0
+    with pytest.raises(BudgetExceeded, match="verify spending"):
+        lg.spent_today()
+
+
+@pytest.mark.parametrize("bad", ["[]", "{}", '{"2026-12-20":NaN}', '{"2026-12-20":-1}', '{"bad":0}'])
+def test_bad_ledger_blocks_paid_requests_only(tmp_path, bad):
+    path = tmp_path / "spend.json"
+    path.write_text(bad)
+    b = Budget({}, Ledger(path))
+    with pytest.raises(BudgetExceeded):
+        b.reserve(0.01, 0)
+    b.reserve(0, 0).settle(0)
+    assert path.read_text() == bad
 
 
 def test_budget_refuses_before_the_call(tmp_path):
@@ -165,6 +177,8 @@ def test_midnight_and_a_full_disk(tmp_path, monkeypatch):
     assert led.spent_today() == 0 and led._read()["2026-12-31"] == pytest.approx(0.1)
     from pathlib import Path
     monkeypatch.setattr(Path, "write_text", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(BudgetExceeded, match="save"):
+        Budget({}, led).reserve(0.01, 0)
     led.add(0.9)
     assert led.spent_today() == pytest.approx(0.9)
     with pytest.raises(BudgetExceeded):

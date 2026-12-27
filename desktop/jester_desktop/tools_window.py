@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from jester_core import devices, onboard, schedule, skills
+from jester_core import devices, onboard, schedule, settings, skills
 from jester_core.config import Config
 from jester_core.tools import mcp
 from jester_core.tools.kit import Kit
@@ -135,6 +135,9 @@ class ToolsWindow(QDialog):
         self.single_run = _button("Run in background", lambda: self._start_web(False))
         lay.addLayout(_row(self.single_run, None))
         lay.addWidget(_label("Swarm mode", "title"))
+        self.allow_swarm = QCheckBox("Allow Swarm on request")
+        self.allow_swarm.clicked.connect(self._allow_swarm)
+        lay.addWidget(self.allow_swarm)
         self.swarm_state = _label("", "status")
         self.hardware = _label("", "dim")
         self.hardware.setTextFormat(Qt.TextFormat.PlainText)
@@ -155,6 +158,15 @@ class ToolsWindow(QDialog):
                              "“stop task 1”, “stop task 2” or “stop swarm”.", "dim"))
         lay.addStretch(1)
 
+    def _allow_swarm(self, enabled: bool) -> None:
+        try:
+            settings.save(self.cfg(), {"browser.swarm": enabled})
+            self.reload()
+            self.parallel_note.clear()
+        except (OSError, ValueError) as exc:
+            self.parallel_note.setText(f"Could not save the Swarm setting: {exc}")
+        self.check_pc()
+
     def check_pc(self) -> None:
         details: list[str] = []
         self._hardware = capacity.swarm_problem(details)
@@ -173,7 +185,10 @@ class ToolsWindow(QDialog):
         self.single_state.setText("Background task disabled. " + reason if reason else "Background task available")
         self.single_run.setEnabled(not reason)
         self.first_task.setEnabled(not reason)
-        why = self._hardware or reason
+        allowed = cfg.browser.get("swarm", False)
+        self.allow_swarm.setChecked(allowed)
+        self.allow_swarm.setEnabled(allowed or not self._hardware)
+        why = self._hardware or ("Allow Swarm above to start new pairs." if not allowed else reason)
         self.swarm_state.setText("Disabled. " + why if why else "Available on this PC. Starts only when requested.")
         self.swarm_run.setEnabled(not why)
         self.second_task.setEnabled(not why)

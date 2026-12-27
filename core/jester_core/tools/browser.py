@@ -66,13 +66,15 @@ class Pending:
         self.op, self.args = op, args
         self.sent = False
         self.dropped = False
+        self.cancel: threading.Event | None = None
         self._cv = threading.Condition()
         self._reply: dict[str, Any] | None = None
 
     def settle(self, reply: dict[str, Any]) -> bool:
         """False if cancellation or timeout won the race with this reply."""
         with self._cv:
-            if self.dropped:
+            if self.dropped or (self.cancel is not None and self.cancel.is_set()):
+                self.dropped = True
                 return False
             self._reply = reply
             self._cv.notify_all()
@@ -194,7 +196,8 @@ class Link:
 
     # ---------------------------------------------------------------- questions for the browser
 
-    def post(self, op: str, args: dict[str, Any] | None = None, browser: str = "") -> Pending | None:
+    def post(self, op: str, args: dict[str, Any] | None = None, browser: str = "",
+             cancel: threading.Event | None = None) -> Pending | None:
         """Send a question without waiting. None if no browser is connected (or not the one asked for)."""
         with self._cv:
             live = [(k, c) for k, c in self._live() if not browser or k == browser]
@@ -202,13 +205,14 @@ class Link:
                 return None
             kid, client = max(live, key=lambda kc: kc[1].seen)
             p = Pending(op, args or {}, kid)
+            p.cancel = cancel
             client.queue.append(p)
             self._cv.notify_all()
             return p
 
     def ask(self, op: str, args: dict[str, Any] | None = None, timeout: float = 5.0,
             cancel: threading.Event | None = None) -> Any:
-        p = self.post(op, args)
+        p = self.post(op, args, cancel=cancel)
         if p is None:
             raise ToolError("the browser extension isn't connected")
         try:
@@ -354,7 +358,7 @@ class Link:
                 while True:
                     while c.queue:
                         p = c.queue.popleft()
-                        if p.dropped:
+                        if p.dropped or (p.cancel is not None and p.cancel.is_set()):
                             continue  # nobody waits for it any more: never do it late
                         p.sent = True
                         c.asked[p.id] = p

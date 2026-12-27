@@ -125,8 +125,9 @@ private fun ParallelTasks(v: Together.View) {
         !v.connected -> "Reconnect the computer to check availability."
         else -> "Waiting for the computer. If this persists, update Jester there and check again."
     }
-    val single = v.web?.single ?: pending
-    val pair = v.web?.pair ?: pending
+    val mode = if (JesterApp.instance.prefs.showMode) "Switch to Act mode first." else null
+    val single = mode ?: v.web?.single ?: pending
+    val pair = mode ?: v.web?.pair ?: pending
     Section("Parallel tasks")
     Note("Say “Jester, swarm” for two tasks, or “Jester, in the background…” for one.")
     Note("Android controls one foreground app. Browser tasks run in separate tabs on the paired computer while you keep using the phone.")

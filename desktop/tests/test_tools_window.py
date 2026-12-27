@@ -241,7 +241,12 @@ def test_parallel_page_checks_capacity_before_each_start(win, monkeypatch):
     assert sent == ["in the background, check mail"]
     pc(monkeypatch)
     win.check_pc()
-    assert win.swarm_run.isEnabled()
+    assert not win.allow_swarm.isChecked() and not win.swarm_run.isEnabled()
+    win.allow_swarm.click()
+    assert win.swarm_run.isEnabled() and jconfig.load().browser["swarm"]
+    win.allow_swarm.click()
+    assert not win.swarm_run.isEnabled() and not jconfig.load().browser["swarm"]
+    win.allow_swarm.click()
     win.second_task.setText("read news")
     pc(monkeypatch, free=1)
     win.swarm_run.click()

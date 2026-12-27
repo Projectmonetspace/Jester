@@ -632,13 +632,15 @@ class Agent:
         if commands:
             self._model = getattr(self.device, "window_label", "Local window command")
             summaries = []
+            batch = getattr(self.device, "window_batch", None)
+            execute = batch() if batch and len(commands) > 1 else self.device.run_window_command
             for item in commands:
                 if stop := self._between_steps(st):
                     return finish(stop)
                 t0 = time.monotonic()
                 self._moments.mark("act", t0)
                 try:
-                    result = self.device.run_window_command(item, self.gate.blocked_apps, self.control)
+                    result = execute(item, self.gate.blocked_apps, self.control)
                 except Exception:
                     log.exception("window command failed")
                     result = ActionResult(False, "Could not complete the window command.")

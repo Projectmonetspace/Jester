@@ -8,7 +8,9 @@ starts. Records follow spec/schema/step-log.schema.json.
 
 from __future__ import annotations
 
+import io
 import json
+import threading
 import logging
 import shutil
 import time
@@ -31,7 +33,18 @@ def _clean(v: Any) -> Any:
     return v
 
 
-_pruned: set[str] = set()
+_pruned: dict[str, tuple[float, float]] = {}
+_prune_lock = threading.Lock()
+
+
+def _prune_due(root: str, days: float) -> bool:
+    with _prune_lock:
+        now = time.monotonic()
+        last, previous = _pruned.get(root, (0, 0))
+        if days == previous and now - last < min(6 * 3600, days * 86400):
+            return False
+        _pruned[root] = now, days
+        return True
 
 
 def prune(directory: str | Path | None = None, keep_days: float = 7, now: float | None = None) -> int:
@@ -92,10 +105,8 @@ class StepLogger:
         self.screenshots = screenshots
         self.dir = Path(directory or log_dir()) / task_id
         self.records: list[dict[str, Any]] = []
-        self._sealed = not directory          # a folder of your own holds logs you want to read
         root = str(self.dir.parent)
-        if enabled and keep_days and root not in _pruned:  # once per run is enough
-            _pruned.add(root)
+        if enabled and keep_days > 0 and _prune_due(root, keep_days):
             prune(root, keep_days)
         if enabled:
             self.dir.mkdir(parents=True, exist_ok=True)
@@ -108,8 +119,7 @@ class StepLogger:
         rec.update({k: _clean(v) for k, v in fields.items() if v is not None})
         self.records.append(rec)
         if self._fh:
-            self._fh.write((vault.seal_line(json.dumps(rec, ensure_ascii=False), self.task_id) if self._sealed else
-                            json.dumps(rec, ensure_ascii=False)) + "\n")
+            self._fh.write(vault.seal_line(json.dumps(rec, ensure_ascii=False), self.task_id) + "\n")
             self._fh.flush()
         return rec
 
@@ -122,8 +132,9 @@ class StepLogger:
         name = f"step{step:03d}{suffix}.jpg"
         img = image.convert("RGB") if image.mode != "RGB" else image
         img = mask(img, hide or [])
-        img.save(self.dir / name, "JPEG", quality=60)
-        return name
+        with io.BytesIO() as buf:
+            img.save(buf, "JPEG", quality=60)
+            return vault.write_bytes(self.dir / name, buf.getvalue()).name
 
     def close(self) -> None:
         if self._fh:

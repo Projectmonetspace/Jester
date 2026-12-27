@@ -41,8 +41,13 @@ class BudgetTest {
         assertEquals(0.1, Ledger(f) { day }.spentToday(), 1e-9)
         day = day.plusDays(40); lg.add(0.1)
         assertEquals(1, Json.parse(f.readText()).asMap()!!.size) // old days are dropped
-        f.writeText("not json")
-        assertEquals(0.0, lg.spentToday())
+        for (bad in listOf("not json", "{}", """{"2026-12-20":-1}""")) {
+            f.writeText(bad)
+            val b = Budget(ledger = lg)
+            assertFailsWith<BudgetExceeded> { b.reserve(0.1, 0.0) }
+            b.reserve(0.0, 0.0).settle(0.0)
+            assertEquals(bad, f.readText())
+        }
     }
 
     @Test fun dailyCapHoldsAcrossTasksAndRestarts() {

@@ -219,6 +219,7 @@ object Together {
 
     /** A separate message keeps these requests out of the foreground planner on older computers. */
     fun startWeb(tasks: List<String>): String {
+        if (app.prefs.showMode) return "Switch to Act mode first."
         val v = _view.value
         val status = v.web ?: return "Check the paired computer first."
         if (!v.connected || tasks.size !in 1..2 || tasks.any { it.isBlank() || it.length > 4000 })

@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import logging
+import math
 import threading
 import time
 from collections.abc import Iterator
@@ -64,13 +65,12 @@ def maybe_billed(e: BaseException) -> bool:
 
 @contextmanager
 def _alone(path: Path) -> Iterator[None]:
-    """Only one program at a time changes the file. After 2 s it goes on without: a stuck program must not stop the others."""
+    """Only one program at a time changes the file. Refuse new spending if the lock is unavailable."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         f = open(path.with_name(path.name + ".lock"), "a+b")
-    except OSError:
-        yield
-        return
+    except OSError as exc:
+        raise BudgetExceeded("Cannot lock the spending log. Check folder permissions before using paid models.") from exc
     with f:
         until, held = time.monotonic() + 2, False
         while not held and time.monotonic() < until:
@@ -85,6 +85,8 @@ def _alone(path: Path) -> Iterator[None]:
                 held = True
             except OSError:
                 time.sleep(0.005)
+        if not held:
+            raise BudgetExceeded("The spending log is busy. Try again before using a paid model.")
         try:
             yield
         finally:
@@ -102,7 +104,7 @@ def _alone(path: Path) -> Iterator[None]:
 
 
 class Ledger:
-    """What was spent per day, on disk. For all threads and programs; tolerant of a missing or broken file."""
+    """What was spent per day, on disk. For all threads and programs; only a new file starts at zero."""
 
     def __init__(self, path: str | Path | None = None, today: Any = None) -> None:
         self.path = Path(path) if path else data_dir() / "spend.json"
@@ -113,9 +115,19 @@ class Ledger:
     def _read(self) -> dict[str, float]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            out = {str(k): float(v) for k, v in data.items()} if isinstance(data, dict) else {}
-        except (OSError, ValueError, TypeError):
+            if not isinstance(data, dict) or not data:
+                raise ValueError
             out = {}
+            for k, v in data.items():
+                if (_dt.date.fromisoformat(k).isoformat() != k or type(v) not in (float, int)
+                        or not math.isfinite(v) or v < 0):
+                    raise ValueError
+                out[k] = float(v)
+        except FileNotFoundError:
+            out = {}
+        except (OSError, ValueError, OverflowError, TypeError) as exc:
+            raise BudgetExceeded(f"Cannot verify spending in {self.path.name}. Restore a valid spending log "
+                                 "before using paid models. Free models still work.") from exc
         for k, v in self._unsaved.items():
             out[k] = out.get(k, 0.0) + v
         return out
@@ -126,9 +138,9 @@ class Ledger:
 
     def add(self, usd: float) -> None:
         if usd > 0:
-            self.take(usd, None)
+            self.take(usd, None, incurred=True)
 
-    def take(self, usd: float, cap: float | None) -> tuple[str, float]:
+    def take(self, usd: float, cap: float | None, *, incurred: bool = False) -> tuple[str, float]:
         """Count `usd` for today unless that passes `cap`: looked at and written in one step. Returns the day it was counted
         for ("" if it was not) and what was spent before."""
         with self._lock, _alone(self.path):
@@ -136,7 +148,7 @@ class Ledger:
             before = data.get(key, 0.0)
             if cap is not None and before + usd > cap:
                 return "", before
-            self._write(data, key, usd)
+            self._write(data, key, usd, incurred=incurred)
             return key, before
 
     def correct(self, day: str, usd: float) -> None:
@@ -145,7 +157,7 @@ class Ledger:
             with self._lock, _alone(self.path):
                 self._write(self._read(), day, usd)
 
-    def _write(self, data: dict[str, float], key: str, usd: float) -> None:
+    def _write(self, data: dict[str, float], key: str, usd: float, *, incurred: bool = True) -> None:
         data[key] = max(0.0, round(data.get(key, 0.0) + usd, 8))
         oldest = (self._today() - _dt.timedelta(days=KEEP_DAYS)).isoformat()
         try:
@@ -154,7 +166,9 @@ class Ledger:
             tmp.write_text(json.dumps({k: v for k, v in data.items() if k >= oldest}, indent=0, sort_keys=True), encoding="utf-8")
             tmp.replace(self.path)
             self._unsaved.clear()
-        except OSError:
+        except OSError as exc:
+            if not incurred:
+                raise BudgetExceeded("Cannot save the spending log. Check free space and permissions before using paid models.") from exc
             self._unsaved[key] = self._unsaved.get(key, 0.0) + usd
             log.warning("couldn't save today's spending to %s", self.path)
 
@@ -187,7 +201,11 @@ class Hold:
                 return
             self._budget = None
             b._held -= self.usd
-        b.ledger.correct(self._day, cost - self.usd)
+        try:
+            b.ledger.correct(self._day, cost - self.usd)
+        except BudgetExceeded:
+            # Never retry an already billed request. The reservation stays counted.
+            log.warning("Could not adjust the spending log. Kept the original estimate.")
 
 
 class Budget:

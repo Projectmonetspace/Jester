@@ -138,6 +138,7 @@ See [voice commands and recordings](BACKGROUND.md#parallel-tasks).
 
 Open **Your computer → Parallel tasks** and pair a computer running the updated desktop app. On the computer,
 enable Act mode and Stay ready after a task, and connect the Jester extension in Chrome or Edge.
+Switch the phone to Act mode too. For two tabs, enable **Allow Swarm on request** under **Tools → Parallel tasks** on the computer.
 Start one browser task or enter two independent tasks and tap **Run both tasks**. You can stop either separately.
 The phone remains available for one foreground task. Each browser task runs on the paired computer and uses its
 model settings. The two tabs share browser sign-ins. Swarm stays off when the computer fails the

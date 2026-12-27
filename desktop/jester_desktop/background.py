@@ -78,6 +78,7 @@ class BackgroundDevice:
 
     def __init__(self, link: Link | None, max_elements: int = 150) -> None:
         self.link = link
+        self.cancel: threading.Event | None = None
         self.max_elements = max_elements
         self.tab: int | None = None
         self.browser = ""
@@ -92,7 +93,11 @@ class BackgroundDevice:
             raise ToolError("the browser extension isn't connected")
         if self.tab is None and op != "bg_open":
             raise ToolError("no page is open yet; use browser.open")
-        p = self.link.post(op, {**(args or {}), "tab": self.tab}, self.browser if self.tab is not None else "")
+        if op != "bg_close":
+            cancel = self.cancel or cancel
+        if cancel is not None and cancel.is_set():
+            raise ToolError("stopped")
+        p = self.link.post(op, {**(args or {}), "tab": self.tab}, self.browser if self.tab is not None else "", cancel=cancel)
         if p is None:
             raise ToolError("the browser isn't connected any more")
         try:
@@ -444,6 +449,8 @@ class Background:
     def web_problem(self, pair: bool, mode: str | None = None) -> str:
         if pair and (problem := capacity.swarm_problem()):
             return problem
+        if pair and not self.session.cfg.browser.get("swarm", False):
+            return "Swarm is off. Allow it under Tools → Parallel tasks on the computer."
         if (mode or self.session.cfg.mode) != "act":
             return "Switch to act mode on the computer."
         kit = self.session.kit
@@ -488,6 +495,8 @@ class Background:
 
     def swarm_control(self, text: str, mode: str | None = None) -> str | None:
         text = text.strip().rstrip("!?.").strip()
+        if _STOP.match(text):
+            return self.handle(text, mode)
         if self._draft and time.monotonic() >= self._draft[0]:
             self._draft = None
         if _SWARM.fullmatch(text) or text.casefold() == "swarm status":
@@ -496,7 +505,7 @@ class Background:
                 return "\n".join(active)
             if text.casefold() == "swarm status":
                 return ("Waiting for the next swarm task." if self._draft else
-                        capacity.swarm_problem() or "Swarm is off. Say “Swarm” to get started.")
+                        self.web_problem(True, mode) or "Swarm is off. Say “Swarm” to get started.")
             self._draft = None
             if why := self.web_problem(True, mode):
                 return "Swarm runs two web tasks in separate tabs. " + why
@@ -534,7 +543,7 @@ class Background:
             return "Stopping task " + " and ".join(stopped) if stopped else "No matching swarm task is running."
         return None
 
-    def handle(self, text: str) -> str | None:
+    def handle(self, text: str, mode: str | None = None) -> str | None:
         """ "In the background, …" and questions about it. The reply for you, or None if this is something else."""
         if _STOP.match(text):
             n = sum(len(bg.queue) + bg.running for bg in self._lanes())
@@ -548,7 +557,11 @@ class Background:
             more = f" ({len(self.queue)} more waiting)" if self.queue else ""
             return f"In the background: {self.current.text}{more}. {self.doing}".strip()
         job = self.job(text)
-        return None if job is None else self.submit(job)
+        if job is None:
+            return None
+        if (mode or self.session.cfg.mode) != "act":
+            return "Switch to act mode on the computer."
+        return self.submit(job)
 
     def job(self, text: str) -> Job | None:
         """The background job these words ask for, if they do."""
@@ -711,6 +724,8 @@ class Background:
                 raise DeviceLost("your phone isn't connected any more")
             return s.together.run(job, control, ui)
         device, box = self._worker(job, control) if job.where else self._tab(job)
+        if isinstance(device, BackgroundDevice):
+            device.cancel = control.stop_event
         ui = self.ui = BackgroundInteraction(self, control, device)
         if job.lane:
             ui.place = f"In browser task {job.lane}"

@@ -271,3 +271,12 @@ def test_kit_offers_the_browser_and_hands_the_link_on(tmp_path):
     b.close()
     cfg.browser["enabled"] = False
     assert Kit(cfg).browser is None
+
+
+def test_cancel_before_browser_pickup_even_without_result_polling(link):
+    e = Ext(link)
+    e.next(hello=True)
+    stop = threading.Event()
+    p = link.post("bg_click", {"tab": 1}, cancel=stop)
+    stop.set()
+    assert e.next(hello=True) == {} and not p.sent

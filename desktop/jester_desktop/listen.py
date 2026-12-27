@@ -703,7 +703,13 @@ class HandsFree:
         rest = strip_wake(text, self.wake_word, self.spellings) if self.wake_word else None
         if rest is None and called and (said := strip_called(text, self.wake_word)) != text:
             rest = said
-        if self.busy() and is_halt(text if rest is None else rest, more=self.stop_words):
+        spoken = text if rest is None else rest
+        scope = conductor.stop_scope(spoken)
+        if scope and (rest is not None or free or self.busy() or scope == "all"):
+            self.close_window()
+            self.on_command(spoken)
+            return "stop" if scope == "all" else "command"
+        if self.busy() and is_halt(spoken, more=self.stop_words):
             self.close_window()
             self.on_command("stop")  # "Jester stop", "no no wait", "ruko": stops at once, wake word or not
             return "stop"

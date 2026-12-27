@@ -33,6 +33,7 @@ class TaskStore:
         self.path = Path(path) if path else data_dir() / "tasks.json"
         self._lock = threading.Lock()
         self.state = self._read()
+        self._dirty = False
 
     # ---------------------------------------------------------------- disk
 
@@ -49,7 +50,9 @@ class TaskStore:
     def _write(self) -> None:
         try:
             vault.write(self.path, json.dumps(self.state, ensure_ascii=False, indent=1))
+            self._dirty = False
         except OSError:
+            self._dirty = True
             log.warning("couldn't save the task list to %s", self.path)
 
     # ---------------------------------------------------------------- start of a run
@@ -83,7 +86,10 @@ class TaskStore:
 
     def save_queue(self, queue: list[tuple[str, str | None]]) -> None:
         with self._lock:
-            self.state["queue"] = [{"text": t, "mode": m} for t, m in queue]
+            items = [{"text": t, "mode": m} for t, m in queue]
+            if not self._dirty and items == self.state["queue"]:
+                return
+            self.state["queue"] = items
             self._write()
 
     def begin(self, text: str, mode: str | None, queue: list[tuple[str, str | None]], done: list[Any] | None = None,

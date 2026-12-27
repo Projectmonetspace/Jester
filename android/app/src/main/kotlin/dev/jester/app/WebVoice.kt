@@ -10,7 +10,7 @@ internal class WebVoice {
     private val second = Regex("""(?:second task|task (?:two|2))[:,. ]+(.+)""", RegexOption.IGNORE_CASE)
     private val split = Regex("""\s*\|\s*|[, .;]+(?:in parallel with|(?:and )?(?:second task|task (?:two|2))[:,.]?) +""", RegexOption.IGNORE_CASE)
     private val background = Regex("""(?:please )?in the background(?! of\b| music\b| noise\b| image\b),? +(.+)""", RegexOption.IGNORE_CASE)
-    private val stop = Regex("""(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|1|2)|(?:the )?background task)""")
+    private val stop = dev.jester.agent.Wake.webStop
     private var until = 0L
     private var saved = ""
     fun clear() { until = 0L; saved = "" }

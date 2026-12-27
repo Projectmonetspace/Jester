@@ -62,7 +62,7 @@ class Tab:
     def __init__(self):
         self.log, self.open, self.sent, self.label = [], False, 0, "Send message"
 
-    def post(self, op, args, browser=""):
+    def post(self, op, args, browser="", cancel=None):
         tab = self
 
         class P:
@@ -114,6 +114,7 @@ def rig(monkeypatch):
     monkeypatch.setattr(background, "SETTLED_S", 0.2)
     script = []
     cfg = load(None)
+    cfg.browser["swarm"] = True
     cfg.roles = {"planner": ["fake:m"]}
     cfg.planner["chooser"] = False
     cfg.planner["settle_s"] = 0
@@ -553,3 +554,35 @@ def test_stop_during_setup_still_reaches_running_desktop(rig, busy, monkeypatch)
     assert not rig.background._draft
     until(lambda: rig.control.stopped, 1)
     assert rig.background.second is None
+
+
+def test_show_me_never_launches_a_background_job(rig):
+    for mode in ("point", None):
+        if mode is None:
+            rig.cfg.mode = "point"
+        assert rig.submit("In the background, find the news", mode) == "answer"
+        assert "act mode" in rig.hud.shown[1]
+    assert not rig.tab.log and not rig.seen and not rig.background.running
+
+
+def test_swarm_permission_blocks_new_pairs_only(rig, monkeypatch):
+    pc(monkeypatch)
+    rig.cfg.browser["swarm"] = False
+    assert not rig.background.web_problem(False)
+    assert "Tools" in rig.background.start_web([Job("one"), Job("two")])
+    assert rig.submit(PAIR) == "answer" and "Tools" in rig.hud.shown[1]
+    assert not rig.background.second and not rig.seen
+
+
+def test_cancelled_tab_only_permits_cleanup(rig):
+    from jester_core.tools import ToolError
+    dev = background.BackgroundDevice(rig.tab)
+    dev.tab = 1
+    dev.cancel = threading.Event()
+    dev.cancel.set()
+    for op in ("bg_click", "bg_type", "bg_enter", "bg_scroll", "bg_page"):
+        with pytest.raises(ToolError, match="stopped"):
+            dev.ask(op)
+    assert not rig.tab.log
+    dev.ask("bg_close")
+    assert rig.tab.log == ["bg_close"]

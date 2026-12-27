@@ -33,6 +33,7 @@ import dev.jester.agent.SimDevice
 import dev.jester.agent.Skills
 import dev.jester.agent.Step
 import dev.jester.agent.TaskResult
+import dev.jester.agent.Wake
 import dev.jester.agent.TaskStore
 import dev.jester.agent.asMap
 import dev.jester.agent.list
@@ -64,6 +65,7 @@ object TaskRunner {
 
     @Volatile private var control: AgentControl? = null
     private val next = NextTasks()                    // what you said to do after this task, or in its place. Main thread
+    private val cancellations = java.util.concurrent.atomic.AtomicLong()
     private val deciding = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "jester-conductor").apply { isDaemon = true } }
     @Volatile private var thread: Thread? = null
     @Volatile private var answer: CompletableFuture<Any?>? = null
@@ -76,6 +78,7 @@ object TaskRunner {
      * instead of the real screen, so people can see how it works without giving it a real app.
      */
     fun start(context: Context, task: String, mode: String, demo: Boolean = false): String? {
+        if (!demo && (Wake.stopsAll(task) || Wake.stopsWeb(task))) return submit(context, task)
         if (isRunning && !demo) { meanwhile(context, task.trim(), mode); return null }
         return launch(context, task, mode, demo, null)
     }
@@ -218,9 +221,11 @@ object TaskRunner {
 
     @Volatile private var starting = false            // the next task is about to begin: the last one's thread needs a moment to end
 
-    private fun startNext(context: Context, task: Pair<String, String>, tries: Int = 50) {
+    private fun startNext(context: Context, task: Pair<String, String>, tries: Int = 50,
+                          epoch: Long = cancellations.get()) {
+        if (epoch != cancellations.get()) return
         starting = true
-        if (isRunning && tries > 0) { main.postDelayed({ startNext(context, task, tries - 1) }, 20); return }
+        if (isRunning && tries > 0) { main.postDelayed({ startNext(context, task, tries - 1, epoch) }, 20); return }
         starting = false
         ListenService.instance?.openWindow()          // you are in the middle of saying things
         launch(context, task.first, task.second, false, null)?.let { message(it) }
@@ -238,13 +243,19 @@ object TaskRunner {
         val app = JesterApp.instance
         val current = lastTask?.first ?: ""
         val waiting = next.texts
+        val epoch = cancellations.get()
+        val owner = thread
         deciding.execute {
+            if (epoch != cancellations.get()) return@execute
             val r = try {
                 val cfg = app.prefs.agentConfig(app.keys)
                 val router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
                 try { Conductor.route(text, current, waiting, router.takeIf { it.firstAvailable("planner") != null }) } finally { router.close() }
             } catch (e: Exception) { Conductor.fallback(text) }
-            main.post { apply(context, r, mode) }
+            main.post {
+                if (epoch == cancellations.get() && (r.intent == "queue" || thread === owner) &&
+                    (r.intent != "cancel" || waiting == next.texts)) apply(context, r, mode)
+            }
         }
     }
 
@@ -255,7 +266,16 @@ object TaskRunner {
         when (what.todo) {
             NextTasks.Do.STEER -> steer(what.text)
             NextTasks.Do.START -> next.next()?.let { startNext(context, it) }
-            NextTasks.Do.STOP -> { Talker.stop(); control?.stop(); answer?.complete(null) }
+            NextTasks.Do.STOP -> {
+                cancellations.incrementAndGet()
+                Talker.stop()
+                control?.stop()
+                answer?.complete(null)
+                if (starting) {
+                    starting = false
+                    next.ended("stopped")?.let { startNext(context, it) }
+                }
+            }
             NextTasks.Do.NOTHING -> {}
         }
         if (what.note.isNotEmpty()) { if (running) note(what.note) else if (what.todo == NextTasks.Do.NOTHING) message(what.note, "done") }
@@ -290,6 +310,12 @@ object TaskRunner {
     private fun submit(context: Context, text: String, begun: Early?): String? {
         val t = text.trim()
         if (t.isEmpty()) return null
+        if (Wake.stopsAll(t)) {
+            stop()
+            Together.stopThere()
+            return null
+        }
+        if (Wake.stopsWeb(t)) { handleMemory(t); return null }
         if (_pending.value is Pending.Question) { reply(t); return null }
         if (handleMemory(t) != null) return null
         if (!isRunning && JesterApp.instance.tasks.interrupted() != null) {
@@ -461,8 +487,16 @@ object TaskRunner {
     }
 
     fun stop(reason: String = "Stopped by you") {
-        main.post { Scheduled.skip() }  // only if a scheduled task is counting down
-        main.post { Together.discardWebDraft(); Talker.stop(); next.drop(); waitsShown() }      // before the task's thread can end and start the next one
+        cancellations.incrementAndGet()
+        val clear = Runnable {
+            starting = false
+            next.drop()
+            Scheduled.skip()
+            Together.discardWebDraft()
+            Talker.stop()
+            waitsShown()
+        }
+        if (Looper.myLooper() == main.looper) clear.run() else main.postAtFrontOfQueue(clear)
         control?.stop()
         answer?.complete(null)
     }

@@ -45,7 +45,7 @@ DEFAULTS: dict[str, Any] = {
     "tools": {"enabled": True, "timeout_s": 90},
     "files": {"folders": [], "keep_deleted_days": 30},
     "skills": {"enabled": True},
-    "browser": {"enabled": True, "port": 47831, "keep_tabs": 3},
+    "browser": {"enabled": True, "port": 47831, "keep_tabs": 3, "swarm": False},
     # Tasks and reminders for later. countdown_s: how long the pill warns you before a scheduled task takes the screen.
     "schedules": {"enabled": True, "countdown_s": 10, "morning": "09:00", "afternoon": "14:00", "evening": "18:00",
                   "night": "21:00"},
@@ -471,6 +471,7 @@ folders = []           # e.g. ["~/Documents", "~/Downloads"]: Jester may read an
 # enabled = false      # no files, MCP connections (mcp.json) or browser extension: the screen only
 
 # [browser]
+# swarm = true        # allow pairs on supported hardware, including requests from a phone
 # enabled = false      # don't use the browser extension
 # port = 47831         # where it finds Jester on this computer (set the same port in its popup)
 

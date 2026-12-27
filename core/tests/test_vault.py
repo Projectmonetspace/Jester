@@ -126,12 +126,17 @@ def test_the_key_is_not_in_any_file_or_message(keychain, caplog):
     assert keychain["k"].encode() not in disk() and keychain["k"] not in caplog.text
 
 
-def test_a_log_folder_of_your_own_stays_readable(keychain, tmp_path):
+def test_custom_logs_and_screenshots_follow_encryption(keychain, tmp_path):
     vault.use(True)
-    lg = log.StepLogger("t1", tmp_path / "mine")
+    from PIL import Image
+    lg = log.StepLogger("t1", tmp_path / "mine", screenshots=True)
+    name = lg.screenshot(1, Image.new("RGB", (5, 5), "red"))
+    assert name == "step001.jpg.enc" and not (lg.dir / "step001.jpg").exists()
+    assert vault.read_bytes(lg.dir / "step001.jpg").startswith(b"\xff\xd8")
     lg.write(1, "action", message="plain")
     lg.close()
-    assert "plain" in (tmp_path / "mine" / "t1" / "steps.jsonl").read_text(encoding="utf-8")
+    assert "plain" not in (lg.dir / "steps.jsonl").read_text(encoding="utf-8")
+    assert log.read(lg.dir)[0]["message"] == "plain"
 
 
 def test_a_keychain_that_never_answers_does_not_hang_it(monkeypatch):
@@ -163,3 +168,13 @@ def test_while_the_keychain_is_away_the_encrypted_file_stays(keychain, monkeypat
     monkeypatch.setattr(vault, "_keychain_get", real)
     vault.use(True)
     assert [f["text"] for f in Memory().facts] == ["The blue folder has the invoices"]
+
+
+def test_long_lived_logger_checks_retention_again(tmp_path, monkeypatch):
+    now, calls = [0], []
+    monkeypatch.setattr(log.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(log, "prune", lambda root, days: calls.append(days))
+    for hour in (0, 1, 5, 6, 7):
+        now[0] = hour * 3600
+        log.StepLogger(str(hour), tmp_path, keep_days=7).close()
+    assert calls == [7, 7]

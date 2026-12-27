@@ -239,8 +239,11 @@ while Jester is open. Guide: [BACKGROUND.md](BACKGROUND.md).
 
 **The config file** is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester`
 (macOS) or `~/.config/jester` (Linux). `jester-cli config init` writes one with every setting explained.
-A text log of each task is in the `logs` folder next to it (on Linux, `~/.local/share/jester`) and is deleted
-after 7 days. Screenshots are saved only if you set `[log] screenshots = true`.
+Task logs live in the `logs` folder next to it (on Linux, `~/.local/share/jester`). Jester checks for expired
+logs when a task starts, at most every six hours by default. The default retention is seven days.
+Screenshots are saved only if you set `[log] screenshots = true`. With desktop encryption active, new log entries
+and saved screenshots are encrypted even in a custom folder. Existing files keep their original format.
+Without encryption both the log and JPEGs are readable. Check **Settings → Privacy** before enabling screenshots.
 
 **From a terminal**, the `jester-cli` program next to Jester runs one task and shows each step:
 `jester-cli "open notepad and write a shopping list"`. `jester-cli doctor` checks keys, models and permissions.

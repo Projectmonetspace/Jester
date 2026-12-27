@@ -95,7 +95,10 @@ Each follow-up has a 90-second window. You can also give both tasks in one sente
 Say “Jester, parallel tasks” to hear how to start one background task. The paired Android app accepts
 the same voice commands. Its tabs run on the connected computer.
 
-**Swarm** runs two independent web tasks in two background tabs. It is off by default. In Act mode, with no other
+**Swarm** runs two independent web tasks in two background tabs. It is off by default. Enable **Allow Swarm on request** in **Tools → Parallel tasks** on the computer.
+The setting survives restarts and controls new pairs from voice, typed commands and paired phones.
+It starts no workers by itself. Turn it off to block new pairs. Say “stop swarm” to stop an existing pair.
+In Act mode, with no other
 background work running, type `swarm: find bike shops in Pune | compare train times to Goa`. You can also say
 “swarm, find bike shops in Pune in parallel with compare train times to Goa”. Reload the extension after updating Jester.
 

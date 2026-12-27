@@ -195,6 +195,10 @@ class TogetherTest {
         hears("web_check")
         tell("t" to "web_status", "single" to "", "pair" to "")
         until("Swarm ready") { Together.view.value.web?.pair == "" }
+        app.prefs.showMode = true
+        assertTrue("Act mode" in Together.startWeb(tasks))
+        assertTrue(Together.view.value.there.isEmpty())
+        app.prefs.showMode = false
         assertEquals("", Together.startWeb(tasks))
         val jobs = hears("web_start").list("jobs").map { it.asMap()!! }
         assertEquals(tasks, jobs.map { it.str("text") })

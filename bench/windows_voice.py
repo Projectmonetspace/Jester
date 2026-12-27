@@ -12,8 +12,10 @@ import time
 from jester_core.wake import LocalEars
 from jester_desktop.window_commands import SPOKEN
 
-COMMANDS = ("minimize chrome", "minimize file explorer")
+COMMANDS = ("minimize chrome", "minimize file explorer", "minimize chat g p t")
 OTHER = (
+    "maximize chat g p t", "do not minimize chat g p t", "minimize chat g p t and open chrome",
+    "minimize chat", "minimize chat g p t no wait", "stop swarm", "stop task two",
     "maximize chrome", "do not minimize file explorer", "never minimize chrome", "minimize chrome and open firefox",
     "minimize file explorer then open chrome", "can you tell me how to minimize chrome", "minimize chrome no wait",
     "minimize chrome instead of firefox", "don't minimize chrome", "minimize chrome cancel", "open chrome",

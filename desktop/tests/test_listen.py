@@ -326,3 +326,10 @@ def test_a_sentence_knows_when_it_was_said_and_the_task_logs_it(tmp_path):
     assert one == "open the settings" and two.id > one.id > 0 and one.moments is not two.moments
     ms = one.moments.ms()
     assert ms["spoken"] == 0.0 and 690 <= ms["heard"] <= 760 and ms["text"] >= ms["heard"]
+
+
+def test_hands_free_keeps_the_scope_of_stops_while_busy():
+    hf, events, _ = _hf(busy=True)
+    for request in ("stop task two", "stop swarm", "cancel the background task", "stop everything"):
+        assert hf.hear("Jester, " + request) == ("stop" if request == "stop everything" else "command")
+        assert events[-1] == ("command", request)

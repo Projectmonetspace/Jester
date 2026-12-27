@@ -808,6 +808,7 @@
           "minimum": 1024,
           "maximum": 65535
         },
+        "swarm": { "type": "boolean" },
         "keep_tabs": {
           "type": "integer",
           "minimum": 0,

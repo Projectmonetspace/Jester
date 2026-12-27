@@ -47,3 +47,13 @@ def test_checkpoints_redact_keys(tmp_path):
     s.begin("set up", None, [])
     s.checkpoint(1, "Type sk-or-v1-abcdefghijklmnop1234")
     assert "abcdefghijklmnop" not in (tmp_path / "t.json").read_text()
+
+
+def test_unchanged_queue_is_not_written_again(tmp_path, monkeypatch):
+    s = TaskStore(tmp_path / "tasks.json")
+    calls = []
+    monkeypatch.setattr(s, "_write", lambda: calls.append(s.state["queue"]))
+    for _ in range(4):
+        s.save_queue([("open notes", "act")])
+    s.save_queue([])
+    assert len(calls) == 2

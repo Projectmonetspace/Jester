@@ -489,6 +489,7 @@ def test_voice_desktop_is_free_during_each_browser_mode(book, monkeypatch):
 
     provider = FakeProvider("fake", responder=model)
     router = Router(cfg, providers={"fake": provider})
+    cfg.browser["swarm"] = True
     s = Session(cfg, Hud(), router=router, resident=True, kit=Kit(Tabs()))
     hf = HandsFree(cfg, on_command=s.submit)
     def say(words):

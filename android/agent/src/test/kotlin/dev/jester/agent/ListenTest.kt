@@ -150,6 +150,12 @@ class ListenTest {
         assertEquals("ignored", r.hear("stop the video and open my email please").kind)
     }
 
+    @Test fun targetedStopKeepsItsSubjectWhileBusy() {
+        val r = rules(busy = true)
+        for (s in listOf("stop task two", "cancel swarm", "stop the background task", "stop everything"))
+            assertEquals(HandsFreeRules.Heard("command", s), r.hear("Jester, $s"))
+    }
+
     @Test fun stopAnywhereInAShortSentenceStopsTheTask() {
         val r = rules(busy = true)
         for (said in listOf("Jester stop", "no no wait", "arre ruko yaar", "Jester, that's wrong, stop it", "band karo", "रुको"))

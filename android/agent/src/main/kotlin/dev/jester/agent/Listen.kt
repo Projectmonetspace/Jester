@@ -19,6 +19,11 @@ import kotlin.math.sqrt
  * Ideas from OpenSkydive (MIT) and Freefall (MIT), reimplemented.
  */
 object Wake {
+    private val globalStop = Regex("""(?:please )?(?:stop|cancel|abort) (?:it )?(?:everything|every thing|all(?: (?:the )?tasks)?)""", RegexOption.IGNORE_CASE)
+    val webStop = Regex("""(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|1|2)|(?:the )?background tasks?)""", RegexOption.IGNORE_CASE)
+    fun stopsAll(text: String) = globalStop.matches(text.trim().trimEnd('.', '!', '?'))
+    fun stopsWeb(text: String) = webStop.matches(text.trim().trimEnd('.', '!', '?'))
+
     /** How speech-to-text tends to hear "Jester" (and the Hindi spelling). */
     private val SOUNDALIKES = mapOf("jester" to listOf("jester", "jestor", "jestar", "jesta", "jestur", "gester", "chester",
         "jessster", "jesster", "gesture", "jestro", "jaster", "jeester", "jestre", "जेस्टर", "जैस्टर"))
@@ -328,6 +333,12 @@ class HandsFreeRules(val wakeWord: String = "jester", val followS: Double = 20.0
         if (Wake.suspicious(text, seconds)) return Heard("suspicious", text)
         val rest = if (wakeWord.isBlank()) null else Wake.strip(text, wakeWord, spellings)
             ?: if (called) Wake.stripCalled(text, wakeWord).takeIf { it != text } else null
+        val request = rest ?: text
+        if ((Wake.stopsAll(request) || Wake.stopsWeb(request)) &&
+            (rest != null || busy() || (free ?: listeningFreely()))) {
+            closeWindow()
+            return Heard("command", request)
+        }
         // "Jester stop", "no no wait", "ruko": stops the task at once, wake word or not.
         if (busy() && Wake.isHalt(rest ?: text, more = stops)) { closeWindow(); return Heard("stop", "stop") }
         if (rest == null && !(free ?: listeningFreely())) {

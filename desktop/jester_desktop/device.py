@@ -96,15 +96,27 @@ class DesktopDevice:
             return commands(task, unix=True)
         return None
 
-    def run_window_command(self, command: tuple[str, str], blocked: list[str], control: Any) -> ActionResult:
+    def window_batch(self) -> Any:
+        from functools import partial
+
+        # New for each utterance. Never shared with a concurrent voice parser.
+        return partial(self.run_window_command, inventory={})
+
+    def run_window_command(self, command: tuple[str, str], blocked: list[str], control: Any, *,
+                           inventory: dict[int, tuple[str, str, int]] | None = None) -> ActionResult:
+        def cancelled() -> bool:
+            return bool(control.disturbed or control.paused or control.held)
+
+        control.wait_hold()
+        if cancelled():
+            return ActionResult(False, "Window command interrupted.")
         if sys.platform == "win32":
             from .window_commands import run
-        else:
-            from .unix_windows import run
-        control.wait_hold()
-        if control.disturbed or control.paused or not self._wait_for_you(keys_only=True):
+            return run(command, blocked, cancelled, inventory=inventory, wait=lambda: self._wait_for_you(keys_only=True))
+        from .unix_windows import run
+        if not self._wait_for_you(keys_only=True):
             return ActionResult(False, "Window command interrupted.")
-        return run(command, blocked, lambda: control.disturbed or control.paused or control.held)
+        return run(command, blocked, cancelled)
 
     def app_names(self) -> list[str]:
         return [a.name for a in launcher.installed_apps()]

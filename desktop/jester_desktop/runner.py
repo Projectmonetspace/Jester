@@ -189,6 +189,7 @@ class Session:
         self.recovered = self.store.recover() if self.store is not None else None
         self.current = ""
         self._lock = threading.RLock()
+        self._cancel_epoch = 0
         self._soft_stop = False     # the conductor stopped this task: carry on with the queue
         self._gen = 0               # bumps on every start, so a late "ready" never covers a new task
         self._router_cache: Any = None
@@ -243,7 +244,8 @@ class Session:
 
     @property
     def running(self) -> bool:
-        return self.thread is not None and self.thread.is_alive()
+        worker = self.thread
+        return worker is not None and worker.is_alive()
 
     def start_listening(self) -> bool:
         return self.guard.start()
@@ -277,6 +279,11 @@ class Session:
         if isinstance(text, Said):
             with self._lock:
                 self._last_id = max(self._last_id, text.id)
+        with self._lock:
+            epoch, gen = self._cancel_epoch, self._gen
+        if conductor.stop_scope(text) == "all":
+            self.stop()
+            return "answer"
         if self.resident and (reply := self.background.swarm_control(text, mode)) is not None:
             if self.hud.view.model.state in ("approval", "paused"):
                 self._toast(reply)
@@ -291,7 +298,7 @@ class Session:
             return "answer"
         reply = self._memory_command(text)
         if reply is None and self.resident and (reply := (self.together.handle(text) if self.together is not None else None)
-                                                or self._later(text) or self.background.handle(text)) is not None:
+                                                or self._later(text) or self.background.handle(text, mode)) is not None:
             self._answer(reply)
         if reply is not None:
             return "answer"
@@ -303,19 +310,23 @@ class Session:
                 self.recovered = None
                 self._toast("Forgot the unfinished task")
                 return "answer"
-        if not self.running:
-            with self._lock:
-                if not self.queue:
-                    self.start(text, mode)
-                    return "start"
+        with self._lock:
+            if epoch != self._cancel_epoch:
+                return ""
+            if not self.running and not self.queue:
+                self.start(text, mode)
+                return "start"
         window = getattr(self.device, "window_command", None)
         if (mode or self.cfg.mode) == "act" and window and window(text):
             # Keep the desktop single-owner. An explicit command from the user
             # needs no model to decide whether it belongs to a running task.
-            self.apply(conductor.Route("queue", text), mode)
+            with self._lock:
+                if epoch != self._cancel_epoch:
+                    return ""
+                self.apply(conductor.Route("queue", text), mode)
             return "queued"
         self._toast(f"Got it: {text}")
-        threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
+        threading.Thread(target=self._route, args=(text, mode, epoch, gen), name="jester-conductor", daemon=True).start()
         return "routing"
 
     def begin_early(self, app: Said, have: Sequence[str]) -> bool:
@@ -543,13 +554,20 @@ class Session:
             return None
         return self._router_cache
 
-    def _route(self, text: str, mode: str | None) -> None:
+    def _route(self, text: str, mode: str | None, epoch: int, gen: int) -> None:
         with self._lock:
+            if epoch != self._cancel_epoch:
+                return
             current, waiting = self.current, [t for t, _ in self.queue]
         r = conductor.route(text, current, waiting, self._conductor_router(), running=self.running,
                             platform=getattr(self.device, "platform", "desktop"))
         log.info("conductor: %s (%s) %r", r.intent, r.source, r.text[:60])
-        self.apply(r, mode)
+        with self._lock:
+            if epoch != self._cancel_epoch or (gen != self._gen and r.intent != "queue"):
+                return
+            if r.intent == "cancel" and waiting != self.queued_texts():
+                return
+            self.apply(r, mode)
 
     def apply(self, r: conductor.Route, mode: str | None = None) -> None:
         """Carry out a conductor decision."""
@@ -571,7 +589,6 @@ class Session:
                 self.queue.append((r.text, mode))
                 if running:
                     self._toast(f"Next up: {r.text}" if len(self.queue) == 1 else f"Queued ({len(self.queue)}): {r.text}")
-                    self._refresh()
                 else:
                     self._start_next()
                 return
@@ -587,7 +604,6 @@ class Session:
             if r.intent == "cancel" and r.index is not None and 0 <= r.index < len(self.queue):
                 gone, _ = self.queue.pop(r.index)
                 self._toast(f"Dropped: {gone}")
-                self._refresh()
                 return
             if r.intent == "clear":
                 self.queue.clear()
@@ -598,6 +614,7 @@ class Session:
                 self.control.steer(r.text)  # type: ignore[union-attr]
 
     def _stop_current(self) -> None:
+        self._cancel_epoch += 1
         self.hush()
         if self.control is not None and self.running:
             self._soft_stop = True
@@ -648,10 +665,6 @@ class Session:
         self._persist()
         self.hud.post({"_keep": True, "note": {"text": text[:120], "ttl_ms": int(float(self.cfg.appearance.get("note_s") or TOAST_MS / 1000) * 1000)}, "queue": self.queued_texts()})
 
-    def _refresh(self) -> None:
-        self._persist()
-        self.hud.post({"_keep": True, "queue": self.queued_texts()})
-
     def start(self, task: str, mode: str | None = None) -> bool:
         task = same(task, task.strip())
         if not task:
@@ -674,7 +687,7 @@ class Session:
             if not self.queue:
                 return False
             task, mode = self.queue.pop(0)
-        return self._launch(task, mode)
+            return self._launch(task, mode)
 
     def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
                 on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
@@ -781,19 +794,26 @@ class Session:
 
     def _after(self, res: TaskResult | None, gen: int) -> None:
         """A task ended: start the next one, or wait for you."""
-        soft = self._soft_stop
         with self._lock:
+            soft = self._soft_stop
             self.current = ""
-            more = bool(self.queue)
-        if more and (res is None or res.status != "stopped" or soft):
-            if res is not None and not res.success and res.status not in ("stopped",):
-                self._toast(f"Didn't finish: {res.summary}"[:120])
-            self._launch(*self._pop())
-            return
-        if res is not None:
-            self.on_finished(res)
-            if res.summary and (res.status != "stopped" or soft):
-                self.ui.say(res.summary)
+            if self.queue:
+                if res is not None and not res.success and res.status != "stopped":
+                    self._toast(f"Didn't finish: {res.summary}"[:120])
+                self._start_next()
+                return
+        try:
+            if res is not None:
+                self.on_finished(res)
+                if res.summary and (res.status != "stopped" or soft) and gen == self._gen:
+                    self.ui.say(res.summary)
+        finally:
+            # A submission during callbacks still saw a live worker. Hand it
+            # over or mark idle atomically with respect to apply()/submit().
+            with self._lock:
+                if self.thread is threading.current_thread():
+                    self.thread = None
+                    self._start_next()
         if not self.resident:
             return
         if res is not None and res.status == "stopped" and not soft:
@@ -804,10 +824,6 @@ class Session:
         timer = threading.Timer(delay, self._ready, args=(gen,))
         timer.daemon = True
         timer.start()
-
-    def _pop(self) -> tuple[str, str | None]:
-        with self._lock:
-            return self.queue.pop(0)
 
     def _ready(self, gen: int) -> None:
         with self._lock:
@@ -847,16 +863,17 @@ class Session:
         if self.together is not None:
             self.together.drop_waiting()
         with self._lock:
+            self._cancel_epoch += 1
             self.queue.clear()
             self._gen += 1
             self._drop_early()
-        self._persist()
-        self._soft_stop = False
-        if self.control is not None:
-            self.control.stop()
-        self.guard.disarm()
-        self.device.input.release_all()
-        self.ui.answers.put(("stop", ""))
+            self._soft_stop = False
+            if self.control is not None:
+                self.control.stop()
+            self.guard.disarm()
+            self.device.input.release_all()
+            self.ui.answers.put(("stop", ""))
+            self._persist()
         if not self.running:
             self.hud.post({"state": "hidden"})
 
@@ -872,7 +889,8 @@ class Session:
     def wait(self, timeout: float | None = None) -> TaskResult | None:
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
-            t = self.thread
+            with self._lock:
+                t = self.thread
             if t is None:
                 return self.result
             t.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
