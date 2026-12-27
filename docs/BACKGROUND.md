@@ -64,6 +64,9 @@ screen; Jester works in a browser tab of its own, with your files and connection
 
 ### Parallel tasks
 
+**Available in source after 0.7.1.** Parallel Tasks lets you keep using the desktop during a browser lookup.
+Swarm runs two browser tasks at once on supported computers. [Read the live website benchmark](SWARM-BENCHMARK.md).
+
 - [Museum visits](hud/jester-museums.mp4?raw=true) — Jester checks adult admission at The Met while minimizing the file manager, then looks up Friday hours at the British Museum and the National Gallery in two tabs.
 - [Python packages](hud/jester-packages.mp4?raw=true) — Jester checks Python.org and then looks up the Django and Flask install commands on their official pages.
 

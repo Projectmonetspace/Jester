@@ -13,6 +13,12 @@ Key facts, for version 0.7.1 (December 2026):
 - Install: download it from GitHub Releases. The package called "jester" on PyPI is a different project.
 - Limits: not signed, not tried on a real Mac, limited on Wayland, no iPhone version.
 
+## Source changes after 0.7.1
+
+- [Parallel Tasks and Swarm](https://github.com/Projectmonetspace/Jester/blob/main/docs/BACKGROUND.md#parallel-tasks) let a user keep working during one browser lookup or run two web tasks in separate tabs. Voice and paired Android controls use the computer’s browser. Swarm is optional and hardware dependent.
+- [Swarm benchmark](https://github.com/Projectmonetspace/Jester/blob/main/docs/SWARM-BENCHMARK.md) on 27 December 2026 measured a median 7.104 seconds for two museum lookups together over five Linux runs, from first browser request to last desktop result. The test lowered the CPU threshold and excluded speech.
+- [All 21 attempts](https://github.com/Projectmonetspace/Jester/blob/main/docs/data/swarm-2026-12-27.csv) across development builds include a failure and its retry.
+
 ## Documentation
 
 - [README](https://github.com/Projectmonetspace/Jester/blob/main/README.md): what Jester is, downloads, safety, known limits

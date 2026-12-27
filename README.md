@@ -34,8 +34,7 @@ have. You type or say what you want. A small pill at the top of the screen shows
   ([every case](docs/PRIVACY.md)).
 - **You approve what matters.** Only a real click does it. Words on a web page, a voice from a video or the AI model itself can't.
 - **English, Hindi and Hinglish.** "YouTube kholo" works, and runs without any model.
-- **Local minimize.** Try “minimize Chrome” on Windows, macOS, Linux X11 or Android (foreground only) without a planner call. See [parallel tasks](docs/BACKGROUND.md#parallel-tasks)
-  for running a browser task while you work in Firefox.
+- **Local minimize.** Try “minimize Chrome” on Windows, macOS, Linux X11 or Android (foreground only) without a planner call.
 - **More than clicks.** Schedules, reminders, background tabs, Word, Excel, PowerPoint and PDF files, MCP connections and saved
   skills ([tools](docs/TOOLS.md), [schedules](docs/BACKGROUND.md)).
 
@@ -45,6 +44,15 @@ have. You type or say what you want. A small pill at the top of the screen shows
 | **It stops before it sends.** Nobody clicked Approve, so nothing was sent. The business is made up. | **It takes orders from you, not from web pages.** The page told it to delete the account and keep quiet. It did neither. |
 | ![A Wikipedia page with a ring and a label on the Appearance panel, placed by Jester in Show me mode](docs/images/point-mode.png) | ![The calculator shows 2891 and Jester answers: 18% GST on 2450 is 441, so the total with tax is 2891](docs/images/calculator.png) |
 | **It can show you instead.** "Where do I change the text size?" Page text: Wikipedia, CC BY-SA. | **It works in ordinary apps**, not only in a browser. |
+
+## Can Jester run two tasks at once?
+
+**Parallel Tasks** keeps a browser lookup running while you use another app. Say “Jester, in the background, find bike shops
+in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web tasks in separate tabs on supported computers.
+Say “Jester, swarm” for instructions, or open **Tools → Parallel tasks**. A paired Android phone can control the computer’s tabs.
+
+The new controls are in the source on `main`. Version 0.7.1 predates them. Swarm is off by default.
+[Check your hardware, try the voice commands and watch both recordings](docs/BACKGROUND.md#parallel-tasks).
 
 ## Quick start
 
@@ -215,6 +223,13 @@ found two bugs, which are fixed in 0.7.0. In every test with planted instruction
 These are small tests by the people who make Jester, on one day (24 December 2026). What failed, and how to run them yourself:
 [test results](docs/RESULTS.md) · [benchmark method](bench/README.md) ·
 [five real tasks on our blog](https://projectmonet.org/blog/jester-real-task-test/).
+
+**Live websites, 27 December 2026.** In five runs of the new Swarm code, the British Museum and National Gallery closing
+times both matched their pages each time. Median time for the pair was **7.104 seconds** from the first browser request
+to the last desktop result. We lowered the CPU threshold for this Linux test. [Method, failure and all 21 development attempts](docs/SWARM-BENCHMARK.md).
+
+**Windows folder listing.** On one Pentium laptop, listing 1,000 files fell from 351 ms to 35 ms.
+[Folder timings and memory use](docs/RESULTS.md#windows-folder-performance).
 
 <a id="on-your-desktop"></a><a id="quick-commands-no-model-needed"></a><a id="the-hud"></a>
 

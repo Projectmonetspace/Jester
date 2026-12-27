@@ -133,6 +133,9 @@ Open **Task logs** on the home screen to inspect recent saved steps and model us
 
 ### Parallel tasks and Swarm
 
+These controls require source builds newer than 0.7.1 on both devices. Say “Jester, swarm” for a walkthrough.
+See [voice commands and recordings](BACKGROUND.md#parallel-tasks).
+
 Open **Your computer → Parallel tasks** and pair a computer running the updated desktop app. On the computer,
 enable Act mode and Stay ready after a task, and connect the Jester extension in Chrome or Edge.
 Start one browser task or enter two independent tasks and tap **Run both tasks**. You can stop either separately.

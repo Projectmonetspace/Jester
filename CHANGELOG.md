@@ -3,6 +3,13 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Unreleased
+
+- Run a browser task while you work, or use Swarm for two independent web tasks on supported computers.
+  Start and stop them by voice, from the desktop or from a paired Android phone.
+  [Setup and recordings](docs/BACKGROUND.md#parallel-tasks) · [Live website timings](docs/SWARM-BENCHMARK.md).
+- Minimize existing windows with a local command on Windows, macOS and Linux X11. Android can minimize the foreground app.
+
 ## [0.7.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.7.1) (2026-12-25)
 
 A speed update, made with small Windows computers in mind. The numbers are from a Windows 10 laptop with 2 processors, 0.7.0 against the

@@ -3,8 +3,33 @@
 Jester 0.7.0 finished 60 of 60 benchmark runs with its default model, in 4 seconds and for $0.0002 a run on average. On a real Linux
 desktop it did ten different everyday tasks correctly, after the first round had shown two bugs that are now fixed.
 
-Everything here was measured on 24 December 2026 by the people who make Jester. It is a small test, not an independent benchmark. The
+The 0.7.0 results below were measured on 24 December 2026 by the people who make Jester. It is a small test, not an independent benchmark. The
 raw numbers of every run are in [`bench/results/2026-12-24-0.7.0/results.json`](../bench/results/2026-12-24-0.7.0/results.json).
+
+## Live website tests with Parallel Tasks and Swarm
+
+On 27 December 2026, the source build after 0.7.1 checked adult admission at The Met, then looked up two
+museums’ Friday hours in parallel. The pair took **7.104 seconds median** from first browser request to last
+desktop result in five Linux runs with a lowered CPU threshold. All 15 requested facts matched the live pages.
+[Method, limits and earlier failure](SWARM-BENCHMARK.md) · [All attempts](data/swarm-2026-12-27.csv).
+
+## Windows folder performance
+
+These results come from [files_speed.py](../bench/files_speed.py) on a Windows 10 Pentium laptop with Python 3.13.18.
+The table shows median times over three rounds with real files, before and after the folder changes included in 0.7.1.
+The benchmark’s output comparisons matched in all 14 cases, including the in-memory checks.
+
+| Operation | Before | After | Speedup |
+|---|---:|---:|---:|
+| List 100 files | 56.155 ms | 20.839 ms | 2.7× |
+| List 1,000 files | 351.018 ms | 35.486 ms | 9.9× |
+| Check 100 files, none new | 4.580 ms | 3.028 ms | 1.5× |
+| Check 1,000 files, none new | 9.688 ms | 5.082 ms | 1.9× |
+| Check 1,000 files, all newly finished | 32.608 ms | 11.174 ms | 2.9× |
+
+Peak traced Python allocations fell from 675 to 117 KiB when listing 1,000 files and rose from 127 to
+154 KiB when all 1,000 files finished together. These measurements cover local file operations only.
+Run the script with `--before PATH_TO_OLD_CHECKOUT --most 1000 --rounds 3` to compare two checkouts.
 
 ## Ten tasks on a real desktop
 

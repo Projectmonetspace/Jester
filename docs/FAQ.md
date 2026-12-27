@@ -61,6 +61,19 @@ screenshot. Card numbers, codes, written passwords and keys are hidden first, as
 Short tasks took 1 to 18 seconds in our tests, and simple commands such as "open YouTube" run at once without a model. Most of the time
 is spent waiting for the model. [Times for each task](RESULTS.md).
 
+## Can I use Parallel Tasks and Swarm by voice?
+
+Yes. With the source build after 0.7.1, use Act mode, Stay ready and the Chrome or Edge extension.
+For one background lookup, say “Jester, in the background, find bike shops in Pune”. To run two web tasks,
+enable Swarm in **Tools → Parallel tasks**, say “Jester, swarm”, then give the first and second tasks when prompted.
+A paired Android phone can start the same tasks on the computer. [Voice controls](BACKGROUND.md#voice-controls).
+
+## Why is Swarm disabled?
+
+Swarm starts off. It requires at least four logical processors, 7.5 GiB usable RAM and 3 GiB available RAM.
+Pentium, Celeron and unknown hardware stay disabled. One background task can still work.
+[Setup and recordings](BACKGROUND.md#parallel-tasks) · [Live website test](SWARM-BENCHMARK.md).
+
 ## Can I talk to it? Does it understand Hindi?
 
 Yes to both. Start with "Jester, …", or hold **Ctrl+Alt+V**. It understands English, Hindi and Hinglish, and can read its answers
