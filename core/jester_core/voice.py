@@ -20,9 +20,10 @@ import threading
 import wave
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from .budget import maybe_billed
 from .config import Config, expand_url, split_ref
@@ -176,6 +177,7 @@ class OpenAIAudioTranscriber:
         _warm_connection(self._client, self.base_url)
 
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
+        import httpx
         data: dict[str, Any] = {"model": self.model, "response_format": "json", "temperature": "0"}
         if self.language:
             data["language"] = self.language
@@ -208,6 +210,7 @@ class OpenRouterTranscriber:
         _warm_connection(self._client, self.base_url)
 
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
+        import httpx
         body: dict[str, Any] = {"model": self.model, "input_audio": {
             "data": base64.b64encode(to_wav(pcm16)).decode(), "format": "wav"}}
         if self.language:
@@ -279,6 +282,7 @@ def suspicious(text: str, seconds: float) -> bool:
 
 def _warm_connection(client: httpx.Client, base_url: str) -> None:
     """A tiny request so DNS, TCP and TLS are done before the audio is ready (the client keeps it open)."""
+    import httpx
     try:
         client.head(base_url, timeout=4)
     except httpx.HTTPError:
@@ -315,6 +319,7 @@ class ChatAudioTranscriber:
         return body
 
     def _once(self, model: str, audio: str) -> str:
+        import httpx
         try:
             r = self._client.post(f"{self.base_url}/chat/completions", json=self._body(model, audio),
                                   headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})
@@ -365,6 +370,7 @@ class GeminiAudioTranscriber:
         _warm_connection(self._client, self.base_url)
 
     def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
+        import httpx
         audio = base64.b64encode(to_wav(pcm16)).decode()
         body = {"contents": [{"role": "user", "parts": [{"text": TRANSCRIBE_PROMPT},
                                                         {"inline_data": {"mime_type": "audio/wav", "data": audio}}]}],
@@ -604,7 +610,14 @@ def clouds(cfg: Config) -> list[str]:
 
 
 def _on_this_computer(cfg: Config, pid: str) -> bool:
-    host = httpx.URL(expand_url((cfg.providers.get(pid) or {}).get("base_url") or "")).host
+    url = expand_url((cfg.providers.get(pid) or {}).get("base_url") or "")
+    # These built-in cloud addresses never use loopback. Custom addresses still
+    # use the exact same URL parser as the client that sends audio.
+    if url in ("https://openrouter.ai/api/v1", "https://api.groq.com/openai/v1",
+               "https://generativelanguage.googleapis.com/v1beta", "https://api.openai.com/v1"):
+        return False
+    import httpx
+    host = httpx.URL(url).host
     return host in ("localhost", "127.0.0.1", "::1")
 
 

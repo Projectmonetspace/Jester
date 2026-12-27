@@ -546,8 +546,14 @@ class Agent:
         mode = mode or self.cfg.mode
         task_id = task_id or new_task_id()
         said, mark, note = task.partition(taskstore.MARK)
+        # Resolve a literal local command before matching saved skills. A skill,
+        # recovery note or previous task must never supply its target.
+        window = getattr(self.device, "window_command", None)
+        commands = None
+        if window and mode == "act" and not (self.begun or mark or self.earlier or self.given):
+            commands = window(task)
         self._skill = None
-        if self.skills is not None:
+        if commands is None and self.skills is not None:
             try:
                 said, self._skill = self.skills.resolve(said)  # a skill's name stands for the words you saved it with
             except Exception:
@@ -558,13 +564,11 @@ class Agent:
         self._task = task
         self._warning = ""
         try:
-            self._facts = self.memory.recall(said) if self.memory else []
+            self._facts = self.memory.recall(said) if self.memory and commands is None else []
         except Exception:  # memory is a help, never a reason to fail a task
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
         self._tools = {}
-        if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
-            self._tools = self.tools.pick(said)
         self._timing = {}
         moments, self.moments = self.moments or Moments(), None
         moments.mark("text")
@@ -623,6 +627,51 @@ class Agent:
                 return finish(_Finish("done", f"You changed your mind, so I stopped there. {begun.app} stays open" if begun.changed
                                       else f"Opened {begun.app}", True))
 
+        # A recognized request is terminal, even when a target is missing or already minimized.
+        # Never ask a planner to launch an app in order to minimize it.
+        if commands:
+            self._model = getattr(self.device, "window_label", "Local window command")
+            summaries = []
+            for item in commands:
+                if stop := self._between_steps(st):
+                    return finish(stop)
+                t0 = time.monotonic()
+                self._moments.mark("act", t0)
+                try:
+                    result = self.device.run_window_command(item, self.gate.blocked_apps, self.control)
+                except Exception:
+                    log.exception("window command failed")
+                    result = ActionResult(False, "Could not complete the window command.")
+                st.step += 1
+                self._time(st.step, "action_ms", (time.monotonic() - t0) * 1000)
+                logger.write(st.step, "action", message="local window command",
+                             action={"action": item[0], "name": item[1]},
+                             result={"ok": result.ok, "error": result.error, "already": result.data.get("already", False)})
+                if self.control.stopped:
+                    return finish(_Finish("stopped", "Stopped by you", False))
+                summaries.append(result.data.get("summary") or result.error)
+                if not result.ok:
+                    return finish(_Finish("failed", " ".join(summaries), False, False))
+            return finish(_Finish("done", " ".join(summaries), True, True))
+
+        # Windows can hand an explicit search to the named browser. Avoid the
+        # installed app inventory, MCP wait and capture on this path. With any
+        # blocked apps, keep the full observation (it can include the site's URL).
+        tried_search = False
+        if (mode == "act" and self.platform == "desktop" and not self.gate.blocked_apps
+                and not (mark or self._skill or self.given or self.earlier or self.control.disturbed)
+                and getattr(self.device, "direct_browser_search", False)):
+            opened = begun.app if begun is not None else ""
+            quick = search.match(task, opened)
+            if quick and not quick.inside and search.is_browser(quick.app or opened):
+                if stop := self._between_steps(st):
+                    return finish(stop)
+                tried_search = True
+                if result := self._search_directly(st, quick, opened, Observation("desktop", 0, 0)):
+                    return finish(result)
+
+        if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
+            self._tools = self.tools.pick(said)
         queued = fastpath.match(task, self.platform) if mode == "act" else None
         local = mode == "act" and self.platform in ("desktop", "android")
         have = self._app_names() if local and queued is None else []
@@ -633,7 +682,7 @@ class Agent:
         if first:
             queued = [{"action": "open_app", "name": first, "reason": f"Opening {first}"[:60]}]      # then it is looked at again
         tapped: list[str] = []
-        direct = web is not None and hasattr(self.device, "search")
+        direct = not tried_search and web is not None and hasattr(self.device, "search")
 
         try:
             while True:
@@ -803,6 +852,18 @@ class Agent:
             if last is not None and last.outcome == "no visible change" and st.verify_retries < 1 and self._still_nothing(st):
                 return self._send_back(st, action, "not finished: nothing on the screen changed after your last step")
             return False         # it is said that nobody could confirm it
+        if all(s.action.get("action") == "tool" for s in acts):
+            return None  # tool-only answers need no additional screen capture
+        # A read in our own tab includes text below the fold. A quote from the last
+        # successful read can answer a lookup, but cannot prove an approved action.
+        if (self.platform == "browser" and not st.done_ok and not self._skill and st.results.items
+                and all(s.action.get("action") in {"click", "scroll", "tool"} for s in acts)
+                and st.history[-1].action.get("action") == "tool" and st.history[-1].action.get("name") == "browser.read"):
+            read = st.results.items[-1]
+            if read.ok and read.name == "browser.read":
+                body = read.text.partition("\n\n")[2]
+                if evidence.casefold() in " ".join(body.split()).casefold():
+                    return None
         try:
             obs = self.device.observe()
         except Exception:
@@ -810,8 +871,6 @@ class Agent:
             return None
         if self.cfg.observation.get("hide_sensitive", True):
             obs = privacy.clean_screen(obs)      # as the model saw it: its evidence may quote “[hidden code]”
-        if all(s.action.get("action") == "tool" for s in acts):
-            return None  # nothing was done on the screen, so the screen can't show it
         if not obs.elements and not obs.window_title:
             return None  # nothing readable to check against (a canvas, a game)
         texts = [obs.window_title, obs.app] + [t for e in obs.elements for t in (e.name, e.value, e.description)]
@@ -1664,7 +1723,10 @@ class Agent:
             except Exception:  # a full disk must not stop the task
                 log.debug("checkpoint failed", exc_info=True)
         acted_at = time.monotonic()
-        if spec.actions()[name].get("expects_change"):
+        # Background tabs have no screenshot. Scrolling can move text behind the
+        # same fixed controls. The extension measures the actual scroll offsets.
+        scrolled = name == "scroll" and self.platform == "browser" and result.data.get("scrolled") is True
+        if spec.actions()[name].get("expects_change") and not scrolled:
             st.pending_verify = (step, action, acted_at)
         else:
             st.failures = 0

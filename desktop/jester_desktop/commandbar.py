@@ -93,7 +93,7 @@ class CommandBar(QWidget):
             self.editor.setText(text)
         self.editor.selectAll()
         self._hist_i, self._was_active = None, False
-        self.appear.set(1.0)
+        self.appear.set(1.0, now=True)
         self.show()
         self.raise_()
         self.activateWindow()

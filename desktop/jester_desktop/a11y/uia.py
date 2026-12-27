@@ -137,34 +137,38 @@ class UiaBackend:
             return None
         return Snapshot(nodes, app, title, timer.ms)
 
-    def _all(self, uia: Any, hwnd: int) -> tuple[list[Any], Any]:
-        """(every on-screen control in the window, parents before children; the window), in one round trip."""
+    def _all(self, uia: Any, hwnd: int, max_nodes: int) -> tuple[list[Any], Any]:
+        """(up to max_nodes on-screen controls in the window, parents before children; the window), in one round trip."""
         try:
             root = uia.ElementFromHandleBuildCache(hwnd, self._tree)
             out: list[Any] = []
 
             def below(parent: Any) -> None:
+                if len(out) >= max_nodes:
+                    return
                 kids = parent.GetCachedChildren()
                 for i in range(kids.Length if kids else 0):
                     kid = kids.GetElement(i)
                     out.append(kid)
                     below(kid)
+                    if len(out) >= max_nodes:
+                        return
             below(root)
-            if out:
+            if out or max_nodes <= 0:
                 return out, root
         except Exception:  # noqa: BLE001 - some window can't be handed over whole: ask for its controls one level down
             log.debug("couldn't read the window as a tree", exc_info=True)
         root = uia.ElementFromHandle(hwnd)
         found = root.FindAllBuildCache(4, self._cond, self._cache)  # TreeScope_Descendants
-        return [found.GetElement(i) for i in range(found.Length)], root
+        return [found.GetElement(i) for i in range(min(found.Length, max_nodes))], root
 
     def _read(self, uia: Any, hwnd: int, budget_s: float, max_nodes: int) -> tuple[list[Node], Any]:
-        found, root = self._all(uia, hwnd)
+        found, root = self._all(uia, hwnd, max_nodes)
         # The limit is for reading what has arrived. Counted from before the call, a window that took longer than the limit
         # to answer (the first look on a slow computer) gave no controls at all, after all that waiting.
         timer = Timer(budget_s)
         nodes: list[Node] = []
-        for el in found[:max_nodes]:
+        for el in found:
             if timer.over:
                 break
             try:

@@ -13,6 +13,7 @@ editor." Jester 0.7.0, default models, Linux._
 
 **[Download](https://github.com/Projectmonetspace/Jester/releases/latest)** ·
 **[Setup guide](docs/SETUP.md)** ·
+[Parallel tasks and Swarm recordings](docs/BACKGROUND.md#parallel-tasks) ·
 **[Website](https://projectmonet.org/jester/)** ·
 [Settings in pictures](docs/SETTINGS.md) ·
 [Common questions](docs/FAQ.md) ·
@@ -33,6 +34,8 @@ have. You type or say what you want. A small pill at the top of the screen shows
   ([every case](docs/PRIVACY.md)).
 - **You approve what matters.** Only a real click does it. Words on a web page, a voice from a video or the AI model itself can't.
 - **English, Hindi and Hinglish.** "YouTube kholo" works, and runs without any model.
+- **Local minimize.** Try “minimize Chrome” on Windows, macOS, Linux X11 or Android (foreground only) without a planner call. See [parallel tasks](docs/BACKGROUND.md#parallel-tasks)
+  for running a browser task while you work in Firefox.
 - **More than clicks.** Schedules, reminders, background tabs, Word, Excel, PowerPoint and PDF files, MCP connections and saved
   skills ([tools](docs/TOOLS.md), [schedules](docs/BACKGROUND.md)).
 

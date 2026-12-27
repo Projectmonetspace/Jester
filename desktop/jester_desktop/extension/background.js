@@ -142,6 +142,16 @@ async function onOurs(op, { tab, ...args }) {
   return r;
 }
 
+// Parallel bg_open calls must not overwrite each other's tab registration.
+let registering = Promise.resolve();
+async function rememberTab(id) {
+  const saved = registering.then(async () => {
+    await chrome.storage.session.set({ ours: [...(await ours()).slice(-20), id] });
+  });
+  registering = saved.catch(() => {});
+  await saved;
+}
+
 const OPS = {
   async bg_open({ url, tab }) {
     if (!/^https?:\/\//i.test(url)) throw new Error("only http and https addresses can be opened");
@@ -150,7 +160,7 @@ const OPS = {
     if (!t) {
       const open = (await chrome.windows.getAll({ windowTypes: ["normal"] })).length > 0;
       t = open ? await chrome.tabs.create({ url, active: false }) : (await chrome.windows.create({ url, focused: false })).tabs[0];
-      await chrome.storage.session.set({ ours: [...(await ours()).slice(-20), t.id] });
+      await rememberTab(t.id);
     }
     await new Promise((r) => setTimeout(r, 150));  // until then it still shows the old page as complete
     return loaded(t.id, 12000);

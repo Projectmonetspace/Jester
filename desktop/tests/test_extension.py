@@ -154,7 +154,11 @@ def test_pairing_then_everything_a_task_needs(rig):
     assert not r.ok and "didn't land" in r.error and b.js("window.log") == [False]
     obs = look(dev)
     assert act(dev, obs, "Trusted only").ok
-    time.sleep(0.2)
+    # The X server and the renderer deliver the native click asynchronously.
+    # Wait for its receipt without ever repeating the click.
+    end = time.monotonic() + 2
+    while b.js("window.log") == [False] and time.monotonic() < end:
+        time.sleep(0.03)
     assert b.js("window.log") == [False, True]
 
     # a button that turned into another one is not clicked
@@ -377,6 +381,33 @@ def test_a_background_tab_never_touches_yours(rig):
     assert "Travel desk" in look(dev).window_title
     bg.close()  # you are looking at it: it stays
     assert "Travel desk" in bg.observe().window_title
+
+
+def test_concurrent_background_tabs_keep_their_own_fields(rig):
+    from concurrent.futures import ThreadPoolExecutor
+    from jester_desktop.background import BackgroundDevice
+
+    b, link, _, url = rig
+    b.do("goto", url=url + "?mine")
+    b.js("document.getElementById('name').focus()")
+    tabs = [BackgroundDevice(link), BackgroundDevice(link)]
+    together = threading.Barrier(2, timeout=8)
+
+    def fill(tab, city):
+        together.wait()
+        tab.ask("bg_open", {"url": url.replace("page_test", "background_test")}, 20)
+        assert act(tab, bg_look(tab), "Going to", "type", text=city).ok
+        together.wait()
+        assert el(bg_look(tab), "Going to").value == city
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(fill, tabs, ["Goa", "Pune"]))
+        assert tabs[0].tab != tabs[1].tab
+        assert b.js("[document.visibilityState, document.activeElement.id, location.search]") == ["visible", "name", "?mine"]
+    finally:
+        for tab in tabs:
+            tab.close()
 
 
 def test_paused_by_unpairing(rig):

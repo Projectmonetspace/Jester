@@ -252,10 +252,17 @@ class JesterService : AccessibilityService(), Device {
     }
 
     override fun appNames(): List<String> = known().map { it.second }
-    override fun appName(app: String): String? = known().firstOrNull { it.first == app }?.second
+    @Synchronized override fun appName(app: String): String? {
+        if (app.isBlank()) return null
+        if (SystemClock.elapsedRealtime() - named.first <= 60_000)
+            named.second.firstOrNull { it.first == app }?.let { return it.second }
+        // A single foreground check must not enumerate every installed app or load its labels.
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(app)
+        return packageManager.queryIntentActivities(intent, 0).firstOrNull()?.loadLabel(packageManager)?.toString()
+    }
 
     /** Which app is in front, without a picture. Null: it can't be told. */
-    fun front(): Observation? = tree.read(0).let { if (it.app.isEmpty()) null else Observation("android", 0, 0, app = it.app, windowTitle = it.title) }
+    override fun front(): Observation? = tree.read(0).let { if (it.app.isEmpty()) null else Observation("android", 0, 0, app = it.app, windowTitle = it.title) }
 
     /** Open this one app and nothing else. */
     fun openEarly(pkg: String): ActionResult = openApp(pkg, "")

@@ -143,9 +143,17 @@ def until(fn, s=6.0):
     raise AssertionError("never happened")
 
 
-def busy(s, seconds):
-    s.thread = threading.Thread(target=lambda: time.sleep(seconds))
-    s.thread.start()
+@pytest.fixture
+def busy(rig):
+    """Hold the desktop until the test releases it, even on a slow machine."""
+    finished = threading.Event()
+    rig.thread = threading.Thread(target=finished.wait)
+    rig.thread.start()
+    try:
+        yield finished.set
+    finally:
+        finished.set()
+        rig.thread.join()
 
 
 @pytest.mark.parametrize("say,task", [
@@ -161,27 +169,56 @@ def test_what_counts_as_a_background_task(say, task):
     assert wanted(say) == task
 
 
-def test_it_works_beside_you_and_tells_you_the_result(rig):
+def test_it_works_beside_you_and_tells_you_the_result(rig, busy):
     s = rig
     s.script += [reply(OPEN), reply(DONE)]
-    busy(s, 0.8)
     assert s.submit("in the background, check my mail") == "answer"
-    until(lambda: s.told)
+    until(lambda: s.told and s.background._thread is None)
     assert s.told == [("Done in the background", "Two new messages")]
     assert s.tab.log[0] == "bg_open" and s.tab.log[-1] == "bg_close"          # only read: its tab is closed again
+    assert "use browser.read before scrolling or clicking" in s.seen[0][0].text
     assert "work in the background" in s.seen[0][0].text and "No screenshot" not in s.seen[0][1].text
     assert all(d.get("_keep") for d in s.hud.docs)                            # nothing took the pill from your task
     until(lambda: not s.background.running)
 
 
-def test_sending_waits_for_your_click_and_for_the_pill_to_be_free(rig):
+def test_confirmed_scroll_counts_even_when_only_fixed_controls_are_visible(rig):
+    original = rig.tab.do
+
+    def do(op, args):
+        if op == "bg_scroll":
+            return {"moved": True}
+        return original(op, args)
+
+    rig.tab.do = do
+    scroll = reply({"action": "scroll", "direction": "down", "amount": 3})
+    rig.script += [reply(OPEN), *([scroll] * 6), reply(DONE)]
+    rig.submit("in the background, check my mail")
+    until(lambda: rig.told)
+    assert rig.told == [("Done in the background", "Two new messages")]
+    assert not rig.script
+
+
+@pytest.mark.parametrize("quote,expected_calls", [("Two new messages", 4), ("Three new messages", 5)])
+def test_background_lookup_below_the_fold(rig, quote, expected_calls):
+    rig.tab.label = "View inbox"
+    click = {"action": "click", "target": {"element": 1}, "reason": "View inbox"}
+    read = {"action": "tool", "name": "browser.read", "args": {}, "reason": "Read messages"}
+    rig.script += [reply(OPEN), reply(click), reply(read), reply({**DONE, "evidence": quote}), reply(DONE)]
+    rig.submit("in the background, check my mail")
+    until(lambda: rig.told)
+    assert rig.told == [("Done in the background", "Two new messages")]
+    assert len(rig.seen) == expected_calls
+
+
+def test_sending_waits_for_your_click_and_for_the_pill_to_be_free(rig, busy):
     s = rig
     s.script += [reply(OPEN), reply(SEND), reply(DONE)]
-    busy(s, 0.8)
     s.submit("in the background, send the message")
     until(lambda: s.told)
     assert s.told[0][0] == "Jester needs you" and s.hud.shown[0] != "approval"  # your own task has the pill
     s.on_button("approve", False)                                              # so this click isn't for it
+    busy()
     until(lambda: s.hud.shown[0] == "approval")
     s.on_button("approve", False)                                              # the card has only just appeared
     time.sleep(0.3)
@@ -282,3 +319,237 @@ def test_a_crash_is_told_not_repeated(rig):
     again = Background(rig)
     assert again.cut_off == ["send the invoices", "check my mail"] and not again.running
     assert Background(rig).cut_off == []
+
+
+def pc(monkeypatch, cpu="Core", count=8, ram=16, free=8):
+    from types import SimpleNamespace
+    from jester_desktop import capacity
+    monkeypatch.setattr(capacity, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(capacity, "os", SimpleNamespace(cpu_count=lambda: count))
+    monkeypatch.setattr(capacity, "processor", lambda: cpu)
+    monkeypatch.setattr(capacity, "memory", lambda: (ram * capacity.GIB, free * capacity.GIB))
+
+
+PAIR = "swarm: check mail | read news"
+
+
+@pytest.mark.parametrize("hardware,why", [
+    ({"cpu": "intel(r) pentium(r) silver"}, "Pentium"),
+    ({"cpu": "celeron"}, "Celeron"),
+    ({"count": 2}, "logical processors"), ({"ram": 4, "free": 3}, "GiB usable"),
+    ({"free": 2}, "Close other apps"), ({"count": None}, "couldn't check"),
+])
+def test_swarm_stays_off(rig, monkeypatch, hardware, why):
+    pc(monkeypatch, **hardware)
+    assert rig.submit(PAIR) == "answer"
+    assert why in rig.hud.shown[1]
+    assert rig.background.second is None and rig.background._thread is None
+    assert not rig.seen and not rig.tab.log
+
+
+def test_swarm_requires_two_tasks_act_and_browser(rig, monkeypatch):
+    pc(monkeypatch)
+    rig.submit(PAIR, "point")
+    assert "act mode" in rig.hud.shown[1]
+    rig.submit("swarm: check mail |")
+    assert "first web task" in rig.hud.shown[1]
+    rig.tab.connected = False
+    rig.submit(PAIR)
+    assert "extension" in rig.hud.shown[1]
+    assert rig.background.second is None and not rig.seen
+
+
+def test_swarm_runs_independent_tabs_alongside_foreground(rig, busy, monkeypatch):
+    pc(monkeypatch)
+    opened = threading.Barrier(2, timeout=4)
+    closed = []
+    original = rig.tab.do
+
+    def do(op, args):
+        if op == "bg_open":
+            assert args["tab"] is None
+            return {"id": 7 + opened.wait(), "title": "Mail", "url": args["url"]}
+        if op == "bg_close":
+            closed.append(args["tab"])
+        return original(op, args)
+    rig.tab.do = do
+    rig.script += [reply(OPEN), reply(OPEN), reply(DONE), reply(DONE)]
+    assert rig.submit("swarm, check my email in parallel with check the news") == "answer"
+    until(lambda: len(rig.told) == 2)
+    assert sorted(closed) == [7, 8]
+    assert sorted(t for t, _ in rig.told) == ["Browser task 1 finished", "Browser task 2 finished"]
+
+
+@pytest.mark.parametrize("first", [1, 2])
+def test_swarm_shows_both_answers_in_task_order(rig, monkeypatch, first):
+    pc(monkeypatch)
+    release = threading.Event()
+    long = "Gallery " + "x" * 610
+
+    def one(self, job, control, approved):
+        if job.lane != first:
+            assert release.wait(5)
+        return runner.TaskResult(job.text, "done", long if job.lane == 1 else "Museum closes at 9", True,
+                                 1, runner.UsageTracker())
+
+    monkeypatch.setattr(Background, "_one", one)
+    rig.submit(PAIR)
+    until(lambda: len(rig.told) == 1)
+    release.set()
+    until(lambda: all(bg._thread is None for bg in rig.background._lanes()))
+    assert len(rig.told) == 2
+    assert rig.hud.last["text"] == "Swarm results"
+    reply = rig.hud.last["reply"]
+    assert len(reply) <= 600
+    assert reply.startswith("Task 1: Gallery ") and reply.endswith("…\nTask 2: Museum closes at 9")
+    assert all("Task 1:" not in text for _, text in rig.told)  # separate notifications
+
+
+def test_swarm_stop_one_then_stop_all(rig, monkeypatch):
+    pc(monkeypatch)
+    started = []
+
+    def one(self, job, control, approved):
+        _, box = self._tab(job)
+        assert all(name.startswith("browser.") for name in box.all())
+        started.append(job.lane)
+        control.stop_event.wait(6)
+    monkeypatch.setattr(Background, "_one", one)
+    rig.submit(PAIR)
+    bg = rig.background
+    until(lambda: len(started) == 2)
+    assert sorted(started) == [1, 2]
+    rig.submit("swarm status")
+    assert "check mail" in rig.hud.shown[1] and "read news" in rig.hud.shown[1]
+    rig.submit(PAIR)
+    assert "still running" in rig.hud.shown[1]
+    rig.submit("stop task 1")
+    until(lambda: bg._thread is None)
+    assert bg.second.running and not bg.second.control.stopped
+    rig.submit("stop swarm")
+    until(lambda: bg.second._thread is None)
+
+
+def test_swarm_cards_cannot_approve_each_other(rig, monkeypatch):
+    pc(monkeypatch)
+    answers = []
+    monkeypatch.setattr(background, "CLICK_GUARD_S", 0)
+
+    def one(self, job, control, approved):
+        self.ui = background.BackgroundInteraction(self, control, None)
+        answers.append((job.lane, self.ui.approve("Send?", "send", 6, control)))
+    monkeypatch.setattr(Background, "_one", one)
+    rig.submit(PAIR)
+    until(lambda: rig.hud.shown[0] == "approval")
+    first = rig.hud.shown
+    number = int(first[1][5])
+    rig.submit("swarm status")
+    assert rig.hud.shown == first
+    rig.on_button("approve", False)
+    until(lambda: rig.hud.shown[0] == "approval" and rig.hud.shown != first)
+    assert answers == [(number, True)]
+    rig.on_button("cancel", False)
+    until(lambda: len(answers) == 2)
+    assert answers[1] == (3 - number, False)
+
+
+def test_swarm_recovery_reports_both_without_restarting(rig):
+    from jester_core.paths import data_dir
+    from jester_core.taskstore import TaskStore
+    for n, name in enumerate(("background", "swarm-2"), 1):
+        TaskStore(data_dir() / (name + ".json")).begin(f"research {n}", None, [])
+    recovered = Background(rig)
+    assert recovered.cut_off == ["research 1", "research 2"]
+    assert not recovered.running and recovered.second is None
+    assert not Background(rig).cut_off
+
+
+def test_normal_commands_do_not_probe_hardware(rig, monkeypatch):
+    monkeypatch.setattr(background.capacity, "swarm_problem", lambda: pytest.fail("hardware check"))
+    rig.script += [reply(OPEN), reply(DONE)]
+    rig.submit("in the background, check my mail")
+    until(lambda: rig.told)
+    assert rig.background.second is None
+
+
+@pytest.mark.parametrize("activation", ["Swarm!", "Swarm the fuck out of it.", "Start swarm mode"])
+def test_guided_hands_free_swarm(rig, monkeypatch, activation):
+    from jester_desktop.listen import HandsFree
+    pc(monkeypatch)
+    heard, jobs = [], []
+    rig.ui.say = heard.append
+    hf = HandsFree(rig.cfg, on_command=rig.submit)
+    def say(words):
+        assert hf.hear("Jester, " + words, free=False) == "command"
+    def run(self, job, control, approved):
+        jobs.append(job)
+        control.sleep(8)
+        return None
+    monkeypatch.setattr(Background, "_one", run)
+    say(activation)
+    assert "two web tasks" in heard[-1] and not jobs
+    say("First task, check the weather.")
+    assert "second task" in heard[-1] and not jobs
+    say("Second task, find train times.")
+    until(lambda: len(jobs) == 2)
+    assert sorted((j.lane, j.text) for j in jobs) == [(1, "check the weather"), (2, "find train times")]
+    say("Swarm status?")
+    assert "weather" in heard[-1] and "train" in heard[-1]
+    say("Stop task two.")
+    until(lambda: not rig.background.second.running)
+    assert rig.background.running
+    say("Stop swarm.")
+    until(lambda: not rig.background.running)
+    assert not rig.seen
+
+
+def test_hands_free_swarm_no_punctuation_and_parallel(rig, monkeypatch):
+    from jester_desktop.listen import HandsFree
+    pc(monkeypatch)
+    hf = HandsFree(rig.cfg, on_command=rig.submit)
+    tasks = []
+    monkeypatch.setattr(rig.background, "start_web", lambda jobs, mode: tasks.extend(j.text for j in jobs) or "")
+    hf.hear("Jester swarm read news in parallel with check mail", free=False)
+    hf.hear("Jester swarm first task read news second task check mail", free=False)
+    assert tasks == ["read news", "check mail"] * 2
+    hf.hear("Jester parallel tasks", free=False)
+    assert "background" in rig.hud.shown[1]
+    monkeypatch.setattr(rig.background, "submit", lambda job: tasks.append(job.text) or "Started")
+    hf.hear("Jester in the background find bike shops", free=False)
+    assert tasks[-1] == "find bike shops" and not rig.seen
+
+
+def test_swarm_dialogue_cancellation_and_limits(rig, monkeypatch):
+    pc(monkeypatch)
+    bg = rig.background
+    rig.submit("swarm")
+    rig.submit("task one check the news")
+    rig.submit("cancel swarm")
+    assert bg._draft is None and bg.second is None
+    rig.submit("swarm")
+    rig.submit("task one check the news")
+    pc(monkeypatch, cpu="pentium")
+    rig.submit("task two check the weather")
+    assert "Pentium" in rig.hud.shown[1] and not bg._draft and bg.second is None
+    rig.submit("swarm the fuck out of it")
+    assert "Pentium" in rig.hud.shown[1] and not bg._draft and not rig.seen
+    assert bg.swarm_control("swarm of bees") is None
+    pc(monkeypatch)
+    rig.submit("swarm")
+    bg._draft = (0, "expired")
+    assert bg.swarm_control("second task make a note") is None and bg.second is None
+
+
+def test_stop_during_setup_still_reaches_running_desktop(rig, busy, monkeypatch):
+    from jester_desktop.listen import HandsFree
+    pc(monkeypatch)
+    rig.submit("swarm")
+    rig.submit("first task read the ferry timetable")
+    assert rig.background._draft
+    rig.control = runner.AgentControl()
+    rig.current = "write a note"
+    hf = HandsFree(rig.cfg, on_command=rig.submit, busy=lambda: rig.running)
+    assert hf.hear("Jester, stop", free=False) == "stop"
+    assert not rig.background._draft
+    until(lambda: rig.control.stopped, 1)
+    assert rig.background.second is None

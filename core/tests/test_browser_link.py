@@ -159,6 +159,26 @@ def test_an_order_nobody_waits_for_is_never_carried_out(link):
     assert p.sent                                                   # it may have happened: callers must know
 
 
+@pytest.mark.parametrize("stop,existing", [(True, None), (False, None), (True, 7)])
+def test_late_browser_open_only_closes_an_abandoned_new_tab(link, stop, existing):
+    e = Ext(link)
+    e.next(hello=True)
+    pending = link.post("bg_open", {"url": "https://www.python.org/", "tab": existing})
+    cmd = e.next()
+    cancel = threading.Event()
+    if stop:
+        cancel.set()
+    with pytest.raises(ToolError if stop else TimeoutError):
+        pending.result(0.01, cancel)
+    reply = {"id": cmd["id"], "ok": True, "data": {"id": 7}}
+    e.raw("/reply", reply)
+    e.raw("/reply", reply)
+    if existing is None:
+        close = e.next(hello=True)
+        assert close["op"] == "bg_close" and close["args"] == {"tab": 7}
+    assert e.next(hello=True) == {}
+
+
 def test_a_stopped_link_hangs_up(link, tmp_path):
     e = Ext(link)
     e.next(hello=True)

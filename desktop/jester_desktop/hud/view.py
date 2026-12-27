@@ -94,7 +94,7 @@ class HudView:
         self.mic = Spring(0.0, 260, 24)
         self.mic_text = self._mic_shown = ""
         self.level = Spring(0.0, 500, 30)
-        self.text_fade = Tween(0.22)
+        self.text_fade = Tween(0.09)
         self.color_fade = Tween(0.28)
         self.check = Tween(0.45)
         self.ring_t = 0.0                        # seconds spent in approval
@@ -153,6 +153,7 @@ class HudView:
             self.ring_t, self._approval_fired = 0.0, False
         if m.state != prev.state or m.auto_hide_ms != prev.auto_hide_ms:
             self.done_t = 0.0
+        first = prev.state == "hidden" and m.state != "hidden"
         if m.pill_text != prev.pill_text:
             self.old_text = prev.pill_text if prev.state != "hidden" else ""
             self.text_fade.restart()
@@ -161,12 +162,16 @@ class HudView:
             self.appear.set(0.0)
             self.expanded = False
         else:
-            self.appear.set(1.0)
+            self.appear.set(1.0, now=first)
             self._hidden_fired = False
         self.warn.set(1.0 if m.warning else 0.0)
         self.mic.set(1.0 if self.mic_text else 0.0)
         self.level.set(m.level)
-        self.pill_w.set(self._pill_width(m))
+        if first or self.reduce_motion:
+            self.text_fade.tick(self.text_fade.duration)
+            self.color_fade.tick(self.color_fade.duration)
+        if first or m.pill_text != prev.pill_text or m.buttons != prev.buttons or m.state != prev.state:
+            self.pill_w.set(self._pill_width(m), now=first)
 
     def set_mic(self, text: str) -> None:
         """The line that says who gets what you say, for as long as that is so ("" = nobody)."""

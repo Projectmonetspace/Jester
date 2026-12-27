@@ -333,3 +333,28 @@ def test_the_files_for_early_commands_are_the_same_model_with_its_graph(small, m
     (d / "graph" / "Gr.fst").write_bytes(b"something else")
     with pytest.raises(wake.WakeUnavailable, match="changed or damaged"):
         wake.LocalEars(early=True)
+
+
+@pytest.mark.parametrize("words,sure,expected", [
+    ("jester minimize chrome", True, True),
+    ("jester minimize chrome", False, False),
+    ("jester do not minimize chrome", True, False),
+    ("jester minimize chrome and open firefox", True, False),
+    ("minimize chrome", True, False),
+])
+def test_only_confident_complete_named_shortcuts(words, sure, expected):
+    e = _Engine()
+    e.confident_words = lambda rec, pcm: ([(w, 0.1) for w in words.split()], sure)
+    ears = wake.LocalEars(engine=e, shortcuts=("minimize chrome",))
+    assert ears.hear(b"").shortcut == (words if expected else "")
+
+
+def test_shortcut_grammar_competes_with_full_negative_phrases_and_similar_verbs():
+    engine = _Engine()
+    grammars = []
+    engine.recognizer = lambda phrases, guesses=0: grammars.append(set(phrases)) or "rec"
+    ears = wake.LocalEars("Maria", engine=engine, shortcuts=iter(["minimize chrome"]))
+    assert {"maria minimize chrome", "maria do not minimize", "maria don't minimize",
+            "maria summarize", "maria maximize"} <= grammars[0]
+    assert all("maria minimize chrome" not in grammar for grammar in grammars[1:])
+    ears.close()

@@ -143,6 +143,7 @@ def test_a_first_setup_asks_whether_you_speak_hindi(window, cloud, monkeypatch):
 
 
 def test_early_commands_are_a_download_you_ask_for(window, monkeypatch):
+    monkeypatch.setattr(appmod.capacity, "early_problem", lambda: "")
     files, got = {"en": True, "hi": False, "early": False}, []
     monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files[lang] else None)
 
@@ -153,7 +154,7 @@ def test_early_commands_are_a_download_you_ask_for(window, monkeypatch):
     app, w = appmod.ensure_qapp(), window()
     p = w.voice
     w.show_page(2)
-    assert p.early.isHidden()                      # with a key to hold there is no sentence to listen ahead in
+    assert not p.early.isHidden() and "talk hotkey" in p.early_note.text()
     p.hands.click()
     assert not p.early.isHidden() and "41 MB" in p.early_get.text() and "no extra sound is sent" in p.early_note.text() and got == []
     p.early_get.click()
@@ -343,3 +344,74 @@ def test_an_install_with_hands_free_on_is_not_asked(cloud):
     from jester_core import onboard
     onboard.save_values("voice", {"hands_free": True})
     assert not onboard.ask_voice(jconfig.load())
+
+
+def test_early_commands_stay_visible_but_disabled_on_pentium(window, monkeypatch):
+    from test_background import pc
+    pc(monkeypatch, cpu="intel pentium")
+    w = window()
+    w.show_page(2)
+    assert not w.voice.early.isHidden() and not w.voice.early_get.isEnabled()
+    assert "Pentium" in w.voice.early_note.text()
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_detector_load_does_not_block_the_ui_or_reopen_a_disabled_mic(app, monkeypatch, cancel):
+    hf = app.handsfree.real
+    app.handsfree = hf
+    app.cfg.voice["hands_free"] = True
+    release, finished = threading.Event(), []
+    class Ears:
+        def close(self):
+            finished.append("closed")
+
+    def load():
+        assert threading.current_thread() is not threading.main_thread()
+        assert release.wait(3)
+        return Ears()
+
+    def start():
+        assert threading.current_thread() is threading.main_thread()
+        finished.append("started")
+        return True
+    monkeypatch.setattr(hf, "_open_ears", load)
+    monkeypatch.setattr(hf, "start", start)
+    app.prepare_voice()
+    assert app._hf_action.isChecked() and not hf.active
+    if cancel:
+        app.toggle_hands_free()
+    release.set()
+    wait(app.qapp, lambda: finished)
+    assert finished == (["closed"] if cancel else ["started"])
+
+
+def test_same_mic_event_only_runs_once_but_new_utterances_are_allowed(app, monkeypatch):
+    from jester_core.stats import Said
+    sent = []
+    monkeypatch.setattr(app, "run_task", sent.append)
+    first = Said("Minimize Chrome", 1)
+    second = Said("Minimize ChatGPT", 2)
+    for text in (first, first, second, first, Said("Minimize Chrome", 3)):
+        app._hf_command(text)
+    assert [x.id for x in sent] == [1, 2, 3]
+
+
+def test_tray_shows_local_task_logs_without_raw_model_text(app, tmp_path):
+    from jester_core import log
+    app.cfg.log["dir"] = str(tmp_path)
+    logger = log.StepLogger("20260314-103005-abcdef", directory=tmp_path)
+    logger.write(0, "task_start", message="Minimize chrome")
+    logger.write(1, "model", message="raw reply")
+    logger.write(1, "action", action={"action": "open_app", "name": "Chrome"})
+    logger.write(1, "action", action={"action": "open_app", "name": "Chrome"}, result={"ok": True})
+    logger.write(2, "action", action={"action": "minimize", "name": "chrome"},
+                 message="local window command", result={"ok": True, "already": True})
+    logger.write(2, "task_end", message="Finished", action={"models": ["Gemini (voice)"]})
+    logger.close()
+    next(item for item in app._tray_menu.actions() if item.text() == "Task logs…").trigger()
+    wait(app.qapp, lambda: "Gemini" in app._logs.details.toPlainText())
+    text = app._logs.details.toPlainText()
+    assert "Minimize chrome" in text and "already minimized" in text
+    assert text.count("open_app Chrome") == 1 and "raw reply" not in text
+    app._logs.close()
+    assert not app._logs.details.toPlainText()

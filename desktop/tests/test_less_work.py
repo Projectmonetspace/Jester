@@ -140,6 +140,18 @@ def test_controls_come_parents_first_and_in_order():
     assert [n.name for n in b._read(client, 1, 0.8, 3)[0]] == ["a", "a1", "a2"]
 
 
+def test_stop_enumerating_cached_controls_at_limit():
+    visited = []
+    root = _El("window")
+    def kid(i):
+        visited.append(i)
+        return _El(str(i))
+    root.GetCachedChildren = lambda: SimpleNamespace(Length=10000, GetElement=kid)
+    b, client = _reader(root)
+    assert len(b._read(client, 1, 0.8, 100)[0]) == 100
+    assert visited == list(range(100))
+
+
 def test_a_window_that_answers_late_still_gives_its_controls():
     b, client = _reader(_El("window", [_El("a"), _El("b")]), late=0.15)
     assert len(b._read(client, 1, 0.1, 100)[0]) == 2                  # it used to be none

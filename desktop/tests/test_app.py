@@ -47,6 +47,30 @@ def test_the_app_starts_and_quits(cfg, monkeypatch):
     assert seen == [True]
 
 
+@pytest.mark.parametrize("needs_setup", [True, False])
+def test_without_tray_or_hotkeys_setup_cannot_dismiss_the_only_bar(cfg, monkeypatch, needs_setup):
+    from jester_core import onboard
+    cfg.voice.update(hands_free=False, asked=False)
+    monkeypatch.setattr(onboard, "needs_setup", lambda _: needs_setup)
+    monkeypatch.setattr(appmod.DesktopApp, "add_tray", lambda self: False)
+    seen = []
+
+    def run(app):
+        def check():
+            dialog = app._setup
+            seen.append((dialog.isVisible(), app.bar.isVisible()))
+            dialog.close()
+            seen.append((dialog.isVisible(), app.bar.isVisible()))
+            app.bar.close_bar()
+        app.later(350, check)
+        app.later(5000, app.quit)
+        return app.qapp.exec()
+
+    monkeypatch.setattr(appmod.DesktopApp, "exec", run)
+    assert appmod.run_resident(cfg, say=lambda text: None) == 0
+    assert seen == [(True, False), (False, True)]
+
+
 def test_closed_settings_windows_do_not_pile_up_in_memory(cfg):
     import shiboken6
     from PySide6.QtCore import QCoreApplication, QEvent

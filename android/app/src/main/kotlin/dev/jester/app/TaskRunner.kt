@@ -23,6 +23,7 @@ import dev.jester.agent.Interaction
 import dev.jester.agent.Json
 import dev.jester.agent.Kept
 import dev.jester.agent.Memory
+import dev.jester.agent.Minimize
 import dev.jester.agent.Moments
 import dev.jester.agent.NextTasks
 import dev.jester.agent.Observation
@@ -142,7 +143,7 @@ object TaskRunner {
 
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
                        onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null): String? {
-        if (!demo && onEnd == null && resumed == null && handleMemory(task) != null) return null
+        if (!demo && onEnd == null && resumed == null && handleMemory(task, mode == "act") != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
         val app = JesterApp.instance
@@ -227,6 +228,10 @@ object TaskRunner {
 
     /** You said or typed something while a task runs. Clear messages are filed at once; one short model call decides about the others. */
     private fun meanwhile(context: Context, text: String, mode: String) {
+        if (mode == "act" && Minimize.targets(text) != null) {
+            apply(context, Conductor.Route("queue", text), mode)
+            return
+        }
         val quick = Conductor.quick(text, next.texts, lastTask?.first ?: "")
         if (quick != null) { apply(context, quick, mode); return }
         note("Got it: $text")
@@ -304,9 +309,9 @@ object TaskRunner {
 
     /** "remember …", "save this as a skill called …", "every morning at 9 …", "remind me at 6 to …": answered here and
      *  shown, never run as a screen task. */
-    fun handleMemory(text: String): String? {
+    fun handleMemory(text: String, act: Boolean = !JesterApp.instance.prefs.showMode): String? {
         val done = skills.handle(text, lastGood, busy = isRunning)
-        val later = if (done == null && Memory.parse(text) == null) Together.handle(text) ?: Scheduled.handle(text) ?: return null else null
+        val later = if (done == null && Memory.parse(text) == null) Together.handle(text, act) ?: Scheduled.handle(text) ?: return null else null
         val reply = done ?: later ?: if (JesterApp.instance.prefs.memoryOn) memory.handle(text) ?: return null
             else "Memory is off. Turn it on in Jester's settings."
         main.post { if (isRunning) note(reply) else message(reply, "done") }
@@ -385,7 +390,10 @@ object TaskRunner {
                 val err = submit(app, text, begun)
                 if (err != null) message(err) else if (isRunning) MainActivity.current?.moveTaskToBack(true) // let it see your app
             }
-            "stop" -> if (isRunning) apply(app, Conductor.Route("stop"), "act") else stop()      // what waits after it goes on, as on the computer
+            "stop" -> {
+                Together.discardWebDraft()
+                if (isRunning) apply(app, Conductor.Route("stop"), "act") else stop()
+            }
             "wake" -> if (isRunning) note("I'm listening") else {
                 shown = true
                 publish(mapOf("state" to "listening", "text" to "Yes? I'm listening", "buttons" to listOf("hide")))
@@ -454,7 +462,7 @@ object TaskRunner {
 
     fun stop(reason: String = "Stopped by you") {
         main.post { Scheduled.skip() }  // only if a scheduled task is counting down
-        main.post { Talker.stop(); next.drop(); waitsShown() }      // before the task's thread can end and start the next one
+        main.post { Together.discardWebDraft(); Talker.stop(); next.drop(); waitsShown() }      // before the task's thread can end and start the next one
         control?.stop()
         answer?.complete(null)
     }

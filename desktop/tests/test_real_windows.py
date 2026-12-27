@@ -401,3 +401,123 @@ def test_apps_open_at_once_and_the_right_one_comes_forward(book):
     finally:
         for w in new:
             native._win()[0].PostMessageW(w.id, 0x0010, 0, 0)       # WM_CLOSE
+
+
+def test_local_minimize(book):
+    u, _ = native._win()
+    assert u.GetForegroundWindow() == book
+    res, _, _ = run("minimize this window", [])
+    assert res.success and res.verified and u.IsIconic(book), res.summary
+
+
+def test_read_windows_capacity():
+    from jester_desktop import capacity
+    assert capacity.processor()
+    total, available = capacity.memory()
+    assert 0 < available <= total
+
+
+def test_repeated_minimize_list_on_three_real_windows(monkeypatch):
+    """Use isolated test forms. Map their names only, leaving Win32 state checks and commands real."""
+    script = """Add-Type -AssemblyName System.Windows.Forms
+$forms = foreach ($name in 'notepad','chrome','chatgpt') {
+    $f = New-Object Windows.Forms.Form
+    $f.Text = 'Jester window test ' + $name
+    $f.Show()
+    $f
+}
+[Windows.Forms.Application]::Run()"""
+    proc = subprocess.Popen(["powershell", "-NoProfile", "-Command", script])
+    try:
+        end = time.monotonic() + 30
+        while True:
+            forms = [(h, title.removeprefix("Jester window test "), title)
+                     for h, _, title in native.windows() if title.startswith("Jester window test ") and native._pid(h) == proc.pid]
+            if len(forms) == 3:
+                break
+            assert time.monotonic() < end and proc.poll() is None
+            time.sleep(0.1)
+        u, _ = native._win()
+        time.sleep(0.4)
+        assert not any(u.IsIconic(h) for h, _, _ in forms)
+        monkeypatch.setattr(native, "windows", lambda: forms)
+        for repeat in (False, True):
+            result, _, _ = run("Minimize Notepad, minimize Chrome, minimize Chat GPT.", [])
+            assert result.success and result.steps == 3, result.summary
+            assert all(u.IsIconic(h) for h, _, _ in forms)
+            assert result.summary.count("already minimized") == (3 if repeat else 0)
+    finally:
+        proc.kill()
+
+
+def test_voice_desktop_is_free_during_each_browser_mode(book, monkeypatch):
+    """A live Win32 form and the real session. Only the tabs and planner are offline fixtures."""
+    import threading
+
+    from jester_desktop.listen import HandsFree
+    from jester_desktop.runner import Session
+    from test_background import Hud, Kit, Tab, pc, reply, until
+
+    pc(monkeypatch)
+    u, _ = native._win()
+    cfg = load(None, {"planner": {"chooser": False, "settle_s": 0}})
+    cfg.roles = {"planner": ["fake:m"]}
+    cfg.providers["fake"] = {"kind": "fake"}
+    release = threading.Event()
+    opened, closed = [], []
+
+    class Tabs(Tab):
+        def do(self, op, args):
+            if op == "bg_open":
+                assert args["tab"] is None
+                name = args["url"].split("/")[2]
+                tab = {"harbor.example": 1, "museum.example": 2, "metro.example": 3}[name]
+                opened.append(tab)
+                assert release.wait(20)
+                return {"id": tab, "title": name, "url": args["url"]}
+            if op == "bg_close":
+                closed.append(args["tab"])
+            return super().do(op, args)
+
+    def model(req):
+        text = req.messages[-1].text
+        for tab_id, name in enumerate(("harbor.example", "museum.example", "metro.example"), 1):
+            if name in text and tab_id not in opened:
+                return reply({"action": "tool", "name": "browser.open", "args": {"url": "https://" + name + "/"},
+                              "reason": "Read the requested page"})
+        return reply(DONE)
+
+    provider = FakeProvider("fake", responder=model)
+    router = Router(cfg, providers={"fake": provider})
+    s = Session(cfg, Hud(), router=router, resident=True, kit=Kit(Tabs()))
+    hf = HandsFree(cfg, on_command=s.submit)
+    def say(words):
+        assert hf.hear("Jester, " + words, free=False) == "command"
+
+    try:
+        for count in (1, 3):
+            release.clear()
+            if count == 1:
+                say("in the background, check harbor.example for the next ferry to Bay Island.")
+            else:
+                say("swarm")
+                say("first task, find the closing time on museum.example.")
+                say("second task. Check metro.example for the price of a day pass.")
+            until(lambda: len(opened) == count, 10)
+            assert u.GetForegroundWindow() == book and not u.IsIconic(book)
+            calls = len(provider.requests)
+            say("minimize this window")
+            result = s.wait(10)
+            assert result and result.success and u.IsIconic(book)
+            assert s.background.running and len(provider.requests) == calls
+            release.set()
+            until(lambda: len(closed) == count and not s.background.running, 10)
+            assert u.IsIconic(book)
+            if count == 1:
+                u.ShowWindow(book, 9)
+                front(u, book)
+        assert sorted(opened) == sorted(closed) == [1, 2, 3]
+    finally:
+        release.set()
+        s.stop()
+        router.close()

@@ -15,7 +15,9 @@ PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "window": "compu
 # A background task: its "screen" is one browser tab nobody is looking at (see desktop/background.py).
 BACKGROUND_RULES = (
     "11. You work in the background, in a browser tab of your own, while the user does something else. The screen is that "
-    "tab: open pages in it with browser.open. There are no screenshots, no other apps and no keyboard shortcuts. For a "
+    "tab: open pages in it with browser.open. For lookups, if the answer isn't visible, use browser.read before scrolling "
+    "or clicking. Leave cookie preferences alone unless asked. Once the page answers the question, report it and stop. "
+    "There are no screenshots, no other apps and no keyboard shortcuts. For a "
     "drop-down or a date use type with the option or date you want. Ask the user only when you really can't go on. The "
     "user sees nothing but your summary, so put what you found in it.")
 

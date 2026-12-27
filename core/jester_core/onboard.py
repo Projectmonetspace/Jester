@@ -268,7 +268,7 @@ def upgrade_old_default(path: str | Path | None = None) -> bool:
 
 
 # Files that show Jester ran here before.
-_USED = (".env", "logs", "spend.json", "tasks.json", "background.json", "schedules.json", "memory.json", "last-models.json",
+_USED = (".env", "logs", "spend.json", "tasks.json", "background.json", "swarm-2.json", "schedules.json", "memory.json", "last-models.json",
          "picker.json", "model-catalogue.json", "openrouter-models.json", "models-cache.json", "browser-extension")
 
 

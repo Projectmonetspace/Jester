@@ -4,7 +4,7 @@
 the browser extension), with your files and connections, and never touches your tabs, your mouse or what is in front.
 A worker (workers.py) runs the same way, on another screen.
 
-- One background task at a time; more wait in line.
+- One background task at a time by default. Explicit swarm pairs may use a second browser tab.
 - Nothing risky happens unseen: sending, buying, deleting and the rest still wait for your click. The card shows on
   Jester's pill once no other task is using it, with a notification, and no answer in ten minutes means no.
 - Esc twice stops background tasks too.
@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from jester_core import vault
 from jester_core.datatypes import ActionResult, DeviceLost, Element, Observation
 from jester_core.loop import Agent, AgentControl, TaskResult
 from jester_core.paths import data_dir
@@ -30,7 +31,7 @@ from jester_core.tools import ToolBox, ToolError
 from jester_core.tools.browser import Link
 from jester_core.usage import UsageTracker
 
-from . import native, workers
+from . import capacity, native, workers
 from .page import UNSURE, _parse
 from .together import RemoteAsk, also
 
@@ -52,6 +53,17 @@ _START = [re.compile(p, re.I) for p in (
 _STOP = re.compile(r"^(?:stop|cancel|end) (?:the |that |my |all )*background (?:tasks?|jobs?|work)[.!]?$", re.I)
 _WHAT = re.compile(r"^(?:what(?:'s|’s| is) (?:running|happening|going on) in the background"
                    r"|(?:how is|how's) the background (?:task|job)(?: going)?)[?.]?$", re.I)
+
+
+# Speech engines differ on punctuation and on "one" versus "1". A bare
+# invocation starts a local dialogue. Never guess work from history or the screen.
+_SWARM = re.compile(r"(?:start |enable )?swarm(?: mode| the fuck out of it)?", re.I)
+_FIRST = re.compile(r"(?:first task|task (?:one|1))[:,. ]+(.+)", re.I)
+_SECOND = re.compile(r"(?:second task|task (?:two|2))[:,. ]+(.+)", re.I)
+_SPLIT = re.compile(r"\s*\|\s*|[, .;]+(?:in parallel with|(?:and )?(?:second task|task (?:two|2))[:,.]?) +", re.I)
+_GUIDE = ("Swarm runs two web tasks at once in separate tabs while you keep working. "
+          "Say “first task” and what to find, then “second task” and what to compare. Say “stop swarm” to cancel.")
+_HELP = "Say “Swarm, first web task in parallel with second web task”, or use “swarm: first web task | second web task”."
 
 
 def wanted(text: str) -> str | None:
@@ -164,7 +176,9 @@ class BackgroundDevice:
             elif name == "scroll":
                 r = self.ask("bg_scroll", {**at, "direction": action.get("direction", "down"),
                                            "amount": int(action.get("amount", 3) or 3)})
-                return ActionResult(True) if r and r.get("moved") else ActionResult(False, "it doesn't scroll any further")
+                if r and r.get("moved") is True:
+                    return ActionResult(True, data={"scrolled": True})
+                return ActionResult(False, "it doesn't scroll any further")
             elif name == "type":
                 if action.get("text") or action.get("clear") or "target" in action:
                     self.ask("bg_type", {**at, "text": str(action.get("text", "")), "clear": bool(action.get("clear"))})
@@ -231,6 +245,21 @@ class BackgroundInteraction:
             self.answers.put((name, ""))
 
     def _wait(self, card: dict[str, Any], accept: set[str], limit_s: float | None, say: str) -> tuple[str, str]:
+        # The foreground and both browser tasks share one pill. Only one background
+        # task can own an approval, handoff or question at a time.
+        while not self.bg.cards.acquire(timeout=0.1):
+            if self.control.stopped:
+                return "stop", ""
+        try:
+            if self.control.stopped:
+                return "stop", ""
+            if self.bg.current and self.bg.current.lane:
+                card["text"] = f"Task {self.bg.current.lane}: {card['text']}"[:200]
+            return self._show_card(card, accept, limit_s, say)
+        finally:
+            self.bg.cards.release()
+
+    def _show_card(self, card: dict[str, Any], accept: set[str], limit_s: float | None, say: str) -> tuple[str, str]:
         s = self.bg.session
         while not self.answers.empty():
             self.answers.get_nowait()
@@ -316,6 +345,18 @@ class BackgroundInteraction:
 # ------------------------------------------------------------------------------ running them
 
 @dataclass
+class SwarmReplies:
+    """Shared by just the two jobs in one pair. Publish their updates in order."""
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    lines: dict[int, str] = field(default_factory=dict)
+
+    def add(self, lane: int, success: bool, text: str) -> str:
+        line = f"Task {lane}" + (": " if success else " didn't finish: ") + " ".join(text.split())
+        self.lines[lane] = line if len(line) <= 299 else line[:298] + "…"
+        return "\n".join(self.lines[i] for i in (1, 2)) if len(self.lines) == 2 else ""
+
+
+@dataclass
 class Job:
     text: str
     where: str = ""                                                      # "" = a browser tab; else a worker's name
@@ -325,7 +366,10 @@ class Job:
     done: list[Any] = field(default_factory=list)                        # what was already done, if you passed it on
     kept: dict[str, str] = field(default_factory=dict)                   # and the exact values it had kept (kept.py)
     window: int = 0                                                      # it works in this open window (native.py)
+    browser_only: bool = False
+    lane: int = 0  # 1 or 2 for an explicitly requested pair of independent web tasks
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
+    replies: SwarmReplies | None = None
 
 
 class Background:
@@ -338,13 +382,23 @@ class Background:
         self.doing = ""
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
+        self.cards = threading.Lock()
+        self.second: Background | None = None
+        self._draft: tuple[float, str] | None = None
         self._tabs: list[BackgroundDevice] = []
+        self._tabs_lock = threading.Lock()
         self.store = store if store is not None else TaskStore(data_dir() / "background.json") if session.resident else None
-        cut = (self.store.recover() or {}) if self.store is not None else {}
-        lost = [cut.get("task"), *(cut.get("queue") or [])]
-        self.cut_off = [str(t["text"]) for t in lost if t and t.get("text")]    # what a crash ended, to tell you once
-        if self.store is not None and cut:
-            self.store.forget_interrupted()
+        self.cut_off: list[str] = []
+        if self.store is not None:
+            self._recover(self.store)
+            if store is None and vault.where(data_dir() / "swarm-2.json").exists():
+                self._recover(TaskStore(data_dir() / "swarm-2.json"))
+
+    def _recover(self, store: TaskStore) -> None:
+        if cut := store.recover():
+            lost = [cut.get("task"), *(cut.get("queue") or [])]
+            self.cut_off.extend(str(t["text"]) for t in lost if t and t.get("text"))
+            store.forget_interrupted()
 
     @property
     def running(self) -> bool:
@@ -367,13 +421,128 @@ class Background:
                 "Set it up under Tools in the tray menu." + (" Or name a program that is open: “in the background, in Notepad, …”."
                                                              if sys.platform == "win32" else ""))
 
+    def _lanes(self) -> tuple[Background, ...]:
+        return (self, self.second) if self.second else (self,)
+
+    def _swarm(self, text: str, mode: str | None) -> str:
+        self._draft = None
+        tasks = [part.strip() for part in _SPLIT.split(text)]
+        if first := _FIRST.fullmatch(tasks[0]):
+            tasks[0] = first[1]
+            if len(tasks) == 1:
+                if why := self.web_problem(True, mode):
+                    return why
+                self._draft = time.monotonic() + 90, first[1]
+                return "Got the first task. Say “second task” followed by the other web task, or “stop swarm”."
+        if len(tasks) != 2 or not all(tasks) or any(len(task) > 4000 for task in tasks):
+            return _HELP
+        if tasks[0].casefold() == tasks[1].casefold():
+            return "Those tasks sound identical. Please give me two different web tasks."
+        why = self.start_web([Job(text) for text in tasks], mode)
+        return why or "Started two web tasks. Say “swarm status”, “stop task 1”, “stop task 2” or “stop swarm”."
+
+    def web_problem(self, pair: bool, mode: str | None = None) -> str:
+        if pair and (problem := capacity.swarm_problem()):
+            return problem
+        if (mode or self.session.cfg.mode) != "act":
+            return "Switch to act mode on the computer."
+        kit = self.session.kit
+        if kit is None or kit.browser is None or not kit.browser.connected:
+            return "Connect the Jester browser extension in Chrome or Edge on the computer."
+        if pair and any(bg._thread is not None for bg in self._lanes()):
+            return "Background work is still running. Wait for it to finish before starting a swarm."
+        return ""
+
+    def start_web(self, jobs: list[Job], mode: str | None = None) -> str:
+        """One or two browser-only jobs. Return a refusal or an empty string on success."""
+        with self._lock:
+            if len(jobs) not in (1, 2):
+                return "Choose one or two web tasks."
+            if why := self.web_problem(len(jobs) == 2, mode):
+                return why
+            if len(jobs) == 1:
+                if why := self.refuse(jobs[0]):
+                    return why
+                self._enqueue(jobs[0])
+                return ""
+            if self.second is None:
+                self.second = Background(self.session, TaskStore(data_dir() / "swarm-2.json"))
+                self.second.cards = self.cards
+                self.second._tabs, self.second._tabs_lock = self._tabs, self._tabs_lock
+            replies = SwarmReplies()
+            for lane, bg in enumerate(self._lanes(), 1):
+                job = jobs[lane - 1]
+                job.lane = lane
+                job.replies = replies
+                bg._enqueue(job)
+        return ""
+
+    def _swarm_status(self) -> list[str]:
+        active = []
+        for bg in self._lanes():
+            with bg._lock:
+                job = bg.current or next(iter(bg.queue), None)
+                if job and job.lane:
+                    active.append(f"{job.lane}: {job.text[:100]} — {bg.doing[:60] or 'Starting…'}")
+        return active
+
+    def swarm_control(self, text: str, mode: str | None = None) -> str | None:
+        text = text.strip().rstrip("!?.").strip()
+        if self._draft and time.monotonic() >= self._draft[0]:
+            self._draft = None
+        if _SWARM.fullmatch(text) or text.casefold() == "swarm status":
+            active = self._swarm_status()
+            if active:
+                return "\n".join(active)
+            if text.casefold() == "swarm status":
+                return ("Waiting for the next swarm task." if self._draft else
+                        capacity.swarm_problem() or "Swarm is off. Say “Swarm” to get started.")
+            self._draft = None
+            if why := self.web_problem(True, mode):
+                return "Swarm runs two web tasks in separate tabs. " + why
+            self._draft = time.monotonic() + 90, ""
+            return _GUIDE
+        if m := re.fullmatch(r"swarm(?: mode)?(?:[:,] *| +)(.+)", text, re.I):
+            if not m[1].lower().startswith("of "):
+                return self._swarm(m[1], mode)
+        if self._draft:
+            if _FIRST.fullmatch(text):
+                return self._swarm(text, mode)
+            if second := _SECOND.fullmatch(text):
+                if not self._draft[1]:
+                    return "Please give me the first task first."
+                return self._swarm(self._draft[1] + " | " + second[1], mode)
+            if text.casefold() in ("stop", "cancel", "cancel swarm", "stop swarm"):
+                self._draft = None
+                if self.session.running and text.casefold() in ("stop", "cancel"):
+                    return None  # the foreground task must still receive its stop
+                return "Swarm setup cancelled. No tasks started."
+            self._draft = None  # unrelated requests never become a task in the pair
+        if re.fullmatch(r"(?:parallel tasks?|parallel mode)", text, re.I):
+            return self.web_problem(False, mode) or (
+                "Say “in the background” followed by a web task. You can give me a desktop task while it runs.")
+        if m := re.fullmatch(r"(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|[12]))", text, re.I):
+            number = {"one": "1", "two": "2"}.get((m[1] or "").lower(), m[1])
+            stopped = []
+            for bg in self._lanes():
+                with bg._lock:
+                    job = bg.current or next(iter(bg.queue), None)
+                    if job and job.lane and (not number or job.lane == int(number)):
+                        bg.stop_current(job)
+                        bg.drop(lambda j: j is job)
+                        stopped.append(str(job.lane))
+            return "Stopping task " + " and ".join(stopped) if stopped else "No matching swarm task is running."
+        return None
+
     def handle(self, text: str) -> str | None:
         """ "In the background, …" and questions about it. The reply for you, or None if this is something else."""
         if _STOP.match(text):
-            n = len(self.queue) + self.running
+            n = sum(len(bg.queue) + bg.running for bg in self._lanes())
             self.stop()
             return "Stopped the background work." if n else "Nothing is running in the background."
         if _WHAT.match(text):
+            if active := self._swarm_status():
+                return "\n".join(active)
             if self.current is None:
                 return "Nothing is running in the background."
             more = f" ({len(self.queue)} more waiting)" if self.queue else ""
@@ -402,6 +571,9 @@ class Background:
         why = self.refuse(job)
         if why:
             return why
+        return self._enqueue(job)
+
+    def _enqueue(self, job: Job) -> str:
         with self._lock:
             self.queue.append(job)
             waiting = len(self.queue) + self.running
@@ -415,6 +587,9 @@ class Background:
 
     def stop(self) -> None:
         with self._lock:
+            self._draft = None
+            if self.second:
+                self.second.stop()
             dropped, self.queue = self.queue, []
             if self.control is not None:
                 self.control.stop()
@@ -439,8 +614,12 @@ class Background:
 
     def click(self, name: str, auto: bool = False) -> bool:
         """A click on the pill. True if it was for the background task's card."""
+        if self.second and self.second.click(name, auto):
+            return True
         ui = self.ui
         if ui is None or ui.card is None or self.session.running:
+            return False
+        if (job := self.current) and job.lane and not ui.on_screen:
             return False
         ui.click(name, auto)
         return True
@@ -448,11 +627,15 @@ class Background:
     @property
     def asking(self) -> bool:
         """Its question is what the pill shows: what you type or say next is the answer."""
+        if self.second and self.second.asking:
+            return True
         ui = self.ui
         return ui is not None and ui.card is not None and bool(ui.card.get("ask")) and ui.on_screen
 
     def answer(self, text: str) -> None:
-        if self.ui is not None:
+        if self.second and self.second.asking:
+            self.second.answer(text)
+        elif self.ui is not None:
             self.ui.answers.put(("answer", text))
 
     # ---------------------------------------------------------------- the worker thread
@@ -500,6 +683,10 @@ class Background:
         kit = self.session.kit
         assert kit is not None
         dev = BackgroundDevice(kit.browser)
+        if _job.lane or _job.browser_only:
+            # Independent browser tabs only: no file writes or shared MCP connections.
+            from jester_core.tools.browser import own_tab_tools
+            return dev, ToolBox(own_tab_tools(dev.ask, self.session.cfg.safety.get("blocked_apps")))
         return dev, kit.background_box(dev.ask)
 
     def _worker(self, job: Job, control: AgentControl) -> tuple[Any, ToolBox | None]:
@@ -525,6 +712,8 @@ class Background:
             return s.together.run(job, control, ui)
         device, box = self._worker(job, control) if job.where else self._tab(job)
         ui = self.ui = BackgroundInteraction(self, control, device)
+        if job.lane:
+            ui.place = f"In browser task {job.lane}"
         ui.remote = job.remote or (s.together.ask_away(job.text) if s.together is not None else None)
         agent = Agent(s.cfg, device, ui, s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
@@ -555,9 +744,13 @@ class Background:
         """A tab that was only read is closed. One where something was filled in or clicked stays for you to see."""
         if dev.tab is None:
             return
-        if not dev.acted and res.success:
+        if not dev.acted and (res.success or res.status == "stopped"):
             dev.close()
             return
-        self._tabs.append(dev)
-        while len(self._tabs) > int(self.session.cfg.browser.get("keep_tabs", KEEP_TABS)):
-            self._tabs.pop(0).close()
+        keep = max(0, int(self.session.cfg.browser.get("keep_tabs", KEEP_TABS)))
+        with self._tabs_lock:
+            self._tabs.append(dev)
+            old = self._tabs[:max(0, len(self._tabs) - keep)]
+            del self._tabs[:len(old)]
+        for tab in old:
+            tab.close()

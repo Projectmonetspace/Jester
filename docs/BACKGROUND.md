@@ -55,12 +55,88 @@ some others close apps they think are idle, and *Force stop* cancels alarms: in 
 screen; Jester works in a browser tab of its own, with your files and connections.
 
 - It needs the [browser extension](TOOLS.md#your-browser-chrome-edge-brave-opera). It never touches your other tabs.
-- One at a time; more wait in line. "What's running in the background?" and "stop the background task" work, and
+- By default, one runs at a time and the rest wait in line. "What's running in the background?" and "stop the background task" work, and
   Esc twice stops it too.
 - An approval appears on the pill once no other task is using it, with a notification. It waits ten minutes; no
   answer means no.
 - Works in schedules: "every morning at 8, in the background, check the train to Pune".
 - Browsers slow down tabs nobody looks at, so some pages (video, maps, drawing) don't work there.
+
+### Parallel tasks
+
+- [Museum visits](hud/jester-museums.mp4?raw=true) — Jester checks adult admission at The Met while minimizing the file manager, then looks up Friday hours at the British Museum and the National Gallery in two tabs.
+- [Python packages](hud/jester-packages.mp4?raw=true) — Jester checks Python.org and then looks up the Django and Flask install commands on their official pages.
+
+Both videos are uninterrupted, silent screen recordings of Jester running on Linux with Chromium and DeepSeek via OpenRouter.
+The test enters commands in Jester’s command bar and switches tabs so you can see the pages. Jester handles the lookups and the window command.
+The test machine had a two-CPU quota. For Swarm only, the test process lowered the minimum from four CPUs to two. The app keeps its normal hardware checks.
+
+On Windows, macOS or Linux, open **Tools → Parallel tasks** or select **Parallel tasks** from the tray. The page shows what is available,
+the processor and memory check, and why a button is disabled. Use **Check this PC again** after freeing memory.
+Connect the browser extension to run a background search and a separate desktop task.
+Start with “in the background, find three bike shops in Pune”. While that runs, say “open Firefox”.
+Firefox uses the foreground. The search keeps its own tab in Chrome or Edge. This works with swarm off.
+A map canvas may stop updating in a hidden tab. Ask for text listings or keep Maps in front if you need the map itself.
+A task already using the desktop stays there. Only one task controls the desktop mouse and keyboard.
+
+### Voice controls
+
+Turn on hands-free in Act mode, or use the talk key without the wake word. Set **Read replies aloud** to Auto
+for hands-free or Always for spoken replies with the talk key. Leave the command bar closed for direct commands.
+
+1. Say “Jester, swarm”. Jester explains what the two tabs can do. No paid planning starts yet.
+2. Say “Jester, first task, check the weather in Pune”.
+3. Say “Jester, second task, look up trains to Mumbai”. Both jobs start together.
+
+Each follow-up has a 90-second window. You can also give both tasks in one sentence using “in parallel with”. Say “Jester, stop swarm” to discard the draft or stop both jobs.
+Say “Jester, parallel tasks” to hear how to start one background task. The paired Android app accepts
+the same voice commands. Its tabs run on the connected computer.
+
+**Swarm** runs two independent web tasks in two background tabs. It is off by default. In Act mode, with no other
+background work running, type `swarm: find bike shops in Pune | compare train times to Goa`. You can also say
+“swarm, find bike shops in Pune in parallel with compare train times to Goa”. Reload the extension after updating from source.
+
+- Use `swarm status`, `stop task 1`, `stop task 2` or `stop swarm`. Esc twice stops all tasks.
+- Both tabs share your browser profile and sign-ins. Pick independent work. Each task gets its own model calls and
+  task budget. Both count toward your daily limit. Only browser tools are available in the pair.
+  Approval cards appear one at a time with the task number.
+- Jester checks hardware locally on request. It keeps swarm off on Pentium and Celeron processors,
+  with fewer than four logical processors, below 7.5 GiB usable RAM (roughly 8 GiB installed), below 3 GiB
+  currently available, or if the check fails. These are conservative defaults. Heavy pages and local models
+  can still slow down a supported PC. Use one background task if that happens.
+
+On [Android](ANDROID.md), open **Your computer → Parallel tasks**. The paired computer runs these browser
+tasks and rechecks its hardware before starting a pair. Update both devices first.
+
+### Local minimize on macOS and Linux
+
+In Act mode, say “minimize Finder, Chrome and Safari” on macOS or “minimize Files and Firefox” on X11.
+Jester checks the state of each existing window. It won't open an app to minimize it. Bring a window to the
+front first if several windows belong to the same app. For a blocked app or an unavailable window, Jester
+stops the list at that step. You can review the steps in **Task logs** from the tray or menu bar.
+
+On macOS, allow Jester under **System Settings → Privacy & Security → Accessibility**. On Linux,
+the shortcut needs an X11 window manager. A Wayland session reports the restriction and stops.
+Voice transcription may still use your configured speech provider.
+
+### Local window commands on Windows
+
+In Act mode, try “minimize File Explorer”, “maximize this window”, “restore Notepad” or “switch to Firefox”.
+Jester checks the window state through Windows without taking a screenshot or calling the planner. With online transcription configured,
+hands-free can recognize “Jester, minimize Chrome” and “Jester, minimize File Explorer” in the local wake check.
+Uncertain matches still use your speech engine. See [voice timing and early opening](VOICE-LATENCY.md). If several windows match, bring the one you mean to the front and repeat.
+An unknown or blocked window can fail locally. With blocked apps configured, the shortcut declines browser windows
+because it cannot verify the site. Longer requests can still use the planner.
+
+You can give a list such as “Minimize File Explorer, minimize Chrome, minimize ChatGPT”. Jester checks
+each existing window in order and skips ones that are already minimized. If a target is missing, blocked
+or ambiguous, the list stops there. It never launches an app to satisfy a recognized minimize list.
+
+To check what Jester heard, right-click the tray icon and choose **Task logs**. Select a timestamp
+to see the saved task, recorded steps and model usage. The summary is read locally when you open it.
+On Windows the default folder is `%APPDATA%\jester\logs`. Task logs can be encrypted. In PowerShell,
+run `.\jester-cli.exe log` in the portable folder to list recent tasks and `.\jester-cli.exe log last`
+to read the last one. Check for private information before sharing any excerpt.
 
 ### In a Windows program
 

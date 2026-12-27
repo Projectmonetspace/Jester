@@ -225,3 +225,28 @@ def test_connecting_a_phone(win, qapp, tmp_path, monkeypatch):
         phone.close()
     finally:
         win.together.close()
+
+
+def test_parallel_page_checks_capacity_before_each_start(win, monkeypatch):
+    from test_background import pc
+    sent = []
+    win.on_task = sent.append
+    monkeypatch.setattr(type(win.kit().browser), "connected", property(lambda _: True))
+    pc(monkeypatch, cpu="intel pentium silver")
+    win.shell.show_page(win.parallel_index)
+    assert "Pentium" in win.swarm_state.text() and "silver" in win.hardware.text()
+    assert not win.swarm_run.isEnabled() and win.single_run.isEnabled()
+    win.first_task.setText("check mail")
+    win.single_run.click()
+    assert sent == ["in the background, check mail"]
+    pc(monkeypatch)
+    win.check_pc()
+    assert win.swarm_run.isEnabled()
+    win.second_task.setText("read news")
+    pc(monkeypatch, free=1)
+    win.swarm_run.click()
+    assert len(sent) == 1 and "Close other apps" in win.swarm_state.text()
+    pc(monkeypatch)
+    win.check_pc()
+    win.swarm_run.click()
+    assert sent[-1] == "swarm: check mail | read news"

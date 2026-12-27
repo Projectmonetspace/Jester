@@ -13,6 +13,7 @@ from jester_core import config as jconfig
 from jester_core import onboard, wake
 from jester_core.voice import clouds, engine_for
 
+from . import capacity
 from .commandbar import hotkey_label
 from .guard import DEFAULT_HOTKEYS
 from .widgets import renamed
@@ -194,10 +195,17 @@ class VoicePage(QWidget):
         self.hindi_yes.setText("Yes, I also speak Hindi" + ("" if wake.model_dir("hi") else
                                                             f" (downloads {wake.megabytes('hi')} MB once, from alphacephei.com)"))
         early = wake.model_dir("early") is not None
-        self.early.setVisible(here and self.hands.isChecked() and not wake.problem())
+        problem = capacity.early_problem()
+        self.early.setVisible(bool(problem) or bool(engine) and wake.lib_path() is not None)
+        self.early_note.setText(EARLY_WHY + " Use the talk hotkey with the command bar closed"
+                                + (" or hands-free with cloud transcription." if services else "."))
         self.early_get.setText(("Turn it off" if is_on(cfg, "early") else "Turn it on") if early else
                                f"Get the files ({wake.megabytes('early')} MB once, from alphacephei.com)")
-        self.early_get.setEnabled(not self._busy)
+        if problem:
+            self.early_note.setText(problem)
+            self.early_get.setText("Unavailable on this PC")
+        self.early_get.setAccessibleDescription(self.early_note.text())
+        self.early_get.setEnabled(not self._busy and not problem)
         yes = self._want_hindi or is_on(cfg, "hindi")
         self._hindi_group.setExclusive(False)             # until you answer, neither is chosen
         self.hindi_yes.setChecked(yes)

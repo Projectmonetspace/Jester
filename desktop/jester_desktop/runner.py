@@ -277,6 +277,12 @@ class Session:
         if isinstance(text, Said):
             with self._lock:
                 self._last_id = max(self._last_id, text.id)
+        if self.resident and (reply := self.background.swarm_control(text, mode)) is not None:
+            if self.hud.view.model.state in ("approval", "paused"):
+                self._toast(reply)
+            else:
+                self._answer(reply)
+            return "answer"
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
@@ -302,6 +308,12 @@ class Session:
                 if not self.queue:
                     self.start(text, mode)
                     return "start"
+        window = getattr(self.device, "window_command", None)
+        if (mode or self.cfg.mode) == "act" and window and window(text):
+            # Keep the desktop single-owner. An explicit command from the user
+            # needs no model to decide whether it belongs to a running task.
+            self.apply(conductor.Route("queue", text), mode)
+            return "queued"
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode), name="jester-conductor", daemon=True).start()
         return "routing"
@@ -473,6 +485,15 @@ class Session:
         if job.phone:
             self.tell(f"Done on {job.where}" if res.success else f"It didn't finish on {job.where}", res.summary or job.text, False)
             return
+        if job.lane:
+            title = f"Browser task {job.lane} " + ("finished" if res.success else "didn't finish")
+            text = res.summary or job.text
+            if job.replies is None:
+                self.tell(title, text)
+            else:
+                with job.replies.lock:
+                    self.tell(title, text, swarm_reply=job.replies.add(job.lane, res.success, text))
+            return
         self.tell("Done in the background" if res.success else "A background task didn't finish",
                   res.summary or job.text)
 
@@ -482,13 +503,14 @@ class Session:
         if elsewhere and self.together is not None:
             self.together.news(title, text)
 
-    def tell(self, title: str, text: str, elsewhere: bool = True) -> None:
+    def tell(self, title: str, text: str, elsewhere: bool = True, *, swarm_reply: str = "") -> None:
         """News that can come at any time: a notification, and on the pill if it is free."""
         self.news(title, text, elsewhere)
         if self.running or self.hud.view.model.state not in ("hidden", "ready", "done"):
             self._toast(f"{title}: {text}")
             return
-        self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": ["hide"]})
+        self.hud.post({"state": "ready", "text": "Swarm results" if swarm_reply else title,
+                       "reply": swarm_reply or text[:600], "buttons": ["hide"]})
         self.ui.say(text)
 
     def card_done(self, before: str) -> None:
@@ -714,6 +736,7 @@ class Session:
             self._gen += 1
             gen = self._gen
         self.hud.post({"state": "thinking", "text": "Starting…", "task": words, "clear_notes": True,
+                       "model": "", "models": [], "steps": [], "tokens": 0, "cost_usd": 0,
                        "queue": self.queued_texts()})
 
         def work() -> None:

@@ -80,6 +80,32 @@ class DesktopDevice:
         now = launcher.in_front()
         return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
 
+    @property
+    def direct_browser_search(self) -> bool:
+        return sys.platform == "win32"
+
+    @property
+    def window_label(self) -> str:
+        return {"win32": "Local Windows command", "darwin": "Local macOS command"}.get(sys.platform, "Local Linux command")
+
+    def window_command(self, task: str) -> list[tuple[str, str]] | None:
+        from .window_commands import commands
+        if sys.platform == "win32":
+            return commands(task)
+        if sys.platform in ("darwin", "linux"):
+            return commands(task, unix=True)
+        return None
+
+    def run_window_command(self, command: tuple[str, str], blocked: list[str], control: Any) -> ActionResult:
+        if sys.platform == "win32":
+            from .window_commands import run
+        else:
+            from .unix_windows import run
+        control.wait_hold()
+        if control.disturbed or control.paused or not self._wait_for_you(keys_only=True):
+            return ActionResult(False, "Window command interrupted.")
+        return run(command, blocked, lambda: control.disturbed or control.paused or control.held)
+
     def app_names(self) -> list[str]:
         return [a.name for a in launcher.installed_apps()]
 

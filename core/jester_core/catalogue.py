@@ -22,9 +22,10 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field, fields
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from . import picks, reasoning, spec
 from .config import Config, cache_path, expand_url
@@ -156,6 +157,7 @@ def _items(data: Any) -> list[dict[str, Any]]:
 
 def load_openrouter(client: httpx.Client) -> list[Model]:
     """All of OpenRouter's lists, side by side. Only the main list must arrive; the others add to it."""
+    import httpx
     url = f"{OPENROUTER}/models"
     with cf.ThreadPoolExecutor(max_workers=4) as pool:
         lists = {k: pool.submit(_get, client, url, {"output_modalities": v} if v else None) for k, v in KINDS.items()}
@@ -309,6 +311,7 @@ def cached() -> Catalogue:
 
 def refresh(cfg: Config, client: httpx.Client | None = None) -> Catalogue:
     """Load every list again and save it. A source that fails keeps its rows from last time."""
+    import httpx
     own = client is None
     c = client or httpx.Client(timeout=30, headers={"User-Agent": "Jester"})
     old = cached()
