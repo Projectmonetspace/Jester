@@ -114,6 +114,13 @@ background work running, type `swarm: find bike shops in Pune | compare train ti
 On [Android](ANDROID.md), open **Your computer → Parallel tasks**. The paired computer runs these browser
 tasks and rechecks its hardware before starting a pair. Update both devices first.
 
+### Orchestrator
+
+For one goal that needs several sources, enable **Allow Orchestrator on request** under **Tools → Parallel tasks**.
+Try “Jester, orchestrate a comparison of admission prices for the Louvre and the Prado.”
+The coordinator plans and combines findings. Browser workers can read and scroll, with no desktop input.
+The whole group shares one task budget. [Setup, limits and timing measurements](ORCHESTRATOR.md).
+
 ### Local minimize on macOS and Linux
 
 In Act mode, say “minimize Finder, Chrome and Safari” on macOS or “minimize Files and Firefox” on X11.

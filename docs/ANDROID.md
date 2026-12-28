@@ -145,6 +145,11 @@ model settings. The two tabs share browser sign-ins. Swarm stays off when the co
 [hardware check](BACKGROUND.md#parallel-tasks). Tap **Check computer again** after freeing memory.
 The phone does not run a second accessibility controller or a background browser.
 
+With the [Orchestrator](ORCHESTRATOR.md) development build on both devices, turn on **Allow Orchestrator on request**
+on the computer, then tap **Check computer again**. Enter a single web research goal and tap **Start research**,
+or say “Jester, orchestrate” followed by your goal. The computer runs the workers and sends back one answer.
+Say “stop task three” to stop that worker or “stop orchestrator” to stop the whole group.
+
 ## How it works
 
 | Piece | Code |

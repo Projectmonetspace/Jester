@@ -51,8 +51,10 @@ have. You type or say what you want. A small pill at the top of the screen shows
 in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web tasks in separate tabs on supported computers.
 In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
-[Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) includes these controls. Update the app
-and reload the browser extension. Swarm is off by default.
+[Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
+This development branch adds a saved Swarm switch and an optional [Orchestrator](docs/ORCHESTRATOR.md).
+Give it one research goal and it can split the work across two or three tabs, then compare the findings.
+Both switches start off. Update the app and reload the browser extension.
 [Check your hardware, try the voice commands and watch both recordings](docs/BACKGROUND.md#parallel-tasks).
 
 ## Quick start
