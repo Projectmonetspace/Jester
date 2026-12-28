@@ -63,3 +63,7 @@ b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisi
 ### Phase 5 desktop setup
 
 [Destination disclosure](PHASE-5.md) at 84d8514. 57 focused tests passed and 31 slot tests passed on recheck. No change to user model choices. Platform and installation checks pending. Next Phase 6 local inbound MCP with restricted operations, approval and cancellation.
+
+### Phase 6 restricted MCP
+
+40050c5. [Protocol, boundaries and results](PHASE-6.md). 38 tests, 10/10 subprocess trials. No network server. Additional client authentication, independent clients and real physical approval checks remain open. Next Phase 7 opt-in contextual reminders and evaluation of additional data sources.
