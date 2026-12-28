@@ -217,3 +217,28 @@ def test_research_auto_read_respects_blocks_and_batch_limit(team, block):
     assert team.tab.log.count("bg_open") == (0 if block else 2)
     assert "bg_text" not in team.tab.log
     assert team.told[-1][0] == "Research incomplete"
+
+
+@pytest.mark.parametrize("text", [
+    "Compare admission prices at the Louvre and the Prado",
+    "Which closes later, the British Museum or the National Gallery?",
+    "Check the weather in Pune and Delhi",
+    "Find weekly rates at https://one.org and https://two.org",
+])
+def test_natural_comparisons_route_without_magic_words(team, text):
+    team.script.append('{"tasks":[]}')
+    hf = HandsFree(team.cfg, on_command=team.submit)
+    assert hf.hear("Jester, " + text, free=False) == "command"
+    until(lambda: team.background._thread is None)
+    assert len(team.seen) == 1 and team.seen[0][0].text == PLAN
+
+
+@pytest.mark.parametrize("text", [
+    "Compare my files and prices", "Check opening and closing hours at the Louvre",
+    "Minimize Chrome and Firefox", "Check museum hours", "Check prices and buy tickets",
+    "Find show times and then open Chrome", "Compare admission prices at A and B without swarm",
+    "Find the nearest museum and save the hours", "Compare two numbers", "Copy this and that",
+])
+def test_small_private_and_mixed_tasks_stay_out_of_research(text):
+    from jester_desktop.background import automatic_research
+    assert not automatic_research(text)

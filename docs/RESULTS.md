@@ -1,5 +1,21 @@
 # Jester test results: success rate, time and cost with real AI models
 
+## Automatic research in 0.9.0
+
+Enable Swarm and automatic Orchestrator research under **Tools → Parallel tasks**, then ask
+“Compare admission prices at the Louvre and the Prado.” No command prefix is required.
+A local check recognizes common multi-source research questions. Two or three browser workers
+can read pages in parallel and return one comparison. You can stop individual workers or the whole group.
+Paired Android controls the computer. The tabs share sign-ins. Extra model calls can cost more.
+Automatic research starts off and requires 8 logical processors, 15.5 GiB usable RAM and 6 GiB available.
+Pentium and Celeron machines keep single-task operation.
+
+In two live museum comparisons, median times fell from **11.21 to 6.73 seconds** with named pages and
+**11.12 to 8.32 seconds** with model planning. Five pairs per question on Linux with simulated hardware
+eligibility, Chromium and DeepSeek. These tests used explicit commands and exclude speech and startup.
+[Method and limits](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/ORCHESTRATOR.md) · [Raw web results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-web-2026-12-28.csv) · [Raw local results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-local-2026-12-28.csv)
+
+
 Jester 0.7.0 finished 60 of 60 benchmark runs with its default model, in 4 seconds and for $0.0002 a run on average. On a real Linux
 desktop it did ten different everyday tasks correctly, after the first round had shown two bugs that are now fixed.
 

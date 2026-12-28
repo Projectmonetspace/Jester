@@ -1,13 +1,18 @@
 # Orchestrator for web research
 
-The Orchestrator is optional in the development build. It starts when you ask for it.
+In Jester 0.9.0, automatic research is optional. Ask naturally by voice or text.
+A local English rule looks for a research question, multiple subjects and a public fact like pricing,
+hours, features or weather. It skips obvious private or mixed action requests. This heuristic can
+misclassify a request. Disable automatic research to prevent delegation. Unsupported hardware,
+an unavailable browser and unrecognized requests keep the usual task routing.
+The explicit “orchestrate” command is still available when enabled.
 If you already know the two tasks you want, [Swarm](BACKGROUND.md#parallel-tasks) can return both answers directly.
 
 ## Run a comparison
 
 1. Use Act mode and Stay ready on Windows, macOS or Linux. Pair the browser extension in Chrome or Edge.
-2. Open **Tools → Parallel tasks**. Enable **Allow Swarm on request**, then **Allow Orchestrator on request**.
-3. Give a goal in the research box or say “Jester, orchestrate a comparison of Friday closing times at the British Museum and the National Gallery.”
+2. Open **Tools → Parallel tasks**. Enable **Allow Swarm on request**, then **Allow automatic Orchestrator research**.
+3. Give a goal in the research box or say “Jester, compare Friday closing times at the British Museum and the National Gallery.”
 4. Say “swarm status” to check progress. On desktop, “orchestrator results” recalls the most recent local report until the next research job or restart.
 
 [Paired Android](ANDROID.md#parallel-tasks-and-swarm) can also start research, check progress and stop work on the computer.

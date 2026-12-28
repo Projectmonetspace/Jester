@@ -1,9 +1,23 @@
-Jester 0.8.0 introduces voice-controlled Parallel Tasks and Swarm. Keep working while Jester searches in a browser tab,
-or send two independent web tasks to separate tabs. You choose the AI model.
+Jester 0.9.0 adds automatic research for public web comparisons.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/SETUP.md) · [Voice commands and hardware checks](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/BACKGROUND.md#parallel-tasks)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/SETUP.md) · [Voice commands and hardware checks](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/BACKGROUND.md#parallel-tasks)
 
-## What's new in 0.8.0
+## What's new in 0.9.0
+
+Enable Swarm and automatic Orchestrator research under **Tools → Parallel tasks**, then ask
+“Compare admission prices at the Louvre and the Prado.” No command prefix is required.
+A local check recognizes common multi-source research questions. Two or three browser workers
+can read pages in parallel and return one comparison. You can stop individual workers or the whole group.
+Paired Android controls the computer. The tabs share sign-ins. Extra model calls can cost more.
+Automatic research starts off and requires 8 logical processors, 15.5 GiB usable RAM and 6 GiB available.
+Pentium and Celeron machines keep single-task operation.
+
+In two live museum comparisons, median times fell from **11.21 to 6.73 seconds** with named pages and
+**11.12 to 8.32 seconds** with model planning. Five pairs per question on Linux with simulated hardware
+eligibility, Chromium and DeepSeek. These tests used explicit commands and exclude speech and startup.
+[Method and limits](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/ORCHESTRATOR.md) · [Raw web results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-web-2026-12-28.csv) · [Raw local results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-local-2026-12-28.csv)
+
+### Also available since 0.8.0
 
 - **Parallel Tasks.** Say “Jester, in the background, find bike shops in Pune”, then “Jester, open Firefox”.
   The search continues in Chrome or Edge. One task at a time controls the desktop mouse and keyboard.
@@ -24,16 +38,16 @@ It stays off on Pentium and Celeron computers or if the check fails. You can sti
 
 ### Watch two real runs
 
-[Check museum admission and Friday hours](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.8.0/docs/hud/jester-museums.mp4) ·
-[Find Python package installation commands](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.8.0/docs/hud/jester-packages.mp4)
+[Check museum admission and Friday hours](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.9.0/docs/hud/jester-museums.mp4) ·
+[Find Python package installation commands](https://raw.githubusercontent.com/Projectmonetspace/Jester/v0.9.0/docs/hud/jester-packages.mp4)
 
 Both silent recordings show typed commands on Linux. In a separate pre-release test, two live museum lookups took
 **7.104 seconds median** together across five runs, from the first Swarm browser request to the last desktop result.
 We used Chromium and DeepSeek via OpenRouter, with a lower CPU threshold for the test machine. This excludes speech
-and initial planning. [Read the method](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/SWARM-BENCHMARK.md)
-or [see all 21 development attempts, including a failure and retry](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/data/swarm-2026-12-27.csv).
+and initial planning. [Read the method](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/SWARM-BENCHMARK.md)
+or [see all 21 development attempts, including a failure and retry](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/swarm-2026-12-27.csv).
 
-[Windows folder timings](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/RESULTS.md#windows-folder-performance) · [Changelog](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/CHANGELOG.md)
+[Windows folder timings](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/RESULTS.md#windows-folder-performance) · [Changelog](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/CHANGELOG.md)
 
 ## Downloads
 
@@ -75,7 +89,7 @@ same folder, or inside `Jester.app/Contents/MacOS/`) is the `jester` command.
 
 Voice in the downloads sends your speech to the service of the key you saved (OpenRouter, Gemini or Groq)
 to turn it into text. To keep audio on your computer, install from Python with local speech-to-text
-([how](https://github.com/Projectmonetspace/Jester/blob/v0.8.0/docs/SETUP.md#install-with-python)). Earlier versions are in use on Windows and on Android phones; macOS has not
+([how](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/SETUP.md#install-with-python)). Earlier versions are in use on Windows and on Android phones; macOS has not
 been tried by hand yet. Please report what you find.
 
 <details>

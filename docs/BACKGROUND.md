@@ -116,8 +116,8 @@ tasks and rechecks its hardware before starting a pair. Update both devices firs
 
 ### Orchestrator
 
-For one goal that needs several sources, enable **Allow Orchestrator on request** under **Tools → Parallel tasks**.
-Try “Jester, orchestrate a comparison of admission prices for the Louvre and the Prado.”
+For one goal that needs several sources, enable **Allow automatic Orchestrator research** under **Tools → Parallel tasks**.
+Try “Jester, compare admission prices at the Louvre and the Prado.”
 The coordinator plans and combines findings. Browser workers can read and scroll, with no desktop input.
 The whole group shares one task budget. [Setup, limits and timing measurements](ORCHESTRATOR.md).
 

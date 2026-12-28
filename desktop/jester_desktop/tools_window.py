@@ -158,10 +158,10 @@ class ToolsWindow(QDialog):
         lay.addWidget(_label("Say “Jester, swarm” for a walkthrough. Try “swarm status”, "
                              "“stop task 1”, “stop task 2” or “stop swarm”.", "dim"))
         lay.addWidget(_label("Orchestrator", "title"))
-        self.allow_team = QCheckBox("Allow Orchestrator on request")
+        self.allow_team = QCheckBox("Allow automatic Orchestrator research")
         self.allow_team.clicked.connect(lambda on: self._permission("orchestrator", on))
         lay.addWidget(self.allow_team)
-        lay.addWidget(_label("Say “Jester, orchestrate” followed by one web research goal. "
+        lay.addWidget(_label("Automatically research public comparisons like “Compare admission prices at the Louvre and the Prado”. "
                              "A coordinator splits it across two or three tabs and compares their reports. "
                              "Planning and comparison can cost two extra model calls. All tabs share sign-ins. "
                              "Separate lookups with | to skip both extra calls. Say “orchestrator results” to recall the answer.", "dim"))

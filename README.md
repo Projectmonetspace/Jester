@@ -52,9 +52,22 @@ in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web 
 In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
-This development branch adds a saved Swarm switch and an optional [Orchestrator](docs/ORCHESTRATOR.md).
-Give it one research goal and it can split the work across two or three tabs, then compare the findings.
-Both switches start off. Update the app and reload the browser extension.
+
+### [Jester 0.9.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.9.0) · Automatic research
+
+Enable Swarm and automatic Orchestrator research under **Tools → Parallel tasks**, then ask
+“Compare admission prices at the Louvre and the Prado.” No command prefix is required.
+A local check recognizes common multi-source research questions. Two or three browser workers
+can read pages in parallel and return one comparison. You can stop individual workers or the whole group.
+Paired Android controls the computer. The tabs share sign-ins. Extra model calls can cost more.
+Automatic research starts off and requires 8 logical processors, 15.5 GiB usable RAM and 6 GiB available.
+Pentium and Celeron machines keep single-task operation.
+
+In two live museum comparisons, median times fell from **11.21 to 6.73 seconds** with named pages and
+**11.12 to 8.32 seconds** with model planning. Five pairs per question on Linux with simulated hardware
+eligibility, Chromium and DeepSeek. These tests used explicit commands and exclude speech and startup.
+[Method and limits](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/ORCHESTRATOR.md) · [Raw web results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-web-2026-12-28.csv) · [Raw local results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-local-2026-12-28.csv)
+
 [Check your hardware, try the voice commands and watch both recordings](docs/BACKGROUND.md#parallel-tasks).
 
 ## Quick start

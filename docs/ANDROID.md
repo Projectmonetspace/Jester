@@ -27,8 +27,8 @@ with Play Protect* while you install and back on afterwards.
 
 **From a computer (ADB):**
 ```bash
-adb install jester-0.8.0.apk             # first install
-adb install -r jester-0.8.0.apk          # update, keeping settings and keys (needs a release key)
+adb install jester-0.9.0.apk             # first install
+adb install -r jester-0.9.0.apk          # update, keeping settings and keys (needs a release key)
 ```
 
 **Build it yourself:**
@@ -133,7 +133,7 @@ Open **Task logs** on the home screen to inspect recent saved steps and model us
 
 ### Parallel tasks and Swarm
 
-Use Jester 0.8.0 or later on both devices. Say “Jester, swarm” for a walkthrough.
+Use Jester 0.9.0 or later on both devices. Say “Jester, swarm” for a walkthrough.
 See [voice commands and recordings](BACKGROUND.md#parallel-tasks).
 
 Open **Your computer → Parallel tasks** and pair a computer running the updated desktop app. On the computer,
@@ -145,9 +145,9 @@ model settings. The two tabs share browser sign-ins. Swarm stays off when the co
 [hardware check](BACKGROUND.md#parallel-tasks). Tap **Check computer again** after freeing memory.
 The phone does not run a second accessibility controller or a background browser.
 
-With the [Orchestrator](ORCHESTRATOR.md) development build on both devices, turn on **Allow Orchestrator on request**
+With [Jester 0.9.0](ORCHESTRATOR.md) on both devices, turn on **Allow automatic Orchestrator research**
 on the computer, then tap **Check computer again**. Enter a single web research goal and tap **Start research**,
-or say “Jester, orchestrate” followed by your goal. The computer runs the workers and sends back one answer.
+or say “Jester, compare admission prices at the Louvre and the Prado.” The computer runs the workers and sends back one answer.
 Say “stop task three” to stop that worker or “stop orchestrator” to stop the whole group.
 
 ## How it works

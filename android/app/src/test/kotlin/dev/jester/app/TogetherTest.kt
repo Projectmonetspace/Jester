@@ -200,6 +200,17 @@ class TogetherTest {
         assertEquals(job.str("id"), hears("stop").str("id"))
     }
 
+    @Test fun automaticResearchOnlyForComparisons() {
+        app.prefs.showMode = false
+        tell("t" to "web_status", "single" to "", "pair" to "", "research" to "")
+        until("ready for automatic research") { Together.view.value.web?.research == "" }
+        assertEquals(null, Together.handle("Check admission at the Louvre"))
+        assertEquals(null, Together.handle("Compare my files and prices"))
+        val goal = "Compare admission prices at the Louvre and the Prado"
+        assertTrue("Sent" in Together.handle(goal)!!)
+        assertEquals(goal, hears("research_start").list("jobs").single().asMap()!!.str("text"))
+    }
+
     @Test fun pairedBrowserJobs() {
         val tasks = listOf("read the news", "find bike shops")
         assertTrue(Together.startWeb(tasks).isNotEmpty())

@@ -301,6 +301,12 @@ class Session:
         if self.background.asking:
             self.background.answer(text)
             return "answer"
+        if (self.resident and self.cfg.browser.get("orchestrator") and self.cfg.browser.get("swarm")
+                and not self.running and not self.background.running and self.hud.view.model.state not in ("approval", "paused")):
+            from .background import Job, automatic_research
+            if automatic_research(text) and not self.background.start_team(Job(str(text)), mode):
+                self._answer("Comparing sources in parallel. Say “swarm status” or “stop swarm”.")
+                return "answer"
         reply = self._memory_command(text)
         if reply is None and self.resident and (reply := (self.together.handle(text) if self.together is not None else None)
                                                 or self._later(text) or self.background.handle(text, mode)) is not None:
