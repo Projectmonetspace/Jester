@@ -47,3 +47,7 @@ New instruction supersedes the Phase 1 stopping point. Continue all phases in fe
 ### 1C repeat and Phase 2 baseline
 
 16 paired rounds, 704 correct commands. Ready p95 31.17 → 26.59 ms. See PHASE-1.md. Hardware evidence outstanding. Before changing routing, scored 51 fixed development cases at 56cb348 with bench/routing.py. [Raw baseline](data/routes-before.csv). Next implement and verify Phase 2, keeping automatic launches gated.
+
+### Phase 2 desktop increment
+
+b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisions improved from 35/51 to 51/51 at a higher local routing cost. Keep live comparisons and Android parity open. Next add Phase 4 admission protections before extending Phase 3 concurrency.
