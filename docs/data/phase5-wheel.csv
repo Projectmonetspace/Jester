@@ -1,0 +1,6 @@
+step,config_unchanged,cli_works,candidate_imports
+baseline,1,1,0
+pkg,1,1,1
+baseline,1,1,0
+pkg,1,1,1
+removed,1,0,0
