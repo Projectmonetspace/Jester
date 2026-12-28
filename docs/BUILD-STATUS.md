@@ -98,3 +98,7 @@ f782274. [Platform record](PLATFORM-STATUS.md). 57 shared routing cases passed i
 ### Frozen validator decision and Android queue baseline
 
 [Paired Linux results](PHASE-1.md#frozen-linux-runs-during-integration) include the invalid initial CLI invocation and corrected measurements. First package median startup 1.120 → 1.225 s, second 0.790 → 1.000 s. Same-executable control favored precompilation in 6/12 wall-time pairs. f80b7b5 reverts the precompilation experiment. No startup improvement claim. Android isolated warmup baseline at 9c2e37c, loopback, 14 rows including warmups. Rerun underway after moving speculative preconnect off the transcription queue. No new background listeners.
+
+### Shared pressure status
+
+3b37388. 26 passed across the desktop app, Tools and admission. Rechecking availability in Tools no longer discards the scheduler's cooldown. [Details](PHASE-3-4.md#shared-pressure-status). Android JVM verification running separately.
