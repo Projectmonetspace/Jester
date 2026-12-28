@@ -102,3 +102,7 @@ f782274. [Platform record](PLATFORM-STATUS.md). 57 shared routing cases passed i
 ### Shared pressure status
 
 3b37388. 26 passed across the desktop app, Tools and admission. Rechecking availability in Tools no longer discards the scheduler's cooldown. [Details](PHASE-3-4.md#shared-pressure-status). Android JVM verification running separately.
+
+### Android speech preparation and capacity
+
+a729089. [JVM measurements and raw trials](PLATFORM-STATUS.md#android-voice-queue-and-pressure-checks). A controlled 350 ms probe delay gave queue-to-transcript p50 of 398.10 → 9.62 ms. No imposed delay 91.43 → 90.38 ms. No real phone claim. Full agent suite 1,814 passed, eight skipped. Staged checksum-verified Android 35 platform and 34.0.0 build tools from Google's repository for an app-level attempt. No release signing.

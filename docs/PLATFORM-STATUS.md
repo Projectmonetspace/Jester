@@ -9,3 +9,23 @@ At f782274, Android WebVoice delegates public routing to a pure Kotlin matcher. 
 JVM checks used OpenJDK 21 and Gradle 8.14.3, no physical device. From android/ run `./gradlew --no-daemon --offline :agent:test` with cached dependencies. The first run completed 1,819 cases, 1,811 passed and eight skipped. All 57 [shared routing examples](../spec/fixtures/research.json) matched on the Kotlin JVM and Python. These include recognized public products, specific Hindi and Hinglish weather phrases, public business listings in two cities, mixed requests, negation and corrections. They are development examples. The test does not estimate performance on new languages or STT errors.
 
 411 Python checks passed across paired connections, routing, schema and settings, including rejecting a mixed automatic request and an unaffordable request. The full Android app and its TogetherTest require the Android SDK and remain unverified. No Android performance or real pairing claim. Revert f782274 to restore the older Android routing and UI.
+
+## Android voice queue and pressure checks
+
+The desktop and Android paths differ. On Android, ListenService scheduled both CloudSpeech.warm and transcription on one serial executor. An HTTP HEAD intended to open a connection early could occupy the executor after the user finished speaking. a729089 enqueues a single optional probe through the existing HTTP client with a two-second deadline, suppresses duplicates and cancels warmup when listening stops. The app samples power saving, temperature, battery and low-memory status at most once per 20 seconds of active speech preparation. It skips optional preparation under pressure or unknown battery charge while discharging. Ordinary transcription remains available. No idle polling, sensor permissions or model changes. Actual connection reuse can differ on real networks.
+
+[Before](data/android-prep-before.csv) at 9c2e37c and [after](data/android-prep-after.csv) at a729089. Same Linux cloud runtime, Gradle 8.14.3, OpenJDK 21, a single-thread executor, synthetic 300 ms audio and MockWebServer on loopback. One trial with each delay per round. Alternating order. Round zero warmup. Six measured trials per condition. No provider, device, actual microphone or paid call. Measured from queuing audio after the server saw HEAD until receiving the expected synthetic transcript. Includes one POST and omits speech endpointing, physical device pressure sampling, routing and any desktop action. The server delays only the HEAD response headers. A pending HEAD may cause the POST to use a separate connection, so compare the same delay across revisions.
+
+| Imposed HEAD delay | Before p50 / p95 ms | After p50 / p95 ms |
+|---|---:|---:|
+| None | 91.43 / 98.32 | 90.38 / 98.11 |
+| 350 ms | 398.10 / 406.17 | 9.62 / 12.15 |
+
+All 28 attempts, including warmups, had the expected response and request count. Nearest-rank p95 with six samples is the maximum. The service checks and callback ownership are separate from the timing fixture. The agent suite at the second checkpoint reported 1,822 tests, 1,814 passed and eight skipped. Tests include one in-flight probe, stop, battery boundary, charging, power saving, low memory, heat and unknown battery. Revert a729089 to restore the prior queue behavior.
+
+Reproduce with an unused output path on each checkout. For the baseline use the test-only commit with unchanged agent code. Gradle may reuse previous results, so force execution.
+
+```sh
+cd android
+JESTER_SPEECH_BENCH=/absolute/path/to/trial.csv ./gradlew --no-daemon :agent:test --tests dev.jester.agent.SpeechPrepTest --rerun-tasks
+```
