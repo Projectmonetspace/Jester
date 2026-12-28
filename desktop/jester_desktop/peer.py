@@ -526,6 +526,11 @@ class Peers:
         for c in live:
             c.close()
 
+    def _record_rejection(self, addr: str) -> None:
+        """Called under the peer lock, once per rejected remote connection."""
+        if addr and _far(addr) and (addr in self._wrong or len(self._wrong) < 5000):
+            self._wrong.setdefault(addr, []).append(self._clock())
+
     def _talk(self, raw: socket.socket, ctx: ssl.SSLContext, addr: str = "") -> None:
         conn, who, counted = None, "", True
         try:
@@ -536,6 +541,9 @@ class Peers:
             conn = Conn(tls)
             who, early = self._hello(conn, _far(addr) if addr else False)
             with self._lock:
+                if not who:
+                    # Account for the rejection before another connection can take this slot.
+                    self._record_rejection(addr)
                 self._strangers -= 1
                 counted = False
             if who:
@@ -546,8 +554,8 @@ class Peers:
             log.info("a device's connection ended: %s", e)
         finally:
             with self._lock:
-                if not who and addr and _far(addr) and len(self._wrong) < 5000:
-                    self._wrong.setdefault(addr, []).append(self._clock())
+                if counted and not who:
+                    self._record_rejection(addr)
                 self._strangers -= counted
                 mine = bool(who) and self._live.get(who) is conn
                 if mine:

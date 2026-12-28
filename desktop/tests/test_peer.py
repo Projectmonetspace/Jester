@@ -218,10 +218,11 @@ def test_guessing_from_the_internet_ends_soon(pc, phone, monkeypatch):
     pc.away = True
     bad = Phone(pc.port)
     bad.id, bad.token, bad.print = phone.id, "guess", phone.print
-    for _ in range(peer.FAR_TRIES):
+    for attempt in range(1, peer.FAR_TRIES + 1):
         assert bad.connect() == "unknown"
-        n = len(pc._wrong)
-        until(lambda n=n: n >= 0 and pc._strangers == 0)
+        until(lambda: pc._strangers == 0)
+        with pc._lock:
+            assert sum(map(len, pc._wrong.values())) == attempt
     with pytest.raises((OSError, AssertionError)):
         phone.connect()                                                        # that address isn't answered now, whoever it is
     now[0] += peer.FAR_S + 1
