@@ -410,7 +410,9 @@ class Background:
         self.transient = transient
         self.admission = capacity.Admission()
         self.sources: list[str] = []
+        self.on_read: Callable[[str, str], None] | None = None
         self.last_report = ""
+        self.last_pages: tuple[str, ...] = ()
         self.active_usage: UsageTracker | None = None
         self.queue: list[Job] = []
         self.current: Job | None = None
@@ -495,6 +497,7 @@ class Background:
             if why := self.team_problem(mode):
                 return why
             self.last_report = ""
+            self.last_pages = ()
             job.team = Orchestrator()
             self._enqueue(job)
             return ""
@@ -616,6 +619,10 @@ class Background:
                         bg.control.resume()
                         return f"Resuming task {number}."
             return "No matching task is running."
+        if m := re.fullmatch(r"(?:orchestrator|research) results page (one|two|three|[0-9]{1,3})", key):
+            number = {"one": 1, "two": 2, "three": 3}.get(m[1]) or int(m[1])
+            pages = self.last_pages
+            return pages[number - 1] if 1 <= number <= len(pages) else "No such research page."
         if key in ("orchestrator status", "swarm status", "stop orchestrator", "cancel orchestrator", "orchestrator results"):
             if key == "orchestrator results":
                 return self.last_report or "No research report yet."
@@ -838,6 +845,7 @@ class Background:
                 if job.team:
                     res = job.team.run(self, job, control)
                     if res.status != "stopped" and job.remote is None:
+                        self.last_pages = job.team.pages if res.status in ("done", "failed") else ()
                         self.last_report = res.summary
                 else:
                     res = self._one(job, control, approved)
@@ -868,7 +876,7 @@ class Background:
             # Independent browser tabs only: no file writes or shared MCP connections.
             from jester_core.tools.browser import own_tab_tools
             return dev, ToolBox(own_tab_tools(dev.ask, self.session.cfg.safety.get("blocked_apps"),
-                                              read_hosts=self.sources if self.transient else None))
+                                              read_hosts=self.sources if self.transient else None, on_read=self.on_read))
         return dev, kit.background_box(dev.ask)
 
     def _worker(self, job: Job, control: AgentControl) -> tuple[Any, ToolBox | None]:

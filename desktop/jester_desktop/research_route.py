@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from jester_core.budget import worst_case
 from jester_core.config import Config, limit, split_ref
@@ -43,7 +44,8 @@ def independent(text: str) -> list[str] | None:
         for i, place in enumerate((a, b)):
             number = str((total + 1 - i) // 2) if count else "some"
             tasks.append(f"Look up {number} public business listings on Google Maps in {place}. "
-                         "Report only names and public business locations supported by visible results. "
+                         "Return one result per line, exactly as Name | public street address, copied from visible results. "
+                         "Do not return phone numbers, links, emails or commentary. "
                          "If the map or results are inaccessible or incomplete, report the gap and mark success false.")
         return tasks
     return None
@@ -70,3 +72,47 @@ def affordable(cfg: Config, text: str) -> bool:
         return estimate <= cap
     except (KeyError, IndexError, TypeError, ValueError):
         return False
+
+
+class ListingEvidence:
+    """Ephemeral excerpts from allowed Maps reads. A search term alone proves nothing."""
+
+    def __init__(self, city: str, quota: int):
+        self.city = city
+        self.quota = quota
+        self.excerpts: list[str] = []
+
+    def read(self, url: str, text: str) -> None:
+        page = urlsplit(url)
+        if (page.scheme == "https" and page.hostname in ("www.google.com", "www.google.co.in", "maps.google.com")
+                and page.path.startswith("/maps/") and len(self.excerpts) < 10):
+            self.excerpts.append(" ".join(text.casefold().split()))
+
+    def supported(self, report: str) -> list[str]:
+        rows = {}
+        for line in report.splitlines():
+            name, _, address = line.partition("|")
+            name, address = name.strip(), address.strip()
+            if not (2 <= len(name) <= 80 and 5 <= len(address) <= 120):
+                continue
+            if re.search(r"@|https?://|[|]|(?:\d[ .+-]*){9}", name + " " + address, re.I):
+                continue
+            for excerpt in self.excerpts:
+                # Require the name and address near each other on a page mentioning this city.
+                if not re.search(r"(?<!\w)" + re.escape(self.city.casefold()) + r"(?!\w)", excerpt):
+                    continue
+                start = excerpt.find(name.casefold())
+                if start >= 0 and address.casefold() in excerpt[start + len(name):start + 300]:
+                    rows.setdefault(address.casefold(), f"{name} | {address}")
+                    break
+            if len(rows) >= self.quota:
+                break
+        return list(rows.values())
+
+
+def listing_checks(text: str) -> list[ListingEvidence]:
+    match = _LISTINGS.fullmatch(text)
+    if not match or not independent(text):
+        return []
+    total = int(match[1] or 2)
+    return [ListingEvidence(city, (total + 1 - i) // 2) for i, city in enumerate(match.groups()[1:])]

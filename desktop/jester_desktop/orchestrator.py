@@ -17,7 +17,7 @@ from jester_core.providers.router import Router
 from jester_core.secrets import redact
 from jester_core.usage import UsageTracker
 
-from .research_route import independent
+from .research_route import independent, listing_checks
 
 if TYPE_CHECKING:
     from .background import Background, Job
@@ -80,6 +80,7 @@ class Orchestrator:
 
     def __init__(self) -> None:
         self.children: tuple[Background, ...] = ()
+        self.pages: tuple[str, ...] = ()
         self.phase = "Planning research"
         self._lock = threading.Lock()
         self._cancelled = threading.Event()
@@ -145,19 +146,32 @@ class Orchestrator:
                                             temperature=0, cancel=control.stop_event)
             return response.response.text.strip()
 
+        listings = listing_checks(job.text)
+
         def research(n: int, child: Background, worker: Router) -> tuple[bool, str]:
             ok, text = False, "Didn't finish"
             try:
                 if not child.control.stopped:
                     result = child._one(child.current, child.control, [], research=worker)
                     if result.success and result.verified is not False and child.sources and result.summary.strip():
-                        ok = True
-                        text = redact(" ".join(result.summary.split()))[:800]
+                        if listings:
+                            check = listings[n - 1]
+                            rows = check.supported(redact(result.summary))
+                            ok = len(rows) == check.quota
+                            text = f"{check.city} ({len(rows)}/{check.quota})" + (" — incomplete" if not ok else "")
+                            text += "".join("\n" + row for row in rows)
+                        else:
+                            ok = True
+                            text = redact(" ".join(result.summary.split()))[:800]
                     else:
                         text = ("Unverified result" if result.verified is False else
                                 "No supporting page read" if result.success else redact(result.summary)[:180])
             except Exception:
                 text = "Worker unavailable"
+            finally:
+                if listings:
+                    listings[n - 1].excerpts.clear()
+                    child.on_read = None
             with self._lock:
                 if child.control.stopped:
                     ok, text = False, "Stopped"
@@ -211,6 +225,8 @@ class Orchestrator:
                     # with a page read. Never pre-open a URL invented by a model.
                     source = pages[n - 1][1] if pages else ""
                     child.current = Job(RESEARCH + text, lane=n, browser_only=True, remote=job.remote, source=source)
+                    if listings:
+                        child.on_read = listings[n - 1].read
                     child.doing = text
                     child.control = AgentControl()
                     children.append(child)
@@ -225,6 +241,24 @@ class Orchestrator:
             ok = all(item[0] for item in reports)
             lines = [f"[{i}] {text[:155]}" for i, (_, text) in enumerate(reports, 1)]
             answer = "\n".join(lines)
+            if listings:
+                lines = [f"[{i}] {text}" for i, (_, text) in enumerate(reports, 1)]
+                answer = "\n".join(lines)
+                if len(answer) > 450:
+                    totals = "\n".join(line.splitlines()[0][:90] for line in lines)
+                    if job.remote is not None:
+                        return finish(totals + "\nToo many results to display. Request a smaller batch.")
+                    chunks = [totals]
+                    for i, line in enumerate(lines, 1):
+                        for row in line.splitlines()[1:]:
+                            part = f"[{i}] {row}"
+                            if len(chunks[-1]) + len(part) > 449:
+                                chunks.append("")
+                            chunks[-1] = (chunks[-1] + "\n" + part).strip()
+                    self.pages = tuple(f"Page {i}/{len(chunks)} · Say “research results page” and the number.\n{chunk}"
+                                       for i, chunk in enumerate(chunks, 1))
+                    answer = self.pages[0]
+                return finish(answer, ok)
             if ok and not explicit:
                 bg.doing = self.phase = "Comparing findings"
                 try:

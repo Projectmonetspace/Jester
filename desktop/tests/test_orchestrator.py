@@ -265,7 +265,11 @@ def test_local_split_skips_planning_and_keeps_workers_read_only(team, text, monk
     assert team.submit(text) == "answer"
     until(lambda: team.background._thread is None)
     assert len(tasks) == 2 and tasks[0] != tasks[1]
-    assert len(team.seen) == 1 and team.seen[0][0].text == MERGE
+    if "Google Maps" in text:
+        assert not team.seen and team.told[-1][0] == "Research incomplete"
+        assert "0/25" in team.background.last_report
+    else:
+        assert len(team.seen) == 1 and team.seen[0][0].text == MERGE
 
 
 @pytest.mark.parametrize("text", ["Compare Chrome and Chrome", "Compare Firefox and Chrome then print",
@@ -289,3 +293,35 @@ def test_automatic_budget_estimate_and_odd_split(team):
     assert not affordable(team.cfg, goal)
     team.cfg.providers["fake"]["models"][0]["free"] = True
     assert affordable(team.cfg, goal)
+
+
+@pytest.mark.parametrize("count", [2, 50])
+def test_map_results_require_matching_excerpts_and_keep_every_row(team, monkeypatch, count):
+    def one(self, job, control, approved, *, research):
+        city = "Pune" if job.lane == 1 else "Mumbai"
+        self.sources.append("www.google.com")
+        rows = [f"Shop {i} | {i} High Street, {city}" for i in range(count // 2)]
+        self.on_read("https://www.google.com/maps/search/books", "\n".join(rows).replace("|", ""))
+        return TaskResult("", "done", "\n".join(rows), True, 1, UsageTracker())
+
+    monkeypatch.setattr(Background, "_one", one)
+    team.submit(f"Find me {count} leads on Google Maps in Pune and Mumbai")
+    until(lambda: team.background._thread is None)
+    assert team.told[-1][0] == "Research complete" and not team.seen
+    pages = team.background.last_pages or (team.background.last_report,)
+    assert all(len(p) <= 600 for p in pages)
+    assert sum(page.count("High Street") for page in pages) == count
+    if count == 50:
+        assert team.background.swarm_control("research results page two") == pages[1]
+        assert "No such" in team.background.swarm_control("research results page 0")
+
+
+def test_maps_does_not_credit_redirects_unseen_addresses_or_duplicates():
+    from jester_desktop.research_route import ListingEvidence
+    check = ListingEvidence("Pune", 5)
+    row = "Bookshop | 1 High Street, Pune"
+    check.read("https://consent.google.com/maps/", row)
+    check.read("https://www.google.com/search", row)
+    assert not check.supported(row)
+    check.read("https://www.google.com/maps/place/", row.replace("|", ""))
+    assert check.supported(row + "\n" + row + "\nBookshop | 8 Broad Street") == [row]
