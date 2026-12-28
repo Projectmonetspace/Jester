@@ -145,6 +145,13 @@ that out, and so does every other system. Without `--quick` it repeats everythin
 "Same" says whether both gave the same result. "more *" means the version before found only the first part of a window's controls, or
 none, and the other one found those and the rest. `--controls` runs only that part, in about a minute.
 
+## Startup and local command dispatch
+
+See [the Phase 1 method and results](../docs/PHASE-1.md). Use [responsiveness.py](responsiveness.py)
+to compare the same simulated command with tools ready and with a controlled connection delay, plus
+fresh desktop sessions and command-bar opens. The [voice check](windows_voice.py) also accepts
+`--out voice.csv` for clip IDs, shortcut outcomes and decode timings.
+
 ## The dry run
 
 `--dry-run` replaces the model with each task's `dry_script`, a hand-written sequence of model answers,

@@ -4,7 +4,7 @@ Read [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Re
 
 | Phase | State | Next dependency |
 |---|---|---|
-| 1. Responsiveness | 1B implemented | Verify paired timings and 1C device coverage |
+| 1. Responsiveness | 1A and first 1B increment tested | 1C physical devices and ready-case p95 follow-up |
 | 2. Orchestration | Planned | Phase 1 timings and regression set |
 | 3. Desktop workers | Planned | Routing and resource admission |
 | 4. Capacity | Planned across phases | Physical device measurements |
@@ -29,3 +29,13 @@ Profile observations in core/jester_core/loop.py and tools/kit.py show discovery
 - Ten new regression cases failed before edits. A first combined run exposed a final “, please” parsed as an extra target. After the fix, 75 focused tests passed, including both the original and polite hands-free variants. The original three-window test remains in desktop/tests/test_window_commands.py. Ruff F821/F823 passed.
 - Full suite and synthetic shortcut checks in progress at this checkpoint. Local scratch results under /workspace/scratch/p1. If interrupted, inspect suite.log and voice.log before repeating. Next run the alternating paired benchmark alone after tests finish. Use fresh filenames to preserve previous trials.
 - Roll back just the application and corresponding tests with a revert of a37c957 if tool availability, safety or routing regresses. The measurement changes can stay independent.
+
+## 2026-12-28 UTC — 1C Linux checkpoint
+
+At f3d88ac the application still matches a37c957. Full Python suite on Linux, Qt offscreen with Xvfb, 3,488 passed and 52 skipped in 247.59 s. The skipped Openbox three-window X11 test then passed separately with Openbox 3.6.1. Original triple minimized in 87.5 ms and repeat returned already minimized in 21.7 ms, one sample each. Voice shortcuts recognized 11/12 eligible clips and triggered no wrong shortcuts in 160 cases. The faster US Chrome request missed. See [method and device checklist](PHASE-1.md) and [voice CSV](data/phase1-voice.csv).
+
+## 2026-12-28 UTC — Resume here
+
+**Phase 1 is active. The first increment is complete.** On feature/phase-1-responsiveness read [the results and test protocol](PHASE-1.md), [paired data](data/phase1-paired.csv) and [plan](BUILD-PLAN.md). All 360 paired rows saved. Controlled delayed dispatch median 220.76 → 15.93 ms. Ready dispatch median 18.42 → 16.25 ms, p95 22.08 → 27.54 ms. Startup benefit unproven. Four extra virtual worker cases passed. Both optional recording tests initially failed to find the model. Test-only repair 466130c, then 152 passed across both audio files. No outstanding test jobs.
+
+**Next action for 1C** — Repeat ready-condition dispatch with more samples, check scheduling and CPU variability, then run the matched packaged Windows tests on Pentium and modern hardware following PHASE-1.md. Keep the faster US Chrome miss as a regression case. Compare startup and first use together before deferring work. Include speech timings, tool availability after failure and the three-window sequence. Follow up with Mac and Android coverage. Record results here and in the external handoff. Phase 2 routing evaluation follows Phase 1 review. No merge, release or web publication in this increment.
