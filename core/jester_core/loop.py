@@ -673,8 +673,7 @@ class Agent:
                 if result := self._search_directly(st, quick, opened, Observation("desktop", 0, 0)):
                     return finish(result)
 
-        if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
-            self._tools = self.tools.pick(said)
+        toolbox = self.tools if mode == "act" and self.platform in spec.actions()["tool"]["platforms"] else None
         source, self.research_url = self.research_url, ""
         queued = fastpath.match(task, self.platform) if mode == "act" else None
         local = mode == "act" and self.platform in ("desktop", "android")
@@ -690,6 +689,12 @@ class Agent:
 
         try:
             while True:
+                # A complete local command needs no tool catalogue. Discovery may
+                # wait for MCP servers. Pick once if a failure or interruption
+                # sends us back here for a planner turn, before taking its screen.
+                if toolbox is not None and not queued and not self.control.stopped:
+                    self._tools = toolbox.pick(said)
+                    toolbox = None
                 gate = self._between_steps(st)
                 if isinstance(gate, _Finish):
                     return finish(gate)

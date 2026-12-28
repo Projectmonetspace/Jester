@@ -15,6 +15,9 @@ from jester_desktop.device import DesktopDevice
     ("please minimise the Explorer window.", ("minimize", "explorer")),
     ("Explorer ko minimize kar do", ("minimize", "explorer")),
     ("इस विंडो को मिनिमाइज़ करो", ("minimize", "")),
+    ("Jester, could you minimize the Chrome window for me, please?", ("minimize", "chrome")),
+    ("minimise File Explorer for me", ("minimize", "explorer")),
+    ("minimize for me", None), ("minimize Chrome for me tomorrow", None),
     ("maximize this window", ("maximize", "")),
     ("restore Notepad", ("restore", "notepad")),
     ("switch to Mozilla Firefox", ("focus", "firefox")),
@@ -89,7 +92,8 @@ def test_cancelled(win):
     assert not win[0].sent
 
 
-def test_hands_free_two_consecutive_windows_commands(win, monkeypatch):
+@pytest.mark.parametrize("chrome", ["Jester, minimize Chrome.", "Jester, minimize Chrome for me."])
+def test_hands_free_two_consecutive_windows_commands(win, monkeypatch, chrome):
     from jester_desktop import device, runner
     from jester_desktop.listen import HandsFree
     from test_background import Hud
@@ -111,7 +115,7 @@ def test_hands_free_two_consecutive_windows_commands(win, monkeypatch):
     fake = FakeProvider("fake", script=[])
     session = runner.Session(cfg, Hud(), device=PC(), router=Router(cfg, providers={"fake": fake}), resident=True)
     hf = HandsFree(cfg, on_command=session.submit)
-    for command in ("Jester, minimize Chrome.", "Jester, minimize File Explorer."):
+    for command in (chrome, "Jester, minimize File Explorer."):
         hf.hear(command, called=True, free=False)
         session.wait(3)
         assert session.result.success and not fake.requests
@@ -124,6 +128,7 @@ def test_hands_free_two_consecutive_windows_commands(win, monkeypatch):
     "Jester, minimize File Explorer. Minimise Google Chrome. Minimize Chat GPT!",
     "minimize file explorer minimize chrome minimize chat g p t",
     "Minimize File Manager, Chrome and ChatGPT",
+    "Minimize File Explorer, Chrome and ChatGPT for me, please.",
     "Jester, minimize Explorer. Jester, minimize Chrome.exe. Minimize ChatGPT.",
     "Minimize File Explorer and then minimize Chrome, and minimize ChatGPT app",
     "Minimize Explorer, minimize Chrome, minimize Chrome, minimize Chat-GPT",
@@ -134,6 +139,7 @@ def test_entire_minimize_list(text):
 
 @pytest.mark.parametrize("text", [
     "Minimize Chrome and open ChatGPT", "Don't minimize Chrome, minimize Explorer",
+    "Minimize Chrome for me and send the report", "Minimize Chrome and ChatGPT for me later",
     "Minimize Chrome, no wait", "Minimize Chrome, don't minimize ChatGPT",
     "Minimize Chrome then minimize this window", "Minimize Chrome and search for ChatGPT",
     "How do I minimize Chrome and ChatGPT?", "Minimize Chrome or ChatGPT",

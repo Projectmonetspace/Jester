@@ -50,6 +50,8 @@ def parse(text: str) -> tuple[str, str] | None:
         return None
     op = {"minimise": "minimize", "maximise": "maximize", "switch to": "focus",
           "मिनिमाइज़": "minimize", "मैक्सिमाइज़": "maximize"}.get(op, op)
+    if op == "minimize" and name:
+        name = name.removesuffix(" for me")
     if name in _CURRENT or (not name and op in ("minimize", "maximize")):
         return op, ""
     if not name:
@@ -85,7 +87,8 @@ def commands(text: str, *, unix: bool = False) -> list[tuple[str, str]] | None:
         return None
     s = re.sub(r"^(?:hey |ok |okay )?jester[,.:!]? ", "", s)
     s = re.sub(r"\bjester[,.:!]? (?=minimi[sz]e )", "", s)
-    parts = _SEPARATOR.split(s)
+    # A final ", please" belongs to the request, not a fourth app.
+    parts = _SEPARATOR.split(s.removesuffix(", please"))
     if len(parts) < 2:
         return None
     out = []

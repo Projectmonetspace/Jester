@@ -33,6 +33,33 @@ def run(script, *ts, ui=None, task="look in my notes", **kw):
 CALL = {"action": "tool", "name": "notes.search", "args": {"q": "rent"}, "reason": "Searching notes"}
 
 
+@pytest.mark.parametrize("command", ["scroll down", "go back", "open Mail", "click 1", "neeche scroll karo"])
+def test_local_command_does_not_wait_for_tool_sources(command):
+    a, fake, dev = agent([])
+    a.tools = ToolBox()
+    a.tools.add_source(lambda: pytest.fail("unneeded tool discovery"))
+    result = a.run(command)
+    assert result.success and not fake.requests and len(dev.performed) == 1
+    assert a._tools == {}
+
+
+def test_failed_local_command_discovers_tools_once_before_replanning():
+    a, fake, dev = agent([CALL, DONE])
+    dev.fail_next = "device busy"
+    seen, discoveries = [], []
+
+    def source():
+        discoveries.append(len(dev.performed))
+        return [tool(seen=seen)]
+
+    a.tools = ToolBox()
+    a.tools.add_source(source)
+    assert a.run("scroll down").success
+    assert discoveries == [1] and len(dev.performed) == 1
+    assert seen == [{"q": "rent"}] and len(fake.requests) == 2
+    assert "notes.search" in fake.requests[0].messages[0].text
+
+
 def test_no_tools_no_extra_prompt():
     plain, _, _ = agent([DONE])
     plain.run("hi there")

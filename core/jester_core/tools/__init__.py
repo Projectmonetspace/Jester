@@ -114,7 +114,7 @@ class ToolBox:
         self._fixed.update((t.name, t) for t in tools)
 
     def add_source(self, fn: Callable[[], Iterable[Tool]]) -> None:
-        """A live source, asked at the start of every task (an MCP server may have come or gone)."""
+        """A live source, asked when a task first needs the catalogue (an MCP server may have come or gone)."""
         self._sources.append(fn)
 
     def all(self) -> dict[str, Tool]:
