@@ -377,3 +377,5 @@ From our blog: [how AI agents see your screen](https://projectmonet.org/blog/how
 [how to use Jester](https://www.projectmonet.space/blog/how-to-use-jester)
 
 Jester is made by [Project Monet](https://projectmonet.org/) and licensed under [Apache-2.0](LICENSE).
+
+[![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
