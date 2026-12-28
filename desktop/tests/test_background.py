@@ -224,7 +224,11 @@ def test_sending_waits_for_your_click_and_for_the_pill_to_be_free(rig, busy):
     s.on_button("approve", False)                                              # the card has only just appeared
     time.sleep(0.3)
     assert s.tab.sent == 0
-    assert s.submit("yes approve it") and s.tab.sent == 0                       # words never approve
+    for phrase in ("yes approve it", "Yes, approve it.", "I confirm", "Go ahead!", "okay"):
+        assert s.submit(phrase) == "answer"
+        assert s.tab.sent == 0 and s.hud.shown[0] == "approval"
+        assert not s.running and not s.queued_texts()
+        assert "approval card" in s.hud.docs[-1]["note"]["text"]
 
 
 def test_a_click_approves_it(rig):

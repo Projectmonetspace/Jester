@@ -295,6 +295,12 @@ class Session:
                 if gen == self._gen and self.running:
                     self.apply(conductor.Route("stop"))
             return "answer"
+        # A spoken response to a click-only card must not launch a second task.
+        if getattr(getattr(self.hud.view, "model", None), "state", None) == "approval" and re.fullmatch(
+                r"(?:(?:yes|ok|okay|please)[, ]+)?(?:yes|ok|okay|go ahead|(?:i )?(?:approve|confirm|allow)(?: it| that)?)(?: please)?[.!?]*",
+                text, re.I):
+            self._toast("Use the approval card to approve or cancel this action.")
+            return "answer"
         reminders_on = self.cfg.memory.get("context_reminders", False)
         if memory.reminder_command(text):
             if self.running or self.background.asking or self.hud.view.model.state in ("approval", "paused"):
