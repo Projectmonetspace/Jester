@@ -71,3 +71,10 @@ b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisi
 ### Phase 7 desktop and integration
 
 902e6c7. [Opt-in reminders, data decisions and timings](PHASE-7.md). 385 passed and one skipped in the first focused run. Command bar history exclusion added after review, seven reminder tests passed. Next verify the full Python suite, an external MCP client, queued work after settings changes, and Maps result completeness. No release actions.
+
+### Integration and packaging checkpoint
+
+- 6565cf6 passed six independent SDK trials. 2627afe passed 103 focused checks after improving revocation and status.
+- First expanded Linux suite during development reported 3,546 passed, 38 skipped and one failure in test_peer.py. A rejected remote phone connection could free its slot before the rejection was counted. 07db549 records the event under the lock first and checks the count per rejection in the test. All 19 peer tests then passed. Keep this correction independent of the optional features.
+- [Maps read results](PHASE-2.md#maps-evidence-after-live-checks) showed no usable Maps pages. 824d9a7 checks evidence and requested counts and adds local pagination. 131 focused tests passed. To revert the result changes, revert 824d9a7 and disable automatic research. Turn off parallel windows to roll back native parallel work.
+- Running full regression at 824d9a7 and local Linux package tests. See /workspace/scratch/next/suite2.log and checked-*.txt in pkg and baseline. Both initial frozen CLI tests failed on a missing file from the Cloud Python runtime. Preserve the runtime policy file in both disposable builds. No release or platform branch changes.

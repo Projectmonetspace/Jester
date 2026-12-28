@@ -31,3 +31,7 @@ Advanced settings → Background workload. Economy blocks new pairs. Balanced us
 | Same | On | 82.23 | 99.44 | 3.17 |
 
 All jobs were recorded once. Five native Windows cases were skipped on Linux. A separate voice test confirms the scoped “pause task two” survives the hands-free stop-word detector.
+
+### Integration changes
+
+2627afe rechecks Act mode and the parallel window permission before starting queued isolated work. It defers a new window submission when the second lane is still winding down after revocation. Research status now shows pause state and available worker usage. 103 focused checks passed. [Real public Maps read failures and subsequent checks](PHASE-2.md#maps-evidence-after-live-checks) remain distinct from the scheduler benchmark. Browser workers continue to share the signed-in extension profile.
