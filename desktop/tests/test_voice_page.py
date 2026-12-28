@@ -320,10 +320,12 @@ def test_a_new_install_that_finds_a_key_still_asks_how_you_want_to_talk(cloud, m
     monkeypatch.setattr(appmod.DesktopApp, "open_setup", lambda self, page="": opened.append(page))
     def process_setup(app):
         try:
-            end = time.monotonic() + 0.3
-            while time.monotonic() < end:
-                app.qapp.processEvents()
-            return 0
+            # Let Qt dispatch the earlier setup timer even if an unrelated event
+            # consumes the whole wall-clock interval on a busy machine.
+            from PySide6.QtCore import QEventLoop
+            loop = QEventLoop()
+            app.later(300, loop.quit)
+            return loop.exec()
         finally:
             app.quit()  # stop delayed startup timers before another test uses the event loop
 
