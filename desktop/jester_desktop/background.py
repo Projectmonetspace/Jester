@@ -387,13 +387,13 @@ class Job:
 # A comparison needs independent subjects and a public lookup, not just a long sentence.
 # Keep in sync with WebVoice.kt on paired Android.
 _QUERY = re.compile(r"^(?:please |can you |could you )?(?:compare|research|check|find|look up|which|what are|when do|how much|who has)\b", re.I)
-_SPLIT = re.compile(r"\s(?:and|or|versus|vs\.?)\s+\S", re.I)
+_RESEARCH_SPLIT = re.compile(r"\s(?:and|or|versus|vs\.?)\s+\S", re.I)
 _FACT = re.compile(r"\b(?:prices?|costs?|hours|times?|admission|tickets?|closing|opens|closes|flights?|fares?|schedules?|reviews?|specifications|specs|features|availability|weather|policies|rates?|online|websites?)\b|https?://", re.I)
 _EXCLUDE = re.compile(r"\b(?:open|opening and closing|prices and hours|hours and prices|pros and cons|my|our|private|local|files?|folders?|documents?|email|inbox|account|password|secret|token|api key|calendar|screen|clipboard|send|write|save|delete|download|upload|buy|book|purchase|order|post|submit|click|type|install|launch|minimize|then|without|never|avoid|offline|instead|not|don’t|don't|single|one tab|one agent|no)\b|[|;]", re.I)
 
 
 def automatic_research(text: str) -> bool:
-    return bool(len(text) <= 4000 and _QUERY.match(text) and _SPLIT.search(text)
+    return bool(len(text) <= 4000 and _QUERY.match(text) and _RESEARCH_SPLIT.search(text)
                 and _FACT.search(text) and not _EXCLUDE.search(text))
 
 
