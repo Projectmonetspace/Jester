@@ -16,3 +16,7 @@ Only the person at the computer can grant a request in the local dialog. The def
 ## Test record
 
 40050c5, Linux, Python 3.12.14, Qt offscreen. 38 MCP client/server checks passed. [Ten cold process trials](data/phase6-inbound.csv) with the repository's stdio MCP client. Run `python bench/inbound.py --out trial.csv`. Alternating order, no discarded warmups, five per configuration. Median connect (including process launch) was 190.60 ms for metadata and 518.62 ms with dialogs enabled. Median info round trips were 0.256 and 0.184 ms respectively. All five submitted requests were cancelled, median cancellation 15.17 ms and p95 22.52 ms. No approvals granted in that benchmark. Unit tests exercise deny, duplicate, revoke, foreign ticket and invalid argument handling. Real users and third-party clients remain unverified.
+
+### Independent client
+
+[All six trials](data/phase6-sdk.csv) connected with the official MCP Python SDK 1.30.0 using protocol 2025-11-25 at 1dd3d48. With the SDK installed for the test client only, use `python bench/inbound_sdk.py --out trial.csv`. Timed from cold process creation through tool discovery. Median 176.85 ms for metadata and 769.17 ms with local dialogs. The full test suite was active. The three restricted sessions refused window requests. The other three refused an unknown app, accepted a pending Chrome request, cancelled it and confirmed its cancelled state. No window action was authorized.
