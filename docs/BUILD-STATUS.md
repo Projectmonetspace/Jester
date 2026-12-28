@@ -59,3 +59,7 @@ b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisi
 ### Phase 3 and live Phase 2 checks
 
 6815173, 143 tests passed, five skipped in the first queue run. All six queue tests subsequently passed including scoped voice pause. [44 scheduler samples and capacity decisions](PHASE-3-4.md). [Nine live museum comparisons](PHASE-2.md) with both domains read, eight exact matches. Separate real Maps, Windows, macOS, mobile and battery verification remain open. Next Phase 5 setup, then inbound MCP and personal features.
+
+### Phase 5 desktop setup
+
+[Destination disclosure](PHASE-5.md) at 84d8514. 57 focused tests passed and 31 slot tests passed on recheck. No change to user model choices. Platform and installation checks pending. Next Phase 6 local inbound MCP with restricted operations, approval and cancellation.
