@@ -4,7 +4,7 @@ Read [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Re
 
 | Phase | State | Next dependency |
 |---|---|---|
-| 1. Responsiveness | 1A starting | Establish the baseline before application edits |
+| 1. Responsiveness | 1A baseline saved | 1B local execution and reliability tests |
 | 2. Orchestration | Planned | Phase 1 timings and regression set |
 | 3. Desktop workers | Planned | Routing and resource admission |
 | 4. Capacity | Planned across phases | Physical device measurements |
@@ -16,3 +16,9 @@ Read [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Re
 ## 2026-12-28 UTC — Plan checkpoint
 
 Baseline v0.9.0 at 56cb348ce5cc19ef8ce74c69154c795baae43a8c. Branch feature/phase-1-responsiveness. No application edits yet. Next inspect existing measurements, obtain repeated baseline data, address measured overhead, add regressions and record before/after data. Preserve the distinction between Linux evidence and unmeasured Windows laptop experience.
+
+## 2026-12-28 UTC — 1A baseline
+
+Before application edits, two fresh processes on Linux with Qt offscreen under Xvfb reached the pill event checkpoint at 1.19 s and 0.96 s. The [raw baseline](data/phase1-baseline.csv) labels the working checkout “candidate” at d06ee73, identical product code to v0.9.0. A separate one-round harness smoke test passed. With one warmup per condition, 20 simulated scrolls per condition had median dispatch of 20.91 ms with tools ready and 220.98 ms with a simulated 200 ms wait. One discovery per command. All had one action and zero model calls. See bench/responsiveness.py. Do not infer Windows timings.
+
+Profile observations in core/jester_core/loop.py and tools/kit.py show discovery before local dispatch. It can wait for starting MCP services. Keep both observations because the second one checks the previous action. First-launch config validation, Qt imports and input initialization cost time. The real app also needs input listeners at startup. No decision to defer safety checks. Next test avoiding discovery for complete local commands, preserving planner fallback, and handling natural minimize requests.
