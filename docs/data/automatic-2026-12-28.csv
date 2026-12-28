@@ -5,3 +5,4 @@ commit,trial,question,elapsed_s,model_attempts,opens,first_read_chars,second_rea
 8f50db6,4,named pages,8.043,3,2,7717,6864,True,True,True
 8f50db6,5,named pages,8.083,3,2,6864,7717,True,True,True
 8f50db6,6,planned question,9.094,6,2,6864,7717,True,True,True
+813e263,1,named pages,12.535,4,2,6864,7717,True,True,True
