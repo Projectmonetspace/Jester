@@ -3,7 +3,6 @@
 #   Jester      the app: double-click it (no console window on Windows/macOS)
 #   jester-cli  the same `jester` command for a terminal
 import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
@@ -48,16 +47,7 @@ elif sys.platform == "darwin":
 else:
     hidden += ["pynput.keyboard._xorg", "pynput.mouse._xorg", "keyring.backends.SecretService"]
 
-# Save the config compiler's output in the build tree. Never generate code from the user's config.
-from jester_core.spec import frozen_config_source
-
-generated = ROOT / "build" / "validators"
-generated.mkdir(parents=True, exist_ok=True)
-schema = json.loads((SPEC / "schema" / "model-config.schema.json").read_text(encoding="utf-8"))
-(generated / "_jester_frozen_config.py").write_text(frozen_config_source(schema), encoding="utf-8")
-hidden.append("_jester_frozen_config")
-
-a = Analysis([str(ROOT / "packaging" / "jester_main.py")], pathex=[str(generated)], datas=datas, binaries=binaries, hiddenimports=hidden,
+a = Analysis([str(ROOT / "packaging" / "jester_main.py")], datas=datas, binaries=binaries, hiddenimports=hidden,
              excludes=["tkinter", "faster_whisper", "numpy", "pytest", "jsonschema", "vosk", "requests", "tqdm", "srt",
                        "websockets"])
 pyz = PYZ(a.pure)

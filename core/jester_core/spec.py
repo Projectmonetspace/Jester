@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from functools import cache
 from importlib import resources
 from pathlib import Path
@@ -45,25 +44,9 @@ def load_text(rel: str) -> str:
     return (spec_dir() / rel).read_text(encoding="utf-8")
 
 
-def frozen_config_source(schema: dict[str, Any]) -> str:
-    """Build-time only. Use the same compiler and schema as an unfrozen install."""
-    name = fastjsonschema.compile(schema).__name__
-    return (fastjsonschema.compile_to_code(schema)
-            + f"\nvalidate = {name}\nSCHEMA_JSON = {json.dumps(schema)!r}\n")
-
-
 @cache
 def _validator(name: str) -> Callable[[Any], Any]:
-    schema = load_json(f"schema/{name}.schema.json")
-    if name == "model-config" and getattr(sys, "frozen", False) and not os.environ.get("JESTER_SPEC_DIR"):
-        try:
-            import _jester_frozen_config as bundled
-        except ImportError:
-            pass  # Older packaging recipes still run the full validator.
-        else:
-            if bundled.SCHEMA_JSON == json.dumps(schema):
-                return bundled.validate
-    return fastjsonschema.compile(schema)
+    return fastjsonschema.compile(load_json(f"schema/{name}.schema.json"))
 
 
 def validate(name: str, doc: Any) -> None:
