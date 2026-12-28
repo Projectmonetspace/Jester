@@ -211,6 +211,20 @@ class TogetherTest {
         assertEquals(goal, hears("research_start").list("jobs").single().asMap()!!.str("text"))
     }
 
+    @Test fun automaticResearchKeepsCorrectionsLocalAndLabelsTheRequest() {
+        app.prefs.showMode = false
+        tell("t" to "web_status", "single" to "", "pair" to "", "research" to "")
+        until("ready for paired comparison") { Together.view.value.web?.research == "" }
+        assertNull(Together.handle("Compare prices in Pune and Delhi and message Sam"))
+        assertNull(Together.handle("Compare Chrome and Firefox, no wait"))
+        assertNull(Together.handle("Compare Chrome and Firefox", false))
+        assertTrue("Sent" in Together.handle("Compare Chrome and Firefox")!!)
+        val request = hears("research_start")
+        assertEquals(true, request["automatic"])
+        assertEquals("Compare Chrome and Firefox", request.list("jobs").single().asMap()!!.str("text"))
+        assertNull(Together.handle("Compare Jester and OpenUltron"))
+    }
+
     @Test fun pairedBrowserJobs() {
         val tasks = listOf("read the news", "find bike shops")
         assertTrue(Together.startWeb(tasks).isNotEmpty())

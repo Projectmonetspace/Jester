@@ -419,8 +419,8 @@ class Together:
 
     # ---------------------------------------------------------------- a task from a phone, here
 
-    def _web_start(self, who: str, items: Any, *, research: bool = False) -> None:
-        """Only explicit tab requests from a paired phone. Never route a refusal to the desktop planner."""
+    def _web_start(self, who: str, items: Any, *, research: bool = False, automatic: bool = False) -> None:
+        """Tab requests from a paired phone. Never route a refusal to the desktop planner."""
         from .background import Job
 
         if not isinstance(items, list) or len(items) not in ((1,) if research else (1, 2)):
@@ -454,7 +454,15 @@ class Together:
         if not self.session.resident:
             why = "Enable Stay ready after a task on the computer."
         elif research:
-            why = self.session.background.start_team(job(tasks[0]))
+            from .background import automatic_research
+            from .research_route import affordable
+            goal = tasks[0].text
+            if automatic and not automatic_research(goal):
+                why = "This request needs a single task. No browser workers started."
+            elif automatic and not affordable(self.session.cfg, goal):
+                why = "The estimated research cost exceeds your limits or cannot be checked."
+            else:
+                why = self.session.background.start_team(job(tasks[0]))
         else:
             why = self.session.background.start_web([job(h) for h in tasks])
         if why:
@@ -594,7 +602,7 @@ class Together:
             self.peers.send(who, {"t": "web_status", "single": why or bg.web_problem(False),
                                   "pair": why or bg.web_problem(True), "research": why or bg.team_problem()})
         elif t == "research_start":
-            self._web_start(who, msg.get("jobs"), research=True)
+            self._web_start(who, msg.get("jobs"), research=True, automatic=msg.get("automatic") is True)
         elif t == "research_stop":
             number = msg.get("number")
             with self._lock:

@@ -218,7 +218,7 @@ object Together {
     }
 
     /** A separate message keeps these requests out of the foreground planner on older computers. */
-    fun startWeb(tasks: List<String>, research: Boolean = false): String {
+    fun startWeb(tasks: List<String>, research: Boolean = false, automatic: Boolean = false): String {
         if (app.prefs.showMode) return "Switch to Act mode first."
         val v = _view.value
         val status = v.web ?: return "Check the paired computer first."
@@ -231,7 +231,8 @@ object Together {
         if (tasks.size == 2 && tasks[0].trim().equals(tasks[1].trim(), true)) return "Please give two different tasks."
         val pending = tasks.mapIndexed { i, text -> There(Devices.random(8), text.trim(), lane = if (research) -1 else if (tasks.size == 1) 0 else i + 1) }
         val kind = if (research) "research_start" else "web_start"
-        if (!send(mapOf("t" to kind, "jobs" to pending.map { mapOf("id" to it.id, "text" to it.text) })))
+        val message = mapOf("t" to kind, "jobs" to pending.map { mapOf("id" to it.id, "text" to it.text) })
+        if (!send(if (research && automatic) message + ("automatic" to true) else message))
             return "The computer disconnected. No tasks were queued."
         _view.value = v.copy(there = v.there + pending)
         return ""

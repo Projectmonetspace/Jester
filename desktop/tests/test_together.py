@@ -472,3 +472,18 @@ def test_phone_research_requires_permission_and_stops_both_children(pair, monkey
     pair.phone.say({"t": "web_check"})
     pair.phone.get("web_status")
     assert len(calls) == 2
+
+
+def test_automatic_phone_research_rechecks_pc_routing_and_budget(pair, monkeypatch):
+    from test_background import pc
+    from jester_desktop import research_route
+    pc(monkeypatch)
+    pair.cfg.browser["orchestrator"] = True
+    monkeypatch.setattr(research_route, "affordable", lambda cfg, text: False)
+    for tid, goal, expected in [
+        ("mixed", "Compare prices in Pune and Delhi and message Sam", "single task"),
+        ("budget", "Compare Chrome and Firefox", "estimated research cost"),
+    ]:
+        pair.phone.say({"t": "research_start", "automatic": True, "jobs": [{"id": tid, "text": goal}]})
+        response = pair.phone.get("state", where=lambda m: m["state"] == "ended")
+        assert not response["ok"] and expected in response["text"]

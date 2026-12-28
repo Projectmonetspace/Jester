@@ -325,3 +325,12 @@ def test_maps_does_not_credit_redirects_unseen_addresses_or_duplicates():
     assert not check.supported(row)
     check.read("https://www.google.com/maps/place/", row.replace("|", ""))
     assert check.supported(row + "\n" + row + "\nBookshop | 8 Broad Street") == [row]
+
+
+def test_shared_android_and_desktop_routes():
+    from jester_core import spec
+    from jester_desktop.background import automatic_research
+    cases = spec.load_json("fixtures/research.json")
+    for label, examples in cases.items():
+        for text in examples:
+            assert automatic_research(text) == (label == "team"), text

@@ -4,11 +4,6 @@ import android.os.SystemClock
 
 /** A short-lived, local draft. Only explicitly labelled follow-ups can start work. */
 internal class WebVoice {
-    // Keep in sync with desktop automatic_research.
-    private val query = Regex("""^(?:please |can you |could you )?(?:compare|research|check|find|look up|which|what are|when do|how much|who has)\b""", RegexOption.IGNORE_CASE)
-    private val splitSubjects = Regex("""\s(?:and|or|versus|vs\.?)\s+\S""", RegexOption.IGNORE_CASE)
-    private val fact = Regex("""\b(?:prices?|costs?|hours|times?|admission|tickets?|closing|opens|closes|flights?|fares?|schedules?|reviews?|specifications|specs|features|availability|weather|policies|rates?|online|websites?)\b|https?://""", RegexOption.IGNORE_CASE)
-    private val exclude = Regex("""\b(?:open|opening and closing|prices and hours|hours and prices|pros and cons|my|our|private|local|files?|folders?|documents?|email|inbox|account|password|secret|token|api key|calendar|screen|clipboard|send|write|save|delete|download|upload|buy|book|purchase|order|post|submit|click|type|install|launch|minimize|then|without|never|avoid|offline|instead|not|don’t|don't|single|one tab|one agent|no)\b|[|;]""", RegexOption.IGNORE_CASE)
     private val activation = Regex("""(?:start |enable )?swarm(?: mode| the fuck out of it)?""", RegexOption.IGNORE_CASE)
     private val prefix = Regex("""swarm(?: mode)?(?:[:,] *| +)(.+)""", RegexOption.IGNORE_CASE)
     private val first = Regex("""(?:first task|task (?:one|1))[:,. ]+(.+)""", RegexOption.IGNORE_CASE)
@@ -47,9 +42,8 @@ internal class WebVoice {
             }
         }
         if (reason.isEmpty() && v.web?.research == "" && v.ask == null && v.there.isEmpty() &&
-            until == 0L && s.length <= 4000 && query.containsMatchIn(s) && splitSubjects.containsMatchIn(s) &&
-            fact.containsMatchIn(s) && !exclude.containsMatchIn(s)) {
-            return Together.startWeb(listOf(s), research = true).ifEmpty {
+            until == 0L && dev.jester.agent.PublicResearch.matches(s)) {
+            return Together.startWeb(listOf(s), research = true, automatic = true).ifEmpty {
                 "Sent the comparison to your computer. Say stop swarm to cancel."
             }
         }

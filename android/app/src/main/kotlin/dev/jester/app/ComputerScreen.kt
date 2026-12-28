@@ -148,7 +148,7 @@ private fun ParallelTasks(v: Together.View) {
             error = Together.startWeb(listOf(first, second))
             if (error.isEmpty()) { first = ""; second = "" }
         }, enabled = pair.isEmpty() && first.isNotBlank() && second.isNotBlank()) { Text("Run both tasks") }
-        Note(if (why.isEmpty()) "Orchestrator compares up to three web lookups on your computer. Planning and comparison use its model budget."
+        Note(if (why.isEmpty()) "Try “Compare Chrome and Firefox”. Jester can automatically split a public comparison into up to three lookups on this computer’s model budget."
              else "Orchestrator disabled. $why")
         OutlinedTextField(research, { research = it }, Modifier.fillMaxWidth(), enabled = why.isEmpty(),
             label = { Text("Web research goal") })
@@ -224,10 +224,22 @@ private fun Connected(v: Together.View) {
     v.there.forEach { t ->
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(t.text, fontSize = 14.sp, maxLines = 2)
+                val label = when (t.lane) {
+                    -1 -> "Research"
+                    0 -> "Background"
+                    1, 2 -> "Task ${t.lane}"
+                    else -> "Computer"
+                }
+                Text("$label · ${t.text}", fontSize = 14.sp, maxLines = 2)
                 Text(t.doing.ifEmpty { if (v.connected) "Sent" else "Waiting for the computer" }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             }
-            TextButton(onClick = { Together.stopThere(t.id) }) { Text("Stop") }
+            TextButton(onClick = { Together.stopThere(t.id) }) {
+                Text(when (t.lane) {
+                    1, 2 -> "Stop task ${t.lane}"
+                    -1 -> "Stop research"
+                    else -> "Stop"
+                })
+            }
         }
     }
     Note("Or say “on my computer, …”, “continue this on my computer”, “stop it on my computer”. To send a file, tap Share in any app and choose “Your computer”.")
