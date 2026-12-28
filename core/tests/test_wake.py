@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import struct
 import wave
 import zipfile
@@ -222,8 +223,9 @@ def test_another_wake_word_must_be_in_the_word_list():
 
 @pytest.mark.skipif(not os.environ.get("JESTER_TEST_WAKE_MODEL") or wake.lib_path() is None,
                     reason="needs vosk and JESTER_TEST_WAKE_MODEL (a folder made by packaging/fetch_wake_model.py)")
-def test_the_real_engine_on_recordings(monkeypatch):
-    monkeypatch.setattr(wake, "model_dir", lambda lang="en": Path(os.environ["JESTER_TEST_WAKE_MODEL"]))
+def test_the_real_engine_on_recordings():
+    # Exercise the real integrity check on a private copy in the isolated test home.
+    shutil.copytree(os.environ["JESTER_TEST_WAKE_MODEL"], wake.data_dir() / "wake-model")
     ears = wake.LocalEars()
 
     def hear(name: str) -> str:

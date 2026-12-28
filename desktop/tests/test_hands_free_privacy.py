@@ -3,6 +3,7 @@ who gets what you say while it can go to a service."""
 from __future__ import annotations
 
 import os
+import shutil
 import queue
 import time
 import wave
@@ -215,9 +216,10 @@ def test_clouds_names_every_service_that_can_get_the_audio(monkeypatch):
 
 @pytest.mark.skipif(not os.environ.get("JESTER_TEST_WAKE_MODEL") or wake.lib_path() is None,
                     reason="needs vosk and JESTER_TEST_WAKE_MODEL (a folder made by packaging/fetch_wake_model.py)")
-def test_the_whole_way_with_the_real_engine(run, monkeypatch):
+def test_the_whole_way_with_the_real_engine(run):
     """Recorded speech in at the microphone; what would leave the computer comes out."""
-    monkeypatch.setattr(wake, "model_dir", lambda lang="en": Path(os.environ["JESTER_TEST_WAKE_MODEL"]))
+    # Exercise the real integrity check on a private copy in the isolated test home.
+    shutil.copytree(os.environ["JESTER_TEST_WAKE_MODEL"], wake.data_dir() / "wake-model")
 
     def said(name: str) -> list[bytes]:
         with wave.open(str(Path(__file__).parent / "data" / f"{name}.wav")) as w:
