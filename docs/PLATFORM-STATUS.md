@@ -8,7 +8,7 @@ At f782274, Android WebVoice delegates public routing to a pure Kotlin matcher. 
 
 JVM checks used OpenJDK 21 and Gradle 8.14.3, no physical device. From android/ run `./gradlew --no-daemon --offline :agent:test` with cached dependencies. The first run completed 1,819 cases, 1,811 passed and eight skipped. All 57 [shared routing examples](../spec/fixtures/research.json) matched on the Kotlin JVM and Python. These include recognized public products, specific Hindi and Hinglish weather phrases, public business listings in two cities, mixed requests, negation and corrections. They are development examples. The test does not estimate performance on new languages or STT errors.
 
-411 Python checks passed across paired connections, routing, schema and settings, including rejecting a mixed automatic request and an unaffordable request. The full Android app and its TogetherTest require the Android SDK and remain unverified. No Android performance or real pairing claim. Revert f782274 to restore the older Android routing and UI.
+411 Python checks passed across paired connections, routing, schema and settings, including rejecting a mixed automatic request and an unaffordable request. At this checkpoint, the full Android app and TogetherTest still needed an Android SDK. No Android performance or real pairing claim. Revert f782274 to restore the older Android routing and UI.
 
 ## Android voice queue and pressure checks
 
@@ -29,3 +29,7 @@ Reproduce with an unused output path on each checkout. For the baseline use the 
 cd android
 JESTER_SPEECH_BENCH=/absolute/path/to/trial.csv ./gradlew --no-daemon :agent:test --tests dev.jester.agent.SpeechPrepTest --rerun-tasks
 ```
+
+## App compilation and simulated pairing
+
+Two attempts stopped at Gradle toolchain discovery. The first used a JRE. The second still resolved that runtime through the temporary JDK symlinks. The third used a complete matching OpenJDK 21 with its own Java home, Android 35 and Build Tools 34.0.0. The Android image matched the SHA-512 manifest checked in CI. From android/ with JESTER_PEER_SERVER set to the workspace Python and desktop/tests/peer_server.py, run `./gradlew --no-daemon :app:testDebugUnitTest --tests dev.jester.app.TogetherTest`. Initial app sources at 6d247b6, debug build. **16 passed, zero skipped**, including automatic comparison requests, corrections, scoped stops, pairing, lock state and disconnect behavior. This used Robolectric and the local Python peer. No physical phone, personal files, live microphone, hosted model or release key. The later shared routing changes require a separate build.

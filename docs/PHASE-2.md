@@ -41,3 +41,17 @@ All nine reported success and read both domains. One single job missed the liter
 At 824d9a7, the Maps route avoids a model merge. It checks each returned name and address against a nearby match in a nonempty excerpt from an allowed Maps path mentioning the city. This basic check can still mismatch neighboring listings and can miss legitimate spelling or domain variations. Address deduplication can collapse businesses at the same location. Missing rows leave the task incomplete. With no requested number, it checks one entry per city. The normal budget remains binding.
 
 Local results over 450 characters are paginated in memory until the next research task or exit. Ask “research results page 2”. Remote oversized replies report incomplete. No export or contacting businesses. Controlled two- and fifty-entry tests, missing rows, duplicated addresses and redirect tests passed. Actual successful Maps delivery remains unverified.
+
+### Additional automatic routing checks
+
+[34 new examples](../spec/fixtures/research_extra.json) were labeled before testing the router at a2c662e. It correctly classified 14/34, with 19 extra delegations among 24 single cases and one missed comparison among ten public pairs. At 4c7fca6, all 34 matched after tuning. The [first run](data/routes-extra-before.csv) overlapped Android compilation. Its timing and the [first rerun](data/routes-extra-after.csv) are retained separately. These examples now form a regression set. An eligibility match says nothing about whether a worker actually ran.
+
+[Six alternating pairs](data/routes-extra-pairs.csv) followed after that build finished. Python 3.12.14, same Linux environment. Use a separate checkout of each commit with `python bench/routing.py --cases spec/fixtures/research_extra.json --root <checkout> --out <new-file>`, reversing order each round. The CSV adds round and order to the concatenated outputs. Each row measures 100 decisions after one warmup. No model, microphone, browser or spend. The 204 case means per revision produced the following results, using nearest-rank p95.
+
+| Metric | a2c662e | 4c7fca6 |
+|---|---:|---:|
+| Correct across repeated inputs | 84/204 | 204/204 |
+| Wall median / p95 in µs | 26.44 / 59.56 | 21.79 / 64.16 |
+| Process CPU median / p95 in µs | 26.45 / 58.81 | 21.80 / 62.84 |
+
+Median cost fell, while the wall p95 rose by 4.60 µs. This measures offline eligibility only. Additional checks cover common correction phrases, mixed actions, sensitive sources, repeated subjects, literal IP addresses and nonstandard URL forms. They cannot identify all private hosts, DNS destinations, intent or data. The single-agent fallback may itself use a hosted provider. Disable automatic research to avoid this classifier. The original set and the extra set both run on desktop and in the Android agent tests.

@@ -110,3 +110,9 @@ a729089. [JVM measurements and raw trials](PLATFORM-STATUS.md#android-voice-queu
 ### 2026-12-28 UTC — Linux integration and further routing evaluation
 
 At 6d247b6 the expanded Linux regression run passed 3,564 with 36 skipped in 330 s. Included virtual X11, Chromium, prerecorded speech checks and bench/test_packaged.py. See [exit checks](PHASE-CHECKS.md) for unsupported hardware. The first two Android Gradle app runs lacked a usable Java compiler. Retrying with a temporary matching JDK. Added a separate 34-case routing set before scoring. It includes new mixed commands and corrections, private sources and public requests.
+
+### 2026-12-28 UTC — Paired Android and desktop routing checks
+
+- The app compiled using JDK 21. The Android 15 simulation at the initial phone checkpoint ran 16/16 TogetherTest checks with the Python peer. Rerun the release-variant tests with the new routing and setup changes.
+- An initial desktop run passed 140 tests but reported a teardown error. “Yes approve it” while a background approval was showing could start unrelated foreground work. b9e4e35 responds locally and leaves the approval card in charge. The first expanded retry had 12 failures, including missing X and minimal test HUDs. Guarded the optional HUD state and reran on Xvfb. 224 passed. Revert b9e4e35 to isolate this change.
+- [Routing evidence](PHASE-2.md#additional-automatic-routing-checks) at 4c7fca6. New labels went from 14/34 to 34/34 after tuning. Matched median 26.44 → 21.79 µs, p95 59.56 → 64.16 µs. Revert 4c7fca6 to restore the previous rules on both platforms. Next verify the full Android build and the latest desktop regression suite.
