@@ -86,11 +86,18 @@ class Orchestrator:
         self._parent: AgentControl | None = None
         self._outcomes: dict[int, str] = {}
 
+    def finished(self, number: int) -> bool:
+        with self._lock:
+            return number in self._outcomes
+
     def status(self) -> str:
         with self._lock:
             lines = [self.phase]
             for n, child in enumerate(self.children, 1):
-                lines.append(f"{n}. " + (self._outcomes.get(n) or child.doing[:90] or child.current_text[:90]))
+                state = "Paused" if child.control and child.control.paused else child.doing[:90] or child.current_text[:90]
+                usage = child.active_usage
+                cost = f" · {usage.calls} calls · ${usage.cost_usd:.4f}" if usage else ""
+                lines.append(f"{n}. " + (self._outcomes.get(n) or state) + cost)
             return "\n".join(lines)
 
     def stop(self, number: int = 0) -> bool:

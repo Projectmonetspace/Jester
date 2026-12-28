@@ -86,3 +86,16 @@ def test_spoken_pause_keeps_target_even_with_a_busy_desktop(rig):
     hf = HandsFree(rig.cfg, on_command=seen.append, busy=lambda: True)
     assert hf.hear("Jester, pause task two", free=False) == "command"
     assert [str(x) for x in seen] == ["pause task two"]
+
+
+def test_queued_windows_do_not_start_after_revocation(lanes):
+    bg, started = lanes
+    bg.handle("in the background, A")
+    bg.handle("in the background, B")
+    bg.handle("in the background, C")
+    until(lambda: len(started) == 2)
+    bg.session.cfg.browser["parallel_windows"] = False
+    assert "Wait for task two" in bg.handle("in the background, B")
+    bg.stop_current(bg.current)
+    until(lambda: bg._thread is None)
+    assert len(started) == 2 and bg.second.running

@@ -603,6 +603,8 @@ class Background:
         if m := re.fullmatch(r"(pause|resume) (?:swarm )?task (one|two|three|[123])", key):
             number = {"one": 1, "two": 2, "three": 3}.get(m[2]) or int(m[2])
             team = self._team()
+            if team and team.finished(number):
+                return "No matching task is running."
             for bg in team.children if team else self._lanes():
                 with bg._lock:
                     if bg.current and bg.current.lane == number and bg.control and not bg.control.stopped:
@@ -700,8 +702,12 @@ class Background:
             return "Switch to act mode on the computer."
         if job.window and not job.window_pid:
             return "The window is no longer available."
-        if job.window and self.session.cfg.browser.get("parallel_windows"):
-            return self._window_queue(job)
+        if job.window:
+            with self._lock:
+                if self.session.cfg.browser.get("parallel_windows"):
+                    return self._window_queue(job)
+                if self.second and self.second._thread is not None:
+                    return "Wait for task two to finish before starting another window task."
         return self.submit(job)
 
     def job(self, text: str) -> Job | None:
@@ -827,6 +833,8 @@ class Background:
             if self.store is not None:
                 self.store.begin(job.text, None, waiting)
             try:
+                if job.isolated and (self.session.cfg.mode != "act" or not self.session.cfg.browser.get("parallel_windows")):
+                    raise DeviceLost("Window tasks were turned off. Start the task again if you still want it.")
                 if job.team:
                     res = job.team.run(self, job, control)
                     if res.status != "stopped" and job.remote is None:

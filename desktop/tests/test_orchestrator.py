@@ -92,6 +92,10 @@ def test_explicit_three_workers_partial_result_and_cancel(team, monkeypatch):
     team.submit("orchestrate: one | two | three")
     started.wait()
     assert "3." in team.background.swarm_control("swarm status")
+    assert "Pausing" in team.background.swarm_control("pause task two")
+    assert "2. Paused" in team.background.swarm_control("swarm status")
+    assert "Resuming" in team.background.swarm_control("resume task two")
+    assert "Paused" not in team.background.swarm_control("swarm status")
     assert team.background.swarm_control("stop task three") == "Stopping task 3"
     done.set()
     until(lambda: team.background._thread is None)
