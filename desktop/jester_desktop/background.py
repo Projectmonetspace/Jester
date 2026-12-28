@@ -393,8 +393,11 @@ _EXCLUDE = re.compile(r"\b(?:open|opening and closing|prices and hours|hours and
 
 
 def automatic_research(text: str) -> bool:
-    return bool(len(text) <= 4000 and _QUERY.match(text) and _RESEARCH_SPLIT.search(text)
-                and _FACT.search(text) and not _EXCLUDE.search(text))
+    if len(text) > 4000 or _EXCLUDE.search(text):
+        return False
+    from .research_route import independent, unsuitable
+    return bool(not unsuitable(text) and (independent(text) or
+                (_QUERY.match(text) and _RESEARCH_SPLIT.search(text) and _FACT.search(text))))
 
 
 class Background:

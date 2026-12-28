@@ -17,6 +17,8 @@ from jester_core.providers.router import Router
 from jester_core.secrets import redact
 from jester_core.usage import UsageTracker
 
+from .research_route import independent
+
 if TYPE_CHECKING:
     from .background import Background, Job
 
@@ -181,6 +183,8 @@ class Orchestrator:
                     tasks = validate(job.text.split("|"))
                 elif pages:
                     tasks = validate([text for text, _ in pages])
+                elif local := independent(job.text):
+                    tasks = validate(local)
                 else:
                     tasks = validate(json.loads(ask(PLAN, job.text))["tasks"])
             except (ValueError, KeyError, TypeError):

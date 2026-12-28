@@ -242,3 +242,46 @@ def test_natural_comparisons_route_without_magic_words(team, text):
 def test_small_private_and_mixed_tasks_stay_out_of_research(text):
     from jester_desktop.background import automatic_research
     assert not automatic_research(text)
+
+
+@pytest.mark.parametrize("text", ["Compare Jester and OpenUltron", "Compare Chrome vs. Firefox",
+                                  "Pune aur Delhi ka mausam batao", "मुंबई और पुणे का मौसम बताओ",
+                                  "Find me 50 leads on Google Maps in Pune and Mumbai"])
+def test_local_split_skips_planning_and_keeps_workers_read_only(team, text, monkeypatch):
+    tasks = []
+
+    def one(self, job, control, approved, *, research):
+        assert job.browser_only and not job.source and research.budget._shared
+        self.sources.append("example.org")
+        tasks.append(job.text)
+        return TaskResult("", "done", "found", True, 1, UsageTracker())
+
+    monkeypatch.setattr(Background, "_one", one)
+    team.script.append("Compared [1] [2]")
+    assert team.submit(text) == "answer"
+    until(lambda: team.background._thread is None)
+    assert len(tasks) == 2 and tasks[0] != tasks[1]
+    assert len(team.seen) == 1 and team.seen[0][0].text == MERGE
+
+
+@pytest.mark.parametrize("text", ["Compare Chrome and Chrome", "Compare Firefox and Chrome then print",
+                                  "Compare Alice and Bob", "Check admission prices here and there",
+                                  "Find me 1 lead on Google Maps in Pune and Delhi",
+                                  "Compare prices at A and B and message Sam", "Check rates for work and payroll",
+                                  "Find leads on Google Maps in Pune and Mumbai and send email",
+                                  "Pune aur Delhi ka mausam mat batao"])
+def test_no_automatic_delegation_on_ambiguous_inputs(text):
+    from jester_desktop.background import automatic_research
+    assert not automatic_research(text)
+
+
+def test_automatic_budget_estimate_and_odd_split(team):
+    from jester_desktop.research_route import affordable, independent
+    goal = "Find me 17 leads on Google Maps in Pune and Mumbai"
+    a, b = independent(goal)
+    assert "9 public" in a and "8 public" in b
+    team.cfg.limits.update(no_task_limit=False, max_cost_usd=0.00001)
+    team.cfg.providers["fake"]["models"] = [{"id": "m", "price_in": 5, "price_out": 10, "free": False}]
+    assert not affordable(team.cfg, goal)
+    team.cfg.providers["fake"]["models"][0]["free"] = True
+    assert affordable(team.cfg, goal)
