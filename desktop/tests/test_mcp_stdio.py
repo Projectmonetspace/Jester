@@ -84,3 +84,35 @@ def test_real_stdio_client(tmp_path, allow):
             server.call(tools["jester_status"], {"task_id": "unrelated"})
     finally:
         server.close()
+
+
+@pytest.mark.parametrize("matching", [True, False])
+def test_require_local_launcher(tmp_path, matching):
+    import subprocess
+    from pathlib import Path
+
+    pin = sys.executable if matching else str(tmp_path / "missing")
+    result = subprocess.run([sys.executable, "-m", "jester_desktop.cli", "mcp-stdio", "--require-launcher", pin],
+                            input=b'{"jsonrpc":"2.0","method":"ping","id":1}\n',
+                            capture_output=True, timeout=20)
+    assert (result.returncode == 0) is matching
+    if matching:
+        assert json.loads(result.stdout)["result"] == {}
+    else:
+        assert not result.stdout and str(Path(pin)).encode() not in result.stderr
+
+
+def test_changed_launcher_invalidates_session(tmp_path, monkeypatch):
+    from jester_desktop import mcp_launch as launcher
+
+    image = tmp_path / "test-launcher"
+    image.touch()
+    monkeypatch.setattr(launcher.os, "getppid", lambda: 2000)
+    monkeypatch.setattr(launcher, "_image", lambda pid: str(image))
+    before = launcher.Launcher.current(str(image))
+    assert before and not launcher.Launcher.current(image.name)
+    image.rename(tmp_path / "old-image")
+    image.touch()
+    assert launcher.Launcher.current() != before
+    monkeypatch.setattr(launcher.os, "getppid", lambda: 1)
+    assert launcher.Launcher.current() is None

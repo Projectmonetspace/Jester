@@ -1412,6 +1412,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd")
     inbound = sub.add_parser("mcp-stdio", help="local MCP server over private pipes, session information only by default")
     inbound.add_argument("--allow-window-requests", action="store_true", help="show a local confirmation for each minimize request")
+    inbound.add_argument("--require-launcher", metavar="PATH", help="require the direct parent to run this executable (absolute path)")
     inbound.set_defaults(func=cmd_inbound)
 
     run = sub.add_parser("run", help="run a task", parents=[common])

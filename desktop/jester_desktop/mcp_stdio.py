@@ -145,12 +145,18 @@ def serve(session: Session, source: Any, sink: Any) -> None:
 
 
 def run(args: Any) -> int:
+    if args.allow_window_requests or args.require_launcher is not None:
+        from .mcp_launch import Launcher
+        launcher = Launcher.current(args.require_launcher)
+        if launcher is None:
+            print("Unable to verify the local MCP launcher.", file=sys.stderr)
+            return 1
     if not args.allow_window_requests:
         serve(Session(), sys.stdin.buffer, sys.stdout)
         return 0
     from jester_core import config
     from jester_core.schedule import Lock
-    from PySide6.QtCore import QObject, QTimer, Signal, Slot
+    from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
     from PySide6.QtWidgets import QMessageBox
 
     from .app import ensure_qapp
@@ -177,9 +183,16 @@ def run(args: Any) -> int:
         def show(self, ticket: str, name: str) -> None:
             if not session.pending(ticket):
                 return
+            if Launcher.current(args.require_launcher) != launcher:
+                session.decide(ticket, False, lambda: False)
+                return
             box = QMessageBox(QMessageBox.Icon.Question, "Jester · External request",
                               f"Allow this local MCP client to minimize {name} once?",
                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setInformativeText(f"Local launcher {ascii(launcher.image.name)} (PID {launcher.pid}). "
+                                   "A shared runtime can run many scripts. Check the request before approving.")
+            box.setDetailedText(ascii(str(launcher.image)))
             self.box, self.ticket = box, ticket
             box.setDefaultButton(QMessageBox.StandardButton.No)
             yes = box.button(QMessageBox.StandardButton.Yes)
@@ -189,7 +202,7 @@ def run(args: Any) -> int:
 
             def act():
                 cfg = config.load(args.config)
-                if cfg.mode != "act" or session.closed:
+                if cfg.mode != "act" or session.closed or Launcher.current(args.require_launcher) != launcher:
                     return False
                 if sys.platform == "win32":
                     from .window_commands import run as minimize
