@@ -4,14 +4,14 @@ Read [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Re
 
 | Phase | State | Next dependency |
 |---|---|---|
-| 1. Responsiveness | 1A and first 1B increment tested | 1C physical devices and ready-case p95 follow-up |
-| 2. Orchestration | Planned | Phase 1 timings and regression set |
-| 3. Desktop workers | Planned | Routing and resource admission |
-| 4. Capacity | Planned across phases | Physical device measurements |
-| 5. Setup | Planned | Verified package and model requirements |
-| 6. Inbound MCP | Planned | Stable controls, identity and approval model |
-| 7. Personal features | Planned | Permissions and privacy controls |
-| 1.0 validation | Planned | Cross-platform evidence |
+| 1. Responsiveness | Linux repeat complete | Physical Windows and Mac |
+| 2. Orchestration | Desktop routes and live comparison tested | Expanded live workloads, phone parity |
+| 3. Desktop workers | Windows queues simulated | Physical focus, Maps and document scenario |
+| 4. Capacity | Pressure policy tested | Hardware and provider measurements |
+| 5. Setup | Destination summary tested | Installation and distribution |
+| 6. Inbound MCP | Restricted stdio tested | Independent client and consent validation |
+| 7. Personal features | Local reminders tested, other sources evaluated | Physical privacy and battery tests |
+| 1.0 validation | In progress | Cross-platform evidence |
 
 ## 2026-12-28 UTC — Plan checkpoint
 
@@ -34,7 +34,7 @@ Profile observations in core/jester_core/loop.py and tools/kit.py show discovery
 
 At f3d88ac the application still matches a37c957. Full Python suite on Linux, Qt offscreen with Xvfb, 3,488 passed and 52 skipped in 247.59 s. The skipped Openbox three-window X11 test then passed separately with Openbox 3.6.1. Original triple minimized in 87.5 ms and repeat returned already minimized in 21.7 ms, one sample each. Voice shortcuts recognized 11/12 eligible clips and triggered no wrong shortcuts in 160 cases. The faster US Chrome request missed. See [method and device checklist](PHASE-1.md) and [voice CSV](data/phase1-voice.csv).
 
-## 2026-12-28 UTC — Resume here
+## 2026-12-28 UTC — Historical Phase 1 checkpoint
 
 **Phase 1 is active. The first increment is complete.** On feature/phase-1-responsiveness read [the results and test protocol](PHASE-1.md), [paired data](data/phase1-paired.csv) and [plan](BUILD-PLAN.md). All 360 paired rows saved. Controlled delayed dispatch median 220.76 → 15.93 ms. Ready dispatch median 18.42 → 16.25 ms, p95 22.08 → 27.54 ms. Startup benefit unproven. Four extra virtual worker cases passed. Both optional recording tests initially failed to find the model. Test-only repair 466130c, then 152 passed across both audio files. No outstanding test jobs.
 
@@ -67,3 +67,7 @@ b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisi
 ### Phase 6 restricted MCP
 
 40050c5. [Protocol, boundaries and results](PHASE-6.md). 38 tests, 10/10 subprocess trials. No network server. Additional client authentication, independent clients and real physical approval checks remain open. Next Phase 7 opt-in contextual reminders and evaluation of additional data sources.
+
+### Phase 7 desktop and integration
+
+902e6c7. [Opt-in reminders, data decisions and timings](PHASE-7.md). 385 passed and one skipped in the first focused run. Command bar history exclusion added after review, seven reminder tests passed. Next verify the full Python suite, an external MCP client, queued work after settings changes, and Maps result completeness. No release actions.
