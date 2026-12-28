@@ -197,6 +197,7 @@ class Orchestrator:
                 children = []
                 for n, text in enumerate(tasks, 1):
                     child = Background(bg.session, transient=True)
+                    child.admission = bg.admission
                     child.cards = bg.cards
                     child._tabs, child._tabs_lock = bg._tabs, bg._tabs_lock
                     # Only literal user-supplied comparison URLs can start a worker

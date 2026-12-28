@@ -51,3 +51,7 @@ New instruction supersedes the Phase 1 stopping point. Continue all phases in fe
 ### Phase 2 desktop increment
 
 b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisions improved from 35/51 to 51/51 at a higher local routing cost. Keep live comparisons and Android parity open. Next add Phase 4 admission protections before extending Phase 3 concurrency.
+
+### Phase 4 admission before Phase 3
+
+411 tests passed across settings, admission, tools, research and background execution. New economy setting blocks new pairs, low battery and sustained high sampled CPU impose a ten-second cooldown. No idle sampling. Static restrictions remain. Physical threshold and provider latency validation remain open. Next implement the opt-in Windows queues and scoped controls. Keep parallel_windows off by default.

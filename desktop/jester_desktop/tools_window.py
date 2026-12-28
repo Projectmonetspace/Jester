@@ -202,7 +202,8 @@ class ToolsWindow(QDialog):
 
     def check_pc(self) -> None:
         details: list[str] = []
-        self._hardware = capacity.swarm_problem(details)
+        policy = self.cfg().browser.get("capacity", "balanced")
+        self._hardware = capacity.swarm_problem(details) or capacity.Admission().check(policy)
         self._team_hardware = self._hardware or capacity.swarm_problem(orchestrator=True)
         self.hardware.setText(" ".join(details))
         self._parallel_state()

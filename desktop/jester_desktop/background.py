@@ -234,6 +234,8 @@ class BackgroundInteraction:
         self._shown_at = 0.0
 
     def hud(self, state: dict[str, Any]) -> None:
+        if self.bg.current and self.bg.current.lane and state.get("state") == "thinking":
+            self.bg.admission.check(self.bg.session.cfg.browser.get("capacity", "balanced"), active=True)
         self.details = str(state.get("reply") or "")
         if self.remote is not None:
             self.remote.hud(state)
@@ -404,6 +406,7 @@ class Background:
     def __init__(self, session: Session, store: TaskStore | None = None, *, transient: bool = False) -> None:
         self.session = session
         self.transient = transient
+        self.admission = capacity.Admission()
         self.sources: list[str] = []
         self.last_report = ""
         self.queue: list[Job] = []
@@ -501,6 +504,8 @@ class Background:
     def web_problem(self, pair: bool, mode: str | None = None, *, check_busy: bool = True) -> str:
         if pair and (problem := capacity.swarm_problem()):
             return problem
+        if pair and (problem := self.admission.check(self.session.cfg.browser.get("capacity", "balanced"))):
+            return problem
         if pair and not self.session.cfg.browser.get("swarm", False):
             return "Swarm is off. Allow it under Tools → Parallel tasks on the computer."
         if (mode or self.session.cfg.mode) != "act":
@@ -526,6 +531,7 @@ class Background:
                 return ""
             if self.second is None:
                 self.second = Background(self.session, TaskStore(data_dir() / "swarm-2.json"))
+                self.second.admission = self.admission
                 self.second.cards = self.cards
                 self.second._tabs, self.second._tabs_lock = self._tabs, self._tabs_lock
             replies = SwarmReplies()

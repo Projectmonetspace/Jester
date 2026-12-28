@@ -4,6 +4,8 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 GIB = 1024**3
@@ -134,3 +136,71 @@ def early_problem() -> str:
                 f"The second speech decoder needs at least {MIN_CPU} logical processors and is disabled on Pentium and Celeron. "
                 "You can still give commands normally.")
     return ""
+
+
+def battery_percent() -> int | None:
+    """Remaining charge only when discharging. Unknown or plugged in returns None."""
+    try:
+        if sys.platform == "win32":
+            status = (ctypes.c_ubyte * 12)()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(status) and status[0] == 0 and status[2] <= 100:
+                return int(status[2])
+        elif sys.platform == "linux":
+            for supply in Path("/sys/class/power_supply").glob("BAT*"):
+                if (supply / "status").read_text().strip() == "Discharging":
+                    return int((supply / "capacity").read_text())
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
+
+
+def cpu_ticks() -> tuple[int, int] | None:
+    """System idle and total ticks. Sampling at task boundaries avoids a blocking sleep."""
+    try:
+        if sys.platform == "win32":
+            idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
+            if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+                return idle.value, kernel.value + user.value
+        elif sys.platform == "linux":
+            with Path("/proc/stat").open() as f:
+                fields = list(map(int, f.readline().split()[1:9]))
+            return fields[3], sum(fields)
+    except (AttributeError, OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+class Admission:
+    """One per session. Active work may slow new admissions, never revoke an approval."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.previous: tuple[int, int] | None = None
+        self.sampled = -1.0
+        self.until = 0.0
+        self.reason = ""
+
+    def check(self, policy: str, *, active: bool = False) -> str:
+        with self._lock:
+            return self._sample(policy, active)
+
+    def _sample(self, policy: str, active: bool) -> str:
+        if policy == "economy":
+            return "Economy mode allows one background task. Choose Balanced in Advanced settings for parallel work."
+        now = time.monotonic()
+        if active and now - self.sampled < 2:
+            return self.reason if now < self.until else ""
+        charge = battery_percent()
+        if charge is not None and charge <= 20:
+            self.reason = "Battery at 20% or less. Connect power before starting parallel work."
+            self.until = now + 10
+        if self.sampled < 0 or now - self.sampled >= 1:
+            ticks = cpu_ticks()
+            if self.previous and ticks and now - self.sampled <= 30:
+                total = ticks[1] - self.previous[1]
+                idle = ticks[0] - self.previous[0]
+                if total > 0 and 0 <= idle <= total * 0.05:
+                    self.reason = "Processor busy. Wait a few seconds or use one background task."
+                    self.until = now + 10
+            self.previous, self.sampled = ticks, now
+        return self.reason if now < self.until else ""

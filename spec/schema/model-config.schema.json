@@ -808,6 +808,8 @@
           "minimum": 1024,
           "maximum": 65535
         },
+        "capacity": { "type": "string", "enum": ["economy", "balanced", "performance"] },
+        "parallel_windows": { "type": "boolean" },
         "orchestrator": { "type": "boolean" },
         "coordinator_model": { "type": "string" },
         "research_model": { "type": "string" },
