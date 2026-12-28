@@ -98,8 +98,9 @@ class ProvidersPage(QWidget):
         outer.setContentsMargins(4, 4, 4, 0)
         outer.setSpacing(6)
         outer.addWidget(label("Providers", "title"))
-        intro = label("Each provider has its own key. Keys stay in this computer's keychain, never appear in logs, and "
-                      "each is sent only to its own provider.", "dim")
+        intro = label("For a hosted model, add its provider key. For a compatible server, choose Your own provider. "
+                      "Local models need an installed server and enough memory. A local server can forward requests. "
+                      "Review voice and fallback destinations in Models.", "dim")
         outer.addWidget(intro)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

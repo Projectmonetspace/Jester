@@ -358,3 +358,23 @@ def test_the_0_5_0_preset_is_what_0_5_0_used_with_nothing_of_yours_over_it(key):
     cfg = config.load(slots.use_preset(config.load(), "jester-0.5"))
     assert slots.current_preset(cfg) == "jester-0.5"
     assert slots.current_preset(config.load(slots.use_preset(cfg, "instant"))) == "instant"
+
+
+def test_data_routes_include_fallback_and_separate_audio():
+    cfg = config.load(profile="local-free")
+    cfg.roles["stt"] = ["local:tiny", "openrouter:voice"]
+    cfg.browser["research_model"] = "hosted:research"
+    cfg.limits.update(max_cost_usd=0, no_task_limit=False)
+    cfg.providers["ollama"]["base_url"] = "http://[::1]:11434/v1"
+    summary = slots.data_routes(cfg)
+    assert "Screen and instructions · local server" in summary
+    assert "Speech · local decoder → external or unverified" in summary
+    assert "Research overrides · external or unverified" in summary
+    assert "Free models only" in summary
+    cfg.providers["ollama"]["base_url"] = "https://private-server.invalid/secret-path"
+    cfg.roles["stt"] = []
+    summary = slots.data_routes(cfg)
+    assert "Speech · off" in summary and "local server" not in summary
+    assert "private-server" not in summary and "secret-path" not in summary
+    cfg.browser["research_model"] = "incomplete"
+    assert "invalid model reference" in slots.data_routes(cfg)

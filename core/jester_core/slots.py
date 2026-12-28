@@ -50,7 +50,7 @@ PRESET_NAMES = {"instant": "Instant", "jester-0.5": "Jester 0.5.0 (fast)", "fast
 PRESET_WHAT = {"instant": "one model does every step: the fewest waits",
                "jester-0.5": "the models version 0.5.0 used, with a clicker, voice included",
                "fast-cheap": "one model does every step, with one more fallback", "instant-free": "free models only, with daily limits",
-               "max-quality": "a stronger, dearer planner", "local-free": "Ollama on this computer only, $0"}
+               "max-quality": "a stronger, dearer planner", "local-free": "Ollama for screen tasks, voice settings unchanged"}
 PRESET_ROLES = ("chooser", "chooser_vision", "planner", "grounder")   # voice is yours: a preset leaves it alone
 CLEAN_SLOTS = ("clicker", "planner", "grounder", "stt")   # a preset marked "clean" sets the speech model and clears these
 
@@ -426,3 +426,39 @@ def last() -> list[dict[str, Any]] | None:
         return [r for r in rows if isinstance(r, dict) and "slot" in r]
     except (OSError, ValueError, TypeError):
         return None
+
+
+def data_routes(cfg: Config) -> str:
+    """Display configured destinations, including fallbacks. Never show endpoint URLs or credentials."""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    def endpoint(ref: str) -> str:
+        if ":" not in ref:
+            return "invalid model reference"
+        pid, _ = split_ref(ref)
+        if pid == "system":
+            return "system voice"
+        if pid == "local":
+            return "local decoder"
+        provider = cfg.providers.get(pid, {})
+        try:
+            host = urlsplit(provider.get("base_url") or "").hostname
+            if host and (host == "localhost" or ipaddress.ip_address(host).is_loopback):
+                return "local server"
+        except ValueError:
+            pass
+        return "external or unverified"
+
+    def routes(refs: list[str]) -> str:
+        return " → ".join(dict.fromkeys(endpoint(r) for r in refs if r)) or "off"
+
+    screen = [ref for role in ("planner", "chooser", "chooser_vision", "grounder") for ref in cfg.roles.get(role, [])]
+    extra = [cfg.browser.get(key, "") for key in ("coordinator_model", "research_model")]
+    cap = jconfig.limit(cfg.limits, "max_cost_usd")
+    budget = "No task spending limit" if cap is None else (f"Task limit ${cap:g}" if cap else "Free models only")
+    parts = [f"Screen and instructions · {routes(screen)}", f"Speech · {routes(chain(cfg, 'stt'))}",
+             f"Replies · {routes(chain(cfg, 'tts'))}"]
+    if any(extra):
+        parts.append(f"Research overrides · {routes(extra)}")
+    return "   |   ".join([*parts, budget])

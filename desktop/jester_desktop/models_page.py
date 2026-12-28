@@ -396,7 +396,7 @@ class ModelsPage(QWidget):
         head = QVBoxLayout()
         head.setSpacing(4)
         head.addWidget(label("Models", "title"))
-        head.addWidget(label("Which model does each job. A preset fills them all; you can change any one.", "dim"))
+        head.addWidget(label("Choose a preset, then review the voice models and fallbacks. Free services may have daily limits.", "dim"))
         lay.addLayout(head)
 
         # who does what, each with a Change button
@@ -417,6 +417,10 @@ class ModelsPage(QWidget):
         row.addWidget(self.keep_btn)
         row.addWidget(self.drop_btn)
         lay.addWidget(self.preset_row)
+        self.routes = label("", "dim")
+        self.routes.setTextFormat(Qt.TextFormat.PlainText)
+        self.routes.setAccessibleName("Configured model destinations and spending limit")
+        lay.addWidget(self.routes)
         lay.addWidget(self.roles)
 
         # one job: its order of models and its settings
@@ -638,6 +642,7 @@ class ModelsPage(QWidget):
         for s in SHOWN_SLOTS:
             if ref := slots.now(cfg, s).ref:
                 self._jobs.setdefault(ref, []).append(slots.TITLES[s])
+        self.routes.setText(slots.data_routes(cfg))
         self._fill_roles()
         self._fill_presets()
         self._fill_slot()
@@ -1029,7 +1034,7 @@ class ModelsPage(QWidget):
             text = (f"Saved, but {html.escape(slots.display(ref))} needs a {catalogue.provider_name(pid, self.cfg().providers.get(pid))} "
                     f"key. Until then the {slots.TITLES[slot].lower()} is <b>{html.escape(now.name)}</b>.")
         if slot == "planner" and slots.current_preset(self.cfg()) == "local-free":
-            text += " Everything else still runs on this computer."
+            text += " Review speech and fallback destinations above."
         return text
 
     def _use_preset(self) -> None:
