@@ -90,3 +90,7 @@ b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisi
 ### 2026-12-28 UTC — Resumed in Codex
 
 Recovered the previous run. 3,561 Python tests passed, 36 skipped in 307.98 seconds. The earlier timed voice setup test passed after the test-only Qt change. The new packaged validator check ran separately. 317 settings and schema tests passed. Frozen builds of 0c5eec7 passed both self-tests with the same local runtime additions as above. Revert 0c5eec7 to restore normal compilation. Both six-pair measurements preserved in docs/data/package-linux.csv and docs/data/package-optimized.csv. Investigating startup variations with config-only comparisons. Android parity tests and desktop admission rechecks in progress.
+
+### Android parity checkpoint
+
+f782274. [Platform record](PLATFORM-STATUS.md). 57 shared routing cases passed in Kotlin and Python. JVM agent tests 1,811 passed, eight skipped. Desktop integration 411 passed. No Android SDK detected. Next check the queue shared by optional connection warmup and actual speech recognition in ListenService. Keep the physical device checks open.
