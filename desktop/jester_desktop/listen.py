@@ -23,6 +23,7 @@ a second, an optional wake word, and a short follow-up window. Reimplemented her
 from __future__ import annotations
 
 import logging
+import re
 import queue
 import threading
 import time
@@ -709,6 +710,10 @@ class HandsFree:
             self.close_window()
             self.on_command(spoken)
             return "stop" if scope == "all" else "command"
+        if (rest is not None or free) and re.fullmatch(r"(?:pause|resume) (?:swarm )?task (?:one|two|three|[123])[.!?]?", spoken, re.I):
+            self.close_window()
+            self.on_command(spoken)
+            return "command"
         if self.busy() and is_halt(spoken, more=self.stop_words):
             self.close_window()
             self.on_command("stop")  # "Jester stop", "no no wait", "ruko": stops at once, wake word or not

@@ -512,7 +512,7 @@ class Session:
             self.tell(f"Done on {job.where}" if res.success else f"It didn't finish on {job.where}", res.summary or job.text, False)
             return
         if job.lane:
-            title = f"Browser task {job.lane} " + ("finished" if res.success else "didn't finish")
+            title = (f"{job.where} task {job.lane} " if job.window else f"Browser task {job.lane} ") + ("finished" if res.success else "didn't finish")
             text = res.summary or job.text
             if job.replies is None:
                 self.tell(title, text)

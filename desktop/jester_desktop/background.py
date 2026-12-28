@@ -378,6 +378,8 @@ class Job:
     done: list[Any] = field(default_factory=list)                        # what was already done, if you passed it on
     kept: dict[str, str] = field(default_factory=dict)                   # and the exact values it had kept (kept.py)
     window: int = 0                                                      # it works in this open window (native.py)
+    window_pid: int = 0  # bind an explicitly targeted window to its process at submission
+    isolated: bool = False  # UI Automation only, no file or connection tools
     browser_only: bool = False
     lane: int = 0  # 1 or 2 for an explicitly requested pair of independent web tasks
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
@@ -409,6 +411,7 @@ class Background:
         self.admission = capacity.Admission()
         self.sources: list[str] = []
         self.last_report = ""
+        self.active_usage: UsageTracker | None = None
         self.queue: list[Job] = []
         self.current: Job | None = None
         self.control: AgentControl | None = None
@@ -529,11 +532,7 @@ class Background:
                     return why
                 self._enqueue(jobs[0])
                 return ""
-            if self.second is None:
-                self.second = Background(self.session, TaskStore(data_dir() / "swarm-2.json"))
-                self.second.admission = self.admission
-                self.second.cards = self.cards
-                self.second._tabs, self.second._tabs_lock = self._tabs, self._tabs_lock
+            self._second_lane()
             replies = SwarmReplies()
             for lane, bg in enumerate(self._lanes(), 1):
                 job = jobs[lane - 1]
@@ -542,13 +541,56 @@ class Background:
                 bg._enqueue(job)
         return ""
 
+    def _second_lane(self) -> Background:
+        if self.second is None:
+            self.second = Background(self.session, TaskStore(data_dir() / "swarm-2.json"))
+            self.second.admission = self.admission
+            self.second.cards = self.cards
+            self.second._tabs, self.second._tabs_lock = self._tabs, self._tabs_lock
+        return self.second
+
+    def _window_queue(self, job: Job) -> str:
+        """Route only local, explicit, tool-free Windows work. Never split a process."""
+        with self._lock:
+            cfg = self.session.cfg
+            if cfg.mode != "act":
+                return "Switch to act mode on the computer."
+            if not job.window_pid:
+                return "The window is no longer available."
+            job.isolated = True
+            if self._team():
+                return "Wait for the research team to finish or say stop swarm."
+            for bg in self._lanes():
+                with bg._lock:
+                    if any(j.window_pid == job.window_pid for j in ([bg.current] if bg.current else []) + bg.queue):
+                        job.lane = 1 if bg is self else 2
+                        return bg.refuse(job) or bg._enqueue(job)
+            busy = [bg for bg in self._lanes() if bg.current or bg.queue]
+            lane = self
+            why = ""
+            if len(busy) == 1:
+                active = busy[0]
+                head = active.current or next(iter(active.queue), None)
+                if head and head.isolated:
+                    policy = cfg.browser.get("capacity", "balanced")
+                    why = capacity.swarm_problem(orchestrator=policy == "balanced") or self.admission.check(policy)
+                    lane = active if why else self._second_lane() if active is self else self
+                else:
+                    lane = active
+            job.lane = 1 if lane is self else 2
+            return lane.refuse(job) or lane._enqueue(job) + (" " + why if why else "")
+
     def _swarm_status(self) -> list[str]:
         active = []
         for bg in self._lanes():
             with bg._lock:
                 job = bg.current or next(iter(bg.queue), None)
                 if job and job.lane:
-                    active.append(f"{job.lane}: {job.text[:100]} — {bg.doing[:60] or 'Starting…'}")
+                    progress = "Paused" if bg.control and bg.control.paused else bg.doing[:60] or "Starting…"
+                    usage = bg.active_usage
+                    cost = f" · {usage.calls} calls · ${usage.cost_usd:.4f}" if usage else ""
+                    target = f"{job.where} · " if job.window else ""
+                    active.append(f"{job.lane}: {target}{job.text[:100]} — {progress}{cost}")
         return active
 
     def swarm_control(self, text: str, mode: str | None = None) -> str | None:
@@ -558,6 +600,20 @@ class Background:
         if self._draft and time.monotonic() >= self._draft[0]:
             self._draft = None
         key = text.casefold()
+        if m := re.fullmatch(r"(pause|resume) (?:swarm )?task (one|two|three|[123])", key):
+            number = {"one": 1, "two": 2, "three": 3}.get(m[2]) or int(m[2])
+            team = self._team()
+            for bg in team.children if team else self._lanes():
+                with bg._lock:
+                    if bg.current and bg.current.lane == number and bg.control and not bg.control.stopped:
+                        if bg.ui and bg.ui.card is not None:
+                            return "Answer the current card first."
+                        if m[1] == "pause":
+                            bg.control.pause("Paused by you")
+                            return f"Pausing task {number} at the next safe step."
+                        bg.control.resume()
+                        return f"Resuming task {number}."
+            return "No matching task is running."
         if key in ("orchestrator status", "swarm status", "stop orchestrator", "cancel orchestrator", "orchestrator results"):
             if key == "orchestrator results":
                 return self.last_report or "No research report yet."
@@ -642,6 +698,10 @@ class Background:
             return None
         if (mode or self.session.cfg.mode) != "act":
             return "Switch to act mode on the computer."
+        if job.window and not job.window_pid:
+            return "The window is no longer available."
+        if job.window and self.session.cfg.browser.get("parallel_windows"):
+            return self._window_queue(job)
         return self.submit(job)
 
     def job(self, text: str) -> Job | None:
@@ -653,7 +713,9 @@ class Background:
         if task is None:
             return None
         there = native.wanted(task)
-        return Job(there[2], where=there[1], window=there[0]) if there else Job(task)
+        if there:
+            return Job(there[2], where=there[1], window=there[0], window_pid=native._pid(there[0]))
+        return Job(task)
 
     def refuse(self, job: Job) -> str:
         """Why this one can't be taken on now ("" = it can)."""
@@ -780,7 +842,7 @@ class Background:
                 if self.store is not None:
                     self.store.end()
                 with self._lock:
-                    self.current, self.control, self.ui = None, None, None
+                    self.current, self.control, self.ui, self.active_usage = None, None, None, None
                     self.doing = ""
             try:
                 if job.on_end is not None:
@@ -805,8 +867,10 @@ class Background:
         """Another screen. Your files are only offered to one on this computer; no browser tab, it has its own."""
         kit = self.session.kit
         if job.window:
-            return native.WindowDevice(job.window, job.where, int(self.session.cfg.observation.get("max_elements", 150))), \
-                None if kit is None else kit.worker_box(files=True)
+            device = native.WindowDevice(job.window, job.where, int(self.session.cfg.observation.get("max_elements", 150)))
+            if not device.pid or (job.window_pid and device.pid != job.window_pid):
+                raise DeviceLost("The original window closed or changed owner.")
+            return device, None if job.isolated or kit is None else kit.worker_box(files=True)
         self.doing = f"Connecting to {job.where}…"
         command = workers.available(self.session.cfg).get(job.where)
         if command is None:
@@ -829,10 +893,11 @@ class Background:
                 device.research_only = True
         ui = self.ui = BackgroundInteraction(self, control, device)
         if job.lane:
-            ui.place = f"In browser task {job.lane}"
+            ui.place = f"In {job.where}" if job.window else f"In browser task {job.lane}"
         ui.remote = job.remote or (s.together.ask_away(job.text) if s.together is not None else None)
         agent = Agent(research.cfg if research else s.cfg, device, ui, research or s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
+        self.active_usage = agent.usage
         agent.tools = box
         if research:
             agent.research_url = job.source

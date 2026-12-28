@@ -184,6 +184,9 @@ class WindowDevice:
 
     # ---------------------------------------------------------------- see
 
+    def _owns_window(self) -> bool:
+        return bool(self.pid and _win()[0].IsWindow(self.hwnd) and _pid(self.hwnd) == self.pid)
+
     def _reader(self) -> Any:
         if self._uia is None:
             from .a11y.uia import UiaBackend
@@ -213,7 +216,7 @@ class WindowDevice:
 
         u, _ = _win()
         now = time.time()
-        if not u.IsWindow(self.hwnd):
+        if not self._owns_window():
             self._els, self._live = {}, {}
             return Observation("window", 800, 600, [], now, self.name, f"({self.name} was closed)")
         if u.IsIconic(self.hwnd):                        # a minimised window shows nothing: open it behind the others
@@ -275,6 +278,8 @@ class WindowDevice:
             return None
 
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+        if not self._owns_window():
+            return ActionResult(False, "The original window closed or changed owner.")
         name = action["action"]
         e = self._target(action, points)
         if e is None and name == "type":
@@ -404,7 +409,8 @@ class WindowDevice:
 
     def show(self) -> None:
         """Bring it to the front (you pressed the button)."""
-        _win()[0].SetForegroundWindow(self.hwnd)
+        if self._owns_window():
+            _win()[0].SetForegroundWindow(self.hwnd)
 
     def close(self) -> None:
         """Let go of the program's controls, in the thread that asked for them: Windows wants that."""

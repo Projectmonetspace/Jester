@@ -157,6 +157,13 @@ class ToolsWindow(QDialog):
         lay.addWidget(self.parallel_note)
         lay.addWidget(_label("Say “Jester, swarm” for a walkthrough. Try “swarm status”, "
                              "“stop task 1”, “stop task 2” or “stop swarm”.", "dim"))
+        lay.addWidget(_label("Say “pause task 1”, “resume task 1” or “stop task 1”. "
+                             "Pausing takes effect between actions. Say “stop everything” to include the foreground.", "dim"))
+        self.allow_windows = QCheckBox("Run two named Windows programs in parallel")
+        self.allow_windows.clicked.connect(lambda on: self._permission("parallel_windows", on))
+        lay.addWidget(self.allow_windows)
+        self.windows_state = _label("", "status")
+        lay.addWidget(self.windows_state)
         lay.addWidget(_label("Orchestrator", "title"))
         self.allow_team = QCheckBox("Allow automatic Orchestrator research")
         self.allow_team.clicked.connect(lambda on: self._permission("orchestrator", on))
@@ -227,6 +234,17 @@ class ToolsWindow(QDialog):
         self.swarm_state.setText("Disabled. " + why if why else "Available on this PC. Starts only when requested.")
         self.swarm_run.setEnabled(not why)
         self.second_task.setEnabled(not why)
+        windows = cfg.browser.get("parallel_windows", False)
+        self.allow_windows.setChecked(windows)
+        blocked = self._team_hardware if cfg.browser.get("capacity", "balanced") == "balanced" else self._hardware
+        if capacity.sys.platform != "win32":
+            blocked = "Requires Windows UI Automation."
+        elif cfg.mode != "act" or self.on_task is None or not cfg.desktop.get("stay_open", True):
+            blocked = "Requires Act mode and Stay ready."
+        self.allow_windows.setEnabled(windows or not blocked)
+        self.windows_state.setText("Disabled. " + blocked if blocked else
+            "Say “in the background, in Notepad, …” for each open program. Same-process requests queue. "
+            "No file or MCP tools. Each job can use model calls.")
         team = cfg.browser.get("orchestrator", False)
         self.allow_team.setChecked(team)
         self.allow_team.setEnabled(team or (allowed and not self._team_hardware))
