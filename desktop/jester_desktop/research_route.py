@@ -10,7 +10,7 @@ from jester_core.config import Config, limit, split_ref
 # Bare names could be people, documents or private projects. Only known public
 # products get an implicit "compare features" interpretation without a fact word.
 _PRODUCTS = frozenset("""jester|openultron|opensky|openskydive|deskdive|skyfall|freefall|skydive|chrome|firefox|edge|safari|brave|opera|vivaldi|chromium|python|rust|kotlin|swift|java|javascript|typescript|go|libreoffice|onlyoffice|microsoft office|google docs|visual studio code|visual studio|android studio|intellij idea|android|ios|macos|windows|linux|ubuntu|debian""".split("|"))
-_PAIR = re.compile(r"(?:please |can you |could you )?compare (?:the )?([\w+ -]{1,60}?) (?:and|vs\.?|versus) (?:the )?([\w+ -]{1,60})[.?!]?", re.I)
+_PAIR = re.compile(r"(?:please |can you |could you )?compare (?:the )?([\w+ -]{1,60}?) (?:and|vs\.?|versus) (?:the )?([\w+ -]{1,60}?)(?:,? please)?[.?!]?", re.I)
 _PLACES = r"([a-z]+(?: [a-z]+){0,2})"
 _LISTINGS = re.compile(r"(?:please )?find (?:me )?(?:(\d{1,3}) )?(?:public )?(?:business listings|leads) on google maps in "
                        + _PLACES + " and " + _PLACES + r"[.?!]?", re.I)
@@ -18,7 +18,15 @@ _WEATHER = re.compile(r"(?:([a-z]+) aur ([a-z]+) ka mausam batao|([\u0900-\u097f
 _EXCLUDE = re.compile(r"\b(?:append|add|message|mail|export|share|print|copy|forward|text|call|log in|sign in|intranet|payroll|"
                       r"credentials?|contacts?|customers?|history|address book|personal|again|here|there|those|these|that|them|"
                       r"cancel|stop|wait|actually|forget|except|ignore|only one|after|before|depending|based on|if|using|"
+                      r"skip|scratch that|i meant?|just kidding|yourself|on your own|this|first and second|"
+                      r"gmail|outlook|slack|crm|internal|localhost|dashboard|spreadsheets?|invoices?|appointments?|"
+                      r"paste|switch|reserve|tell|set a|remind|and close|and pick|and choose|and pay|"
                       r"flights and hotels|hours and tickets|tickets and hours|and do|and make|and create|and run)\b|@|[\r\n]", re.I)
+
+
+_REPEAT = re.compile(r"\b([\w-]{1,40}(?: [\w-]{1,40}){0,2}) (?:and|or|vs\.?|versus) \1[.?!]?$", re.I)
+_LINK = re.compile(r"https?://\S*", re.I)
+_PUBLIC_FORM = re.compile(r"https?://(?:[a-z0-9-]{1,63}\.){1,12}[a-z]{2,63}(?:/[\w./~-]*)?[.,]?", re.I)
 
 
 def independent(text: str) -> list[str] | None:
@@ -52,7 +60,9 @@ def independent(text: str) -> list[str] | None:
 
 
 def unsuitable(text: str) -> bool:
-    return bool(_EXCLUDE.search(text))
+    # This is a routing hint, never an address safety or DNS check.
+    return bool(_EXCLUDE.search(text) or _REPEAT.search(text)
+                or any(not _PUBLIC_FORM.fullmatch(m[0]) for m in _LINK.finditer(text)))
 
 
 def affordable(cfg: Config, text: str) -> bool:

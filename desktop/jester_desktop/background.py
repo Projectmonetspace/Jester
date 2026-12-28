@@ -389,7 +389,7 @@ class Job:
 
 
 # A comparison needs independent subjects and a public lookup, not just a long sentence.
-# Keep in sync with WebVoice.kt on paired Android.
+# Keep in sync with PublicResearch.kt on paired Android.
 _QUERY = re.compile(r"^(?:please |can you |could you )?(?:compare|research|check|find|look up|which|what are|when do|how much|who has)\b", re.I)
 _RESEARCH_SPLIT = re.compile(r"\s(?:and|or|versus|vs\.?)\s+\S", re.I)
 _FACT = re.compile(r"\b(?:prices?|costs?|hours|times?|admission|tickets?|closing|opens|closes|flights?|fares?|schedules?|reviews?|specifications|specs|features|availability|weather|policies|rates?|online|websites?)\b|https?://", re.I)
@@ -400,8 +400,9 @@ def automatic_research(text: str) -> bool:
     if len(text) > 4000 or _EXCLUDE.search(text):
         return False
     from .research_route import independent, unsuitable
-    return bool(not unsuitable(text) and (independent(text) or
-                (_QUERY.match(text) and _RESEARCH_SPLIT.search(text) and _FACT.search(text))))
+    if _QUERY.match(text) and _RESEARCH_SPLIT.search(text) and _FACT.search(text):
+        return not unsuitable(text)
+    return bool(independent(text))
 
 
 class Background:

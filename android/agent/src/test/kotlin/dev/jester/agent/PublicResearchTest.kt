@@ -6,10 +6,12 @@ import kotlin.test.assertEquals
 
 class PublicResearchTest {
     @TestFactory
-    fun sharedRoutes() = listOf("team", "single").flatMap { label ->
-        Spec.loadJson("fixtures/research.json").strings(label).mapIndexed { index, text ->
-            DynamicTest.dynamicTest("$label $index") {
-                assertEquals(label == "team", PublicResearch.matches(text), text)
+    fun sharedRoutes() = listOf("research", "research_extra").flatMap { fixture ->
+        listOf("team", "single").flatMap { label ->
+            Spec.loadJson("fixtures/$fixture.json").strings(label).mapIndexed { index, text ->
+                DynamicTest.dynamicTest("$fixture $label $index") {
+                    assertEquals(label == "team", PublicResearch.matches(text), text)
+                }
             }
         }
     }
