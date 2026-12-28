@@ -1,4 +1,6 @@
-# Claude Code assignment for Jester
+# Archived platform checklist for Jester
+
+**Superseded.** Codex is now doing this work on feature/jester-next. Do not launch a second implementation from this historical brief. See BUILD-STATUS.md for the current checkpoint.
 
 Start work immediately on the separate platform branch. Continue through the work packages below without pausing for the other branch. Your half is native platform implementation, device testing and distribution. The other branch owns Python orchestration, desktop scheduling, runtime capacity, desktop setup, MCP and the desktop personal features. Do not change its checkout.
 

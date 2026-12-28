@@ -6,7 +6,7 @@ Read this document and [the progress log](BUILD-STATUS.md) first, along with the
 
 Record the baseline, branch, working files, decisions, raw evidence, failures, completed checks and next action in BUILD-STATUS.md at each checkpoint and before changing phases. Commit checkpoints separately from unrelated work. Preserve user changes. Update the external handoff as well. If evidence is missing, mark the check pending. A passing simulated test cannot close a physical device check.
 
-This is the seven-phase product plan. Versions are tentative and may span multiple increments. Continue through all phases without waiting for a prompt between phases. Track missing hardware evidence separately. See [the platform assignment](CLAUDE-CODE.md). Merging, tagging and publishing are separate decisions.
+This is the seven-phase product plan. Versions are tentative and may span multiple increments. Continue through all phases without waiting for a prompt between phases. Track missing hardware evidence separately. Codex owns platform work too. [The original platform brief](CLAUDE-CODE.md) is a checklist only. Merging, tagging and publishing are separate decisions.
 
 ## Constraints across phases
 

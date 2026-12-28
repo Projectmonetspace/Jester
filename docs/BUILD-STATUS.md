@@ -2,14 +2,16 @@
 
 Read [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Record checks here even when they fail.
 
+**Current direction** — Continue in Codex on feature/jester-next. The split in CLAUDE-CODE.md is historical. No reliance on external implementation, including for Android, packaging or platform tests. Keep the old worktree as a separate archived starting point. Latest dated checkpoint below supersedes earlier assignments.
+
 | Phase | State | Next dependency |
 |---|---|---|
 | 1. Responsiveness | Linux repeat complete | Physical Windows and Mac |
 | 2. Orchestration | Desktop routes and live comparison tested | Expanded live workloads, phone parity |
 | 3. Desktop workers | Windows queues simulated | Physical focus, Maps and document scenario |
 | 4. Capacity | Pressure policy tested | Hardware and provider measurements |
-| 5. Setup | Destination summary tested | Installation and distribution |
-| 6. Inbound MCP | Restricted stdio tested | Independent client and consent validation |
+| 5. Setup | Model destinations, Linux wheel and frozen apps checked | Physical upgrades and signing |
+| 6. Inbound MCP | Restricted stdio tested | Physical consent and client identity validation |
 | 7. Personal features | Local reminders tested, other sources evaluated | Physical privacy and battery tests |
 | 1.0 validation | In progress | Cross-platform evidence |
 
@@ -84,3 +86,7 @@ b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisi
 - [Linux overlap](PHASE-3-4.md#linux-overlap-test) ran two Maps reads while launching Firefox and then checked a disposable spreadsheet. Firefox was in front. Neither page supplied useful Maps results. The first write was correctly refused. The second attempt checked both cells after moving the destination outside configuration storage. A teardown problem was logged. See the raw attempts.
 - [Distribution](PHASE-5.md#linux-distribution-checks) covers wheel replacement, rollback, removal and frozen self-tests. Both builds needed the Cloud runtime policy file and a local PortAudio dependency. No binary distribution. bb4e49c adds a cross-platform measurement runner, with seven offline harness tests. The platform workstream should reuse it and extend physical tasks instead of duplicating that runner.
 - Second full suite at 824d9a7, with XTerm and real Chromium enabled, passed 3,553 and skipped 36. One test failed during the live Firefox trial. test_voice_page.py used a wall-clock polling loop that could stop before Qt dispatched a scheduled setup callback. 98eafed changes the test to use Qt's event loop and a later exit timer. No change to application startup. Full rerun after the paired Linux measurements.
+
+### 2026-12-28 UTC — Resumed in Codex
+
+Recovered the previous run. 3,561 Python tests passed, 36 skipped in 307.98 seconds. The earlier timed voice setup test passed after the test-only Qt change. The new packaged validator check ran separately. 317 settings and schema tests passed. Frozen builds of 0c5eec7 passed both self-tests with the same local runtime additions as above. Revert 0c5eec7 to restore normal compilation. Both six-pair measurements preserved in docs/data/package-linux.csv and docs/data/package-optimized.csv. Investigating startup variations with config-only comparisons. Android parity tests and desktop admission rechecks in progress.
