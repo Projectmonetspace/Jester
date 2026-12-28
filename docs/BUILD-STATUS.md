@@ -55,3 +55,7 @@ b4fe0d2, [routing evidence](PHASE-2.md). 96 focused tests passed. Labeled decisi
 ### Phase 4 admission before Phase 3
 
 411 tests passed across settings, admission, tools, research and background execution. New economy setting blocks new pairs, low battery and sustained high sampled CPU impose a ten-second cooldown. No idle sampling. Static restrictions remain. Physical threshold and provider latency validation remain open. Next implement the opt-in Windows queues and scoped controls. Keep parallel_windows off by default.
+
+### Phase 3 and live Phase 2 checks
+
+6815173, 143 tests passed, five skipped in the first queue run. All six queue tests subsequently passed including scoped voice pause. [44 scheduler samples and capacity decisions](PHASE-3-4.md). [Nine live museum comparisons](PHASE-2.md) with both domains read, eight exact matches. Separate real Maps, Windows, macOS, mobile and battery verification remain open. Next Phase 5 setup, then inbound MCP and personal features.

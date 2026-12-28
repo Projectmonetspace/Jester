@@ -19,3 +19,17 @@ Automatic research remains opt-in. It requires Act mode, a resident session, a p
 | p95 per-case mean, µs | 17.99 | 55.61 |
 
 The classifier costs more CPU. It is only reached on eligible idle submissions. The set informed development. It cannot establish accuracy on unseen requests. The first focused run exposed an incorrect test attribute for the shared budget. After fixing the fixture, 96 tests passed. Next compare on independent prompts and matched real sites across single, manual pair and automatic modes, counting complete answers, calls, latency and spend. Disable automatic research in Tools to fall back. The paired Android parser remains a separate platform task.
+
+## Nine live trials at 6815173
+
+[Raw outcomes and spend](data/phase2-sites.csv). Real Chromium and the Jester extension read the [British Museum](https://www.britishmuseum.org/visit) and [National Gallery](https://www.nationalgallery.org.uk/visiting/plan-your-visit) pages. DeepSeek V4.1 Flash 1214 through OpenRouter. The same Linux host used Xvfb, a simulated foreground device and HUD, and simulated hardware eligibility in the test process only. No microphone. Two temporary browser profiles. The first ran three trials, the second six. No warmup trials were discarded.
+
+Single used one background job for both usual Friday closing times in 24-hour format. Manual Swarm got one lookup per institution with the URLs, automatic research received the same two named URLs in a comparison question. Each mode was restricted to reading the two sites. Measurement starts at text submission and ends after the workers return. Excludes setup, pairing and browser startup. Counts use router reservations and the daily ledger delta. An exact match requires both names and both expected times (20:30 and 21:00) in the returned text. This does not verify which time was assigned to which institution.
+
+| Mode | Median seconds, all trials | Median seconds, exact matches | Exact matches | Calls per trial |
+|---|---:|---:|---:|---|
+| Single | 12.070 | 10.732 | 2/3 | 6 |
+| Manual Swarm | 7.582 | 7.582 | 3/3 | 5 |
+| Automatic | 7.456 | 7.456 | 3/3 | 3 |
+
+All nine reported success and read both domains. One single job missed the literal time check. Manual Swarm gives separate answers, automatic includes a merge. The two parallel medians are too close to rank from three trials. This exercises the existing named-URL route. The newly added local splits still need real outcome checks. The development-set score is separate.
