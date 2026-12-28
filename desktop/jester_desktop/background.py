@@ -381,6 +381,7 @@ class Job:
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
     replies: SwarmReplies | None = None
     team: Orchestrator | None = None
+    source: str = ""  # explicit comparison page from the user
 
 
 class Background:
@@ -811,6 +812,8 @@ class Background:
         agent = Agent(research.cfg if research else s.cfg, device, ui, research or s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
         agent.tools = box
+        if research:
+            agent.research_url = job.source
         agent.given = list(job.results)
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:

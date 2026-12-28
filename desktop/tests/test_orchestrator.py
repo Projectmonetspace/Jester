@@ -136,7 +136,7 @@ def test_shared_task_cap_includes_settled_and_pending_across_workers(tmp_path):
 
 def test_local_comparison_requires_separate_explicit_pages():
     a, b = "https://www.python.org/", "https://www.rust-lang.org/"
-    tasks = comparison(f"Compare download options at Python {a} and Rust {b}. Give both answers")
+    tasks = comparison(f"Compare download options at Python {a} and Rust {b}. Give both names and answers")
     assert tasks and len(tasks) == 2
     assert a in tasks[0] and b not in tasks[0] and b in tasks[1] and a not in tasks[1]
     assert comparison(f"Compare prices at {a} and {a}") is None
@@ -166,3 +166,29 @@ def test_capacity_rechecked_after_planning(team, monkeypatch):
     team.submit("orchestrate compare museums")
     until(lambda: team.background._thread is None)
     assert not team.tab.log and "6 GiB" in team.background.last_report
+
+
+def test_literal_source_is_read_before_first_worker_call(team):
+    def respond(req):
+        if req.messages[0].text == MERGE:
+            return "Both open"
+        assert req.messages[0].text != PLAN
+        assert "Two new messages" in req.messages[-1].text
+        return reply(DONE)
+
+    team.router.provider("fake").responder = respond
+    team.submit("orchestrate compare hours at https://www.python.org/ and https://www.rust-lang.org/")
+    until(lambda: team.background._thread is None)
+    assert team.tab.log.count("bg_text") == team.tab.log.count("bg_open") == 2
+    assert team.background.last_report.startswith("Both open")
+    assert len(team.router.provider("fake").requests) == 3
+
+
+def test_literal_source_obeys_blocks_and_negation(team):
+    assert comparison("Compare hours at https://one.org and https://two.org. Do not open sites") is None
+    team.cfg.safety["blocked_apps"] = ["python.org", "rust-lang.org"]
+    team.router.provider("fake").responder = lambda req: reply(DONE)
+    team.submit("orchestrate compare hours at https://www.python.org/ and https://www.rust-lang.org/")
+    until(lambda: team.background._thread is None)
+    assert "bg_open" not in team.tab.log
+    assert team.told[-1][0] == "Research incomplete"

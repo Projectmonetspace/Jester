@@ -476,6 +476,7 @@ class Agent:
         self._skill: dict[str, Any] | None = None
         self.said = ""   # your words for this task (a skill's name is swapped for the words it was saved with)
         self.tools: tools.ToolBox | None = None   # files, MCP connections, browser: whatever you turned on
+        self.research_url = ""  # optional single user-specified source, browser research workers only
         self._tools: dict[str, tools.Tool] = {}   # the ones offered in this task
         self.given: list[tools.Result] = []       # information that came with the task (say, a new file's name)
         obs_cfg = cfg.observation
@@ -674,6 +675,7 @@ class Agent:
 
         if self.tools is not None and mode == "act" and self.platform in spec.actions()["tool"]["platforms"]:
             self._tools = self.tools.pick(said)
+        source, self.research_url = self.research_url, ""
         queued = fastpath.match(task, self.platform) if mode == "act" else None
         local = mode == "act" and self.platform in ("desktop", "android")
         have = self._app_names() if local and queued is None else []
@@ -701,6 +703,16 @@ class Agent:
                     else:
                         st.steering.append(n)
                 obs, capture_ms = self._observe(st)
+                if source and mode == "act" and self.platform == "browser" and not notes and st.turn == 1:
+                    # Normal tool validation, approval, stop, step limits and result
+                    # redaction still apply. A failed navigation ends the batch.
+                    batch = [{"action": "tool", "name": "browser.open", "args": {"url": source}, "reason": "Open requested source"},
+                             {"action": "tool", "name": "browser.read", "args": {}, "reason": "Read requested source"}]
+                    self._model = "Local page lookup"
+                    out = self._run_batch(st, obs, capture_ms, ((a, False) for a in batch), None)
+                    if isinstance(out, _Finish):
+                        return finish(out)
+                    continue
                 if direct and web is not None:
                     direct = False
                     if not notes and (out := self._search_directly(st, web, begun.app if begun is not None else "", obs)) is not None:
