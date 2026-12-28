@@ -1,7 +1,11 @@
 package dev.jester.agent
 
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.MultipartBody
+import java.io.IOException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -378,10 +382,36 @@ class CloudSpeech(private val cfg: AgentConfig, private val given: OkHttpClient?
     private fun base(pid: String) = (cfg.providers[pid]?.str("base_url") ?: "").trimEnd('/')
     private fun key(pid: String) = (cfg.providers[pid]?.get("key_env") as? String)?.let { cfg.keys(it) } ?: ""
 
-    /** Open the connection while you are still speaking, so the sentence goes out at once. */
-    fun warm() {
+    private var probe: Call? = null
+    private var closed = false
+
+    /** Optional HEAD only. Never occupy the transcription queue while waiting on a connection. */
+    @Synchronized fun warm() {
         val pid = engine ?: return
-        try { client.newCall(Request.Builder().url(base(pid)).head().build()).execute().close() } catch (_: Exception) {}
+        if (closed || probe != null) return
+        try {
+            val call = client.newCall(Request.Builder().url(base(pid)).head().build())
+            call.timeout().timeout(2, TimeUnit.SECONDS)
+            probe = call
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = finished(call)
+                override fun onResponse(call: Call, response: Response) {
+                    try { response.close() } finally { finished(call) }
+                }
+            })
+        } catch (_: Exception) {
+            probe = null // A failed preconnect never prevents ordinary dictation.
+        }
+    }
+
+    @Synchronized private fun finished(call: Call) {
+        if (probe === call) probe = null
+    }
+
+    @Synchronized fun stopWarmup() {
+        closed = true
+        probe?.cancel()
+        probe = null
     }
 
     /** The model your next sentence goes to, or null without a key. */

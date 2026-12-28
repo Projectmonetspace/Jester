@@ -57,4 +57,36 @@ class SpeechPrepTest {
             }
         }
     }
+
+    @Test fun pendingProbeNeverHoldsTheQueueOrRestartsAfterShutdown() {
+        val server = MockWebServer()
+        val worker = Executors.newSingleThreadExecutor()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val received = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                received.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                return MockResponse()
+            }
+        }
+        server.start()
+        try {
+            val cfg = AgentConfig.load(mapOf("providers" to mapOf(
+                "groq" to mapOf("base_url" to server.url("/v1").toString()))),
+                keys = { if (it == "GROQ_API_KEY") "local-test" else null })
+            val speech = CloudSpeech(cfg)
+            worker.execute { speech.warm() }
+            assertTrue(received.await(5, TimeUnit.SECONDS))
+            worker.submit { speech.warm() }.get(1, TimeUnit.SECONDS)
+            assertEquals(1, server.requestCount)
+            speech.stopWarmup()
+            speech.warm()
+            assertEquals(1, server.requestCount)
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+            server.shutdown()
+        }
+    }
 }

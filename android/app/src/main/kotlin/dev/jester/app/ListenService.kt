@@ -6,6 +6,9 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.ActivityManager
+import android.os.PowerManager
+import android.os.BatteryManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -128,6 +131,7 @@ class ListenService : Service() {
         ears.close()
         event("Listening stopped")
         worker?.join(500)
+        if (::speech.isInitialized) speech.stopWarmup()
         stt.shutdownNow()
         hears?.let { p -> thread(name = "jester-ears-close") { p.close() } }   // waits for the sentence it is hearing
         hears = null
@@ -477,10 +481,24 @@ class ListenService : Service() {
     private val watchStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun warm() {
-        val now = System.currentTimeMillis()
-        if (now - warmedAt < 20_000) return
+        val now = SystemClock.elapsedRealtime()
+        if (warmedAt != 0L && now - warmedAt < 20_000) return
         warmedAt = now
-        stt.execute { speech.warm() }
+        stt.execute {
+            if (!running || speech.engine == null) return@execute
+            // Sample only on speech, never from an idle timer. No impact on actual transcription.
+            val allow = runCatching {
+                val power = getSystemService(PowerManager::class.java)
+                val battery = getSystemService(BatteryManager::class.java)
+                val memory = ActivityManager.MemoryInfo()
+                getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+                dev.jester.agent.SpeechCapacity.mayPrepare(
+                    power.isPowerSaveMode, memory.lowMemory, power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE,
+                    battery.isCharging, battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                )
+            }.getOrDefault(false)
+            if (running && allow) speech.warm()
+        }
     }
 
     private fun transcribe(pcm: ByteArray) {
