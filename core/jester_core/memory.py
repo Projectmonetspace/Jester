@@ -42,6 +42,13 @@ def wordy(ch: str) -> bool:
     return unicodedata.category(ch)[0] in "LMN"
 
 
+def reminder_command(text: str) -> bool:
+    """Keep local reminder management out of command history and ordinary routing."""
+    low = " ".join(text.casefold().split())
+    return (low.startswith(("remind me when i mention", "forget reminder about", "forget the reminder about"))
+            or low.rstrip(".!?") == "show my reminder")
+
+
 def words(text: str) -> list[str]:
     """Lower-case words in any script. Must match Memory.kt's words()."""
     out, cur = [], []

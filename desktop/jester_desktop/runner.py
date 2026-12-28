@@ -295,12 +295,31 @@ class Session:
                 if gen == self._gen and self.running:
                     self.apply(conductor.Route("stop"))
             return "answer"
+        reminders_on = self.cfg.memory.get("context_reminders", False)
+        if memory.reminder_command(text):
+            if self.running or self.background.asking or self.hud.view.model.state in ("approval", "paused"):
+                self._toast("Finish the current task or card before managing a reminder.")
+                return "answer"
+            from jester_core import reminders
+            try:
+                message = reminders.command(text, reminders_on)
+            except (OSError, ValueError):
+                message = "Could not access local reminders."
+            self.hud.post({"state": "ready", "text": "Local reminder", "reply": message, "buttons": ["hide"]})
+            return "answer"
         if self.running and self.ui.last_state == "paused" and self._asking:
             self.ui.answers.put(("answer", text))  # it asked you a question: this is the answer
             return "answer"
         if self.background.asking:
             self.background.answer(text)
             return "answer"
+        if reminders_on and self.hud.view.model.state not in ("approval", "paused"):
+            from jester_core.reminders import Reminders
+            try:
+                if Reminders().match(text):
+                    self._toast("A local reminder is ready. Say “show my reminder” when finished.")
+            except (OSError, ValueError):
+                self._toast("Could not check local reminders.")
         if (self.resident and self.cfg.browser.get("orchestrator") and self.cfg.browser.get("swarm")
                 and not self.running and not self.background.running and self.hud.view.model.state not in ("approval", "paused")):
             from .background import Job, automatic_research

@@ -13,7 +13,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import vault
+from jester_core import memory, vault
 from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
@@ -165,11 +165,12 @@ class CommandBar(QWidget):
         text = self.editor.text().strip()
         if not text:
             return
-        if text in self.history:
-            self.history.remove(text)
-        self.history.append(text)
-        self.history = self.history[-self.keep:] if self.keep else []
-        _save_history(self.history)
+        if not memory.reminder_command(text):
+            if text in self.history:
+                self.history.remove(text)
+            self.history.append(text)
+            self.history = self.history[-self.keep:] if self.keep else []
+            _save_history(self.history)
         if self.listening:
             self.set_listening(False)
             self.micToggled.emit(False)

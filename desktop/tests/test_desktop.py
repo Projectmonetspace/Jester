@@ -1071,3 +1071,18 @@ def test_submission_inside_finished_callback_is_not_stranded(monkeypatch):
     t.start()
     t.join(3)
     assert launched == ["minimize Chrome"] and not s.queue
+
+
+def test_reminder_input_bypasses_command_history(qapp, monkeypatch):
+    from jester_desktop import commandbar
+    monkeypatch.setattr(commandbar, "_load_history", lambda: ["ordinary"])
+    monkeypatch.setattr(commandbar, "_save_history", lambda items: pytest.fail("saved a local command"))
+    bar = commandbar.CommandBar(reduce_motion=True)
+    received = []
+    bar.submitted.connect(lambda text, _: received.append(text))
+    bar.editor.setText("Remind me when  I mention tea to bring biscuits")
+    bar._submit()
+    bar.submit_now("Forget the reminder about tea")
+    assert len(received) == 2
+    assert bar.history == ["ordinary"]
+    bar.close()

@@ -39,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
     # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
     "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7, "history": 50, "encrypt": True},
     # Things you ask Jester to remember ("remember that …"), on this device only. Off: nothing is read or saved.
-    "memory": {"enabled": True},
+    "memory": {"enabled": True, "context_reminders": False},
     # What Jester can use besides the screen (desktop). Files: only inside the folders you list. MCP servers are in
     # mcp.json next to config.toml. Browser: the Jester extension, once you have paired it.
     "tools": {"enabled": True, "timeout_s": 90},

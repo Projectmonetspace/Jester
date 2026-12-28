@@ -315,6 +315,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "context_reminders": { "type": "boolean" },
         "enabled": {
           "type": "boolean"
         }

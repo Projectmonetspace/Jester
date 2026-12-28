@@ -1022,6 +1022,25 @@ def cmd_keys(args: argparse.Namespace) -> int:
 def cmd_memory(args: argparse.Namespace) -> int:
     """What you asked Jester to remember, on this device."""
     cfg = _load(args)
+    if args.action in ("export-reminders", "clear-reminders"):
+        from jester_core.reminders import Reminders
+        store = Reminders()
+        if args.action == "export-reminders" and len(args.text) != 1:
+            print("Give one new file path for the plaintext export.")
+            return 2
+        try:
+            if args.action == "export-reminders":
+                store.export(Path(args.text[0]))
+                print("Saved local reminders as plaintext.")
+            elif input("Clear all local reminders? [y/N] ").strip().lower() == "y":
+                store.clear()
+                print("Cleared local reminders.")
+            else:
+                return 1
+        except (OSError, ValueError):
+            print("Could not access reminders or create a new export file.")
+            return 1
+        return 0
     mem = Memory()
     text = " ".join(args.text).strip()
     if args.action == "list":
@@ -1490,7 +1509,7 @@ def build_parser() -> argparse.ArgumentParser:
     keys.set_defaults(func=cmd_keys)
 
     mem = sub.add_parser("memory", help="what you asked Jester to remember", parents=[common])
-    mem.add_argument("action", choices=["list", "add", "forget", "clear"], nargs="?", default="list")
+    mem.add_argument("action", choices=["list", "add", "forget", "clear", "export-reminders", "clear-reminders"], nargs="?", default="list")
     mem.add_argument("text", nargs="*")
     mem.set_defaults(func=cmd_memory)
 
