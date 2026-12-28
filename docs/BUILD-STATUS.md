@@ -39,3 +39,11 @@ At f3d88ac the application still matches a37c957. Full Python suite on Linux, Qt
 **Phase 1 is active. The first increment is complete.** On feature/phase-1-responsiveness read [the results and test protocol](PHASE-1.md), [paired data](data/phase1-paired.csv) and [plan](BUILD-PLAN.md). All 360 paired rows saved. Controlled delayed dispatch median 220.76 → 15.93 ms. Ready dispatch median 18.42 → 16.25 ms, p95 22.08 → 27.54 ms. Startup benefit unproven. Four extra virtual worker cases passed. Both optional recording tests initially failed to find the model. Test-only repair 466130c, then 152 passed across both audio files. No outstanding test jobs.
 
 **Next action for 1C** — Repeat ready-condition dispatch with more samples, check scheduling and CPU variability, then run the matched packaged Windows tests on Pentium and modern hardware following PHASE-1.md. Keep the faster US Chrome miss as a regression case. Compare startup and first use together before deferring work. Include speech timings, tool availability after failure and the three-window sequence. Follow up with Mac and Android coverage. Record results here and in the external handoff. Phase 2 routing evaluation follows Phase 1 review. No merge, release or web publication in this increment.
+
+## Continuous build
+
+New instruction supersedes the Phase 1 stopping point. Continue all phases in feature/jester-next. The separate feature/claude-platforms worktree starts at 9932bf5 with [its brief](CLAUDE-CODE.md). Claude Code is unavailable here. No platform changes assumed. Check its branch before integration. Pending hardware work does not prevent independent increments. Keep the exit checks open until verified.
+
+### 1C repeat and Phase 2 baseline
+
+16 paired rounds, 704 correct commands. Ready p95 31.17 → 26.59 ms. See PHASE-1.md. Hardware evidence outstanding. Before changing routing, scored 51 fixed development cases at 56cb348 with bench/routing.py. [Raw baseline](data/routes-before.csv). Next implement and verify Phase 2, keeping automatic launches gated.
