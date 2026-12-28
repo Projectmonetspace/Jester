@@ -39,7 +39,8 @@ def test_no_permission_or_insufficient_hardware_no_calls(team, monkeypatch):
     assert not team.seen and not team.background._thread and not team.tab.log
 
 
-def test_coordinator_plans_reads_and_compares_without_desktop(team, busy):
+@pytest.mark.parametrize("include_read", [False, True])
+def test_coordinator_plans_reads_and_compares_without_desktop(team, busy, include_read):
     team.cfg.browser.update(coordinator_model="fake:boss", research_model="fake:reader")
     provider = team.router.provider("fake")
     calls = {}
@@ -58,9 +59,9 @@ def test_coordinator_plans_reads_and_compares_without_desktop(team, busy):
         calls[name] = calls.get(name, 0) + 1
         if calls[name] == 1:
             barrier.wait()
-            return reply(OPEN)
-        if calls[name] == 2:
-            return reply({"action": "tool", "name": "browser.read", "args": {}, "reason": "Read"})
+            read = {"action": "tool", "name": "browser.read", "args": {}, "reason": "Read"}
+            return reply(OPEN, read) if include_read else reply(OPEN)
+        assert "Two new messages" in req.messages[-1].text
         return reply(DONE)
 
     provider.responder = answer
@@ -68,9 +69,10 @@ def test_coordinator_plans_reads_and_compares_without_desktop(team, busy):
     assert hf.hear("Jester, orchestrate, compare opening hours", free=False) == "command"
     until(lambda: team.background._thread is None, 12)
     assert team.running
-    assert calls == {"museum": 3, "gallery": 3}
+    assert calls == {"museum": 2, "gallery": 2}
+    assert team.tab.log.count("bg_text") == 2
     assert team.background.last_report.startswith("Both open [1] [2]")
-    assert team.tab.log.count("bg_close") == 2 and len(provider.requests) == 8
+    assert team.tab.log.count("bg_close") == 2 and len(provider.requests) == 6
 
 
 def test_explicit_three_workers_partial_result_and_cancel(team, monkeypatch):
@@ -191,4 +193,27 @@ def test_literal_source_obeys_blocks_and_negation(team):
     team.submit("orchestrate compare hours at https://www.python.org/ and https://www.rust-lang.org/")
     until(lambda: team.background._thread is None)
     assert "bg_open" not in team.tab.log
+    assert team.told[-1][0] == "Research incomplete"
+
+
+@pytest.mark.parametrize("block", [True, False])
+def test_research_auto_read_respects_blocks_and_batch_limit(team, block):
+    if block:
+        team.cfg.safety["blocked_apps"] = ["mail.example"]
+    else:
+        team.cfg.planner["max_batch"] = 1
+    attempts = set()
+
+    def answer(req):
+        name = "alpha" if "lookup alpha" in req.messages[-1].text else "beta"
+        if name not in attempts:
+            attempts.add(name)
+            return reply(OPEN)
+        return reply(DONE)
+
+    team.router.provider("fake").responder = answer
+    team.submit("orchestrate: lookup alpha | lookup beta")
+    until(lambda: team.background._thread is None)
+    assert team.tab.log.count("bg_open") == (0 if block else 2)
+    assert "bg_text" not in team.tab.log
     assert team.told[-1][0] == "Research incomplete"

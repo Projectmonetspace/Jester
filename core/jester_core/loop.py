@@ -1319,12 +1319,26 @@ class Agent:
 
     # ---------------------------------------------------------------- batches
 
+    @staticmethod
+    def _research_batch(items: Any):
+        """Append a read only if a research plan ends with open. Never buffer a streamed action."""
+        last = None
+        for action, normalised in items:
+            last = action
+            yield action, normalised
+        if last and (last.get("action") == "browser.open" or
+                     (last.get("action") == "tool" and last.get("name") == "browser.open")):
+            # The caller stops iterating after any failed or approval-gated tool.
+            yield {"action": "tool", "name": "browser.read", "args": {}, "reason": "Read research page"}, False
+
     def _run_batch(self, st: _State, obs: Observation, capture_ms: float,
                    items: Any, timing: dict[str, Any] | None, trusted: bool = False) -> _Finish | None:
         """Run actions in order until the batch ends, something unexpected happens, or the task finishes.
 
         trusted: the local fast path's own sequence (e.g. scroll then done); a step with no visible effect
         does not abort it."""
+        if timing is not None and self.platform == "browser" and getattr(self.device, "research_only", False):
+            items = self._research_batch(items)
         batch_obs = cur = obs
         t_prev_end = timing["t_req"] if timing else time.monotonic()
         first = True
