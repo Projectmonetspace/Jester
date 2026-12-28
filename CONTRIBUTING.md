@@ -50,3 +50,10 @@ cd android && ./gradlew :agent:test              # the agent, any JDK 17 or late
 
 Jester stays small on purpose: ask in an issue before you add a dependency. By contributing you agree that your work is licensed under
 [Apache-2.0](LICENSE).
+
+## Reporting performance in releases
+
+Publish measured results and the raw, sanitized per-run timings together. Include failures, the exact
+revision, hardware, any simulated components, the number of trials and what the clock includes.
+Link the data from the README, release notes and product page. Separate new measurements from earlier
+benchmarks and keep credentials, private prompts and personal data out of the files.

@@ -13,7 +13,8 @@ Pentium and Celeron machines keep single-task operation.
 In two live museum comparisons, median times fell from **11.21 to 6.73 seconds** with named pages and
 **11.12 to 8.32 seconds** with model planning. Five pairs per question on Linux with simulated hardware
 eligibility, Chromium and DeepSeek. These tests used explicit commands and exclude speech and startup.
-[Method and limits](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/ORCHESTRATOR.md) · [Raw web results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-web-2026-12-28.csv) · [Raw local results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-local-2026-12-28.csv)
+In six separate runs without a command prefix, Jester read both pages and returned both expected times every time. Median time was 8.08 seconds with named pages and 10.44 seconds with planning (three runs each).
+[Raw automatic routing runs](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/automatic-2026-12-28.csv) · [Method and limits](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/ORCHESTRATOR.md) · [Raw web results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-web-2026-12-28.csv) · [Raw local results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-local-2026-12-28.csv)
 
 
 Jester 0.7.0 finished 60 of 60 benchmark runs with its default model, in 4 seconds and for $0.0002 a run on average. On a real Linux

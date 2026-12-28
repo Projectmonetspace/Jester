@@ -51,6 +51,13 @@ By default the coordinator and the researchers use your planner chain. To overri
 model settings or set `coordinator_model` and `research_model` under `[browser]` in `config.toml`.
 Each takes a configured `provider:model` reference. Leave either empty to inherit the planner chain.
 
+## Automatic routing check
+
+In six separate runs without a command prefix, Jester read both pages and returned both expected times every time. Median time was 8.08 seconds with named pages and 10.44 seconds with planning (three runs each). We submitted the two questions below directly at `8f50db6`, with the same isolated Linux setup.
+The named comparison used three calls per trial and the planned question used six. These are separate
+runs without a paired baseline. Network and provider latency can vary.
+[All six measurements](data/automatic-2026-12-28.csv)
+
 ## Before and after
 
 [Web timings including development runs (CSV)](data/orchestrator-web-2026-12-28.csv) · [Local timings (CSV)](data/orchestrator-local-2026-12-28.csv)
