@@ -1,6 +1,7 @@
 """Score desktop routing without a model, browser, telemetry or private input."""
 import argparse
 import csv
+import json
 import subprocess
 import sys
 import time
@@ -38,7 +39,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--cases", type=Path, help="Additional labeled JSON fixture to score instead of the original cases")
     args = p.parse_args()
+    cases = json.loads(args.cases.read_text(encoding="utf8")) if args.cases else {"team": TEAM, "single": SINGLE}
     root = args.root.resolve()
     sys.path[:0] = [str(root / part) for part in ("desktop", "core")]
     from jester_desktop.background import automatic_research
@@ -46,8 +49,8 @@ def main():
     with args.out.open("x", newline="", encoding="utf8") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(["revision", "id", "expected", "actual", "mean_us", "cpu_us"])
-        for expected, cases in [(True, TEAM), (False, SINGLE)]:
-            for i, case in enumerate(cases, 1):
+        for expected, examples in [(True, cases["team"]), (False, cases["single"])]:
+            for i, case in enumerate(examples, 1):
                 decision = automatic_research(case)
                 cpu, start = time.process_time_ns(), time.perf_counter_ns()
                 for _ in range(100):

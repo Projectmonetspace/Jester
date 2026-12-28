@@ -1,0 +1,40 @@
+{
+  "team": [
+    "Could you compare Ubuntu and Debian?",
+    "Compare prices of train tickets to Berlin and Vienna",
+    "What are the opening hours of Kew Gardens and London Zoo?",
+    "Jaipur aur Surat ka mausam batao",
+    "दिल्ली और जयपुर का मौसम बताओ।",
+    "Find 9 business listings on Google Maps in San Francisco and San Jose",
+    "Who has better reviews, the Met or MoMA?",
+    "Check flight prices from London to Boston and Seattle",
+    "Compare Firefox and Edge please",
+    "Compare privacy policies for Brave and Safari"
+  ],
+  "single": [
+    "Compare hours at the Met and MoMA, scratch that",
+    "Compare prices in Paris and Berlin, I meant Prague",
+    "Compare hours in Paris and Berlin, just kidding",
+    "Compare Chrome and Firefox prices but don't use agents",
+    "Compare prices in Pune and Delhi, do it yourself",
+    "Find rates for Paris and London, no team",
+    "Compare the prices in the two tabs and close the cheaper one",
+    "Check the prices in Gmail and Slack",
+    "Compare prices in the team spreadsheet and invoice",
+    "Compare costs in the internal dashboard and CRM",
+    "Check appointments and times in Outlook",
+    "Check the weather for Boston and Boston",
+    "Check weather in Rome and set a reminder",
+    "Compare flight prices to Vienna and Prague and reserve one",
+    "Compare prices in Paris and Berlin and tell Alex",
+    "Compare prices in Paris and Berlin and paste into Excel",
+    "Check closing times for the Met and MoMA and switch to Firefox",
+    "Find leads on Google Maps in Paris and London please cancel",
+    "Compare prices from the first and second",
+    "Compare prices of this and another",
+    "Compare the costs of Paris and Rome, skip Rome",
+    "Compare prices from https://localhost and https://example.org",
+    "Check prices at http://127.0.0.1 and https://example.org",
+    "Compare prices from https://store.example.org/?token=example and https://demo.example.org"
+  ]
+}

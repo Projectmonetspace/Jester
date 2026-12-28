@@ -1,6 +1,6 @@
 # Build status and resume checkpoint
 
-Read [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Record checks here even when they fail.
+Read [the exit checks](PHASE-CHECKS.md), [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Record checks here even when they fail.
 
 **Current direction** — Continue in Codex on feature/jester-next. The split in CLAUDE-CODE.md is historical. No reliance on external implementation, including for Android, packaging or platform tests. Keep the old worktree as a separate archived starting point. Latest dated checkpoint below supersedes earlier assignments.
 
@@ -106,3 +106,7 @@ f782274. [Platform record](PLATFORM-STATUS.md). 57 shared routing cases passed i
 ### Android speech preparation and capacity
 
 a729089. [JVM measurements and raw trials](PLATFORM-STATUS.md#android-voice-queue-and-pressure-checks). A controlled 350 ms probe delay gave queue-to-transcript p50 of 398.10 → 9.62 ms. No imposed delay 91.43 → 90.38 ms. No real phone claim. Full agent suite 1,814 passed, eight skipped. Staged checksum-verified Android 35 platform and 34.0.0 build tools from Google's repository for an app-level attempt. No release signing.
+
+### 2026-12-28 UTC — Linux integration and further routing evaluation
+
+At 6d247b6 the expanded Linux regression run passed 3,564 with 36 skipped in 330 s. Included virtual X11, Chromium, prerecorded speech checks and bench/test_packaged.py. See [exit checks](PHASE-CHECKS.md) for unsupported hardware. The first two Android Gradle app runs lacked a usable Java compiler. Retrying with a temporary matching JDK. Added a separate 34-case routing set before scoring. It includes new mixed commands and corrections, private sources and public requests.
