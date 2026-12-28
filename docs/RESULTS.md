@@ -14,6 +14,7 @@ In two live museum comparisons, median times fell from **11.21 to 6.73 seconds**
 **11.12 to 8.32 seconds** with model planning. Five pairs per question on Linux with simulated hardware
 eligibility, Chromium and DeepSeek. These tests used explicit commands and exclude speech and startup.
 In six separate runs without a command prefix, Jester read both pages and returned both expected times every time. Median time was 8.08 seconds with named pages and 10.44 seconds with planning (three runs each).
+After the manual Swarm parsing fix, all six repeat trials also passed. Medians were 9.29 seconds for named pages and 10.98 seconds for planned research. These unpaired trials show how much live timings can vary.
 [Raw automatic routing runs](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/automatic-2026-12-28.csv) · [Method and limits](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/ORCHESTRATOR.md) · [Raw web results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-web-2026-12-28.csv) · [Raw local results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-local-2026-12-28.csv)
 
 

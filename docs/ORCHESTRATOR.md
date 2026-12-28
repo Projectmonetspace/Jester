@@ -56,7 +56,8 @@ Each takes a configured `provider:model` reference. Leave either empty to inheri
 In six separate runs without a command prefix, Jester read both pages and returned both expected times every time. Median time was 8.08 seconds with named pages and 10.44 seconds with planning (three runs each). We submitted the two questions below directly at `8f50db6`, with the same isolated Linux setup.
 The named comparison used three calls per trial and the planned question used six. These are separate
 runs without a paired baseline. Network and provider latency can vary.
-[All six measurements](data/automatic-2026-12-28.csv)
+After the manual Swarm parsing fix at `813e263`, all six repeat trials also passed. Medians were 9.29 seconds for named pages and 10.98 seconds for planned research. These unpaired trials show how much live timings can vary.
+[All twelve measurements](data/automatic-2026-12-28.csv)
 
 ## Before and after
 

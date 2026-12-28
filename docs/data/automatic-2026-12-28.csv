@@ -1,8 +1,13 @@
-commit,trial,question,elapsed_s,model_attempts,opens,first_read_chars,second_read_chars,success,both_names,both_times
-8f50db6,1,named pages,8.351,3,2,7717,6864,True,True,True
-8f50db6,2,planned question,10.442,6,2,7717,6864,True,True,True
-8f50db6,3,planned question,10.592,6,2,7717,6864,True,True,True
-8f50db6,4,named pages,8.043,3,2,7717,6864,True,True,True
-8f50db6,5,named pages,8.083,3,2,6864,7717,True,True,True
-8f50db6,6,planned question,9.094,6,2,6864,7717,True,True,True
-813e263,1,named pages,12.535,4,2,6864,7717,True,True,True
+commit,trial,question,elapsed_s,model_attempts,opens,first_read_chars,second_read_chars,third_read_chars,success,both_names,both_times
+8f50db6,1,named pages,8.351,3,2,7717,6864,,True,True,True
+8f50db6,2,planned question,10.442,6,2,7717,6864,,True,True,True
+8f50db6,3,planned question,10.592,6,2,7717,6864,,True,True,True
+8f50db6,4,named pages,8.043,3,2,7717,6864,,True,True,True
+8f50db6,5,named pages,8.083,3,2,6864,7717,,True,True,True
+8f50db6,6,planned question,9.094,6,2,6864,7717,,True,True,True
+813e263,1,named pages,12.535,4,2,6864,7717,,True,True,True
+813e263,2,planned question,12.576,7,2,6864,7717,7717,True,True,True
+813e263,3,planned question,10.983,6,2,6864,7717,,True,True,True
+813e263,4,named pages,8.731,3,2,6864,7717,,True,True,True
+813e263,5,named pages,9.292,3,2,7717,6864,,True,True,True
+813e263,6,planned question,9.209,6,2,6864,7717,,True,True,True
