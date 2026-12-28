@@ -1,0 +1,226 @@
+"""Opt-in, single-client MCP over private process pipes. No socket or general desktop API."""
+from __future__ import annotations
+
+import json
+import secrets
+import sys
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from jester_core import __version__
+from jester_core.tools.mcp import LEGACY, LEGACY_OK
+
+APPS = ("chrome", "firefox", "explorer", "notepad", "chatgpt")
+MAX_LINE = 16_384
+
+
+def tool(name: str, description: str, **arguments: Any) -> dict:
+    return {"name": name, "description": description, "inputSchema": {
+        "type": "object", "properties": arguments, "required": list(arguments), "additionalProperties": False}}
+
+
+TASK_ID = {"type": "string", "maxLength": 32}
+TOOLS = [
+    tool("jester_info", "Inspect this session's capabilities. No screen or personal data."),
+    tool("jester_minimize", "Request local confirmation to minimize one open app. Returns a task ID.",
+         app={"type": "string", "enum": list(APPS)}),
+    tool("jester_status", "Get the state of this session's latest request.", task_id=TASK_ID),
+    tool("jester_cancel", "Cancel this session's pending request.", task_id=TASK_ID),
+]
+
+
+class Session:
+    def __init__(self, submit: Callable[[str, str], None] | None = None,
+                 dismiss: Callable[[str], None] | None = None):
+        self.submit = submit
+        self.dismiss = dismiss
+        self.lock = threading.RLock()
+        self.state = "idle"
+        self.task_id = ""
+        self.closed = False
+        self.initialized = False
+        self.ready = False
+
+    def call(self, name: str, args: dict) -> dict:
+        with self.lock:
+            if self.closed:
+                raise ValueError
+            if name == "jester_info" and not args:
+                return {"window_requests": bool(self.submit), "confirmation": "local", "screen_access": False}
+            if not self.submit:
+                raise ValueError
+            if name == "jester_minimize" and set(args) == {"app"} and args["app"] in APPS:
+                if self.state in ("pending", "running"):
+                    raise ValueError
+                self.task_id = secrets.token_hex(12)
+                self.state = "pending"
+                self.submit(self.task_id, args["app"])
+            elif (name in ("jester_status", "jester_cancel") and set(args) == {"task_id"}
+                  and self.task_id and args["task_id"] == self.task_id):
+                if name == "jester_cancel" and self.state == "pending":
+                    self.state = "cancelled"
+                    if self.dismiss:
+                        self.dismiss(self.task_id)
+            else:
+                raise ValueError
+            return {"task_id": self.task_id, "state": self.state}
+
+    def pending(self, ticket: str) -> bool:
+        with self.lock:
+            return not self.closed and ticket == self.task_id and self.state == "pending"
+
+    def decide(self, ticket: str, allow: bool, perform: Callable[[], bool]) -> None:
+        with self.lock:
+            if not self.pending(ticket):
+                return
+            if not allow:
+                self.state = "denied"
+                return
+            self.state = "running"
+        try:
+            result = perform()
+        except Exception:
+            result = False
+        with self.lock:
+            self.state = "done" if result else "failed"
+
+    def close(self) -> None:
+        with self.lock:
+            self.closed = True
+            if self.state == "pending":
+                self.state = "cancelled"
+                if self.dismiss:
+                    self.dismiss(self.task_id)
+
+    def rpc(self, msg: dict) -> dict | None:
+        if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
+            raise ValueError
+        method, params = msg.get("method"), msg.get("params", {})
+        if not isinstance(params, dict):
+            raise ValueError
+        if "id" not in msg:
+            if method == "notifications/initialized" and self.initialized:
+                self.ready = True
+            return None
+        if type(msg["id"]) not in (int, str):
+            raise ValueError
+        reply = {"jsonrpc": "2.0", "id": msg["id"]}
+        if method == "initialize" and not self.initialized:
+            self.initialized = True
+            version = params.get("protocolVersion")
+            result = {"protocolVersion": version if version in LEGACY_OK else LEGACY,
+                      "capabilities": {"tools": {}}, "serverInfo": {"name": "Jester", "version": __version__}}
+        elif method == "ping":
+            result = {}
+        elif self.ready and method == "tools/list":
+            result = {"tools": TOOLS if self.submit else TOOLS[:1]}
+        elif self.ready and method == "tools/call":
+            try:
+                args = params.get("arguments", {})
+                if not isinstance(args, dict):
+                    raise ValueError
+                item = self.call(params.get("name", ""), args)
+                result = {"content": [{"type": "text", "text": json.dumps(item)}]}
+            except ValueError:
+                result = {"isError": True, "content": [{"type": "text", "text": "Unavailable or invalid request."}]}
+        else:
+            return {**reply, "error": {"code": -32601, "message": "Method unavailable"}}
+        return {**reply, "result": result}
+
+
+def serve(session: Session, source: Any, sink: Any) -> None:
+    try:
+        while line := source.readline(MAX_LINE + 1):
+            if len(line) > MAX_LINE:
+                break
+            try:
+                reply = session.rpc(json.loads(line))
+            except (ValueError, RecursionError):
+                reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid request"}}
+            if reply:
+                print(json.dumps(reply), file=sink, flush=True)
+    finally:
+        session.close()
+
+
+def run(args: Any) -> int:
+    if not args.allow_window_requests:
+        serve(Session(), sys.stdin.buffer, sys.stdout)
+        return 0
+    from jester_core import config
+    from jester_core.schedule import Lock
+    from PySide6.QtCore import QObject, QTimer, Signal, Slot
+    from PySide6.QtWidgets import QMessageBox
+
+    from .app import ensure_qapp
+
+    app = ensure_qapp()
+    owner = Lock()
+    if not owner.take():
+        print("Another Jester session is active. Close it before enabling window requests.", file=sys.stderr)
+        return 1
+
+    class Approval(QObject):
+        ask = Signal(str, str)
+        dismiss = Signal(str)
+        finished = Signal()
+        box = None
+        ticket = ""
+
+        @Slot(str)
+        def reject(self, ticket: str) -> None:
+            if self.box and self.ticket == ticket:
+                self.box.reject()
+
+        @Slot(str, str)
+        def show(self, ticket: str, name: str) -> None:
+            if not session.pending(ticket):
+                return
+            box = QMessageBox(QMessageBox.Icon.Question, "Jester · External request",
+                              f"Allow this local MCP client to minimize {name} once?",
+                              QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            self.box, self.ticket = box, ticket
+            box.setDefaultButton(QMessageBox.StandardButton.No)
+            yes = box.button(QMessageBox.StandardButton.Yes)
+            yes.setEnabled(False)
+            QTimer.singleShot(800, box, lambda: yes.setEnabled(True))
+            QTimer.singleShot(30000, box, box.reject)
+
+            def act():
+                cfg = config.load(args.config)
+                if cfg.mode != "act" or session.closed:
+                    return False
+                if sys.platform == "win32":
+                    from .window_commands import run as minimize
+                else:
+                    from .unix_windows import run as minimize
+                return minimize(("minimize", name), cfg.safety.get("blocked_apps", []), lambda: session.closed).ok
+
+            def decided(result):
+                if self.ticket == ticket:
+                    self.box = None
+                session.decide(ticket, result == QMessageBox.StandardButton.Yes, act)
+                box.deleteLater()
+
+            box.finished.connect(decided)
+            box.open()
+
+    ui = Approval()
+    session = Session(ui.ask.emit, ui.dismiss.emit)
+    ui.ask.connect(ui.show)
+    ui.dismiss.connect(ui.reject)
+    ui.finished.connect(app.quit)
+
+    def reader():
+        try:
+            serve(session, sys.stdin.buffer, sys.stdout)
+        finally:
+            ui.finished.emit()
+
+    try:
+        threading.Thread(target=reader, name="jester-mcp-stdio", daemon=True).start()
+        return app.exec()
+    finally:
+        session.close()
+        owner.release()

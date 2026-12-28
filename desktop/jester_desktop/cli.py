@@ -45,7 +45,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
+COMMANDS = {"mcp-stdio", "run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -437,6 +437,11 @@ def _scrcpy(adb_path: str, serial: str) -> Any:
     except OSError as e:
         print(f"        (couldn't start scrcpy: {e})")
         return None
+
+
+def cmd_inbound(args: argparse.Namespace) -> int:
+    from .mcp_stdio import run
+    return run(args)
 
 
 def cmd_app(args: argparse.Namespace) -> int:
@@ -1386,6 +1391,9 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--config", default=argparse.SUPPRESS, help="path to config.toml")
     common.add_argument("--profile", default=argparse.SUPPRESS, help="model profile")
     sub = ap.add_subparsers(dest="cmd")
+    inbound = sub.add_parser("mcp-stdio", help="local MCP server over private pipes, session information only by default")
+    inbound.add_argument("--allow-window-requests", action="store_true", help="show a local confirmation for each minimize request")
+    inbound.set_defaults(func=cmd_inbound)
 
     run = sub.add_parser("run", help="run a task", parents=[common])
     run.add_argument("task", nargs="*")
@@ -1603,7 +1611,7 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
-    if not (args.func is cmd_config and args.action in ("path", "init")):
+    if args.func is not cmd_inbound and not (args.func is cmd_config and args.action in ("path", "init")):
         _settle(args)      # before anything else leaves files here
     return args.func(args)
 
