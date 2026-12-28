@@ -91,7 +91,7 @@ def logical_processors() -> int:
     return count
 
 
-def swarm_problem(details: list[str] | None = None) -> str:
+def swarm_problem(details: list[str] | None = None, *, orchestrator: bool = False) -> str:
     if sys.platform not in ("win32", "darwin", "linux"):
         return "Swarm is available on Windows, macOS and Linux. Use “in the background, …” for one task."
     try:
@@ -106,6 +106,9 @@ def swarm_problem(details: list[str] | None = None) -> str:
         details.append(f"{cpu} · {cpus} logical processors · {total/GIB:.1f} GiB usable · {available/GIB:.1f} GiB available")
     if "pentium" in cpu or "celeron" in cpu:
         return "Swarm isn't supported on Pentium or Celeron PCs. Use “in the background, …” for one task."
+    if orchestrator and (cpus < 8 or total < 15.5 * GIB or available < 6 * GIB):
+        return ("Orchestrator requires 8 logical processors, 15.5 GiB usable RAM and 6 GiB available. "
+                "Try a regular Swarm pair or one background task.")
     # Windows reports usable memory, excluding RAM reserved by hardware.
     if cpus < MIN_CPU or total < (MIN_RAM - 0.5) * GIB:
         return (f"Swarm isn't supported on this PC ({cpus} logical processors, {total/GIB:.1f} GiB usable). "

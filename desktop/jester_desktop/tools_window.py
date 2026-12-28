@@ -85,6 +85,7 @@ class ToolsWindow(QDialog):
         self._shown: Any = None
         self.on_task: Callable[[str], Any] | None = None
         self._hardware: str | None = None
+        self._team_hardware = ""
         self.on_schedules: Callable[[], None] = lambda: None    # they changed: the running app looks at once
         self.setWindowTitle("Jester tools")
         look.dress(self)
@@ -136,7 +137,7 @@ class ToolsWindow(QDialog):
         lay.addLayout(_row(self.single_run, None))
         lay.addWidget(_label("Swarm mode", "title"))
         self.allow_swarm = QCheckBox("Allow Swarm on request")
-        self.allow_swarm.clicked.connect(self._allow_swarm)
+        self.allow_swarm.clicked.connect(lambda on: self._permission("swarm", on))
         lay.addWidget(self.allow_swarm)
         self.swarm_state = _label("", "status")
         self.hardware = _label("", "dim")
@@ -156,11 +157,43 @@ class ToolsWindow(QDialog):
         lay.addWidget(self.parallel_note)
         lay.addWidget(_label("Say “Jester, swarm” for a walkthrough. Try “swarm status”, "
                              "“stop task 1”, “stop task 2” or “stop swarm”.", "dim"))
+        lay.addWidget(_label("Orchestrator", "title"))
+        self.allow_team = QCheckBox("Allow Orchestrator on request")
+        self.allow_team.clicked.connect(lambda on: self._permission("orchestrator", on))
+        lay.addWidget(self.allow_team)
+        lay.addWidget(_label("Say “Jester, orchestrate” followed by one web research goal. "
+                             "A coordinator splits it across two or three tabs and compares their reports. "
+                             "Planning and comparison can cost two extra model calls. All tabs share sign-ins. "
+                             "Separate lookups with | to skip both extra calls. Say “orchestrator results” to recall the answer.", "dim"))
+        self.team_state = _label("", "status")
+        lay.addWidget(self.team_state)
+        self.research_goal = QLineEdit()
+        self.research_goal.setAccessibleName("Web research goal")
+        self.research_goal.setPlaceholderText("Compare opening hours at the British Museum and the National Gallery")
+        self.research_goal.setMaxLength(4000)
+        lay.addWidget(self.research_goal)
+        self.team_run = _button("Start research", self._start_research)
+        lay.addLayout(_row(self.team_run, _button("Swarm status", lambda: self._control("swarm status")),
+                           _button("Stop Swarm", lambda: self._control("stop swarm")), None))
         lay.addStretch(1)
 
-    def _allow_swarm(self, enabled: bool) -> None:
+    def _control(self, command: str) -> None:
+        if self.on_task:
+            self.hide()
+            self.on_task(command)
+
+    def _start_research(self) -> None:
+        self.check_pc()
+        if not self.team_run.isEnabled():
+            return
+        if not self.research_goal.text().strip():
+            self.research_goal.setFocus()
+            return
+        self._control("orchestrate: " + self.research_goal.text().strip())
+
+    def _permission(self, key: str, enabled: bool) -> None:
         try:
-            settings.save(self.cfg(), {"browser.swarm": enabled})
+            settings.save(self.cfg(), {"browser." + key: enabled})
             self.reload()
             self.parallel_note.clear()
         except (OSError, ValueError) as exc:
@@ -170,6 +203,7 @@ class ToolsWindow(QDialog):
     def check_pc(self) -> None:
         details: list[str] = []
         self._hardware = capacity.swarm_problem(details)
+        self._team_hardware = self._hardware or capacity.swarm_problem(orchestrator=True)
         self.hardware.setText(" ".join(details))
         self._parallel_state()
 
@@ -192,6 +226,13 @@ class ToolsWindow(QDialog):
         self.swarm_state.setText("Disabled. " + why if why else "Available on this PC. Starts only when requested.")
         self.swarm_run.setEnabled(not why)
         self.second_task.setEnabled(not why)
+        team = cfg.browser.get("orchestrator", False)
+        self.allow_team.setChecked(team)
+        self.allow_team.setEnabled(team or (allowed and not self._team_hardware))
+        reason = self._team_hardware or why or ("" if team else "Allow Orchestrator above to start research.")
+        self.team_state.setText("Disabled. " + reason if reason else "Available on request. Browser research only.")
+        self.team_run.setEnabled(not reason)
+        self.research_goal.setEnabled(not reason)
 
     def _start_web(self, pair: bool) -> None:
         self.check_pc()

@@ -813,7 +813,7 @@ class DesktopApp:
         self._setup.activateWindow()
 
     def _parallel_task(self, text: str) -> None:
-        if self.session.ui.asking or self.session.background.asking:
+        if text not in ("stop swarm", "swarm status") and (self.session.ui.asking or self.session.background.asking):
             self.session._toast("Answer the pending question before starting a new task")
             return
         self._typed(text)

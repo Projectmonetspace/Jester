@@ -117,6 +117,7 @@ internal fun ComputerScreen(onBack: () -> Unit) {
 @Composable
 private fun ParallelTasks(v: Together.View) {
     var first by remember(v.computer) { mutableStateOf("") }
+    var research by remember(v.computer) { mutableStateOf("") }
     var second by remember(v.computer) { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     LaunchedEffect(v.computer, v.connected) { if (v.connected) Together.checkWeb() }
@@ -128,6 +129,7 @@ private fun ParallelTasks(v: Together.View) {
     val mode = if (JesterApp.instance.prefs.showMode) "Switch to Act mode first." else null
     val single = mode ?: v.web?.single ?: pending
     val pair = mode ?: v.web?.pair ?: pending
+    val why = mode ?: v.web?.research ?: pending
     Section("Parallel tasks")
     Note("Say “Jester, swarm” for two tasks, or “Jester, in the background…” for one.")
     Note("Android controls one foreground app. Browser tasks run in separate tabs on the paired computer while you keep using the phone.")
@@ -146,6 +148,14 @@ private fun ParallelTasks(v: Together.View) {
             error = Together.startWeb(listOf(first, second))
             if (error.isEmpty()) { first = ""; second = "" }
         }, enabled = pair.isEmpty() && first.isNotBlank() && second.isNotBlank()) { Text("Run both tasks") }
+        Note(if (why.isEmpty()) "Orchestrator compares up to three web lookups on your computer. Planning and comparison use its model budget."
+             else "Orchestrator disabled. $why")
+        OutlinedTextField(research, { research = it }, Modifier.fillMaxWidth(), enabled = why.isEmpty(),
+            label = { Text("Web research goal") })
+        Button(onClick = {
+            error = Together.startWeb(listOf(research), research = true)
+            if (error.isEmpty()) research = ""
+        }, enabled = why.isEmpty() && research.isNotBlank()) { Text("Start research") }
         TextButton(onClick = { error = ""; Together.checkWeb() }) { Text("Check computer again") }
         if (error.isNotEmpty()) Note(error)
     }

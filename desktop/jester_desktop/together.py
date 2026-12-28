@@ -419,11 +419,11 @@ class Together:
 
     # ---------------------------------------------------------------- a task from a phone, here
 
-    def _web_start(self, who: str, items: Any) -> None:
+    def _web_start(self, who: str, items: Any, *, research: bool = False) -> None:
         """Only explicit tab requests from a paired phone. Never route a refusal to the desktop planner."""
         from .background import Job
 
-        if not isinstance(items, list) or len(items) not in (1, 2):
+        if not isinstance(items, list) or len(items) not in ((1,) if research else (1, 2)):
             return
         tasks = []
         for item in items:
@@ -451,8 +451,12 @@ class Together:
             h.job = Job(h.text, remote=RemoteAsk(self, who, h.id, h.text, live=True), on_end=ended, browser_only=True)
             return h.job
 
-        why = (self.session.background.start_web([job(h) for h in tasks]) if self.session.resident
-               else "Enable Stay ready after a task on the computer.")
+        if not self.session.resident:
+            why = "Enable Stay ready after a task on the computer."
+        elif research:
+            why = self.session.background.start_team(job(tasks[0]))
+        else:
+            why = self.session.background.start_web([job(h) for h in tasks])
         if why:
             for h in tasks:
                 with self._lock:
@@ -588,7 +592,16 @@ class Together:
             bg = self.session.background
             why = "" if self.session.resident else "Enable Stay ready after a task on the computer."
             self.peers.send(who, {"t": "web_status", "single": why or bg.web_problem(False),
-                                  "pair": why or bg.web_problem(True)})
+                                  "pair": why or bg.web_problem(True), "research": why or bg.team_problem()})
+        elif t == "research_start":
+            self._web_start(who, msg.get("jobs"), research=True)
+        elif t == "research_stop":
+            number = msg.get("number")
+            with self._lock:
+                active = self._active.get(str(msg.get("id")))
+                team = active.job.team if active and active.who == who and active.job else None
+            if team and type(number) is int and number in (1, 2, 3):
+                team.stop(number)
         elif t == "web_start":
             self._web_start(who, msg.get("jobs"))
         elif t == "task":

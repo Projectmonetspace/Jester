@@ -201,6 +201,7 @@ class Hold:
                 return
             self._budget = None
             b._held -= self.usd
+            b._settled += cost
         try:
             b.ledger.correct(self._day, cost - self.usd)
         except BudgetExceeded:
@@ -212,7 +213,7 @@ class Budget:
     """The task cap and the daily cap for one Router (one task, or the long-lived conductor)."""
 
     def __init__(self, limits: dict[str, Any] | None = None, ledger_: Ledger | None = None,
-                 task_limited: bool = True) -> None:
+                 task_limited: bool = True, *, shared: bool = False) -> None:
         lim = limits or {}
         self.task_cap = limit(lim, "max_cost_usd")          # None: no limit. 0: free models only
         self.daily_cap = limit(lim, "max_daily_usd")
@@ -220,6 +221,8 @@ class Budget:
         self.unknown = (float(u[0]), float(u[1]))
         self.ledger = ledger_ or ledger()
         self.task_limited = task_limited
+        self._shared = shared
+        self._settled = 0.0
         self._held = 0.0                         # set aside for calls of this task that are still running
         self._lock = threading.Lock()
 
@@ -228,7 +231,10 @@ class Budget:
         if estimate <= 0:
             return Hold()
         with self._lock:
-            self.check(estimate, task_spent + self._held, what)
+            # Independent worker routers report only their own usage. Include
+            # the whole group's settled calls and outstanding holds atomically.
+            spent = self._settled if self._shared else task_spent
+            self.check(estimate, spent + self._held, what)
             day, today = self.ledger.take(estimate, self.daily_cap)
             if not day:                          # another program was quicker since check()
                 self._too_much_today(estimate, today, what)

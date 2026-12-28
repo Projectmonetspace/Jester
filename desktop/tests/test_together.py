@@ -441,3 +441,34 @@ def test_phone_can_stop_each_browser_job(pair, monkeypatch):
     pair.phone.say({"t": "web_check"})
     pair.phone.get("web_status")
     assert len(seen) == 2
+
+
+def test_phone_research_requires_permission_and_stops_both_children(pair, monkeypatch):
+    from test_background import pc
+    from jester_desktop.background import Background
+    pc(monkeypatch)
+    pair.phone.say({"t": "web_check"})
+    assert "Enable" in pair.phone.get("web_status")["research"]
+    pair.phone.say({"t": "research_start", "jobs": [{"id": "deny", "text": "x | y"}]})
+    assert not pair.phone.get("state")["ok"]
+    pair.cfg.browser["orchestrator"] = True
+    calls = []
+
+    def one(self, job, control, approved, *, research):
+        calls.append((job.lane, control))
+        control.stop_event.wait(6)
+        return None
+    monkeypatch.setattr(Background, "_one", one)
+    msg = {"t": "research_start", "jobs": [{"id": "go", "text": "a | b"}]}
+    pair.phone.say(msg)
+    until(lambda: len(calls) == 2)
+    pair.phone.say({"t": "research_stop", "id": "go", "number": 2})
+    until(lambda: dict(calls)[2].stopped)
+    assert not dict(calls)[1].stopped
+    pair.phone.say({"t": "stop", "id": "go"})
+    assert pair.phone.get("state", where=lambda m: m["state"] == "ended")["status"] == "stopped"
+    assert all(c.stopped for _, c in calls)
+    pair.phone.say(msg)
+    pair.phone.say({"t": "web_check"})
+    pair.phone.get("web_status")
+    assert len(calls) == 2

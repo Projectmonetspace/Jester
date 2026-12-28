@@ -1,0 +1,168 @@
+"""Run the real scheduler and agent loop with a controlled planner and browser."""
+import json
+import threading
+
+import pytest
+
+from jester_core.budget import Budget, BudgetExceeded, Ledger
+from jester_core.loop import TaskResult
+from jester_core.tools import ToolError
+from jester_core.usage import UsageTracker
+from jester_desktop.background import Background, BackgroundDevice
+from jester_desktop.listen import HandsFree
+from jester_desktop.orchestrator import MERGE, PLAN, comparison, validate
+from test_background import DONE, OPEN, busy, pc, reply, rig, until  # noqa: F401
+
+
+@pytest.fixture
+def team(rig, monkeypatch):
+    pc(monkeypatch)
+    rig.cfg.browser["orchestrator"] = True
+    return rig
+
+
+@pytest.mark.parametrize("bad", [None, "a|b", ["one"], ["one", "ONE "], ["one", ""], ["a", 2], ["a", "b", "c", "d"]])
+def test_plan_validation(bad):
+    with pytest.raises(ValueError):
+        validate(bad)
+
+
+def test_no_permission_or_insufficient_hardware_no_calls(team, monkeypatch):
+    for cpu, count, ram, free in [("pentium", 8, 16, 8), ("core", 4, 16, 8), ("core", 8, 8, 8), ("core", 8, 16, 3)]:
+        pc(monkeypatch, cpu, count, ram, free)
+        team.submit("orchestrate: compare two airlines")
+        assert not team.background._thread
+    pc(monkeypatch)
+    team.submit("orchestrate two airlines", "point")
+    team.cfg.browser["orchestrator"] = False
+    team.submit("orchestrate two airlines")
+    assert not team.seen and not team.background._thread and not team.tab.log
+
+
+def test_coordinator_plans_reads_and_compares_without_desktop(team, busy):
+    team.cfg.browser.update(coordinator_model="fake:boss", research_model="fake:reader")
+    provider = team.router.provider("fake")
+    calls = {}
+    barrier = threading.Barrier(2, timeout=4)
+
+    def answer(req):
+        if req.messages[0].text == PLAN:
+            assert req.model == "boss"
+            return json.dumps({"tasks": ["check museum", "check gallery"]})
+        if req.messages[0].text == MERGE:
+            assert req.model == "boss" and len(json.loads(req.messages[1].text)["reports"]) == 2
+            return "Both open [1] [2]"
+        assert req.model == "reader"
+        # Planner streams can run on short-lived provider threads, so key by the task.
+        name = "museum" if "check museum" in req.messages[-1].text else "gallery"
+        calls[name] = calls.get(name, 0) + 1
+        if calls[name] == 1:
+            barrier.wait()
+            return reply(OPEN)
+        if calls[name] == 2:
+            return reply({"action": "tool", "name": "browser.read", "args": {}, "reason": "Read"})
+        return reply(DONE)
+
+    provider.responder = answer
+    hf = HandsFree(team.cfg, on_command=team.submit, busy=lambda: True)
+    assert hf.hear("Jester, orchestrate, compare opening hours", free=False) == "command"
+    until(lambda: team.background._thread is None, 12)
+    assert team.running
+    assert calls == {"museum": 3, "gallery": 3}
+    assert team.background.last_report.startswith("Both open [1] [2]")
+    assert team.tab.log.count("bg_close") == 2 and len(provider.requests) == 8
+
+
+def test_explicit_three_workers_partial_result_and_cancel(team, monkeypatch):
+    started = threading.Barrier(4, timeout=4)
+    done = threading.Event()
+
+    def one(self, job, control, approved, *, research):
+        self.sources.append("example.org")
+        started.wait()
+        if job.lane == 3:
+            control.stop_event.wait(4)
+        else:
+            done.wait(4)
+        return TaskResult("", "done", "found", True, 1, UsageTracker())
+
+    monkeypatch.setattr(Background, "_one", one)
+    team.submit("orchestrate: one | two | three")
+    started.wait()
+    assert "3." in team.background.swarm_control("swarm status")
+    assert team.background.swarm_control("stop task three") == "Stopping task 3"
+    done.set()
+    until(lambda: team.background._thread is None)
+    assert team.background.last_report.startswith("[1] found\n[2] found\n[3] Stopped")
+    assert not team.seen and team.told[-1][0] == "Research incomplete"
+
+
+@pytest.mark.parametrize("command", ["stop swarm", "stop everything"])
+def test_stop_in_planning_prevents_late_dispatch(team, command):
+    entered, release = threading.Event(), threading.Event()
+
+    def plan(req):
+        entered.set()
+        release.wait(3)
+        return json.dumps({"tasks": ["first", "second"]})
+
+    team.router.provider("fake").responder = plan
+    team.submit("orchestrate compare museums")
+    assert entered.wait(3)
+    team.submit(command)
+    release.set()
+    until(lambda: team.background._thread is None)
+    assert not team.tab.log and not team.told
+
+
+def test_research_no_click_type_or_submit(team):
+    device = BackgroundDevice(team.tab)
+    device.tab, device.research_only = 1, True
+    for op in ("bg_click", "bg_type", "bg_enter", "bg_show"):
+        with pytest.raises(ToolError):
+            device.ask(op)
+    assert not team.tab.log
+
+
+def test_shared_task_cap_includes_settled_and_pending_across_workers(tmp_path):
+    budget = Budget({"max_cost_usd": 1.0}, Ledger(tmp_path / "s.json"), shared=True)
+    budget.reserve(0.6, 0).settle(0.5)
+    second = budget.reserve(0.4, 0)
+    with pytest.raises(BudgetExceeded):
+        budget.reserve(0.2, 0)
+    second.settle(0.1)
+    budget.reserve(0.3, 0).settle(0)
+
+
+def test_local_comparison_requires_separate_explicit_pages():
+    a, b = "https://www.python.org/", "https://www.rust-lang.org/"
+    tasks = comparison(f"Compare download options at Python {a} and Rust {b}. Give both answers")
+    assert tasks and len(tasks) == 2
+    assert a in tasks[0] and b not in tasks[0] and b in tasks[1] and a not in tasks[1]
+    assert comparison(f"Compare prices at {a} and {a}") is None
+    assert comparison(f"Compare prices at {a} and {b} then order tickets") is None
+    assert comparison("Compare books at two bookstores") is None
+
+
+def test_aborted_or_unsupported_report_is_never_synthesized(team, monkeypatch):
+    def one(self, job, control, approved, *, research):
+        if job.lane == 1:
+            self.sources.append("sample.org")
+        return TaskResult("", "done", "answer", True, 1, UsageTracker(), verified=job.lane != 1)
+
+    monkeypatch.setattr(Background, "_one", one)
+    team.script.append(json.dumps({"tasks": ["A", "B"]}))
+    team.submit("orchestrate compare books")
+    until(lambda: team.background._thread is None)
+    assert len(team.seen) == 1
+    assert "Unverified result" in team.background.last_report and "No supporting page read" in team.background.last_report
+
+
+def test_capacity_rechecked_after_planning(team, monkeypatch):
+    def plan(req):
+        pc(monkeypatch, free=2)
+        return json.dumps({"tasks": ["A", "B"]})
+    team.router.provider("fake").responder = plan
+    team.submit("orchestrate compare museums")
+    until(lambda: team.background._thread is None)
+    assert not team.tab.log and "6 GiB" in team.background.last_report

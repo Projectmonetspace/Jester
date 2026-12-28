@@ -255,3 +255,27 @@ def test_parallel_page_checks_capacity_before_each_start(win, monkeypatch):
     win.check_pc()
     win.swarm_run.click()
     assert sent[-1] == "swarm: check mail | read news"
+
+
+def test_orchestrator_is_opt_in_and_checks_resources_again(win, monkeypatch):
+    from test_background import pc
+    sent = []
+    win.on_task = sent.append
+    monkeypatch.setattr(type(win.kit().browser), "connected", property(lambda _: True))
+    pc(monkeypatch, count=4, ram=8, free=4)
+    win.shell.show_page(win.parallel_index)
+    win.allow_swarm.click()
+    assert not win.allow_team.isEnabled() and not win.team_run.isEnabled()
+    pc(monkeypatch)
+    win.check_pc()
+    assert win.allow_team.isEnabled() and not win.allow_team.isChecked()
+    win.allow_team.click()
+    assert win.team_run.isEnabled() and jconfig.load().browser["orchestrator"]
+    win.research_goal.setText("compare museums")
+    pc(monkeypatch, free=2)
+    win.team_run.click()
+    assert not sent
+    pc(monkeypatch)
+    win.check_pc()
+    win.team_run.click()
+    assert sent == ["orchestrate: compare museums"]

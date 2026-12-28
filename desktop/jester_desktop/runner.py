@@ -498,6 +498,9 @@ class Session:
         """Tell you how a background task went, without getting in the way of what is on screen."""
         if res is None or (res.status == "stopped" and res.summary == "Stopped by you"):
             return
+        if job.team:
+            self.tell("Research complete" if res.success else "Research incomplete", res.summary)
+            return
         if job.phone:
             self.tell(f"Done on {job.where}" if res.success else f"It didn't finish on {job.where}", res.summary or job.text, False)
             return

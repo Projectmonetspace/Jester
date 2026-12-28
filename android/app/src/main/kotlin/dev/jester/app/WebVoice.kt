@@ -41,9 +41,26 @@ internal class WebVoice {
                 else "Sent two web tasks to your computer. Say swarm status or stop swarm."
             }
         }
+        if (key == "orchestrate" || key == "orchestrator")
+            return "Say orchestrate and one web research goal. The computer can compare up to three lookups."
+        if (key == "orchestrator status") return swarm.firstOrNull { it.lane == -1 }?.let {
+            "Research: " + it.doing.ifBlank { it.text }.take(100)
+        } ?: "No research is running."
+        Regex("""orchestrate[:, ]+(.+)""", RegexOption.IGNORE_CASE).matchEntire(s)?.let {
+            clear()
+            if (reason.isNotEmpty()) return reason
+            return Together.startWeb(listOf(it.groupValues[1]), research = true).ifEmpty {
+                "Sent the research goal to your computer. Say stop swarm to cancel."
+            }
+        }
         stop.matchEntire(key)?.let {
-            val n = when (it.groupValues[1]) { "one", "1" -> 1; "two", "2" -> 2; else -> null }
-            val jobs = if ("background" in key) running.filter { it.lane == 0 } else swarm.filter { n == null || n == it.lane }
+            val n = when (it.groupValues[1]) { "one", "1" -> 1; "two", "2" -> 2; "three", "3" -> 3; else -> null }
+            if (n != null) swarm.firstOrNull { it.lane == -1 }?.let { parent ->
+                return if (Together.stopResearchWorker(parent.id, n)) "Requested a stop for research task $n."
+                    else "Could not reach the computer."
+            }
+            val jobs = if ("background" in key) running.filter { it.lane == 0 } else if ("orchestrator" in key) swarm.filter { it.lane == -1 }
+                else swarm.filter { n == null || n == it.lane }
             val drafting = until > 0
             clear()
             if (jobs.isEmpty()) return if (drafting) "Swarm setup cancelled." else "No matching web task is running."
@@ -51,7 +68,10 @@ internal class WebVoice {
             return "Stopping the requested work on your computer."
         }
         if (key == "swarm status" || activation.matches(s)) {
-            if (swarm.isNotEmpty()) return swarm.joinToString(". ") { "Task ${it.lane}: ${it.doing.ifBlank { it.text }.take(90)}" }
+            if (swarm.isNotEmpty()) return swarm.joinToString(". ") {
+                val title = if (it.lane == -1) "Research" else "Task ${it.lane}"
+                "$title: ${it.doing.ifBlank { it.text }.take(90)}"
+            }
             if (key == "swarm status") return if (until > 0) "Waiting for the next swarm task." else "No swarm is running."
             clear()
             problem(true)?.let { return "Swarm runs two web tasks in separate tabs on your computer. $it" }

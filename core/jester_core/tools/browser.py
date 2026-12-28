@@ -447,7 +447,8 @@ def _allowed(never: list[str], url: str, title: str = "") -> None:
         raise ToolError(f"“{hit}” is blocked in the user's settings; ask them to do this part")
 
 
-def _reader(ask: Callable[..., Any], op: str, never: list[str]) -> Callable[[dict[str, Any], threading.Event | None], str]:
+def _reader(ask: Callable[..., Any], op: str, never: list[str],
+            read_hosts: list[str] | None = None) -> Callable[[dict[str, Any], threading.Event | None], str]:
     def read(args: dict[str, Any], cancel: threading.Event | None) -> str:
         page = ask(op, {}, 10, cancel)
         _allowed(never, str(page.get("url")), str(page.get("title")))
@@ -457,6 +458,9 @@ def _reader(ask: Callable[..., Any], op: str, never: list[str]) -> Callable[[dic
         except (TypeError, ValueError):
             start = 0
         part = text[start:start + READ_CHARS]
+        # Only credit a nonempty, allowed excerpt actually returned to a worker.
+        if read_hosts is not None and part.strip() and (host := urlsplit(str(page.get("url") or "")).hostname):
+            read_hosts.append(host[:64])
         more = f"\n[{len(text)} characters in all; go on with start={start + len(part)}]" if start + len(part) < len(text) else ""
         return f"{page.get('title')}\n{page.get('url')}\n\n{part or '(nothing more)'}{more}"
 
@@ -467,7 +471,8 @@ _READ = {"type": "object", "properties": {"start": {"type": "integer"}}}
 _URL = {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}
 
 
-def own_tab_tools(ask: Callable[..., Any], blocked: list[str] | None = None) -> list[Tool]:
+def own_tab_tools(ask: Callable[..., Any], blocked: list[str] | None = None, *,
+                  read_hosts: list[str] | None = None) -> list[Tool]:
     """For a background task: everything happens in the one tab that belongs to it. ask() adds which one."""
     never = [b.lower() for b in blocked or [] if b.strip()]
 
@@ -483,7 +488,7 @@ def own_tab_tools(ask: Callable[..., Any], blocked: list[str] | None = None) -> 
 
     return [
         Tool("browser.read", "Read the whole text of the page in your tab, also the part below the fold", _READ,
-             _reader(ask, "bg_text", never), source="Browser"),
+             _reader(ask, "bg_text", never, read_hosts), source="Browser"),
         Tool("browser.open", "Open a web address in your tab. To search, open a search engine's results address", _URL,
              open_, _ask_open, source="Browser", writes=True),
         Tool("browser.back", "Go back to the page before", {"type": "object", "properties": {}}, back,

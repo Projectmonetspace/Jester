@@ -119,6 +119,10 @@ class Router:
         self.budget = jbudget.Budget(cfg.limits, task_limited=False)
         self._counting = threading.Lock()        # a stream that ends in the background counts too
 
+    def fork(self, cfg: Config) -> Router:
+        """Independent usage and routing for a child, retaining injected providers."""
+        return Router(cfg, providers=self._providers, clock=self._clock)
+
     def provider(self, provider_id: str) -> Provider:
         if provider_id not in self._providers:
             self._providers[provider_id] = build_provider(self.cfg, provider_id)

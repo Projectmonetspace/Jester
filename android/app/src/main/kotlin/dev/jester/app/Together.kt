@@ -59,7 +59,7 @@ object Together {
                    val task: String, val until: Long, val since: Long = SystemClock.uptimeMillis())
 
     private val voice = WebVoice()
-    data class Web(val single: String, val pair: String)
+    data class Web(val single: String, val pair: String, val research: String = "Update Jester on the computer.")
     data class View(val computer: String? = null, val connected: Boolean = false, val there: List<There> = emptyList(),
                     val ask: Ask? = null, val web: Web? = null)
 
@@ -218,18 +218,20 @@ object Together {
     }
 
     /** A separate message keeps these requests out of the foreground planner on older computers. */
-    fun startWeb(tasks: List<String>): String {
+    fun startWeb(tasks: List<String>, research: Boolean = false): String {
         if (app.prefs.showMode) return "Switch to Act mode first."
         val v = _view.value
         val status = v.web ?: return "Check the paired computer first."
         if (!v.connected || tasks.size !in 1..2 || tasks.any { it.isBlank() || it.length > 4000 })
             return "Connect the computer and enter one or two tasks of up to 4,000 characters each."
-        val why = if (tasks.size == 1) status.single else status.pair
+        if (research && tasks.size != 1) return "Give one web research goal."
+        val why = if (research) status.research else if (tasks.size == 1) status.single else status.pair
         if (why.isNotBlank()) return why
         if (v.there.size + tasks.size > MAX_WAITING) return "Wait for another task to finish."
         if (tasks.size == 2 && tasks[0].trim().equals(tasks[1].trim(), true)) return "Please give two different tasks."
-        val pending = tasks.mapIndexed { i, text -> There(Devices.random(8), text.trim(), lane = if (tasks.size == 1) 0 else i + 1) }
-        if (!send(mapOf("t" to "web_start", "jobs" to pending.map { mapOf("id" to it.id, "text" to it.text) })))
+        val pending = tasks.mapIndexed { i, text -> There(Devices.random(8), text.trim(), lane = if (research) -1 else if (tasks.size == 1) 0 else i + 1) }
+        val kind = if (research) "research_start" else "web_start"
+        if (!send(mapOf("t" to kind, "jobs" to pending.map { mapOf("id" to it.id, "text" to it.text) })))
             return "The computer disconnected. No tasks were queued."
         _view.value = v.copy(there = v.there + pending)
         return ""
@@ -242,6 +244,10 @@ object Together {
         _view.value = _view.value.run { copy(there = (there + There(id, text)).takeLast(MAX_WAITING)) }
         return if (now) "Working on it on $name: $text" else "$name isn't connected right now. It starts when it is (within an hour): $text"
     }
+
+    fun stopResearchWorker(id: String, number: Int): Boolean =
+        number in 1..3 && _view.value.there.any { it.id == id && it.lane == -1 } &&
+            send(mapOf("t" to "research_stop", "id" to id, "number" to number))
 
     /** Stop one task on the computer, or all of yours. */
     fun stopThere(id: String? = null): Boolean {
@@ -263,7 +269,8 @@ object Together {
     internal fun message(msg: Map<String, Any?>) {
         when (msg.str("t")) {
             "web_status" -> if (_view.value.connected && msg["single"] is String && msg["pair"] is String)
-                _view.value = _view.value.copy(web = Web(msg.str("single"), msg.str("pair")))
+                _view.value = _view.value.copy(web = Web(msg.str("single"), msg.str("pair"),
+                    msg["research"] as? String ?: "Update Jester on the computer."))
             "task" -> take(msg)
             "stop" -> stopHere(msg.str("id"))
             "answer" -> active?.second?.answer(msg)

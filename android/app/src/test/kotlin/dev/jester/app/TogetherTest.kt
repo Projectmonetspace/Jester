@@ -182,6 +182,24 @@ class TogetherTest {
         assertTrue("Act mode" in Together.handle("swarm", false)!!)
     }
 
+    @Test fun orchestratorRequiresUpdatedComputerAndIsStoppedAsOneTask() {
+        app.prefs.showMode = false
+        tell("t" to "web_status", "single" to "", "pair" to "")
+        until("old version") { Together.view.value.web?.pair == "" }
+        assertTrue("Update" in Together.handle("orchestrate compare destinations")!!)
+        tell("t" to "web_status", "single" to "", "pair" to "", "research" to "")
+        until("ready to research") { Together.view.value.web?.research == "" }
+        assertTrue("Act mode" in Together.handle("orchestrate compare destinations", false)!!)
+        assertTrue("Sent" in Together.handle("orchestrate compare destinations")!!)
+        val job = hears("research_start").list("jobs").single().asMap()!!
+        assertEquals("compare destinations", job.str("text"))
+        assertTrue("Research" in Together.handle("swarm status")!!)
+        Together.handle("stop task three")
+        assertEquals(job.str("id"), hears("research_stop").str("id"))
+        Together.handle("stop orchestrator")
+        assertEquals(job.str("id"), hears("stop").str("id"))
+    }
+
     @Test fun pairedBrowserJobs() {
         val tasks = listOf("read the news", "find bike shops")
         assertTrue(Together.startWeb(tasks).isNotEmpty())

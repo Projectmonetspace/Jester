@@ -36,6 +36,8 @@ from .page import UNSURE, _parse
 from .together import RemoteAsk, also
 
 if TYPE_CHECKING:
+    from jester_core.providers.router import Router
+    from .orchestrator import Orchestrator
     from .runner import Session
 
 log = logging.getLogger(__name__)
@@ -78,6 +80,7 @@ class BackgroundDevice:
 
     def __init__(self, link: Link | None, max_elements: int = 150) -> None:
         self.link = link
+        self.research_only = False
         self.cancel: threading.Event | None = None
         self.max_elements = max_elements
         self.tab: int | None = None
@@ -89,6 +92,8 @@ class BackgroundDevice:
     def ask(self, op: str, args: dict[str, Any] | None = None, timeout: float = 6.0,
             cancel: threading.Event | None = None) -> Any:
         """One question about our own tab. TimeoutError: it may or may not have been done."""
+        if self.research_only and op not in ("bg_open", "bg_page", "bg_text", "bg_scroll", "bg_back", "bg_close"):
+            raise ToolError("Research tabs cannot click, type or submit.")
         if self.link is None:
             raise ToolError("the browser extension isn't connected")
         if self.tab is None and op != "bg_open":
@@ -375,11 +380,15 @@ class Job:
     lane: int = 0  # 1 or 2 for an explicitly requested pair of independent web tasks
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
     replies: SwarmReplies | None = None
+    team: Orchestrator | None = None
 
 
 class Background:
-    def __init__(self, session: Session, store: TaskStore | None = None) -> None:
+    def __init__(self, session: Session, store: TaskStore | None = None, *, transient: bool = False) -> None:
         self.session = session
+        self.transient = transient
+        self.sources: list[str] = []
+        self.last_report = ""
         self.queue: list[Job] = []
         self.current: Job | None = None
         self.control: AgentControl | None = None
@@ -392,7 +401,7 @@ class Background:
         self._draft: tuple[float, str] | None = None
         self._tabs: list[BackgroundDevice] = []
         self._tabs_lock = threading.Lock()
-        self.store = store if store is not None else TaskStore(data_dir() / "background.json") if session.resident else None
+        self.store = store if store is not None else TaskStore(data_dir() / "background.json") if session.resident and not transient else None
         self.cut_off: list[str] = []
         if self.store is not None:
             self._recover(self.store)
@@ -446,7 +455,33 @@ class Background:
         why = self.start_web([Job(text) for text in tasks], mode)
         return why or "Started two web tasks. Say “swarm status”, “stop task 1”, “stop task 2” or “stop swarm”."
 
-    def web_problem(self, pair: bool, mode: str | None = None) -> str:
+    def team_problem(self, mode: str | None = None, *, check_busy: bool = True) -> str:
+        if (mode or self.session.cfg.mode) != "act" or self.session.cfg.mode != "act":
+            return "Switch to act mode on the computer."
+        if why := capacity.swarm_problem(orchestrator=True):
+            return why
+        if not self.session.cfg.browser.get("orchestrator", False):
+            return "Enable Orchestrator under Tools → Parallel tasks on the computer."
+        return self.web_problem(True, mode, check_busy=check_busy)
+
+    def start_team(self, job: Job, mode: str | None = None) -> str:
+        from .orchestrator import Orchestrator
+        with self._lock:
+            if not job.text.strip() or len(job.text) > 4000:
+                return "Give a web research goal of up to 4,000 characters."
+            if why := self.team_problem(mode):
+                return why
+            self.last_report = ""
+            job.team = Orchestrator()
+            self._enqueue(job)
+            return ""
+
+    def _team(self) -> Orchestrator | None:
+        with self._lock:
+            job = self.current or next(iter(self.queue), None)
+            return job.team if job else None
+
+    def web_problem(self, pair: bool, mode: str | None = None, *, check_busy: bool = True) -> str:
         if pair and (problem := capacity.swarm_problem()):
             return problem
         if pair and not self.session.cfg.browser.get("swarm", False):
@@ -456,7 +491,7 @@ class Background:
         kit = self.session.kit
         if kit is None or kit.browser is None or not kit.browser.connected:
             return "Connect the Jester browser extension in Chrome or Edge on the computer."
-        if pair and any(bg._thread is not None for bg in self._lanes()):
+        if pair and check_busy and any(bg._thread is not None for bg in self._lanes()):
             return "Background work is still running. Wait for it to finish before starting a swarm."
         return ""
 
@@ -499,7 +534,26 @@ class Background:
             return self.handle(text, mode)
         if self._draft and time.monotonic() >= self._draft[0]:
             self._draft = None
-        if _SWARM.fullmatch(text) or text.casefold() == "swarm status":
+        key = text.casefold()
+        if key in ("orchestrator status", "swarm status", "stop orchestrator", "cancel orchestrator", "orchestrator results"):
+            if key == "orchestrator results":
+                return self.last_report or "No research report yet."
+            team = self._team()
+            if key in ("stop orchestrator", "cancel orchestrator"):
+                if team:
+                    team.stop()
+                return "Stopping research." if team else "No research is running."
+            if team:
+                return team.status()
+            if key == "orchestrator status":
+                return "No research is running."
+        if key in ("orchestrate", "orchestrator"):
+            return self.team_problem(mode) or "Say “orchestrate” and a web research goal. I can compare up to three sources."
+        if key.startswith(("orchestrate ", "orchestrate:", "orchestrate,")):
+            self._draft = None
+            goal = text[len("orchestrate"):].lstrip(" ,:")
+            return self.start_team(Job(goal), mode) or "Starting research. Say “swarm status” or “stop swarm”."
+        if _SWARM.fullmatch(text) or key == "swarm status":
             active = self._swarm_status()
             if active:
                 return "\n".join(active)
@@ -530,8 +584,12 @@ class Background:
         if re.fullmatch(r"(?:parallel tasks?|parallel mode)", text, re.I):
             return self.web_problem(False, mode) or (
                 "Say “in the background” followed by a web task. You can give me a desktop task while it runs.")
-        if m := re.fullmatch(r"(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|[12]))", text, re.I):
-            number = {"one": "1", "two": "2"}.get((m[1] or "").lower(), m[1])
+        if m := re.fullmatch(r"(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|three|[123]))", text, re.I):
+            number = {"one": "1", "two": "2", "three": "3"}.get((m[1] or "").lower(), m[1])
+            if team := self._team():
+                if not team.stop(int(number or 0)):
+                    return "No matching research task is running."
+                return f"Stopping task {number}" if number else "Stopping research."
             stopped = []
             for bg in self._lanes():
                 with bg._lock:
@@ -603,6 +661,8 @@ class Background:
             self._draft = None
             if self.second:
                 self.second.stop()
+            if self.current and self.current.team:
+                self.current.team.stop()
             dropped, self.queue = self.queue, []
             if self.control is not None:
                 self.control.stop()
@@ -623,10 +683,14 @@ class Background:
     def stop_current(self, job: Job) -> None:
         with self._lock:
             if self.current is job and self.control is not None:
+                if job.team:
+                    job.team.stop()
                 self.control.stop()
 
     def click(self, name: str, auto: bool = False) -> bool:
         """A click on the pill. True if it was for the background task's card."""
+        if (team := self._team()) and any(c.click(name, auto) for c in team.children):
+            return True
         if self.second and self.second.click(name, auto):
             return True
         ui = self.ui
@@ -640,12 +704,18 @@ class Background:
     @property
     def asking(self) -> bool:
         """Its question is what the pill shows: what you type or say next is the answer."""
+        if (team := self._team()) and any(c.asking for c in team.children):
+            return True
         if self.second and self.second.asking:
             return True
         ui = self.ui
         return ui is not None and ui.card is not None and bool(ui.card.get("ask")) and ui.on_screen
 
     def answer(self, text: str) -> None:
+        if team := self._team():
+            for child in team.children:
+                if child.asking:
+                    return child.answer(text)
         if self.second and self.second.asking:
             self.second.answer(text)
         elif self.ui is not None:
@@ -672,7 +742,12 @@ class Background:
             if self.store is not None:
                 self.store.begin(job.text, None, waiting)
             try:
-                res = self._one(job, control, approved)
+                if job.team:
+                    res = job.team.run(self, job, control)
+                    if res.status != "stopped" and job.remote is None:
+                        self.last_report = res.summary
+                else:
+                    res = self._one(job, control, approved)
             except DeviceLost as e:
                 res = None if control.stopped else TaskResult("", "error", str(e), False, 0, UsageTracker())
             except Exception as e:  # noqa: BLE001 - told below; the next one still runs
@@ -699,7 +774,8 @@ class Background:
         if _job.lane or _job.browser_only:
             # Independent browser tabs only: no file writes or shared MCP connections.
             from jester_core.tools.browser import own_tab_tools
-            return dev, ToolBox(own_tab_tools(dev.ask, self.session.cfg.safety.get("blocked_apps")))
+            return dev, ToolBox(own_tab_tools(dev.ask, self.session.cfg.safety.get("blocked_apps"),
+                                              read_hosts=self.sources if self.transient else None))
         return dev, kit.background_box(dev.ask)
 
     def _worker(self, job: Job, control: AgentControl) -> tuple[Any, ToolBox | None]:
@@ -715,7 +791,7 @@ class Background:
         dev = workers.WorkerDevice(job.where, command, control.stop)
         return dev, None if kit is None else kit.worker_box(files=job.where == workers.VIRTUAL)
 
-    def _one(self, job: Job, control: AgentControl, approved: list[str]) -> TaskResult:
+    def _one(self, job: Job, control: AgentControl, approved: list[str], *, research: Router | None = None) -> TaskResult:
         s = self.session
         if job.phone:
             ui = self.ui = BackgroundInteraction(self, control, None)
@@ -726,11 +802,13 @@ class Background:
         device, box = self._worker(job, control) if job.where else self._tab(job)
         if isinstance(device, BackgroundDevice):
             device.cancel = control.stop_event
+            if research:
+                device.research_only = True
         ui = self.ui = BackgroundInteraction(self, control, device)
         if job.lane:
             ui.place = f"In browser task {job.lane}"
         ui.remote = job.remote or (s.together.ask_away(job.text) if s.together is not None else None)
-        agent = Agent(s.cfg, device, ui, s.router, control=control,
+        agent = Agent(research.cfg if research else s.cfg, device, ui, research or s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
         agent.tools = box
         agent.given = list(job.results)
@@ -750,7 +828,7 @@ class Background:
                 self._tidy(device, res)
             return res
         finally:
-            if s.router is None:
+            if s.router is None and research is None:
                 agent.router.close()
             if not isinstance(device, BackgroundDevice):
                 device.close()

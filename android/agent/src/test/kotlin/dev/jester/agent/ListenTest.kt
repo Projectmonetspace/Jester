@@ -152,7 +152,7 @@ class ListenTest {
 
     @Test fun targetedStopKeepsItsSubjectWhileBusy() {
         val r = rules(busy = true)
-        for (s in listOf("stop task two", "cancel swarm", "stop the background task", "stop everything"))
+        for (s in listOf("stop task two", "stop orchestrator", "cancel swarm", "stop the background task", "stop everything"))
             assertEquals(HandsFreeRules.Heard("command", s), r.hear("Jester, $s"))
     }
 

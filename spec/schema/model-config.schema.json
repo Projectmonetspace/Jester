@@ -808,6 +808,9 @@
           "minimum": 1024,
           "maximum": 65535
         },
+        "orchestrator": { "type": "boolean" },
+        "coordinator_model": { "type": "string" },
+        "research_model": { "type": "string" },
         "swarm": { "type": "boolean" },
         "keep_tabs": {
           "type": "integer",

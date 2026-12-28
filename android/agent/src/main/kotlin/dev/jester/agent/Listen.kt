@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  */
 object Wake {
     private val globalStop = Regex("""(?:please )?(?:stop|cancel|abort) (?:it )?(?:everything|every thing|all(?: (?:the )?tasks)?)""", RegexOption.IGNORE_CASE)
-    val webStop = Regex("""(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|1|2)|(?:the )?background tasks?)""", RegexOption.IGNORE_CASE)
+    val webStop = Regex("""(?:stop|cancel) (?:swarm|orchestrator|(?:swarm )?task (one|two|three|1|2|3)|(?:the )?background tasks?)""", RegexOption.IGNORE_CASE)
     fun stopsAll(text: String) = globalStop.matches(text.trim().trimEnd('.', '!', '?'))
     fun stopsWeb(text: String) = webStop.matches(text.trim().trimEnd('.', '!', '?'))
 
