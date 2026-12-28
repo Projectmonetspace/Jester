@@ -34,6 +34,8 @@ def ui():
         for _ in range(5):
             app.qapp.processEvents()
         ready = since_start()
+        if not app.hud.isVisible() or app.hud.view.model.state != "ready":
+            raise RuntimeError("ready pill missing")
         if ready is None:
             raise RuntimeError("process start time unavailable")
         rows = [dict(case="pill", ms=round(ready * 1000, 3))]
@@ -43,6 +45,8 @@ def ui():
             app.qapp.processEvents()
             rows.append(dict(case="warm_bar" if i else "first_bar", sample=i,
                              ms=round((time.perf_counter() - start) * 1000, 3)))
+            if not app.bar.isVisible():
+                raise RuntimeError("command bar missing")
             app.bar.close()
             app.qapp.processEvents()
         # Run Qt normally while idle. Exclude the initial event burst.
@@ -127,6 +131,9 @@ def main():
     args = p.parse_args()
     if args.child:
         sys.path[:0] = [str(Path.cwd() / part) for part in ("core", "desktop")]
+        import jester_core
+        if not Path(jester_core.__file__).resolve().is_relative_to(Path.cwd() / "core"):
+            raise RuntimeError("wrong source checkout")
         print(json.dumps(ui() if args.child == "ui" else commands()))
         return
     if args.out is None or args.rounds < 1:
