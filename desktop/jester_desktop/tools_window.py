@@ -75,11 +75,13 @@ def plain_command(server: dict[str, Any]) -> str:
 
 class ToolsWindow(QDialog):
     def __init__(self, cfg: Callable[[], Config], kit: Callable[[], Kit], reload: Callable[[], None],
-                 parent: QWidget | None = None, together: Together | None = None) -> None:
+                 parent: QWidget | None = None, together: Together | None = None,
+                 admission: capacity.Admission | None = None) -> None:
         """cfg and kit give the current ones (they change when something is saved); reload applies what was saved."""
         super().__init__(parent)
         self.cfg, self.kit, self.reload = cfg, kit, reload
         self.together = together
+        self.admission = admission or capacity.Admission()
         self._filling = False
         self._adding: dict[str, dict[str, Any]] = {}
         self._shown: Any = None
@@ -210,7 +212,7 @@ class ToolsWindow(QDialog):
     def check_pc(self) -> None:
         details: list[str] = []
         policy = self.cfg().browser.get("capacity", "balanced")
-        self._hardware = capacity.swarm_problem(details) or capacity.Admission().check(policy)
+        self._hardware = capacity.swarm_problem(details) or self.admission.check(policy)
         self._team_hardware = self._hardware or capacity.swarm_problem(orchestrator=True)
         self.hardware.setText(" ".join(details))
         self._parallel_state()
@@ -243,13 +245,14 @@ class ToolsWindow(QDialog):
             blocked = "Requires Act mode and Stay ready."
         self.allow_windows.setEnabled(windows or not blocked)
         self.windows_state.setText("Disabled. " + blocked if blocked else
+            "Off. Enable parallel Windows programs above to run independent tasks." if not windows else
             "Say “in the background, in Notepad, …” for each open program. Same-process requests queue. "
             "No file or MCP tools. Each job can use model calls.")
         team = cfg.browser.get("orchestrator", False)
         self.allow_team.setChecked(team)
         self.allow_team.setEnabled(team or (allowed and not self._team_hardware))
         reason = self._team_hardware or why or ("" if team else "Allow Orchestrator above to start research.")
-        self.team_state.setText("Disabled. " + reason if reason else "Available on request. Browser research only.")
+        self.team_state.setText("Disabled. " + reason if reason else "Automatic public comparisons enabled. Browser research only.")
         self.team_run.setEnabled(not reason)
         self.research_goal.setEnabled(not reason)
 

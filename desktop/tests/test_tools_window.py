@@ -279,3 +279,29 @@ def test_orchestrator_is_opt_in_and_checks_resources_again(win, monkeypatch):
     win.check_pc()
     win.team_run.click()
     assert sent == ["orchestrate: compare museums"]
+
+
+def test_capacity_reason_survives_rechecking_and_recovers(win, monkeypatch):
+    from types import SimpleNamespace
+
+    from jester_desktop import capacity
+    from test_background import pc
+
+    pc(monkeypatch)
+    win.on_task = lambda _: None
+    monkeypatch.setattr(type(win.kit().browser), "connected", property(lambda _: True))
+    now = [100.0]
+    ticks = iter([(50, 100), (51, 200), (149, 300)])
+    monkeypatch.setattr(capacity, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(capacity, "cpu_ticks", lambda: next(ticks))
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    win.admission = capacity.Admission()
+    win.check_pc()
+    now[0] += 3
+    assert "busy" in win.admission.check("balanced", active=True)
+    win.check_pc()
+    assert "busy" in win.swarm_state.text()
+    assert not win.swarm_run.isEnabled() and win.single_run.isEnabled()
+    now[0] += 11
+    win.check_pc()
+    assert "busy" not in win.swarm_state.text()

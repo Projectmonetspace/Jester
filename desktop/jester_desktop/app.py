@@ -823,7 +823,8 @@ class DesktopApp:
         from .tools_window import ToolsWindow
 
         if getattr(self, "_tools", None) is None:
-            self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together)
+            self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together,
+                                      admission=self.session.background.admission)
             self._tools.setWindowIcon(jester_icon())
         self._tools.on_task = self._parallel_task if self.session.resident else None
         if parallel:
