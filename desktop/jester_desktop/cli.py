@@ -45,7 +45,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"mcp-stdio", "run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
+COMMANDS = {"fetch-model", "mcp-stdio", "run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -894,6 +894,11 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fetch_model(args: argparse.Namespace) -> int:
+    from .model_download import run
+    return run(args)
+
+
 def cmd_models(args: argparse.Namespace) -> int:
     from jester_core import models
     cfg = _load(args)
@@ -1492,6 +1497,15 @@ def build_parser() -> argparse.ArgumentParser:
     ben.add_argument("--dry-run", action="store_true", help="scripted model, no keys: checks the harness")
     ben.set_defaults(func=cmd_bench)
 
+    download = sub.add_parser("fetch-model", help="verify and save one public GGUF from Hugging Face")
+    download.add_argument("repo", help="owner/repository")
+    download.add_argument("filename", help="top-level .gguf filename")
+    download.add_argument("--revision", required=True, help="full 40-character repository commit")
+    download.add_argument("--sha256", required=True, help="trusted SHA-256 of the file")
+    download.add_argument("--bytes", required=True, type=int, help="exact file size in bytes")
+    download.add_argument("--out", required=True, type=Path, help="destination .gguf file")
+    download.set_defaults(func=cmd_fetch_model)
+
     mod = sub.add_parser("models", help="list models", parents=[common])
     mod.add_argument("--refresh", action="store_true")
     mod.add_argument("--provider")
@@ -1619,7 +1633,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = shorthand(list(sys.argv[1:] if argv is None else argv))
     ap = build_parser()
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, format="%(name)s: %(message)s")
+    logging.basicConfig(level=logging.DEBUG if args.verbose and args.cmd != "fetch-model" else logging.WARNING, format="%(name)s: %(message)s")
     install_log_redaction()
     if args.demo_hud:
         try:
@@ -1631,7 +1645,7 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
-    if args.func is not cmd_inbound and not (args.func is cmd_config and args.action in ("path", "init")):
+    if args.func not in (cmd_inbound, cmd_fetch_model) and not (args.func is cmd_config and args.action in ("path", "init")):
         _settle(args)      # before anything else leaves files here
     return args.func(args)
 
