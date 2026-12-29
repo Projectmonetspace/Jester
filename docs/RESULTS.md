@@ -1,5 +1,15 @@
 # Jester test results: success rate, time and cost with real AI models
 
+## Jester 0.10.0
+
+Jester can split more public comparisons without a special command. Enable Swarm and automatic research in **Tools → Parallel tasks** on a supported computer. Try “Compare Jester and OpenUltron”. Workers share browser sign-ins and extra calls can cost more. Economy mode limits new background work. Pentium and Celeron PCs keep single-task operation.
+
+This release also adds opt-in Windows app queues, a private local MCP interface for approved minimize requests, contextual reminders and checksum-verified model downloads. Android can prepare a speech connection without blocking transcription. The Linux browser extension now waits for native mouse release before returning the pointer.
+
+In six alternating Linux source comparisons, median simulated dispatch with a 200 ms tool discovery delay fell from **220 to 16 ms**. With tools ready it changed from 16.64 to 16.31 ms. Startup was 975 versus 980 ms. Parallel reads of two already loaded museum pages fell from **117 to 59 ms** and **110 to 57 ms** in reverse order. Those reads exclude navigation, speech and model time. Windows laptop performance remains unmeasured. Maps returned no usable listings in four trials.
+
+[Methods and limitations](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/PHASE-CHECKS.md) · [Raw local trials](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/integration-responsiveness.csv) · [Browser reads](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/phase3-browser-reads.csv) · [Reverse order](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/phase3-browser-reads-reverse.csv) · [All measurements](https://github.com/Projectmonetspace/Jester/tree/v0.10.0/docs/data)
+
 ## Automatic research in 0.9.0
 
 Enable Swarm and automatic Orchestrator research under **Tools → Parallel tasks**, then ask

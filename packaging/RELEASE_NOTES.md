@@ -1,22 +1,16 @@
-Jester 0.9.0 adds automatic research for public web comparisons.
+Jester 0.10.0 improves local commands, browser actions and parallel work.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/SETUP.md) · [Voice commands and hardware checks](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/BACKGROUND.md#parallel-tasks)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/SETUP.md) · [Voice commands and hardware checks](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/BACKGROUND.md#parallel-tasks)
 
-## What's new in 0.9.0
+## What’s new in 0.10.0
 
-Enable Swarm and automatic Orchestrator research under **Tools → Parallel tasks**, then ask
-“Compare admission prices at the Louvre and the Prado.” No command prefix is required.
-A local check recognizes common multi-source research questions. Two or three browser workers
-can read pages in parallel and return one comparison. You can stop individual workers or the whole group.
-Paired Android controls the computer. The tabs share sign-ins. Extra model calls can cost more.
-Automatic research starts off and requires 8 logical processors, 15.5 GiB usable RAM and 6 GiB available.
-Pentium and Celeron machines keep single-task operation.
+Jester can split more public comparisons without a special command. Enable Swarm and automatic research in **Tools → Parallel tasks** on a supported computer. Try “Compare Jester and OpenUltron”. Workers share browser sign-ins and extra calls can cost more. Economy mode limits new background work. Pentium and Celeron PCs keep single-task operation.
 
-In two live museum comparisons, median times fell from **11.21 to 6.73 seconds** with named pages and
-**11.12 to 8.32 seconds** with model planning. Five pairs per question on Linux with simulated hardware
-eligibility, Chromium and DeepSeek. These tests used explicit commands and exclude speech and startup.
-In six separate runs without a command prefix, Jester read both pages and returned both expected times every time. Median time was 8.08 seconds with named pages and 10.44 seconds with planning (three runs each).
-[Raw automatic routing runs](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/automatic-2026-12-28.csv) · [Method and limits](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/ORCHESTRATOR.md) · [Raw web results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-web-2026-12-28.csv) · [Raw local results](https://github.com/Projectmonetspace/Jester/blob/v0.9.0/docs/data/orchestrator-local-2026-12-28.csv)
+This release also adds opt-in Windows app queues, a private local MCP interface for approved minimize requests, contextual reminders and checksum-verified model downloads. Android can prepare a speech connection without blocking transcription. The Linux browser extension now waits for native mouse release before returning the pointer.
+
+In six alternating Linux source comparisons, median simulated dispatch with a 200 ms tool discovery delay fell from **220 to 16 ms**. With tools ready it changed from 16.64 to 16.31 ms. Startup was 975 versus 980 ms. Parallel reads of two already loaded museum pages fell from **117 to 59 ms** and **110 to 57 ms** in reverse order. Those reads exclude navigation, speech and model time. Windows laptop performance remains unmeasured. Maps returned no usable listings in four trials.
+
+[Methods and limitations](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/PHASE-CHECKS.md) · [Raw local trials](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/integration-responsiveness.csv) · [Browser reads](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/phase3-browser-reads.csv) · [Reverse order](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/phase3-browser-reads-reverse.csv) · [All measurements](https://github.com/Projectmonetspace/Jester/tree/v0.10.0/docs/data)
 
 ### Also available since 0.8.0
 
