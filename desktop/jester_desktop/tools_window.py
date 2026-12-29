@@ -377,6 +377,7 @@ class ToolsWindow(QDialog):
 
     def _agents_tab(self, lay):
         from .agent_link import CLIENTS
+        lay.setSpacing(8)
         lay.addWidget(_label("Let a local MCP client request tasks from this Jester. You approve each task on this "
                              "computer. Your models and spending limits apply. Review the answer before sharing it."))
         self.agent_status = _label("Off", "status")
@@ -386,9 +387,8 @@ class ToolsWindow(QDialog):
         lay.addLayout(_row(self.agent_status, None, self.agent_enable, self.agent_disable))
         self.agent_preview = QCheckBox("Allow requests for reviewed screenshots and app controls")
         lay.addWidget(self.agent_preview)
-        lay.addWidget(_label("Unavailable with a blocked app list. Privacy settings can also disable screenshots. "
-                             "Disconnect before changing access.", "dim"))
-        lay.addWidget(_label("Client", "dim"))
+        lay.addWidget(_label("Blocked apps disable previews. Your screenshot privacy setting also applies.", "dim"))
+        lay.addWidget(_label("MCP client", "dim"))
         self.agent_client = QComboBox()
         self.agent_client.setAccessibleName("MCP client")
         self.agent_client.addItems(CLIENTS)
@@ -399,7 +399,7 @@ class ToolsWindow(QDialog):
         self.agent_text = QPlainTextEdit()
         self.agent_text.setReadOnly(True)
         self.agent_text.setAccessibleName("External client configuration")
-        self.agent_text.setMinimumHeight(130)
+        self.agent_text.setFixedHeight(112)
         self.agent_text.setPlaceholderText("Start a session to generate a temporary configuration.")
         lay.addWidget(self.agent_text, 1)
         self.agent_copy = _button("Copy configuration", self.copy_agents)
@@ -407,16 +407,15 @@ class ToolsWindow(QDialog):
         lay.addLayout(_row(self.agent_copy, self.agent_test, None))
         self.agent_note = _label("", "dim")
         lay.addWidget(self.agent_note)
-        lay.addWidget(_label("Only one client at a time. Keep this configuration private. Closing Tools leaves the "
-                             "session active. Disconnect or quit Jester to revoke it. After restarting, copy a new "
-                             "configuration. Connections is for giving Jester tools from other servers.", "dim"))
+        lay.addWidget(_label("Keep the configuration private. Sessions expire after one hour. Disconnect or quit "
+                             "Jester to revoke access. Each session needs a fresh configuration.", "dim"))
         self.agent_config()
 
     def agent_config(self):
         from .agent_link import snippet
         client = self.agent_client.currentText()
         hint = {"Codex": "Merge into your Codex config.toml.",
-                "Claude Code": "Merge into your local Claude Code MCP configuration. Keep it out of Git.",
+                "Claude Code": "Use your private Claude Code MCP configuration.",
                 "Cursor": "Merge into Cursor’s user mcp.json.",
                 "OpenCode": "Merge the mcp entry into opencode.json.",
                 "OpenClaw": "Use with an MCP adapter that accepts mcpServers. Native compatibility is unverified.",
@@ -436,6 +435,7 @@ class ToolsWindow(QDialog):
         if not self.agent_link:
             self.agent_link = AgentLink(self.runner, self)
             self.agent_link.changed.connect(self.agent_status.setText)
+            self.agent_link.changed.connect(self._agent_state)
         try:
             self.agent_link.enable(self.agent_preview.isChecked())
         except OSError as e:
@@ -449,6 +449,10 @@ class ToolsWindow(QDialog):
     def disconnect_agents(self):
         if self.agent_link:
             self.agent_link.disable()
+
+    def _agent_state(self, state):
+        if state != "Off":
+            return
         self.agent_disable.setEnabled(False)
         self.agent_preview.setEnabled(True)
         self.agent_preview.setChecked(False)

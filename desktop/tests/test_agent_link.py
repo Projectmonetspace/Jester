@@ -209,3 +209,37 @@ def test_sharing_is_optional_and_rechecked_after_capture(link, monkeypatch):
     assert result["structuredContent"]["state"] == "done"
     assert result["content"][1]["mimeType"] == "image/png"
     assert len(s.rpc(query)["result"]["content"]) == 1
+
+
+def test_catalog_peer_disconnect_cannot_take_over_or_cancel_another_request(link):
+    from PySide6.QtNetwork import QLocalSocket
+    sockets = [QLocalSocket(), QLocalSocket()]
+    for i, socket in enumerate(sockets, 1):
+        socket.connectToServer(link.address)
+        until(lambda: len(link.peers) == i)
+    first, other = link.peers.values()
+    ticket = task(first)
+    assert other.call("jester_info", {})["tasks"]
+    assert task(other)["state"] == "unavailable"
+    for name in ("jester_status", "jester_cancel"):
+        with pytest.raises(ValueError):
+            other.call(name, {"task_id": ticket["task_id"]})
+    sockets[1].abort()
+    until(lambda: other.closed)
+    assert first.state == "pending" and link.box
+    decide(link, True)
+    assert link.runner.actions == ["Open Firefox"]
+    link.expiry.start(1)
+    until(lambda: first.closed)
+    assert link.runner.control.stopped and not link.address and not link.peers
+
+
+def test_stop_during_review_disallows_summary(link):
+    s = DesktopSession(link)
+    ticket = task(s)
+    decide(link, True)
+    link.runner.finished(TaskResult("a", "done", "Example", True, 2, UsageTracker()), False)
+    until(lambda: s.state == "review")
+    link.runner._cancel_epoch += 1
+    decide(link, True)
+    assert "summary" not in status(s, ticket)

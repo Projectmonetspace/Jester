@@ -1,4 +1,4 @@
-"""Temporary, user-only local pipe between the running desktop and a single MCP client."""
+"""Temporary, user-only local pipe between the running desktop and a local MCP client."""
 from __future__ import annotations
 
 import base64
@@ -122,8 +122,12 @@ class DesktopSession(Session):
             if (not isinstance(text, str) or not text.strip() or len(text) > 1000
                     or not text.isprintable() or self.state in ("pending", "running", "review")):
                 raise ValueError
+            if self.host.session and self.host.session.state in ("pending", "running", "review"):
+                return {"state": "unavailable", "reason": "Another request is active."}
             if not self.host.available():
                 return {"state": "unavailable", "reason": "Jester must be idle in Act mode."}
+            self.epoch = self.host.runner._cancel_epoch
+            self.host.session = self
             self.task_id = secrets.token_hex(12)
             self.state, self.outcome = "pending", {}
             self.image = None
@@ -163,13 +167,17 @@ class AgentLink(QObject):
         self.runner = runner
         self.server = QLocalServer(self)
         self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-        self.server.setMaxPendingConnections(1)
+        self.server.setMaxPendingConnections(4)
         self.server.newConnection.connect(self._accept)
         self.preview = False
         self.captured.connect(self.review_preview, Qt.ConnectionType.QueuedConnection)
         self.completed.connect(self._finish, Qt.ConnectionType.QueuedConnection)
-        self.pipe = self.session = self.box = None
+        self.peers = {}
+        self.session = self.box = None
         self.address = ""
+        self.expiry = QTimer(self)
+        self.expiry.setSingleShot(True)
+        self.expiry.timeout.connect(self.disable)
 
     def enable(self, preview=False):
         if not self.address:
@@ -178,58 +186,68 @@ class AgentLink(QObject):
                 raise OSError("Couldn't open a private local session.")
             self.preview = preview
             self.address = address
+            self.expiry.start(60 * 60 * 1000)
             self.changed.emit("Waiting for a local client")
         return self.address
 
     def disable(self):
         self.address = ""
+        self.expiry.stop()
         self.server.close()
-        self._drop()
-        self.changed.emit("Off")
-
-    def _drop(self):
-        pipe, self.pipe = self.pipe, None
+        for pipe in list(self.peers):
+            self._drop(pipe)
         if self.session:
             self.session.close()
             self.session = None
-        if pipe:
-            pipe.abort()
-            pipe.deleteLater()
-        if self.address:
+        self.changed.emit("Off")
+
+    @property
+    def pipe(self):
+        return next(iter(self.peers), None)
+
+    def _drop(self, pipe):
+        session = self.peers.pop(pipe, None)
+        if session is None:
+            return
+        session.close()
+        if session is self.session:
+            self.session = None
+        pipe.abort()
+        pipe.deleteLater()
+        if self.address and not self.peers:
             self.changed.emit("Waiting for a local client")
 
     def _accept(self):
         while self.server.hasPendingConnections():
             pipe = self.server.nextPendingConnection()
-            if self.pipe or not self.address:
+            if len(self.peers) >= 4 or not self.address:
                 pipe.abort()
                 pipe.deleteLater()
                 continue
-            self.pipe = pipe
-            self.session = DesktopSession(self)
+            self.peers[pipe] = DesktopSession(self)
             pipe.setReadBufferSize(MAX_LINE + 1)
-            pipe.disconnected.connect(lambda p=pipe: self._drop() if p is self.pipe else None)
+            pipe.disconnected.connect(lambda p=pipe: self._drop(p))
             pipe.readyRead.connect(lambda p=pipe: self._read(p))
             self.changed.emit("Local client connected")
             self._read(pipe)
 
     def _read(self, pipe):
         for _ in range(16):
-            if pipe is not self.pipe:
+            if pipe not in self.peers:
                 return
             if not pipe.canReadLine():
                 if pipe.bytesAvailable() > MAX_LINE:
-                    self._drop()
+                    self._drop(pipe)
                 return
             line = bytes(pipe.readLine())
             try:
                 if len(line) > MAX_LINE or pipe.bytesToWrite() > 65536:
                     raise ValueError
-                reply = self.session.rpc(json.loads(line))
+                reply = self.peers[pipe].rpc(json.loads(line))
                 if reply:
                     pipe.write(json.dumps(reply).encode() + b"\n")
             except (ValueError, RecursionError, TypeError):
-                self._drop()
+                self._drop(pipe)
                 return
         QTimer.singleShot(0, self, lambda: self._read(pipe))
 
@@ -362,7 +380,7 @@ class AgentLink(QObject):
         if session is not self.session or session.task_id != ticket or session.state != "running":
             return
         session.control = None
-        if result is None:
+        if result is None or session.epoch != self.runner._cancel_epoch:
             session.state = "cancelled"
             return
         session.outcome = dict(steps=result.steps, calls=result.usage.calls, verified=result.verified,
@@ -376,7 +394,7 @@ class AgentLink(QObject):
 
         def share(allow):
             if session is self.session and session.state == "review" and session.task_id == ticket:
-                if allow:
+                if allow and session.epoch == self.runner._cancel_epoch:
                     session.outcome["summary"] = summary
                 session.state = final
 
