@@ -9,9 +9,34 @@ import time
 from typing import Any
 
 
+def _mac_age() -> float | None:
+    """Read our own process birth time from Darwin's PROC_PIDTBSDINFO."""
+    import ctypes
+    import struct
+
+    # sys/proc_info.h, proc_bsdinfo. The two trailing uint64s are seconds
+    # and microseconds since the epoch. Reject short or unfamiliar layouts.
+    layout = struct.Struct("=12I16s32s6I2Q")
+    data = ctypes.create_string_buffer(layout.size)
+    read = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidinfo
+    read.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    read.restype = ctypes.c_int
+    pid = os.getpid()
+    if read(pid, 3, 0, data, layout.size) != layout.size:
+        return None
+    fields = layout.unpack(data.raw)
+    sec, usec = fields[-2:]
+    if fields[3] != pid or not sec or usec >= 1_000_000:
+        return None
+    age = time.time() - (sec + usec / 1_000_000)
+    return age if age >= 0 else None
+
+
 def since_start() -> float | None:
     """Seconds since the system started this program, so unpacking and Python itself count. None where it can't be told."""
     try:
+        if sys.platform == "darwin":
+            return _mac_age()
         if sys.platform == "win32":
             import ctypes
             from ctypes import wintypes
