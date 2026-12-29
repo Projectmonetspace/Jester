@@ -1,0 +1,4 @@
+revision,version,discovered,connect_ms,info,ready,cancel_ms,ok
+f0b55ba0d85c77953584333ec5356dd183569fb8,codex-cli 0.172.0-alpha.2,4,1607.978,1,4,13.825,1
+f0b55ba0d85c77953584333ec5356dd183569fb8,codex-cli 0.172.0-alpha.2,4,1785.628,1,4,10.296,1
+f0b55ba0d85c77953584333ec5356dd183569fb8,codex-cli 0.172.0-alpha.2,4,1233.891,1,4,10.625,1

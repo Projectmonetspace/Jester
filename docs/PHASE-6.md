@@ -1,6 +1,27 @@
-# Local MCP over standard input and output
+# External agents on the development branch
 
-Run `jester mcp-stdio` from an MCP client using a private child process with piped stdin and stdout. It only exposes `jester_info` by default. No network endpoint starts. The ordinary Jester app has no inbound server, thread or polling for this feature.
+**v0.10.0** has the separate [command-line server](#standalone-server) below. Tools → Connections lets Jester call other MCP servers. The following desktop page is new on feature/jester-1.0 and requires a build from this branch.
+
+1. Open **Tools → External agents**, or use Settings → External agents or the tray shortcut. Start a session in Act mode. Leave preview sharing unchecked unless you need it.
+2. Select the local client. Copy the generated entry into its private configuration and reconnect. Keep the address private. Never paste it into a project, commit or forward it over the network. Test connection checks the local relay when no client is connected.
+3. Ask the client to call `jester_info`, then `jester_task` with a short task like “Open Calculator”. Approve it on the desktop. Poll `jester_status` on the same connection using the returned task_id. Use `jester_cancel` to withdraw it. Never retry an action to check its status.
+4. Status includes steps, model calls and known cost on completion. A local review determines whether the summary leaves Jester. Tasks use the normal desktop models and spending controls. These models may receive screen contents and incur charges even with preview sharing off.
+5. Optional `jester_inspect` and `jester_screenshot` require separate permission to capture and then share the exact preview. The image is returned once, on a status poll. Review carefully. A monitor can include unrelated windows. Masking can miss sensitive content, particularly without accessibility data. Configured blocked apps disable previews entirely. The screenshot setting “never” blocks images. Turning off accessibility blocks control labels.
+6. Closing Tools keeps the session open. Disconnect, quit or let the one-hour timer expire to revoke access. Reconnecting after revocation requires a fresh configuration. Stopping cannot undo actions already sent.
+
+Only use on a trusted computer. Jester starts no network listener. Up to four local connections accommodate client discovery. Tickets are per connection and only one external request can run at a time. Access depends on local OS permissions and the temporary pipe name, which can appear in process arguments. A selected client name changes the example configuration only. It does not authenticate the calling application. Another program with access under your user account could submit requests. Deny unexpected prompts. The local confirmation dialog defaults to No and expires in 60 seconds. A program capable of controlling the same desktop could operate dialogs. There is no verified protection against that threat.
+
+## Resident integration evidence
+
+Linux source checkout, temporary profiles, no paid model calls. At f0b55ba, 135 focused tests passed. [Codex CLI app-server](data/codex-mcp.csv) discovered all four default tools, read capabilities and cancelled a pending request in 3/3 runs. Median cold discovery 1,608 ms, median cancellation 10.625 ms. Earlier development runs sometimes listed zero tools with a single connection. Codex opens multiple connections. Run `python bench/codex_mcp.py --out trial.csv` with Codex installed. This tests the client protocol with a stub runner and no model turn.
+
+The official MCP Python SDK 1.30.0 cancelled a pending request then ran “Open XTerm” through the desktop session on disposable Linux Xvfb with Openbox. Each trial opened one real window with zero model calls. [Initial run](data/resident-mcp-1.csv), [preview run](data/resident-mcp-2.csv), [multi-connection revision](data/resident-mcp-3.csv). Last run measured 735 ms for cold connection, 3,120 ms for the task and 1,823 ms for a reviewed screenshot. The benchmark simulated local dialog decisions and included the approval delays and polling. These single trials do not establish a speed change. Run `python bench/resident_mcp.py --out trial.csv` on a disposable test host with XTerm, Xvfb, Openbox and the SDK installed.
+
+Claude Code, Cursor, OpenCode and OpenClaw are configuration examples pending client validation. OpenClaw requires a compatible adapter. Packaged Windows and Mac paths, physical approvals, workflows with clicks and paired Android remain open.
+
+## Standalone server
+
+Run `jester mcp-stdio` from an MCP client using a private child process with piped stdin and stdout. It only exposes `jester_info` by default. No network endpoint starts. This standalone mode runs independently of the optional desktop session.
 
 Use `jester mcp-stdio --allow-window-requests` for a dedicated local session. The process takes the schedules lock, so exit the existing resident app first. The trust boundary is access to the inherited process pipes and local user confirmation. Jester checks the direct parent process for window sessions. See the limits below. Do not bridge the pipes to a network, add it as a service or share a process among clients. The schedule lock does not exclude all possible standalone automation processes.
 
