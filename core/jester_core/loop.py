@@ -658,6 +658,17 @@ class Agent:
                     return finish(_Finish("failed", " ".join(summaries), False, False))
             return finish(_Finish("done", " ".join(summaries), True, True))
 
+        if (mode == "act" and self.platform == "desktop"
+                and not (begun or mark or self._skill or self.given or self.earlier or self.control.disturbed)
+                and (tab := fastpath.tab_name(task))):
+            try:
+                result = self._select_tab(st, tab)
+            except Exception:
+                log.exception("tab selection failed")
+                result = _Finish("failed", "The active window could not be checked.", False)
+            if result is not None:
+                return finish(result)
+
         # Windows can hand an explicit search to the named browser. Avoid the
         # installed app inventory, MCP wait and capture on this path. With any
         # blocked apps, keep the full observation (it can include the site's URL).
@@ -772,6 +783,55 @@ class Agent:
             log.exception("task crashed")
             logger.write(st.step, "error", message=f"{type(e).__name__}: {e}")
             return finish(_Finish("error", f"Internal error: {e}", False))
+
+    def _select_tab(self, st: _State, label: str) -> _Finish | None:
+        """Resolve one visible tab. Once a click is attempted never retry through planning."""
+        if stop := self._between_steps(st):
+            return stop
+        obs, ms = self._observe(st)
+
+        def matches(screen):
+            return [e for e in screen.elements if e.role == "tab"
+                    and " ".join(e.name.split()).casefold() == label]
+
+        hits = matches(obs)
+        if not hits:
+            return None  # e.g. a canvas. The planner sees the usual fresh observation.
+        if (len(hits) != 1 or not obs.app or not hits[0].enabled or hits[0].editable
+                or hits[0].password or not hits[0].clickable):
+            return _Finish("failed", "I couldn't identify one available tab with that name.", False)
+        tab = hits[0]
+        click = {"action": "click", "target": {"element": tab.id}, "reason": f"Selecting {tab.name}"[:60]}
+        self._model = "local fast path"
+        if tab.selected and self.gate.evaluate(click, obs).decision == "allow":
+            return _Finish("done", f"{tab.name} is already selected.", True, True)
+        if self.control.disturbed or self.control.paused or self.control.stopped:
+            return _Finish("stopped", "Stopped before selecting the tab.", False)
+        st.step += 1
+        self._time(st.step, "capture_ms", ms)
+        current = self._still_there(st, click, obs)
+        if current is None:
+            return _Finish("failed", "The tab moved or disappeared.", False)
+        action, fresh = current
+        targets = matches(fresh)
+        if (fresh.app != obs.app or fresh.window_title != obs.window_title or len(targets) != 1
+                or targets[0].id != action["target"]["element"] or not targets[0].clickable
+                or not targets[0].enabled or targets[0].editable or targets[0].password):
+            return _Finish("failed", "The tab or window changed before I could select it.", False)
+        if self.control.disturbed or self.control.paused or self.control.stopped:
+            return _Finish("stopped", "Stopped before selecting the tab.", False)
+        result = self._execute(st, action, False, fresh)
+        if isinstance(result, _Finish):
+            return result
+        if self.control.stopped:
+            return _Finish("stopped", "Stopped by you", False)
+        if not st.history or st.history[-1].outcome != "ok":
+            return _Finish("failed", "I couldn't select that tab safely.", False)
+        after, _ = self._observe(st)
+        selected = matches(after)
+        if after.app == obs.app and len(selected) == 1 and selected[0].selected:
+            return _Finish("done", f"Selected {tab.name}.", True, True)
+        return _Finish("failed", "I clicked the tab, but couldn't verify its selection.", False, False)
 
     def _app_names(self) -> list[str]:
         try:

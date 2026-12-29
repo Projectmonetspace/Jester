@@ -145,3 +145,17 @@ def _match_hindi(c: str, platform: str) -> list[dict[str, Any]] | None:
             return None  # an app name we can't spell in Latin letters: let the model work it out
         return _open(name)
     return None
+
+
+_TAB = re.compile(r"(?:please )?(?:click(?: on)?|select|switch to) (?:the )?([\w][\w +'-]{0,39}) tab[.!]?", re.I)
+
+
+def tab_name(command: str) -> str:
+    """Explicit tab selection only. No partial title matches or numbered guesses."""
+    m = _TAB.fullmatch(" ".join(command.split()))
+    if not m or _JOINER.search(m[1]) or m[1].isdecimal():
+        return ""
+    label = m[1].casefold()
+    if label in {"next", "previous", "other", "that", "this", "current", "active", "first", "last", "new"}:
+        return ""
+    return label
