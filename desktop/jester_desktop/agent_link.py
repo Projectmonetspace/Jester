@@ -1,7 +1,9 @@
 """Temporary, user-only local pipe between the running desktop and a single MCP client."""
 from __future__ import annotations
 
+import base64
 import json
+import threading
 import re
 import secrets
 import sys
@@ -19,6 +21,8 @@ from .mcp_stdio import MAX_LINE, Session, TOOLS, tool
 REQUEST = tool("jester_task", "Ask the person at this desktop to run one task in Jester. "
                "Poll jester_status with the returned task_id. Never retry a pending action.",
                task={"type": "string", "minLength": 1, "maxLength": 1000})
+INSPECT = tool("jester_inspect", "Ask to read locally reviewed app and control labels. Poll jester_status.")
+PICTURE = tool("jester_screenshot", "Ask to share one reviewed monitor preview. Poll jester_status for the image.")
 CLIENTS = ("Claude Code", "Codex", "Cursor", "OpenCode", "OpenClaw", "Custom MCP client")
 
 
@@ -87,18 +91,34 @@ class DesktopSession(Session):
         self.host = host
         self.outcome = {}
         self.control = None
+        self.image = None
 
     def tools(self):
-        return [TOOLS[0], REQUEST, *TOOLS[2:]]
+        return [TOOLS[0], REQUEST, *TOOLS[2:],
+                *(t for t in (INSPECT, PICTURE) if self.host.allows(t["name"]))]
+
+    def rpc(self, msg):
+        reply = super().rpc(msg)
+        if reply and msg.get("method") == "tools/call" and "result" in reply:
+            result = reply["result"]
+            if not result.get("isError"):
+                result["structuredContent"] = json.loads(result["content"][0]["text"])
+                if (msg["params"].get("name") == "jester_status" and self.image
+                        and self.state == "done" and self.host.allows("jester_screenshot")):
+                    result["content"].append({"type": "image", "mimeType": "image/png",
+                                              "data": base64.b64encode(self.image).decode("ascii")})
+                    self.image = None
+        return reply
 
     def call(self, name, args):
         if self.closed:
             raise ValueError
         if name == "jester_info" and not args:
-            return {"tasks": True, "confirmation": "local per task", "screen_access": False,
+            return {"tasks": True, "confirmation": "local per task", "screen_access": self.host.allows("jester_screenshot"),
                     "result": "status, usage and locally reviewed summary"}
-        if name == "jester_task" and set(args) == {"task"}:
-            text = args["task"]
+        visual = name in ("jester_inspect", "jester_screenshot") and not args and self.host.allows(name)
+        if visual or (name == "jester_task" and set(args) == {"task"}):
+            text = name if visual else args["task"]
             if (not isinstance(text, str) or not text.strip() or len(text) > 1000
                     or not text.isprintable() or self.state in ("pending", "running", "review")):
                 raise ValueError
@@ -106,7 +126,11 @@ class DesktopSession(Session):
                 return {"state": "unavailable", "reason": "Jester must be idle in Act mode."}
             self.task_id = secrets.token_hex(12)
             self.state, self.outcome = "pending", {}
-            self.host.ask(self, text)
+            self.image = None
+            if visual:
+                self.host.ask_preview(self, name)
+            else:
+                self.host.ask(self, text)
         elif (name in ("jester_status", "jester_cancel") and set(args) == {"task_id"}
               and self.task_id and args["task_id"] == self.task_id):
             if name == "jester_cancel":
@@ -126,11 +150,13 @@ class DesktopSession(Session):
         self.closed = True
         self.cancel()
         self.outcome.clear()
+        self.image = None
 
 
 class AgentLink(QObject):
     changed = Signal(str)
     completed = Signal(object, str, object)
+    captured = Signal(object, str, str, int, object)
 
     def __init__(self, runner, parent=None):
         super().__init__(parent)
@@ -139,15 +165,18 @@ class AgentLink(QObject):
         self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         self.server.setMaxPendingConnections(1)
         self.server.newConnection.connect(self._accept)
+        self.preview = False
+        self.captured.connect(self.review_preview, Qt.ConnectionType.QueuedConnection)
         self.completed.connect(self._finish, Qt.ConnectionType.QueuedConnection)
         self.pipe = self.session = self.box = None
         self.address = ""
 
-    def enable(self):
+    def enable(self, preview=False):
         if not self.address:
             address = "jester-" + secrets.token_hex(16)
             if not self.server.listen(address):
                 raise OSError("Couldn't open a private local session.")
+            self.preview = preview
             self.address = address
             self.changed.emit("Waiting for a local client")
         return self.address
@@ -214,13 +243,21 @@ class AgentLink(QObject):
         if box:
             box.reject()
 
-    def confirm(self, title, text, note, callback):
+    def confirm(self, title, text, note, callback, image=None):
         box = QMessageBox(QMessageBox.Icon.Question, title, "", QMessageBox.StandardButton.Yes |
                           QMessageBox.StandardButton.No)
         self.box = box
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(text)
         box.setInformativeText(note)
+        if image:
+            from PySide6.QtGui import QPixmap
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(image, "PNG"):
+                self.dismiss()
+                callback(False)
+                return
+            box.setIconPixmap(pixmap)
         box.setDefaultButton(QMessageBox.StandardButton.No)
         yes = box.button(QMessageBox.StandardButton.Yes)
         yes.setEnabled(False)
@@ -235,6 +272,68 @@ class AgentLink(QObject):
 
         box.finished.connect(done)
         box.open()
+
+    def allows(self, name):
+        if not self.preview:
+            return False
+        from .agent_preview import permitted
+        return permitted(self.runner.cfg, name == "jester_screenshot")
+
+    def ask_preview(self, session, name):
+        ticket = session.task_id
+        epoch = self.runner._cancel_epoch
+        picture = name == "jester_screenshot"
+
+        def decide(allow):
+            if session is not self.session or not session.pending(ticket):
+                return
+            if not allow or epoch != self.runner._cancel_epoch or not self.available() or not self.allows(name):
+                session.state = "denied"
+                return
+            session.state = "running"
+            cfg = self.runner.cfg
+
+            def read():
+                from .agent_preview import capture
+                try:
+                    data = capture(cfg, picture)
+                except Exception:
+                    data = None
+                self.captured.emit(session, ticket, name, epoch, data)
+
+            threading.Thread(target=read, daemon=True).start()
+
+        self.confirm("Jester · External observation",
+                     "Capture one monitor for review?" if picture else "Read foreground app controls for review?",
+                     "An external client is requesting this. You can decline after seeing the preview. "
+                     "A monitor may include private information and other windows.", decide)
+
+    def review_preview(self, session, ticket, name, epoch, data):
+        if session is not self.session or session.task_id != ticket or session.state != "running":
+            return
+        if not data or not self.available() or epoch != self.runner._cancel_epoch or not self.allows(name):
+            session.state = "failed"
+            return
+        payload, image = data
+        session.state = "review"
+
+        def share(allow):
+            if session is not self.session or session.task_id != ticket or session.state != "review":
+                return
+            if allow and self.allows(name) and self.available() and epoch == self.runner._cancel_epoch:
+                session.outcome, session.image = payload, image
+                session.state = "done"
+                def expire():
+                    if session.task_id == ticket:
+                        session.outcome = {}
+                        session.image = None
+                QTimer.singleShot(60000, self, expire)
+            else:
+                session.state = "denied"
+
+        self.confirm("Jester · Share this preview?", "Share this image?" if image else
+                     json.dumps(payload, ensure_ascii=False), "Check the preview for private data. "
+                     "Only choose Yes to send this to the external client.", share, image)
 
     def ask(self, session, task):
         ticket = session.task_id

@@ -152,3 +152,60 @@ def test_stdio_to_resident_and_disconnect(link):
             server.close()
         until(lambda: link.pipe is None)
         assert link.runner.control.stopped
+
+
+def test_sanitized_preview_hides_editable_password_and_field_values():
+    import io
+    from PIL import Image
+    from jester_core.datatypes import Observation, Element
+    from jester_desktop.agent_preview import prepare
+    obs = Observation("desktop", 200, 100, [
+        Element(1, "button", (10, 10, 50, 30), name="OK", value="private"),
+        Element(2, "button", (70, 10, 50, 30), name="password", password=True),
+        Element(3, "text_field", (130, 10, 50, 30), value="private", editable=True),
+    ], image=Image.new("RGB", (200, 100), "white"))
+    payload, picture = prepare(obs, False)
+    assert picture is None and payload["controls"] == [{"role": "button", "name": "OK", "enabled": True}]
+    _, image = prepare(obs, True)
+    png = Image.open(io.BytesIO(image))
+    assert png.getpixel((80, 20)) == png.getpixel((140, 20)) == (0, 0, 0)
+    assert png.getpixel((20, 20)) == (255, 255, 255)
+
+
+def test_sharing_is_optional_and_rechecked_after_capture(link, monkeypatch):
+    from jester_desktop import agent_preview
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (80, 40), "green").save(out, "PNG")
+    link.runner.cfg = SimpleNamespace(mode="act", observation={}, safety={}, desktop={})
+    s = link.session = DesktopSession(link)
+    with pytest.raises(ValueError):
+        s.call("jester_screenshot", {})
+    link.preview = True
+    link.runner.cfg.safety["blocked_apps"] = ["bank"]
+    assert not link.allows("jester_inspect")
+    link.runner.cfg.safety.clear()
+    link.runner.cfg.observation["send_image"] = "never"
+    assert link.allows("jester_inspect") and not link.allows("jester_screenshot")
+    link.runner.cfg.observation.clear()
+    monkeypatch.setattr(agent_preview, "capture", lambda *_: ({}, out.getvalue()))
+    s.call("jester_screenshot", {})
+    decide(link, True)
+    until(lambda: s.state == "review")
+    assert not s.image
+    link.runner.cfg.observation["send_image"] = "never"
+    decide(link, True)
+    assert s.state == "denied" and not s.image
+    link.runner.cfg.observation.clear()
+    t = s.call("jester_screenshot", {})
+    decide(link, True)
+    until(lambda: s.state == "review")
+    decide(link, True)
+    s.ready = True
+    query = dict(id=1, jsonrpc="2.0", method="tools/call",
+                 params=dict(name="jester_status", arguments={"task_id": t["task_id"]}))
+    result = s.rpc(query)["result"]
+    assert result["structuredContent"]["state"] == "done"
+    assert result["content"][1]["mimeType"] == "image/png"
+    assert len(s.rpc(query)["result"]["content"]) == 1

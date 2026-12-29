@@ -384,6 +384,10 @@ class ToolsWindow(QDialog):
         self.agent_disable = _button("Disconnect", self.disconnect_agents)
         self.agent_disable.setEnabled(False)
         lay.addLayout(_row(self.agent_status, None, self.agent_enable, self.agent_disable))
+        self.agent_preview = QCheckBox("Allow requests for reviewed screenshots and app controls")
+        lay.addWidget(self.agent_preview)
+        lay.addWidget(_label("Unavailable with a blocked app list. Privacy settings can also disable screenshots. "
+                             "Disconnect before changing access.", "dim"))
         lay.addWidget(_label("Client", "dim"))
         self.agent_client = QComboBox()
         self.agent_client.setAccessibleName("MCP client")
@@ -433,10 +437,11 @@ class ToolsWindow(QDialog):
             self.agent_link = AgentLink(self.runner, self)
             self.agent_link.changed.connect(self.agent_status.setText)
         try:
-            self.agent_link.enable()
+            self.agent_link.enable(self.agent_preview.isChecked())
         except OSError as e:
             self.agent_note.setText(str(e))
             return
+        self.agent_preview.setEnabled(False)
         self.agent_enable.setEnabled(False)
         self.agent_disable.setEnabled(True)
         self.agent_config()
@@ -445,6 +450,8 @@ class ToolsWindow(QDialog):
         if self.agent_link:
             self.agent_link.disable()
         self.agent_disable.setEnabled(False)
+        self.agent_preview.setEnabled(True)
+        self.agent_preview.setChecked(False)
         self.agent_enable.setEnabled(True)
         self.agent_config()
 
