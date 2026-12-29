@@ -235,7 +235,7 @@ class BackgroundInteraction:
 
     def hud(self, state: dict[str, Any]) -> None:
         if self.bg.current and self.bg.current.lane and state.get("state") == "thinking":
-            self.bg.admission.check(self.bg.session.cfg.browser.get("capacity", "balanced"), active=True)
+            self.bg.admission.check(self.bg.session.cfg.browser.get("capacity", "auto"), active=True)
         self.details = str(state.get("reply") or "")
         if self.remote is not None:
             self.remote.hud(state)
@@ -485,7 +485,7 @@ class Background:
     def team_problem(self, mode: str | None = None, *, check_busy: bool = True) -> str:
         if (mode or self.session.cfg.mode) != "act" or self.session.cfg.mode != "act":
             return "Switch to act mode on the computer."
-        if why := capacity.swarm_problem(orchestrator=True):
+        if why := capacity.swarm_problem(orchestrator=True, policy=self.session.cfg.browser.get("capacity", "auto")):
             return why
         if not self.session.cfg.browser.get("orchestrator", False):
             return "Enable Orchestrator under Tools → Parallel tasks on the computer."
@@ -510,9 +510,9 @@ class Background:
             return job.team if job else None
 
     def web_problem(self, pair: bool, mode: str | None = None, *, check_busy: bool = True) -> str:
-        if pair and (problem := capacity.swarm_problem()):
+        if pair and (problem := capacity.swarm_problem(policy=self.session.cfg.browser.get("capacity", "auto"))):
             return problem
-        if pair and (problem := self.admission.check(self.session.cfg.browser.get("capacity", "balanced"))):
+        if pair and (problem := self.admission.check(self.session.cfg.browser.get("capacity", "auto"))):
             return problem
         if pair and not self.session.cfg.browser.get("swarm", False):
             return "Swarm is off. Allow it under Tools → Parallel tasks on the computer."
@@ -577,8 +577,8 @@ class Background:
                 active = busy[0]
                 head = active.current or next(iter(active.queue), None)
                 if head and head.isolated:
-                    policy = cfg.browser.get("capacity", "balanced")
-                    why = capacity.swarm_problem(orchestrator=policy == "balanced") or self.admission.check(policy)
+                    policy = cfg.browser.get("capacity", "auto")
+                    why = capacity.swarm_problem(native=True, policy=policy) or self.admission.check(policy)
                     lane = active if why else self._second_lane() if active is self else self
                 else:
                     lane = active

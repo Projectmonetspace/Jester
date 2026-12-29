@@ -93,7 +93,24 @@ def logical_processors() -> int:
     return count
 
 
-def swarm_problem(details: list[str] | None = None, *, orchestrator: bool = False) -> str:
+PROFILES = ("economy", "balanced", "performance", "workstation")
+
+
+def profile(cpu: str, cpus: int, total: int, policy: str = "auto") -> str:
+    """Return a ceiling. Spare memory, load and battery still gate each parallel start."""
+    if not cpu.strip() or any(name in cpu.casefold() for name in ("pentium", "celeron")):
+        return "economy"
+    tier = 0
+    for i, (threads, gib) in enumerate(((4, 7.5), (8, 15.5), (12, 31.5)), 1):
+        if cpus >= threads and total >= gib * GIB:
+            tier = i
+    if policy != "auto":
+        tier = min(tier, PROFILES.index(policy) if policy in PROFILES else 0)
+    return PROFILES[tier]
+
+
+def swarm_problem(details: list[str] | None = None, *, orchestrator: bool = False,
+                  policy: str = "auto", native: bool = False) -> str:
     if sys.platform not in ("win32", "darwin", "linux"):
         return "Swarm is available on Windows, macOS and Linux. Use “in the background, …” for one task."
     try:
@@ -104,12 +121,22 @@ def swarm_problem(details: list[str] | None = None, *, orchestrator: bool = Fals
         cpu, cpus, total, available = "", 0, 0, 0
     if not cpu or not cpus or not total or not 0 <= available <= total:
         return "Swarm stays off because Jester couldn't check this PC. Use “in the background, …” for one task."
+    detected = profile(cpu, cpus, total)
+    active = profile(cpu, cpus, total, policy)
     if details is not None:
-        details.append(f"{cpu} · {cpus} logical processors · {total/GIB:.1f} GiB usable · {available/GIB:.1f} GiB available")
-    if "pentium" in cpu or "celeron" in cpu:
+        setting = "Automatic" if policy == "auto" else f"{policy.title()} ceiling"
+        details.append(f"{active.title()} profile · {setting} · Detected {detected.title()}\n"
+                       f"{cpu} · {cpus} logical processors · {total/GIB:.1f} GiB usable · {available/GIB:.1f} GiB available")
+    if "pentium" in cpu.casefold() or "celeron" in cpu.casefold():
         return "Swarm isn't supported on Pentium or Celeron PCs. Use “in the background, …” for one task."
-    if orchestrator and (cpus < 8 or total < 15.5 * GIB or available < 6 * GIB):
-        return ("Orchestrator requires 8 logical processors, 15.5 GiB usable RAM and 6 GiB available. "
+    if active == "economy" and detected != "economy":
+        return "Economy allows one background task. Change Hardware profile in Settings → Advanced."
+    if native or orchestrator:
+        feature = "Parallel desktop work" if native else "Orchestrator"
+        if active == "balanced" and detected != "balanced":
+            return f"{feature} needs the Performance profile. Change Hardware profile in Settings → Advanced."
+    if (orchestrator or native) and (cpus < 8 or total < 15.5 * GIB or available < 6 * GIB):
+        return (f"{feature} requires 8 logical processors, 15.5 GiB usable RAM and 6 GiB available. "
                 "Try a regular Swarm pair or one background task.")
     # Windows reports usable memory, excluding RAM reserved by hardware.
     if cpus < MIN_CPU or total < (MIN_RAM - 0.5) * GIB:
@@ -120,6 +147,12 @@ def swarm_problem(details: list[str] | None = None, *, orchestrator: bool = Fals
     return ""
 
 
+def early_limit(cfg) -> str:
+    if cfg.browser.get("capacity") == "economy":
+        return "Early opening is off under Economy. Change Hardware profile in Settings → Advanced."
+    return early_problem()
+
+
 def early_problem() -> str:
     """A second, continuous speech decoder is expensive on entry-level CPUs."""
     if sys.platform not in ("win32", "darwin", "linux"):
@@ -127,13 +160,14 @@ def early_problem() -> str:
     try:
         cpu = processor()
         cpus = logical_processors()
+        total, free = memory()
     except (OSError, ImportError, ValueError, KeyError, AttributeError):
         cpu, cpus = "", 0
     if not cpu or not cpus:
         return "Early opening is off because Jester couldn't check the processor."
-    if "pentium" in cpu or "celeron" in cpu or cpus < MIN_CPU:
+    if profile(cpu, cpus, total) == "economy" or free < GIB:
         return (f"Early opening is off to keep this PC responsive ({cpu}, {cpus} logical processors). "
-                f"The second speech decoder needs at least {MIN_CPU} logical processors and is disabled on Pentium and Celeron. "
+                f"Early opening needs {MIN_CPU} logical processors, 7.5 GiB usable RAM and 1 GiB available. It stays off on Pentium and Celeron. "
                 "You can still give commands normally.")
     return ""
 
@@ -186,7 +220,7 @@ class Admission:
 
     def _sample(self, policy: str, active: bool) -> str:
         if policy == "economy":
-            return "Economy mode allows one background task. Choose Balanced in Advanced settings for parallel work."
+            return "Economy mode allows one background task. Choose Automatic in Advanced settings for parallel work."
         now = time.monotonic()
         if active and now - self.sampled < 2:
             return self.reason if now < self.until else ""

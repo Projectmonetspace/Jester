@@ -46,7 +46,7 @@ DEFAULTS: dict[str, Any] = {
     "files": {"folders": [], "keep_deleted_days": 30},
     "skills": {"enabled": True},
     "browser": {"enabled": True, "port": 47831, "keep_tabs": 3, "swarm": False,
-                "capacity": "balanced", "parallel_windows": False, "orchestrator": False, "coordinator_model": "", "research_model": ""},
+                "capacity": "auto", "parallel_windows": False, "orchestrator": False, "coordinator_model": "", "research_model": ""},
     # Tasks and reminders for later. countdown_s: how long the pill warns you before a scheduled task takes the screen.
     "schedules": {"enabled": True, "countdown_s": 10, "morning": "09:00", "afternoon": "14:00", "evening": "18:00",
                   "night": "21:00"},

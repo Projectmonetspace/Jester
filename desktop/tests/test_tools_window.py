@@ -326,3 +326,14 @@ def test_external_agent_page_can_test_and_revoke_a_live_session(win, qapp):
     finally:
         win.agent_disable.click()
     assert not win.agent_link.address and not win.agent_text.toPlainText()
+
+
+def test_profiles_show_the_effective_limit_and_explain_the_ceiling(win, monkeypatch):
+    from test_background import pc
+    pc(monkeypatch, "Core", 12, 32, 10)
+    win.check_pc()
+    assert "Workstation profile" in win.hardware.text()
+    win.cfg().browser["capacity"] = "economy"
+    win.check_pc()
+    assert "Economy profile" in win.hardware.text() and "Detected Workstation" in win.hardware.text()
+    assert not win.swarm_run.isEnabled() and "Economy" in win.swarm_state.text()

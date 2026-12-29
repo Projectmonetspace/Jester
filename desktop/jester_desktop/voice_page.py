@@ -195,7 +195,7 @@ class VoicePage(QWidget):
         self.hindi_yes.setText("Yes, I also speak Hindi" + ("" if wake.model_dir("hi") else
                                                             f" (downloads {wake.megabytes('hi')} MB once, from alphacephei.com)"))
         early = wake.model_dir("early") is not None
-        problem = capacity.early_problem()
+        problem = capacity.early_limit(cfg)
         self.early.setVisible(bool(problem) or bool(engine) and wake.lib_path() is not None)
         self.early_note.setText(EARLY_WHY + " Use the talk hotkey with the command bar closed"
                                 + (" or hands-free with cloud transcription." if services else "."))

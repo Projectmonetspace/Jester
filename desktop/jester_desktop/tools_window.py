@@ -222,9 +222,9 @@ class ToolsWindow(QDialog):
 
     def check_pc(self) -> None:
         details: list[str] = []
-        policy = self.cfg().browser.get("capacity", "balanced")
-        self._hardware = capacity.swarm_problem(details) or self.admission.check(policy)
-        self._team_hardware = self._hardware or capacity.swarm_problem(orchestrator=True)
+        policy = self.cfg().browser.get("capacity", "auto")
+        self._hardware = capacity.swarm_problem(details, policy=policy) or self.admission.check(policy)
+        self._team_hardware = self._hardware or capacity.swarm_problem(orchestrator=True, policy=policy)
         self.hardware.setText(" ".join(details))
         self._parallel_state()
 
@@ -249,7 +249,7 @@ class ToolsWindow(QDialog):
         self.second_task.setEnabled(not why)
         windows = cfg.browser.get("parallel_windows", False)
         self.allow_windows.setChecked(windows)
-        blocked = self._team_hardware if cfg.browser.get("capacity", "balanced") == "balanced" else self._hardware
+        blocked = self._team_hardware.replace("Orchestrator", "Parallel desktop work")
         if capacity.sys.platform != "win32":
             blocked = "Requires Windows UI Automation."
         elif cfg.mode != "act" or self.on_task is None or not cfg.desktop.get("stay_open", True):

@@ -32,3 +32,30 @@ def test_cooldown_recovers_without_polling(monkeypatch):
     assert "busy" in guard.check("balanced")
     now[0] += 8
     assert not guard.check("balanced")
+
+
+def test_detect_profiles_and_allow_only_downshifts():
+    detect = capacity.profile
+    gb = capacity.GIB
+    assert detect("Intel Pentium", 16, 32*gb, "workstation") == "economy"
+    assert detect("", 12, 32*gb) == "economy"
+    assert detect("Core", 4, 4*gb) == "economy"
+    assert detect("Core", 4, 8*gb) == "balanced"
+    assert detect("Core", 8, 16*gb) == "performance"
+    assert detect("Core", 12, 32*gb) == "workstation"
+    assert detect("Core", 4, 8*gb, "workstation") == "balanced"
+    assert detect("Core", 12, 32*gb, "balanced") == "balanced"
+
+
+def test_hardware_limits_are_enforced_at_dispatch(rig, monkeypatch):
+    pc(monkeypatch, "Core", 12, 32, 20)
+    rig.cfg.browser.update(orchestrator=True, capacity="balanced")
+    assert "Performance" in rig.background.team_problem()
+    assert not rig.background.web_problem(True)
+    rig.cfg.browser["capacity"] = "economy"
+    assert "Economy" in capacity.early_limit(rig.cfg)
+    rig.cfg.browser["capacity"] = "workstation"
+    pc(monkeypatch, "Intel Pentium", 12, 32, 20)
+    assert "Pentium" in rig.background.team_problem()
+    assert "Pentium" in capacity.early_limit(rig.cfg)
+    assert not rig.background.web_problem(False)
