@@ -143,8 +143,17 @@ class InputDriver:
                 time.sleep(self.GLIDE_S / steps)
         self.log.mark((round(x), round(y)))
 
-    def click(self, x: float, y: float, button: str = "left", count: int = 1) -> None:
-        self.move(x, y)
+    def click(self, x: float, y: float, button: str = "left", count: int = 1, *, verified: bool = False) -> None:
+        if verified:
+            # The browser just confirmed the pointer is over this element.
+            # A second glide would drag it back if the user moved in the meantime.
+            if self.position() != (round(x), round(y)):
+                self.log.user_input()
+                raise ValueError("the pointer moved after verification; look again")
+            if self.cancelled():
+                raise ValueError("cancelled before the click")
+        else:
+            self.move(x, y)
         self.log.mark(hold_s=0.3)
         n = max(1, min(3, int(count)))
         self._announce(x, y, 2 * n)  # each press and release

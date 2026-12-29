@@ -186,3 +186,47 @@ def test_the_extension_folder_is_kept_up_to_date():
 def test_tool_errors_say_nothing_was_done():
     with pytest.raises(ToolError):
         Pending("x", {}).result(1, type("E", (), {"is_set": lambda s: True})())
+
+
+def test_link_lost_during_hover_refuses_real_click():
+    link = FakeLink(web([BUY]), click={"native": True}, hovered=True)
+    d = device(link)
+
+    def stale(_):
+        link.connected = False
+        return True
+
+    d.page.hovered = stale
+    assert not go(d, "click").ok
+    assert "click" not in [event[0] for event in d.input.did]
+
+
+def test_takeover_while_checking_a_page_keeps_the_pointer():
+    from jester_desktop.input import InjectionLog
+    d = device(FakeLink(web([BUY]), click={"native": True}, hovered=True))
+    d.injected = InjectionLog()
+
+    def takeover(_):
+        d.injected.user_input()
+        return True
+
+    d.page.hovered = takeover
+    assert not go(d, "click").ok
+    assert [event[0] for event in d.input.did] == ["move"]
+
+
+def test_verified_click_does_not_move_again_and_rejects_displacement():
+    from types import SimpleNamespace
+    from jester_desktop.input import InjectionLog, InputDriver
+
+    calls = []
+    driver = InputDriver.__new__(InputDriver)
+    driver.log = InjectionLog()
+    driver._buttons = {"left": 1}
+    driver.move = lambda *_: pytest.fail("second movement")
+    driver.mouse = SimpleNamespace(position=(120, 150), click=lambda *a: calls.append(a))
+    driver.click(120, 150, verified=True)
+    driver.mouse.position = (150, 160)
+    with pytest.raises(ValueError, match="pointer"):
+        driver.click(120, 150, verified=True)
+    assert calls == [(1, 1)]

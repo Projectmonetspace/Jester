@@ -295,6 +295,7 @@ class DesktopDevice:
         if name in INPUT_ACTIONS and not self._wait_for_you():
             return ActionResult(False, "the user kept using the mouse or keyboard, so nothing was done; "
                                        "look again and retry")
+        user_at = getattr(self.injected, "user_at", None)
         home = None
         if self.pointer == "share" and points and name in POINTER_ACTIONS:
             try:
@@ -304,7 +305,7 @@ class DesktopDevice:
         try:
             return self._perform(action, points, ref)
         finally:
-            if home is not None:
+            if home is not None and user_at == getattr(self.injected, "user_at", None):
                 try:
                     if name == "click" and (action.get("button") == "right" or self._on_menu(points["target"])):
                         self._later = (home, self.input.position())
@@ -366,9 +367,14 @@ class DesktopDevice:
     def _on_it(self, points: dict[str, tuple[int, int]], ref: str | None) -> tuple[float, float] | None:
         """The target in input coordinates. For an element of the page: only once the page says the pointer is on it."""
         x, y = self._pt(points, "target")
-        if ref is not None and self.page is not None and self.page.link.connected:
+        if ref is not None:
+            page = self.page
+            if page is None or not page.active or not page.link.connected:
+                return None
+            user_at = getattr(self.injected, "user_at", None)
             self.input.move(x, y)
-            if not self.page.hovered(ref):
+            if (not page.hovered(ref) or self.page is not page or not page.active or not page.link.connected
+                    or user_at != getattr(self.injected, "user_at", None)):
                 return None
         return x, y
 
@@ -390,7 +396,7 @@ class DesktopDevice:
                 if at is None:
                     return missed
                 self.input.click(*at, button=action.get("button", "left"),
-                                 count=int(action.get("count", 1) or 1))
+                                 count=int(action.get("count", 1) or 1), verified=ref is not None)
             elif name == "drag":
                 a, b = self._pt(points, "from"), self._pt(points, "to")
                 self.input.drag(*a, *b)
@@ -406,7 +412,7 @@ class DesktopDevice:
                     at = self._on_it(points, ref)
                     if at is None:
                         return missed
-                    self.input.click(*at)
+                    self.input.click(*at, verified=ref is not None)
                     time.sleep(0.12)
                 text = str(action.get("text", ""))
                 self.input.type_text(text, clear=bool(action.get("clear")), shift_enter=action.get("breaks") == "shift")
