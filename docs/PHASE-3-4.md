@@ -9,9 +9,9 @@ Ask “swarm status” to see progress and available usage in the pill. “Pause
 | Platform | Current verification | Remaining |
 |---|---|---|
 | Windows UI Automation | Scheduler, process reassignment, single target, stale controls and serialization with simulated handles | Real windows, takeover and a spreadsheet write in a disposable document |
-| Linux | Live Chromium comparison, separate X11 and virtual worker tests | Maps and Firefox overlap and permissioned spreadsheet trial |
+| Linux | Chromium comparison, X11, virtual worker and Firefox overlap | Useful Maps results and permissioned spreadsheet trial |
 | macOS | Existing foreground and browser support | Device verification |
-| Android | Existing paired web controls | Native changes on platform branch |
+| Android | Paired web controls and scoped stops on a simulated phone | Physical phone and network changes |
 
 There is one physical mouse and keyboard owner. The prototype uses supported Windows UI Automation controls. Separate browser tabs still share cookies. Firefox uses the foreground, and hidden map canvases may have no usable text. Do not interpret these results as isolated browser profiles, multiple physical cursors or completion of the Maps scenario.
 
@@ -45,3 +45,58 @@ The first spreadsheet destination was inside the configuration directory. Jester
 ### Shared pressure status
 
 3b37388 passes the session's admission state to Tools. A manual recheck now honors CPU and battery cooldowns observed by active workers. The same check leaves a single background task available. The interface also distinguishes the unchecked Windows option from an enabled one and identifies automatic public research. 26 focused application, Tools and admission tests passed, including a simulated pressure and recovery sequence. Roll back by reverting 3b37388 if necessary. No new polling or permanent worker.
+
+### Native browser clicks on Linux
+
+A real Chromium test intermittently missed a click after the browser confirmed the pointer was over the intended button. The test deliberately uses a local page that ignores a scripted click. It then checks that stale coordinates are refused and exactly one native click lands after a fresh observation. A failure leaves only the scripted event in the target's log. No model, external site or user data. Linux, Xvfb, Openbox, fresh browser profile per invocation and the shipped extension. Some runs overlapped the regression suite. These are small diagnostic samples under variable load.
+
+| Raw attempts | Passed | Median native input ms | Median input CPU ms | Median release wait ms |
+|---|---:|---:|---:|---:|
+| [Original at fb89619](data/phase3-click-before.csv) | 4/5 | 68.13 | 3.25 | No wait |
+| [Skip second movement at 483539f](data/phase3-click-after.csv) | 3/5 | 5.18 | 1.08 | No wait |
+| [Same code with event tracing](data/phase3-click-probe.csv) | 1/3 | 7.96 | 1.31 | No wait |
+| [Wait for release at ce8533a](data/phase3-click-final.csv) | 8/8 | 2.65 | 1.34 | 94.34 |
+
+[Trusted events on the test page](data/phase3-click-events.csv) show both traced failures pressed the button at (179, 44) but released outside at (−39, −112), after the pointer had moved home. In the eight corrected trials the press, release and click all reached the target. The extension listens for a trusted pointer release in the element's frame, discards the listener after 400 ms at most under normal timer scheduling, and stores no coordinates. Linux waits up to 150 ms for the reply before restoring a shared pointer. A lost connection, navigation or timeout never triggers another click. The event only synchronizes pointer restoration. The application must still verify the outcome. Native input stops if the pointer moved during verification. Normal DOM clicks and Windows and Mac input do not wait for this reply.
+
+The timing wrapper records InputDriver.click wall and process CPU time including a position check, excluding the initial move and hover check. The wait is separate. Removing the second movement alone saved time but failed the reliability check. Revert ce8533a to remove synchronization or 483539f to restore the second movement. Both previous versions had misses.
+
+### Local browser connection
+
+The extension uses authenticated HTTP on loopback. Python writes response headers and body separately. With small replies on a persistent connection, the second write can wait for acknowledgment of the first. ec6378a enables TCP_NODELAY only on the local browser server. No change to message authentication, connection lifetime, browser permissions, provider sockets or idle behavior. Revert ec6378a to restore the previous transport while retaining release synchronization.
+
+[Initial controls](data/phase3-browser-control.csv) at 98f01b9 passed ten times. The original test tried to override Link.start after a module fixture had already started the server. The nodelay column there is the requested setting only. Exclude these rows from the comparison. The corrected [five alternating pairs](data/phase3-browser-pairs.csv) at fa8616b read the actual option on new sockets. All ten matched and passed, with exactly one native click each. The separate production option test observed zero before the change and one after it.
+
+| Metric, median / nearest-rank p95 in ms | TCP_NODELAY off | TCP_NODELAY on |
+|---|---:|---:|
+| Release wait | 94.95 / 102.68 | 24.82 / 30.76 |
+| Native input plus release wait | 101.03 / 106.43 | 28.14 / 32.44 |
+| Entire test body | 7,048 / 7,207 | 5,325 / 5,581 |
+| Test body Python process CPU | 231 / 276 | 211 / 257 |
+
+The test body includes pairing, page load, observation, typing, scrolling, checks and deliberate waits. Browser startup and shutdown are outside it. The p95 is the maximum of five trials. Same Linux host, two CPU quota, Python 3.12.14. No warmups removed. With Playwright Chromium and Openbox available, use the [pytest plugin](../bench/browser_click.py) from the repo root in an isolated test environment. Use a fresh CSV for each series.
+
+```sh
+export TIMINGS="$PWD/trial.csv"
+ATTEMPT=0
+for option in 0 1 1 0 0 1 1 0 0 1
+do
+  ATTEMPT=$((ATTEMPT+1))
+  export ATTEMPT JESTER_BENCH_NODELAY="$option"
+  xvfb-run -a python -m pytest -p bench.browser_click -q -rs \
+    desktop/tests/test_extension.py::test_pairing_then_everything_a_task_needs
+done
+```
+
+### Background reads on public sites
+
+[Original order](data/phase3-browser-reads.csv) at 433d965 and [reverse order](data/phase3-browser-reads-reverse.csv) at ec6378a. Same harness and explicit socket override for each trial. Fresh browser per setting, two separate tabs with the [British Museum](https://www.britishmuseum.org/visit) and [National Gallery](https://www.nationalgallery.org.uk/visiting/plan-your-visit) public pages. Each measurement reads both loaded tabs through BackgroundDevice. The host, institution name and Friday text matched in all 72 pairs including warmups. This verifies retrieval only. No model calls, no spend. It excludes browser startup, navigation, reasoning, speech and answer generation. The Linux regression suite overlapped part of the first run and the second run. Do not extrapolate to Windows or a whole research task.
+
+| Order and workload | Off median / p95 ms | On median / p95 ms | Median Python CPU ms, off → on |
+|---|---:|---:|---:|
+| Off first, sequential | 131.32 / 151.18 | 73.54 / 162.53 | 3.50 → 2.94 |
+| Off first, parallel | 117.27 / 146.75 | 58.84 / 70.61 | 4.44 → 3.74 |
+| On first, sequential | 123.93 / 139.84 | 67.15 / 131.10 | 3.49 → 3.56 |
+| On first, parallel | 109.55 / 148.56 | 57.13 / 127.32 | 4.85 → 3.61 |
+
+Eight measured observations per condition after step zero, alternating sequential and parallel order. Nearest-rank p95 is the maximum. Median time fell in all four comparisons. The first sequential p95 rose by 11.35 ms. Process CPU excludes Chromium. Run [bench/browser_reads.py](../bench/browser_reads.py) with `--out first.csv` and again with `--reverse --out second.csv` on an isolated X display with Openbox, Playwright Chromium and the desktop environment installed. It makes public web requests and stores only result labels and measurements.

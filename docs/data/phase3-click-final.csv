@@ -1,0 +1,9 @@
+revision,attempt,ok,hovers,confirmed,clicks,moved,wall_ms,cpu_ms,release_ms
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,1,1,2,1,1,False,2.623,0.741,93.532
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,2,1,2,1,1,False,2.114,0.915,95.149
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,3,1,2,1,1,False,5.03,2.407,93.373
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,4,1,2,1,1,False,15.327,5.283,83.225
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,5,1,2,1,1,False,2.668,1.736,91.527
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,6,1,2,1,1,False,8.644,4.418,95.146
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,7,1,2,1,1,False,1.886,0.941,97.351
+ce8533aff834efef552a7ef9b3b98a5225f0eefe,8,1,2,1,1,False,2.157,0.789,100.703

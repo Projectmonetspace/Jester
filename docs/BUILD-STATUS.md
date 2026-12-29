@@ -7,11 +7,11 @@ Read [the exit checks](PHASE-CHECKS.md), [BUILD-PLAN.md](BUILD-PLAN.md) and the 
 | Phase | State | Next dependency |
 |---|---|---|
 | 1. Responsiveness | Linux repeat complete | Physical Windows and Mac |
-| 2. Orchestration | Desktop routes and live comparison tested | Expanded live workloads, phone parity |
+| 2. Orchestration | 91 shared cases and live comparison tested | Expanded live workloads and physical phone |
 | 3. Desktop workers | Windows queues simulated | Physical focus, Maps and document scenario |
 | 4. Capacity | Pressure policy tested | Hardware and provider measurements |
-| 5. Setup | Model destinations, Linux wheel and frozen apps checked | Physical upgrades and signing |
-| 6. Inbound MCP | Restricted stdio tested | Physical consent and client identity validation |
+| 5. Setup | Verified file staging, Linux packages and Android development APK checked | Physical upgrades and signing |
+| 6. Inbound MCP | Private stdio, launcher and idle checks | Physical consent and cross-platform launcher tests |
 | 7. Personal features | Local reminders tested, other sources evaluated | Physical privacy and battery tests |
 | 1.0 validation | In progress | Cross-platform evidence |
 
@@ -130,3 +130,13 @@ Android agent rerun with Vosk and three supplied WAVs completed all 1,858 cases 
 - [APK checks and rerun](PLATFORM-STATUS.md#android-development-apk-and-the-recording-rerun). Development key only. No physical device or distribution.
 - ca074bb adds process birth time for the Mac measurement command. Verified the structure against Apple's headers. 16 benchmark, CLI and simulated API checks passed. Older packages missing ready_s still report missing fields. Verify on physical Macs.
 - [Optional verified model staging](PHASE-5.md#optional-gguf-files) at bb411d6. 40 tests passed. All 21 local synthetic file checks at c8457d9 matched. Desktop integration started before this CLI addition, so keep the separate test counts.
+
+### 2026-12-29 UTC — Voice and browser reliability
+
+- [Speech checks](PHASE-1.md#diagnosing-a-fast-minimize-request) include a repeat of all 256 paired observations at fb89619. Both variants caught 48/48 explicit stops. The new vocabulary accepted 16/16 synthetic Chrome commands. The previous one accepted 15/16.
+- The sixth Linux regression run had one Chromium failure, 3,579 passes and 36 skips. Targeted reruns reproduced the missing release even after 483539f removed a second pointer movement. The seventh integration run, started before the release synchronization change, passed 3,600 with 36 skips. A single passing suite did not settle the intermittent failure.
+- ce8533a synchronizes the Linux pointer return with a trusted release event. Four new cases failed before the change, then all 22 page tests passed. Next measure the local browser connection and repeat the regression suite.
+
+### 2026-12-29 UTC — Browser timing and public-site checks
+
+[Native click](PHASE-3-4.md#native-browser-clicks-on-linux) landed once in 8/8 traced trials after synchronization. The first transport experiment did not change the socket setting. Kept it as a control. With socket options verified at fa8616b, all ten Chromium runs passed. Click plus release median 101.03 → 28.14 ms. ec6378a sets TCP_NODELAY on the local browser server only. [Public-site reads](PHASE-3-4.md#background-reads-on-public-sites) passed all 72 two-page observations including warmups across both orders. Parallel medians fell from 117.27 to 58.84 ms and 109.55 to 57.13 ms. One sequential p95 rose. Full Linux rerun in progress.
