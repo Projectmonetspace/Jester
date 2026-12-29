@@ -124,3 +124,18 @@ Remaining checks include real physical takeover, independent virtual cursor posi
 | Pending tool discovery dispatch, ms | 60 | 17.58 / 20.70 | 16.43 / 23.57 |
 
 No demonstrated overall speed gain. First bar and idle CPU were higher. Six-sample p95 is the maximum. Remeasure with active work, on packaged builds and physical hardware. The later profile changes are excluded.
+
+## Hardware profiles and active research in the 1.0 branch
+
+At c9456c9 open Settings → Advanced → Hardware profile. Automatic is the new default. A saved manual choice remains a ceiling. Tools → Parallel tasks shows the detected and effective profiles. Smaller selections can restrict work. A higher selection cannot grant permission or override a low hardware score. These are starting limits, subject to physical device tests.
+
+| Highest qualifying tier | Minimum logical processors and usable RAM | What is eligible |
+|---|---|---|
+| Economy | Fallback, including Pentium and Celeron | Ordinary local tasks, configured models, one background task. Early app opening off |
+| Balanced | 4 and 7.5 GiB | Two requested browser tasks with 3 GiB available, optional early opening with 1 GiB available |
+| Performance | 8 and 15.5 GiB | Also eligible for two independent Windows queues and research teams with 6 GiB available |
+| Workstation | 12 and 31.5 GiB | Same tested concurrency caps for now |
+
+At 90bcfe9 the research scheduler checks remaining memory, CPU ticks and battery where supported. Between steps, it lets one reader continue under pressure, two with 6 to under 8 GiB available, or up to three at 8 GiB available. A recently admitted group can start before the next active sample. A 10-second cooldown applies after low battery, heavy CPU load, low memory or two successive model responses of 10 seconds or longer within a minute. No probe request goes to the model. A waiting reader can be stopped and does not hold the physical mouse. The task time limit continues to apply. Low memory can still prevent a new team from starting.
+
+The slowdown rule affects read-only research workers. Automatic throttling of arbitrary desktop input, GPU/VRAM, independent network latency, macOS battery pressure, continuous vision and thermal behavior still need work. No Pentium, macOS, Windows or Android hardware measurements are implied by Linux unit tests.
