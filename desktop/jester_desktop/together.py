@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -200,6 +201,7 @@ class There:
     who: str
     ui: BackgroundInteraction
     box: queue.Queue[dict[str, Any]] = field(default_factory=queue.Queue)
+    external: bool = False
     q: str = ""               # the question that is open now
 
 
@@ -353,7 +355,7 @@ class Together:
         """Send it, follow it, pass its questions on to you. Called by the background thread."""
         who, bg, wait_s = job.phone, self.session.background, float(devices.rules()["task_wait_s"])
         name = self.peers.phones.get(who, "your phone")
-        t = There(secrets.token_hex(8), who, ui)
+        t = There(secrets.token_hex(8), who, ui, external=job.external)
         with self._lock:
             self._there[t.id] = t
 
@@ -361,6 +363,8 @@ class Together:
             return TaskResult(t.id, status, text, ok, steps, UsageTracker())
 
         try:
+            if job.external:
+                return self._external(t, job, control)
             sent = self.peers.send(who, {"t": "task", "id": t.id, "text": job.text, "done": job.done, **({"kept": job.kept} if job.kept else {})}, keep_s=wait_s)
             bg.doing = f"Sent to {name}" if sent else f"Waiting for {name} to connect"
             began, heard = False, time.monotonic()
@@ -390,6 +394,72 @@ class Together:
         finally:
             with self._lock:
                 self._there.pop(t.id, None)
+
+    def _external(self, t: There, job: Job, control: AgentControl) -> TaskResult:
+        """Live-only two-phase phone approval. An old phone ignores these message types."""
+        who = t.who
+        bg = self.session.background
+        finished = False
+        start_sent = False
+        deadline = time.monotonic() + 8
+        stage = "request"
+
+        def end(status):
+            # Absence of a phone report does not establish zero cost or a failed action.
+            if start_sent:
+                job.phone_stage = "unknown"
+            return TaskResult(t.id, status, "", False, 0, UsageTracker())
+
+        job.phone_stage = "contacting"
+        if control.stopped or not self.peers.send(who, {"t": "external_request", "id": t.id, "text": job.text}):
+            return end("unavailable")
+        try:
+            while not control.stopped:
+                if not self.peers.connected(who) or self.session.cfg.mode != "act" or not self.setting("enabled"):
+                    return end("unavailable")
+                if time.monotonic() > deadline:
+                    return end("expired")
+                try:
+                    msg = t.box.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                state = msg.get("state")
+                if state in ("denied", "expired", "unavailable"):
+                    return end(state)
+                if state == "pending" and stage == "request":
+                    job.phone_stage = "awaiting_phone_approval"
+                    stage = "pending"
+                    deadline = time.monotonic() + 60
+                    bg.doing = "Waiting for approval in Jester on Android"
+                elif state == "approved" and stage == "pending" and not control.stopped:
+                    if not self.peers.send(who, {"t": "external_start", "id": t.id}):
+                        return end("unavailable")
+                    start_sent, stage = True, "starting"
+                    job.phone_stage = stage
+                    deadline = time.monotonic() + 8
+                elif state == "running" and stage == "starting":
+                    stage = "running"
+                    job.phone_stage = stage
+                    deadline = time.monotonic() + 3600
+                    bg.doing = "Running on Android"
+                elif state in ("done", "failed", "cancelled", "stopped", "error", "limit") and start_sent:
+                    numbers = [msg.get(k) for k in ("steps", "calls", "unpriced")]
+                    cost = msg.get("cost")
+                    if (not all(type(n) is int and n >= 0 for n in numbers)
+                            or type(cost) not in (float, int) or not 0 <= cost < math.inf):
+                        return end("failed")
+                    finished = True
+                    job.phone_stage = "reported"
+                    steps, calls, unpriced = numbers
+                    usage = UsageTracker(calls=calls, cost_usd=cost, unknown_cost_calls=unpriced)
+                    verified = msg.get("verified")
+                    return TaskResult(t.id, state, str(msg.get("text", ""))[:1000],
+                                      state == "done" and msg.get("ok") is True, steps, usage,
+                                      verified=verified if type(verified) is bool else None)
+            return end("stopped")
+        finally:
+            if not finished:
+                self.peers.send(who, {"t": "external_stop", "id": t.id})
 
     def _pass_on(self, t: There, msg: dict[str, Any], name: str) -> None:
         """The phone's task asks something: show it here. If you answer on the phone first, the card goes away."""
@@ -614,10 +684,15 @@ class Together:
             self._web_start(who, msg.get("jobs"))
         elif t == "task":
             self._take(who, msg)
+        elif t == "external_state":
+            with self._lock:
+                there = self._there.get(str(msg.get("id")))
+                if there and there.external and there.who == who:
+                    there.box.put(msg)
         elif t in ("state", "ask", "asked"):
             with self._lock:
                 there = self._there.get(str(msg.get("id")))
-                if there is not None and there.who != who:
+                if there is not None and (there.who != who or there.external):
                     return
                 if t == "asked" and there is not None:
                     if there.q == msg.get("q"):

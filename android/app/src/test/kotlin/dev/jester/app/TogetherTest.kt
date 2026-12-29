@@ -150,6 +150,118 @@ class TogetherTest {
 
     private fun model(vararg replies: Map<String, Any?>) { model = FakeModel(*replies) }
 
+    @Test fun residentMcpClientToPhoneAndBack() {
+        stop(); said.clear(); Files.createDirectories(folder.toPath())
+        pairWith(whole = true)
+        app.prefs.showMode = false
+        connectService()
+        model(mapOf("action" to "done", "summary" to "Ready", "success" to true))
+        tell("mobile_client")
+        until("phone consent") { Together.view.value.external != null }
+        val request = Together.view.value.external!!
+        assertEquals("Check the screen", request.text)
+        assertFalse(TaskRunner.isRunning)
+        pass(900)
+        Together.decideExternal(request, true)
+        val result = sees("mobile_result")
+        assertEquals("android", result.str("device"))
+        assertEquals("done", result.str("status"))
+        assertEquals("Ready", result.str("summary"))
+        assertEquals(0, result.num("desktop_calls")!!.toInt())
+        assertEquals(1, result.num("calls")!!.toInt())
+    }
+
+    @Test fun externalNeedsPhoneTapAndLiveConfirmation() {
+        app.prefs.showMode = false
+        connectService()
+        model(mapOf("action" to "done", "summary" to "Ready", "success" to true))
+        val id = "0123456789abcdef"
+        tell("t" to "external_request", "id" to id, "text" to "Check the screen")
+        assertEquals("pending", hears("external_state").str("state"))
+        val req = Together.view.value.external!!
+        Together.message(mapOf("t" to "external_start", "id" to id))
+        assertFalse(TaskRunner.isRunning)
+        pass(900)
+        Together.decideExternal(req, true)
+        assertEquals("approved", hears("external_state").str("state"))
+        assertFalse(TaskRunner.isRunning)
+        tell("t" to "external_start", "id" to id)
+        assertEquals("running", hears("external_state").str("state"))
+        val result = hears("external_state")
+        assertEquals("done", result.str("state"))
+        assertEquals("Ready", result.str("text"))
+        assertNull(Together.view.value.external)
+        assertNull(TaskRunner.lastTask)
+        assertNull(app.tasks.current())
+        Together.message(mapOf("t" to "external_start", "id" to id))
+        assertFalse(TaskRunner.isRunning)
+    }
+
+    @Test fun phoneGrantExpiresBeforeStart() {
+        app.prefs.showMode = false
+        connectService()
+        val id = "1000000000000005"
+        tell("t" to "external_request", "id" to id, "text" to "Check the screen")
+        assertEquals("pending", hears("external_state").str("state"))
+        pass(900)
+        Together.decideExternal(Together.view.value.external!!, true)
+        assertEquals("approved", hears("external_state").str("state"))
+        pass(61000)
+        assertEquals("expired", hears("external_state").str("state"))
+        Together.message(mapOf("t" to "external_start", "id" to id))
+        assertNull(Together.view.value.external)
+        assertFalse(TaskRunner.isRunning)
+    }
+
+    @Test fun disconnectStopsExternalQuestion() {
+        app.prefs.showMode = false
+        connectService()
+        model(mapOf("action" to "ask_user", "question" to "Which one?"))
+        val id = "1000000000000006"
+        tell("t" to "external_request", "id" to id, "text" to "Check the screen")
+        assertEquals("pending", hears("external_state").str("state"))
+        pass(900)
+        Together.decideExternal(Together.view.value.external!!, true)
+        assertEquals("approved", hears("external_state").str("state"))
+        tell("t" to "external_start", "id" to id)
+        assertEquals("running", hears("external_state").str("state"))
+        until("asks locally") { TaskRunner.pending.value != null }
+        Together.message(mapOf("t" to "external_stop", "id" to "1000000000000007"))
+        assertTrue(TaskRunner.isRunning)
+        pc.destroy()
+        until("disconnected and stopped") { !Together.view.value.connected && !TaskRunner.isRunning }
+        assertNull(TaskRunner.pending.value)
+        assertEquals("stopped", TaskRunner.lastResult.value?.status)
+        assertNull(app.tasks.current())
+    }
+
+    @Test fun externalRequestsFailClosed() {
+        app.prefs.showMode = false
+        connectService()
+        fun request(id: String) = tell("t" to "external_request", "id" to id, "text" to "Check the screen")
+        val id = "1000000000000001"
+        request(id)
+        assertEquals("pending", hears("external_state").str("state"))
+        val req = Together.view.value.external!!
+        Together.decideExternal(req, false)
+        assertEquals("denied", hears("external_state").str("state"))
+        pass(900)
+        Together.decideExternal(req, true)
+        assertNull(Together.view.value.external)
+        request("1000000000000002")
+        assertEquals("pending", hears("external_state").str("state"))
+        Together.message(mapOf("t" to "external_stop", "id" to "1000000000000002"))
+        assertNull(Together.view.value.external)
+        app.prefs.showMode = true
+        request("1000000000000003")
+        assertEquals("unavailable", hears("external_state").str("state"))
+        app.prefs.showMode = false
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        request("1000000000000004")
+        assertEquals("unavailable", hears("external_state").str("state"))
+        assertFalse(TaskRunner.isRunning)
+    }
+
     @Test fun spokenBrowserTasks() {
         app.prefs.showMode = false
         tell("t" to "web_status", "single" to "", "pair" to "")

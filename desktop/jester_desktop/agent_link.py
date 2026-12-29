@@ -21,6 +21,9 @@ from .mcp_stdio import MAX_LINE, Session, TOOLS, tool
 REQUEST = tool("jester_task", "Ask the person at this desktop to run one task in Jester. "
                "Poll jester_status with the returned task_id. Never retry a pending action.",
                task={"type": "string", "minLength": 1, "maxLength": 1000})
+ANDROID = tool("jester_android_task", "Ask to run one task on the paired Android phone. Requires separate "
+               "approval on both devices. Poll jester_status with the task_id. Do not retry.",
+               task={"type": "string", "minLength": 1, "maxLength": 1000})
 INSPECT = tool("jester_inspect", "Ask to read locally reviewed app and control labels. Poll jester_status.")
 PICTURE = tool("jester_screenshot", "Ask to share one reviewed monitor preview. Poll jester_status for the image.")
 CLIENTS = ("Claude Code", "Codex", "Cursor", "OpenCode", "OpenClaw", "Custom MCP client")
@@ -91,10 +94,11 @@ class DesktopSession(Session):
         self.host = host
         self.outcome = {}
         self.control = None
+        self.android = False
         self.image = None
 
     def tools(self):
-        return [TOOLS[0], REQUEST, *TOOLS[2:],
+        return [TOOLS[0], REQUEST, *TOOLS[2:], *([ANDROID] if self.host.phone else []),
                 *(t for t in (INSPECT, PICTURE) if self.host.allows(t["name"]))]
 
     def rpc(self, msg):
@@ -114,10 +118,13 @@ class DesktopSession(Session):
         if self.closed:
             raise ValueError
         if name == "jester_info" and not args:
-            return {"tasks": True, "confirmation": "local per task", "screen_access": self.host.allows("jester_screenshot"),
+            return {"tasks": True, "android": self.host.phone_ready(), "confirmation": "local per task", "screen_access": self.host.allows("jester_screenshot"),
                     "result": "status, usage and locally reviewed summary"}
         visual = name in ("jester_inspect", "jester_screenshot") and not args and self.host.allows(name)
-        if visual or (name == "jester_task" and set(args) == {"task"}):
+        android = name == "jester_android_task" and bool(self.host.phone)
+        if visual or ((android or name == "jester_task") and set(args) == {"task"}):
+            if android and not self.host.phone_ready():
+                return {"state": "unavailable", "reason": "The selected phone must be connected."}
             text = name if visual else args["task"]
             if (not isinstance(text, str) or not text.strip() or len(text) > 1000
                     or not text.isprintable() or self.state in ("pending", "running", "review")):
@@ -126,6 +133,7 @@ class DesktopSession(Session):
                 return {"state": "unavailable", "reason": "Another request is active."}
             if not self.host.available():
                 return {"state": "unavailable", "reason": "Jester must be idle in Act mode."}
+            self.android = android
             self.epoch = self.host.runner._cancel_epoch
             self.host.session = self
             self.task_id = secrets.token_hex(12)
@@ -141,13 +149,21 @@ class DesktopSession(Session):
                 self.cancel()
         else:
             raise ValueError
+        if self.android and self.state == "running" and self.control is not None:
+            return {"task_id": self.task_id, "state": self.state, "device": "android",
+                    "stage": self.control.phone_stage or "contacting"}
         return {"task_id": self.task_id, "state": self.state, **self.outcome}
 
     def cancel(self):
         if self.state in ("pending", "running", "review"):
             self.state = "cancelled"
             if self.control:
-                self.host.runner.cancel_external(self.control)
+                if self.android:
+                    bg = self.host.runner.background
+                    bg.drop(lambda job: job is self.control)
+                    bg.stop_current(self.control)
+                else:
+                    self.host.runner.cancel_external(self.control)
             self.host.dismiss()
 
     def close(self):
@@ -170,6 +186,7 @@ class AgentLink(QObject):
         self.server.setMaxPendingConnections(4)
         self.server.newConnection.connect(self._accept)
         self.preview = False
+        self.phone = ""
         self.captured.connect(self.review_preview, Qt.ConnectionType.QueuedConnection)
         self.completed.connect(self._finish, Qt.ConnectionType.QueuedConnection)
         self.peers = {}
@@ -179,12 +196,18 @@ class AgentLink(QObject):
         self.expiry.setSingleShot(True)
         self.expiry.timeout.connect(self.disable)
 
-    def enable(self, preview=False):
+    def phone_ready(self):
+        t = getattr(self.runner, "together", None)
+        return bool(self.phone and t and self.phone in t.peers.phones and t.peers.connected(self.phone)
+                    and self.runner.cfg.devices.get("enabled", True))
+
+    def enable(self, preview=False, phone=""):
         if not self.address:
             address = "jester-" + secrets.token_hex(16)
             if not self.server.listen(address):
                 raise OSError("Couldn't open a private local session.")
             self.preview = preview
+            self.phone = phone
             self.address = address
             self.expiry.start(60 * 60 * 1000)
             self.changed.emit("Waiting for a local client")
@@ -194,6 +217,7 @@ class AgentLink(QObject):
         self.address = ""
         self.expiry.stop()
         self.server.close()
+        self.phone = ""
         for pipe in list(self.peers):
             self._drop(pipe)
         if self.session:
@@ -365,13 +389,25 @@ class AgentLink(QObject):
                 return
             session.state = "running"
             try:
-                session.control = self.runner.start_external(
-                    task, epoch, lambda result, _: self.completed.emit(session, ticket, result))
+                def finished(result, _):
+                    self.completed.emit(session, ticket, result)
+
+                if session.android:
+                    if self.phone_ready():
+                        session.control = self.runner.background.start_external_phone(self.phone, task, epoch, finished)
+                else:
+                    session.control = self.runner.start_external(task, epoch, finished)
             except Exception:
                 session.control = None
             if session.control is None:
                 session.state = "failed"
 
+        if session.android:
+            phone = self.runner.together.peers.phones.get(self.phone, "Android")
+            self.confirm("Jester · Send request to Android?", task,
+                         f"Send this request to {phone}? Open Jester on that phone and review it there. "
+                         "The phone uses its own models and budget. Its answer returns here for review.", decide)
+            return
         self.confirm("Jester · Run this external task?", task,
                      "A local MCP client requests desktop control. Your configured models may receive screen data "
                      "and incur charges. Check the entire request. Results require separate review.", decide)
@@ -379,13 +415,23 @@ class AgentLink(QObject):
     def _finish(self, session, ticket, result):
         if session is not self.session or session.task_id != ticket or session.state != "running":
             return
-        session.control = None
+        handle, session.control = session.control, None
         if result is None or session.epoch != self.runner._cancel_epoch:
             session.state = "cancelled"
             return
         session.outcome = dict(steps=result.steps, calls=result.usage.calls, verified=result.verified,
                                cost_usd=None if result.usage.unknown_cost_calls else result.usage.cost_usd)
-        final = "done" if result.success else "cancelled" if result.status == "stopped" else "failed"
+        if session.android:
+            session.outcome["device"] = "android"
+            if handle and handle.phone_stage in ("unknown", "starting", "running"):
+                session.state = "failed"
+                session.outcome = dict(device="android", steps=None, calls=None, cost_usd=None, verified=None,
+                                       reason="No final phone report. Check the phone before retrying.")
+                return
+            if result.status in ("unavailable", "denied", "expired"):
+                session.state = result.status
+                return
+        final = "done" if result.success else "cancelled" if result.status in ("stopped", "cancelled") else "failed"
         summary = hide_secrets(result.summary or "")[:1500]
         if not summary or final == "cancelled":
             session.state = final

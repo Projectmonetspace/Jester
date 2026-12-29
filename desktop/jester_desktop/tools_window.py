@@ -394,6 +394,9 @@ class ToolsWindow(QDialog):
         self.agent_preview = QCheckBox("Allow requests for reviewed screenshots and app controls")
         lay.addWidget(self.agent_preview)
         lay.addWidget(_label("Blocked apps disable previews. Your screenshot privacy setting also applies.", "dim"))
+        self.agent_phone = QCheckBox("Allow requests on one connected Android phone")
+        self.agent_phone.setToolTip("Connect exactly one phone under Tools → Phone. Each task requires a tap on that phone.")
+        lay.addWidget(self.agent_phone)
         lay.addWidget(_label("MCP client", "dim"))
         self.agent_client = QComboBox()
         self.agent_client.setAccessibleName("MCP client")
@@ -442,11 +445,20 @@ class ToolsWindow(QDialog):
             self.agent_link = AgentLink(self.runner, self)
             self.agent_link.changed.connect(self.agent_status.setText)
             self.agent_link.changed.connect(self._agent_state)
+        phone = ""
+        if self.agent_phone.isChecked():
+            t = self.runner.together
+            connected = [who for who in t.peers.phones if t.peers.connected(who)] if t else []
+            if len(connected) != 1 or not self.cfg().devices.get("enabled", True):
+                self.agent_note.setText("Connect exactly one phone under Tools → Phone, then start a new session.")
+                return
+            phone = connected[0]
         try:
-            self.agent_link.enable(self.agent_preview.isChecked())
+            self.agent_link.enable(self.agent_preview.isChecked(), phone)
         except OSError as e:
             self.agent_note.setText(str(e))
             return
+        self.agent_phone.setEnabled(False)
         self.agent_preview.setEnabled(False)
         self.agent_enable.setEnabled(False)
         self.agent_disable.setEnabled(True)
@@ -460,6 +472,8 @@ class ToolsWindow(QDialog):
         if state != "Off":
             return
         self.agent_disable.setEnabled(False)
+        self.agent_phone.setEnabled(True)
+        self.agent_phone.setChecked(False)
         self.agent_preview.setEnabled(True)
         self.agent_preview.setChecked(False)
         self.agent_enable.setEnabled(True)

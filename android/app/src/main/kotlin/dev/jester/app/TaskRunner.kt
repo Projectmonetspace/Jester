@@ -101,6 +101,20 @@ object TaskRunner {
         return launch(context, TaskStore.handoverText(rec, "computer"), "act", false, rec, { res, _ -> onEnd(res) }, remote)
     }
 
+    /** External requests have local prompts, no resumable state, and a scoped stop. */
+    internal fun startExternal(id: String, text: String, finished: (TaskResult?) -> Unit): String? {
+        if (isRunning || starting || JesterApp.instance.prefs.showMode) return "Phone unavailable"
+        return launch(JesterApp.instance, text, "act", false, null, { result, _ -> finished(result) }, external = id)
+    }
+
+    private var externalId: String? = null
+    internal fun stopExternal(id: String) {
+        if (externalId == id && isRunning) {
+            control?.stop()
+            answer?.complete(null)
+        }
+    }
+
     /** The task that is running (it stops here) or that wasn't finished, to go on on the computer. */
     fun handOver(): Map<String, Any?>? {
         val tasks = JesterApp.instance.tasks
@@ -145,7 +159,7 @@ object TaskRunner {
     fun forgetEarly() { early = null }
 
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
-                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null): String? {
+                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null, external: String? = null): String? {
         if (!demo && onEnd == null && resumed == null && handleMemory(task, mode == "act") != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
@@ -162,22 +176,23 @@ object TaskRunner {
             router = Router(cfg, providers = mapOf("fake" to FakeProvider("fake", responder = { Thread.sleep(700); DEMO_SCRIPT[minOf(i++, DEMO_SCRIPT.lastIndex)] })))
         }
         val ctl = AgentControl()
+        externalId = external
         control = ctl
         val words = task.substringBefore(TaskStore.RESUME_MARK)  // your own words, without the note a resumed task carries
-        lastTask = words to mode
+        lastTask = if (external == null) words to mode else null
         if (onEnd == null) app.prefs.remember(words)
         val ui = OverlayInteraction(context.applicationContext, scheduled = onEnd != null, remote)
         left = null; handed = false
-        val store = if (demo) null else app.tasks
+        val store = if (demo || external != null) null else app.tasks
         store?.takeInterrupted()  // you moved on to something else: the unfinished task is no longer offered
         val before = resumed?.let(TaskStore::doneSteps).orEmpty()       // a second crash still knows the first steps
         val kept = Kept.restore(resumed?.get("kept"))
         store?.begin(words, mode, before, kept)
         val device = if (demo) SimDevice("android") else service!!
-        val logDir = if (app.prefs.keepLogs) File(app.filesDir, "logs") else null
+        val logDir = if (external == null && app.prefs.keepLogs) File(app.filesDir, "logs") else null
         val agent = Agent(cfg, device, ui, router, control = ctl,
-            settleS = if (demo) 0.2 else app.prefs.num("planner.settle_s"), logDir = logDir, logKeepDays = app.prefs.num("log.keep_days"), memory = if (app.prefs.memoryOn && !demo) memory else null,
-            onCheckpoint = store?.let { it::checkpoint }, onIntent = store?.let { it::intent }, earlier = before, kept = kept, onKept = store?.let { it::keep }, skills = if (demo) null else skills)
+            settleS = if (demo) 0.2 else app.prefs.num("planner.settle_s"), logDir = logDir, logKeepDays = app.prefs.num("log.keep_days"), memory = if (app.prefs.memoryOn && !demo && external == null) memory else null,
+            onCheckpoint = store?.let { it::checkpoint }, onIntent = store?.let { it::intent }, earlier = before, kept = kept, onKept = store?.let { it::keep }, skills = if (demo || external != null) null else skills)
         waitsShown()
         service?.overlay?.taskStarted(ctl)
         notify(context, words)
@@ -194,7 +209,7 @@ object TaskRunner {
                     } else if (begun.ok) note("I opened ${begun.app}, but that isn't what you said. It stays open")
                 }
                 res = agent.run(task, mode)
-                if (!demo && res.status == "done" && res.success && res.steps > 0) lastGood = Triple(agent.said, res.history, res.evidence)
+                if (!demo && external == null && res.status == "done" && res.success && res.steps > 0) lastGood = Triple(agent.said, res.history, res.evidence)
             } finally {
                 agent.router.close()
                 if (res?.success != true && !handed) left = store?.current()

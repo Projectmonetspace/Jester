@@ -34,6 +34,52 @@ class Pill(Hud):
         say(event="pill", state=self.shown[0], text=self.shown[1], reply=str(doc.get("reply") or ""))
 
 
+def mobile_client(session):
+    """One real stdio MCP client, local Qt dialogs with simulated decisions and a paired Android test app."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from PySide6.QtWidgets import QMessageBox
+    from jester_desktop.app import ensure_qapp
+    from jester_desktop.agent_link import AgentLink, snippet
+    from jester_core.tools.mcp import Server
+
+    app = ensure_qapp()
+    link = AgentLink(session)
+    address = link.enable(phone=session.together.peers.pick())
+    client = Server("jester", json.loads(snippet("Custom MCP client", address)))
+
+    def run():
+        client.connect()
+        tools = {t["name"]: t for t in client.raw_tools}
+
+        def call(name, **args):
+            return json.loads(client.call(tools[name], args))
+
+        req = call("jester_android_task", task="Check the screen")
+        end = time.monotonic() + 25
+        while req["state"] in ("pending", "running", "review") and time.monotonic() < end:
+            time.sleep(0.04)
+            req = call("jester_status", task_id=req["task_id"])
+        say(event="mobile_result", status=req["state"], summary=req.get("summary"), calls=req.get("calls"),
+            device=req.get("device"), desktop_calls=session.router.usage.calls)
+
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(run)
+            while not future.done():
+                app.processEvents()
+                if link.box:
+                    yes = link.box.button(QMessageBox.StandardButton.Yes)
+                    if yes.isEnabled():
+                        yes.click()
+                time.sleep(0.01)
+            future.result()
+    finally:
+        client.close()
+        link.disable()
+        app.processEvents()
+
+
 def main():
     runner._pointer = lambda: (0, 0)
     background.SETTLED_S = 0.1
@@ -62,6 +108,8 @@ def main():
         cmd, _, rest = line.strip().partition(" ")
         if cmd == "pair":
             say(event="code", code=peers.open_pairing())
+        elif cmd == "mobile_client":
+            mobile_client(s)
         elif cmd == "say":
             s.submit(rest)
             t._wake.set()

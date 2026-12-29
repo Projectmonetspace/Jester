@@ -71,7 +71,26 @@ internal fun ComputerCard(onOpen: () -> Unit) {
             }
             TextButton(onClick = onOpen) { Text(if (v.computer == null) "Connect" else "Open") }
         }
+        v.external?.let { ExternalRequest(it) }
         v.ask?.let { AskCard(it) }
+    }
+}
+
+@Composable
+private fun ExternalRequest(request: Together.External) {
+    var ready by remember(request.id) { mutableStateOf(false) }
+    LaunchedEffect(request.id) { delay(800); ready = true }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text("External agent request", fontWeight = FontWeight.SemiBold)
+        Note("A local MCP client on your paired computer wants this phone to run one task. " +
+            "Your phone models may receive screen data and charge for calls. The result goes back to your computer for review.")
+        Text(request.text, modifier = Modifier.padding(vertical = 10.dp))
+        Row {
+            TextButton(onClick = { Together.decideExternal(request, false) }) { Text("Decline") }
+            Button(onClick = { Together.decideExternal(request, true) }, enabled = ready && !request.accepted) {
+                Text(if (request.accepted) "Waiting for computer" else "Run on this phone")
+            }
+        }
     }
 }
 
@@ -215,8 +234,12 @@ private fun Connected(v: Together.View) {
     var said by remember { mutableStateOf("") }
     StatusLine(v.connected, if (v.connected) "${v.computer} is connected" else "${v.computer} isn't connected right now")
     if (!v.connected) Note("It connects by itself when Jester is open on the computer and both are on the same network.")
+    v.external?.let { Spacer(Modifier.height(10.dp)); Card { ExternalRequest(it) } }
     v.ask?.let { Spacer(Modifier.height(10.dp)); Card { AskCard(it) } }
 
+    Section("External agents (MCP)")
+    Note("To allow a request, start a session in Tools → External agents on your computer and select this phone. " +
+        "Keep this screen open and unlocked. Each request needs your tap and expires after one minute.")
     Section("Do something on ${v.computer}")
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("e.g. find last month's invoice and rename it") })
     Button(onClick = { said = Together.give(text.trim()); text = "" }, enabled = text.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) { Text("Start there") }

@@ -767,6 +767,11 @@ class Session:
         if on_end is not None:
             cfg = replace(cfg, safety={**cfg.safety, "approval_timeout_s":
                                        float(cfg.safety.get("background_approval_timeout_s", APPROVAL_S))})
+        if external:
+            # An approved client request can't resolve a personal shortcut, use
+            # saved facts or leave a task transcript behind for future runs.
+            cfg = replace(cfg, memory={"enabled": False}, skills={"enabled": False},
+                          log={**cfg.log, "enabled": False, "screenshots": False})
         self.ui.needs_you = None if on_end is None else (lambda text: self.notify("Jester needs you", text[:240]))
         self.ui.remote = remote or (self.together.ask_away(words) if not external and on_end is not None and self.together is not None else None)
         self._left, self._handed = None, False
@@ -826,7 +831,7 @@ class Session:
                                 agent.moments.mark(k, begun[0].app.moments.at[k])
                 self.device.begin_task()
                 res = agent.run(task, mode=mode)
-                if res.status == "done" and res.success and res.steps:
+                if not external and res.status == "done" and res.success and res.steps:
                     self._last_good = (agent.said, list(res.history), res.evidence)
             except Exception as e:  # never leave the HUD stuck
                 log.exception("task crashed")

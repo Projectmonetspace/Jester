@@ -1108,3 +1108,29 @@ def test_reminder_input_bypasses_command_history(qapp, monkeypatch):
     assert len(received) == 2
     assert bar.history == ["ordinary"]
     bar.close()
+
+
+def test_external_task_isolated_from_personal_history(monkeypatch):
+    from jester_core import loop
+    from jester_desktop import runner
+    monkeypatch.setattr(runner, "_pointer", lambda: (0, 0))
+    seen = []
+
+    def run(self, task, mode=None):
+        seen.append((self.memory, self.skills, self.cfg.log["enabled"], self.on_intent))
+        self.said = task
+        return loop.TaskResult("t", "done", "ok", True, 2, self.usage, "", ["h"])
+    monkeypatch.setattr(runner.Agent, "run", run)
+    cfg = load(None)
+    cfg.log["enabled"] = True
+    dev = _FakeDevice()
+    dev.begin_task = dev.end_task = lambda: None
+    s = runner.Session(cfg, _FakeHud(), device=dev)
+    from jester_desktop.hud.model import HudModel
+    s.hud.view.model = HudModel()
+    s._last_good = ("previous", [], "")
+    assert s.start_external("Check the screen", s._cancel_epoch, lambda *_: None)
+    s.wait(5)
+    assert seen == [(None, None, False, None)]
+    assert s._last_good == ("previous", [], "") and s._last is None
+    assert cfg.memory["enabled"] and cfg.skills["enabled"] and cfg.log["enabled"]

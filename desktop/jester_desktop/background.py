@@ -385,6 +385,8 @@ class Job:
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
     replies: SwarmReplies | None = None
     team: Orchestrator | None = None
+    external: bool = False  # MCP phone requests cannot be saved, resumed or sent after reconnection
+    phone_stage: str = ""
     source: str = ""  # explicit comparison page from the user
 
 
@@ -739,6 +741,16 @@ class Background:
             return "There is already a lot waiting in the background."
         return "" if job.where else self.why_not()
 
+    def start_external_phone(self, who: str, text: str, epoch: int, finished: Callable) -> Job | None:
+        s = self.session
+        with s._lock, self._lock:
+            if (s._cancel_epoch != epoch or s.cfg.mode != "act" or not s.free() or not s.together
+                    or not s.together.peers.connected(who) or any(b._thread or b.queue for b in self._lanes())):
+                return None
+            job = Job(text, where=s.together.peers.phones[who], phone=who, external=True, on_end=finished)
+            self._enqueue(job)
+            return job
+
     def submit(self, job: Job) -> str:
         why = self.refuse(job)
         if why:
@@ -826,7 +838,7 @@ class Background:
 
     def _persist(self) -> None:
         if self.store is not None:
-            self.store.save_queue([(j.text, None) for j in self.queue])
+            self.store.save_queue([(j.text, None) for j in self.queue if not j.external])
 
     def _work(self) -> None:
         while True:
@@ -842,7 +854,7 @@ class Background:
             self.step = 0
             self.doing = "Starting…"
             self.session.tasks_changed()
-            if self.store is not None:
+            if self.store is not None and not job.external:
                 self.store.begin(job.text, None, waiting)
             try:
                 if job.isolated and (self.session.cfg.mode != "act" or not self.session.cfg.browser.get("parallel_windows")):
@@ -860,7 +872,7 @@ class Background:
                 log.exception("background task crashed")
                 res = None if control.stopped else TaskResult("", "error", str(e)[:300], False, 0, UsageTracker())
             finally:
-                if self.store is not None:
+                if self.store is not None and not job.external:
                     self.store.end()
                 with self._lock:
                     self.current, self.control, self.ui, self.active_usage = None, None, None, None

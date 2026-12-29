@@ -60,8 +60,10 @@ object Together {
 
     private val voice = WebVoice()
     data class Web(val single: String, val pair: String, val research: String = "Update Jester on the computer.")
+    data class External(val id: String, val text: String, val since: Long = SystemClock.elapsedRealtime(), val accepted: Boolean = false)
+    private var runningExternal: String? = null
     data class View(val computer: String? = null, val connected: Boolean = false, val there: List<There> = emptyList(),
-                    val ask: Ask? = null, val web: Web? = null)
+                    val ask: Ask? = null, val web: Web? = null, val external: External? = null)
 
     private class Here(val id: String, val text: String, val done: List<Map<String, Any?>>, val kept: Map<String, String>) {
         val since = SystemClock.uptimeMillis()
@@ -118,6 +120,7 @@ object Together {
                 if (!connected) Files.lost()
                 mine {
                     voice.clear()
+                    if (!connected) revokeExternal()
                     _view.value = _view.value.copy(connected = connected, web = null)
                     if (connected) { shared = null; sent = null; share(); Files.send(); checkWeb() }
                 }
@@ -142,6 +145,7 @@ object Together {
     fun forget() { peer?.close(goodbye = true); drop() }
 
     private fun drop() {
+        revokeExternal()
         peer?.close()
         peer = null
         app.keys.remove(KEY)
@@ -155,6 +159,7 @@ object Together {
 
     /** As after a restart of the app. For the tests. */
     internal fun restart() {
+        revokeExternal()
         peer?.close(); peer = null
         main.removeCallbacks(step)
         waiting.clear(); active = null; known.clear(); shared = null; sent = null
@@ -272,6 +277,9 @@ object Together {
             "web_status" -> if (_view.value.connected && msg["single"] is String && msg["pair"] is String)
                 _view.value = _view.value.copy(web = Web(msg.str("single"), msg.str("pair"),
                     msg["research"] as? String ?: "Update Jester on the computer."))
+            "external_request" -> requestExternal(msg)
+            "external_start" -> startExternal(msg.str("id"))
+            "external_stop" -> revokeExternal(msg.str("id"))
             "task" -> take(msg)
             "stop" -> stopHere(msg.str("id"))
             "answer" -> active?.second?.answer(msg)
@@ -341,6 +349,79 @@ object Together {
 
     private fun open(): Boolean = app.getSystemService(PowerManager::class.java).isInteractive &&
         !app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    // This protocol is deliberately distinct from "task", which can start without a tap.
+    private fun externalAvailable() = peer?.connected == true && open() && !app.prefs.showMode &&
+        !TaskRunner.isRunning && !Scheduled.counting && JesterService.instance != null && waiting.isEmpty() &&
+        active == null && runningExternal == null && _view.value.ask == null
+
+    private fun reportExternal(id: String, status: String, res: TaskResult? = null) {
+        send(mapOf("t" to "external_state", "id" to id, "state" to status,
+            "ok" to (res?.success == true), "text" to res?.summary.orEmpty().take(1000),
+            "steps" to (res?.steps ?: 0), "calls" to (res?.usage?.calls ?: 0),
+            "cost" to res?.usage?.costUsd, "unpriced" to (res?.usage?.unknownCostCalls ?: 0),
+            "verified" to res?.verified))
+    }
+
+    private fun revokeExternal(id: String? = null) {
+        val ui = _view.value
+        if (id == null || ui.external?.id == id) _view.value = ui.copy(external = null)
+        runningExternal?.let {
+            if (id == null || it == id) {
+                runningExternal = null
+                TaskRunner.stopExternal(it)
+            }
+        }
+    }
+
+    private fun requestExternal(msg: Map<String, Any?>) {
+        val id = msg.str("id")
+        val text = msg.str("text")
+        if (!Regex("[a-f0-9]{16}").matches(id) || !known.add(id)) return
+        while (known.size > 200) known.remove(known.first())
+        if (!externalAvailable() || _view.value.external != null || text.isBlank() || text.length > 1000 ||
+            text.any { it.isISOControl() || it.category == CharCategory.FORMAT }) return reportExternal(id, "unavailable")
+        val req = External(id, text)
+        _view.value = _view.value.copy(external = req)
+        reportExternal(id, "pending")
+        main.postDelayed({
+            if (_view.value.external?.id == id) {
+                revokeExternal(id)
+                reportExternal(id, "expired")
+            }
+        }, 60_000)
+    }
+
+    fun decideExternal(req: External, allow: Boolean) {
+        if (_view.value.external !== req) return
+        val age = SystemClock.elapsedRealtime() - req.since
+        if (!allow || !externalAvailable() || age >= 60_000) {
+            revokeExternal(req.id)
+            return reportExternal(req.id, "denied")
+        }
+        if (age < SETTLE_MS || req.accepted) return
+        _view.value = _view.value.copy(external = req.copy(accepted = true))
+        reportExternal(req.id, "approved")
+    }
+
+    private fun startExternal(id: String) {
+        val req = _view.value.external ?: return
+        if (req.id != id || !req.accepted) return
+        _view.value = _view.value.copy(external = null)
+        if (!externalAvailable() || SystemClock.elapsedRealtime() - req.since >= 60_000)
+            return reportExternal(id, "unavailable")
+        runningExternal = id
+        val error = TaskRunner.startExternal(id, req.text) { result ->
+            if (runningExternal == id) {
+                runningExternal = null
+                reportExternal(id, result?.status ?: "failed", result)
+            }
+        }
+        if (error != null) {
+            runningExternal = null
+            reportExternal(id, "failed")
+        } else reportExternal(id, "running")
+    }
 
     private fun take(msg: Map<String, Any?>) {
         val id = msg.str("id")
