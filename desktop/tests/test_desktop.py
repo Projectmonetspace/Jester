@@ -312,13 +312,33 @@ def test_a_minimised_window_comes_back_by_title_or_kind():
     started = []
     try:
         start("openbox")
-        d, end = Display(), time.time() + 15
-        while time.time() < end and not d.screen().root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType):
-            time.sleep(0.05)                   # a window that opens before the window manager is up waits 5 s
-        d.close()
+        from Xlib.error import BadWindow
+        # A previous WM can leave root properties behind on a shared Xvfb.
+        # Require the live selection owner and the reciprocal EWMH check before launching clients.
+        d, end = Display(), time.monotonic() + 15
+        root = d.screen().root
+        atom = d.intern_atom("_NET_SUPPORTING_WM_CHECK")
+        try:
+            while time.monotonic() < end:
+                assert started[0].poll() is None, "Openbox exited during startup"
+                check = root.get_full_property(atom, X.AnyPropertyType)
+                if check and check.value and d.get_selection_owner(d.intern_atom("WM_S0")):
+                    try:
+                        child = d.create_resource_object("window", int(check.value[0]))
+                        peer = child.get_full_property(atom, X.AnyPropertyType)
+                        if (peer and peer.value == check.value and
+                                root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)):
+                            break
+                    except BadWindow:
+                        pass
+                time.sleep(0.05)
+            else:
+                pytest.fail("No live EWMH window manager")
+        finally:
+            d.close()
         start("xterm", "-T", "Corner Shop", "-class", "Chromium-browser", "-e", "sleep", "60")
         start("xterm", "-T", "Notes", "-e", "sleep", "60")
-        while len(launcher.windows()) < 2 and time.time() < end:
+        while len(launcher.windows()) < 2 and time.monotonic() < end:
             time.sleep(0.1)
         assert set(launcher.windows()) == {"Corner Shop", "Notes"}
         for name in ("corner shop", "browser"):
@@ -334,6 +354,8 @@ def test_a_minimised_window_comes_back_by_title_or_kind():
     finally:
         for p in started:
             p.terminate()
+        for p in started:
+            p.wait(timeout=5)
 
 
 def test_an_app_that_is_not_there_names_those_that_are(tmp_path, monkeypatch):
