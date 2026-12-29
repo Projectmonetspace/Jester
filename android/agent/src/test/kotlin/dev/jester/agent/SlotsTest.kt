@@ -17,6 +17,24 @@ class SlotsTest {
     private fun cfg(user: Map<String, Any?> = emptyMap(), vararg keys: String) =
         AgentConfig.load(user, keys = { if (it in keys) "k" else null })
 
+    @Test fun discloseFallbacksWithoutReadingCredentialsOrPrintingEndpoints() {
+        val config = AgentConfig(mapOf("ollama" to mapOf("base_url" to "http://private.invalid")),
+            mapOf("planner" to listOf("ollama:private", "gemini:backup"), "chooser" to listOf("gemini:other"),
+                "chooser_vision" to listOf("openrouter:vision"), "grounder" to listOf("private-name:custom"),
+                "stt" to listOf("groq:audio")), keys = { error("No credentials needed") })
+        assertEquals("Google Gemini, OpenRouter, your configured server, another provider", Slots.screenDestinations(config))
+        assertTrue(Slots.screenDestinations(AgentConfig(emptyMap(), mapOf("planner" to listOf("bad")))).startsWith("Unable"))
+        assertEquals("No screen models configured", Slots.screenDestinations(AgentConfig(emptyMap(), emptyMap())))
+    }
+
+    @Test fun distinguishFreeOnlyFromUnlimitedInSetup() {
+        fun text(vararg limits: Pair<String, Any?>) = Slots.spendingLimits(AgentConfig(emptyMap(), emptyMap(), mapOf(*limits)))
+        assertEquals("Per task, free models only. Per day including cloud speech, no limit.",
+            text("no_task_limit" to false, "max_cost_usd" to 0.0, "no_daily_limit" to true, "max_daily_usd" to 1.0))
+        assertEquals("Per task, no limit. Per day including cloud speech, USD 0.001.",
+            text("max_cost_usd" to 0.0, "max_daily_usd" to 0.001))
+    }
+
     @Test fun theModelShownIsTheModelSent() {
         val server = MockWebServer(); server.start()
         try {

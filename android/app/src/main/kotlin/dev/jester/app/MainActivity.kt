@@ -196,9 +196,10 @@ private fun Onboarding(onDone: () -> Unit) {
             }
             3 -> {
                 Title("Choose a model")
-                Body("Paste an OpenRouter key (every model, pay per use; openrouter.ai/keys) or a Gemini key (free tier; aistudio.google.com/apikey). Jester checks it, loads the models and picks one; you can choose another. The key is encrypted with the Android Keystore, stays on this phone and is never logged.")
+                Body("Choose an OpenRouter or Gemini key. Free models have usage limits and paid models can incur charges. Jester stores the key encrypted on this phone and uses it to authenticate with the provider.")
+                Note("Tasks and screen content can go to backup models too. Review providers and spending limits in Settings before your first task.")
                 KeyAndModels()
-                Note("You can also point Jester at Ollama or LM Studio on your computer in Settings.")
+                Note("To use Ollama or LM Studio, skip this step and set up your own server in Settings. Your computer runs the model and needs enough memory for it. Check the separate voice settings for cloud speech.")
                 Next("Next") { step++ }
             }
             4 -> {

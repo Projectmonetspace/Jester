@@ -124,6 +124,8 @@ internal fun ModelsSettings(open: (String) -> Unit) {
     Text(roles, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     Note("Each job can have its own model. Change one to see every model you can use.")
     cfg.getOrNull()?.let { c ->
+        Note("Task and screen data can go to the configured providers, including backups. " + remember(c) { Slots.screenDestinations(c) })
+        Note(remember(c) { Slots.spendingLimits(c) })
         Slots.TITLES.forEach { (slot, title) ->
             val chain = Slots.chain(c, slot)
             val ready = chain.filter { ModelLists.missing(c, it).isEmpty() }

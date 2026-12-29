@@ -27,6 +27,27 @@ object Slots {
         "grounder" to "grounder", "stt" to "stt")
     private val ROLES = mapOf("clicker" to listOf("chooser", "chooser_vision"), "planner" to listOf("planner"), "grounder" to listOf("grounder"))
 
+    /** All configured first hops, including backup models. Never read keys or display a custom endpoint. */
+    fun screenDestinations(cfg: AgentConfig): String {
+        val labels = ROLES.values.flatten().flatMap { cfg.roles[it].orEmpty() }.map { ref ->
+            if (':' !in ref) return "Unable to verify all providers. Check your model choices."
+            when (val provider = ref.substringBefore(':').trim()) {
+                "ollama" -> "your configured server"
+                else -> KeyCheck.NAMES[provider] ?: "another provider"
+            }
+        }.distinct()
+        return labels.joinToString(", ").ifEmpty { "No screen models configured" }
+    }
+
+    fun spendingLimits(cfg: AgentConfig): String {
+        fun amount(key: String) = when (val value = JesterSettings.limit(cfg.limits, key)) {
+            null -> "no limit"
+            0.0 -> "free models only"
+            else -> "USD " + value.toBigDecimal().stripTrailingZeros().toPlainString()
+        }
+        return "Per task, " + amount("max_cost_usd") + ". Per day including cloud speech, " + amount("max_daily_usd") + "."
+    }
+
     /** The jobs you can give to a model on the phone, and what each does. */
     val WHAT = mapOf("clicker" to "picks what to tap next", "planner" to "plans, types and takes the steps the clicker isn't sure of",
         "grounder" to "finds a spot on the screenshot when the app doesn't list its buttons", "stt" to "turns your speech into text")

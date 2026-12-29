@@ -359,20 +359,19 @@ private fun WhereItGoes() {
     val who = remember {
         try {
             val cfg = app.prefs.agentConfig(app.keys)
-            listOf("planner", "chooser", "grounder").mapNotNull { cfg.chain(it).firstOrNull()?.first }.distinct()
-                .joinToString(" and ") { if (it == "ollama") "your computer" else dev.jester.agent.KeyCheck.name(it) }.ifEmpty { "nobody: no model is chosen" }
-        } catch (e: Exception) { "nobody: no model is chosen" }
+            dev.jester.agent.Slots.screenDestinations(cfg)
+        } catch (e: Exception) { "Unable to verify providers. Check your model choices." }
     }
     Spacer(Modifier.height(8.dp))
     Card {
-        for ((what, to) in listOf("Your task, and the words on your screen" to who, "What you say, hands-free" to ListenService.hearsWhere(context).long)) {
+        for ((what, to) in listOf("Task and screen providers, including backups" to who, "What you say, hands-free" to ListenService.hearsWhere(context).long)) {
             Text(what, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(to, Modifier.padding(bottom = 8.dp), fontSize = 13.sp, color = JColors.support)
         }
         Text("Screenshots", fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text("To the same models, as chosen below", Modifier.padding(bottom = 8.dp), fontSize = 13.sp, color = JColors.support)
-        Text("What stays on this phone", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text("Memory, tasks, schedules, skills and logs are encrypted and never backed up", fontSize = 13.sp, color = JColors.support)
+        Text("Storage on this phone", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text("Jester encrypts stored memory, tasks, schedules, skills and logs. Paired devices can share tasks and remembered facts when enabled.", fontSize = 13.sp, color = JColors.support)
     }
 }
 
