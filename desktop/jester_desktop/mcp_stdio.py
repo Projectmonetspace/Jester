@@ -93,6 +93,9 @@ class Session:
                 if self.dismiss:
                     self.dismiss(self.task_id)
 
+    def tools(self):
+        return TOOLS if self.submit else TOOLS[:1]
+
     def rpc(self, msg: dict) -> dict | None:
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             raise ValueError
@@ -114,7 +117,7 @@ class Session:
         elif method == "ping":
             result = {}
         elif self.ready and method == "tools/list":
-            result = {"tools": TOOLS if self.submit else TOOLS[:1]}
+            result = {"tools": self.tools()}
         elif self.ready and method == "tools/call":
             try:
                 args = params.get("arguments", {})
@@ -145,6 +148,11 @@ def serve(session: Session, source: Any, sink: Any) -> None:
 
 
 def run(args: Any) -> int:
+    if getattr(args, "desktop_session", None) is not None:
+        if args.allow_window_requests or args.require_launcher:
+            return 2
+        from .agent_link import relay
+        return relay(args.desktop_session)
     if args.allow_window_requests or args.require_launcher is not None:
         from .mcp_launch import Launcher
         launcher = Launcher.current(args.require_launcher)

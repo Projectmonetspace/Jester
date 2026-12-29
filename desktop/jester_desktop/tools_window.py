@@ -19,6 +19,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -76,11 +77,13 @@ def plain_command(server: dict[str, Any]) -> str:
 class ToolsWindow(QDialog):
     def __init__(self, cfg: Callable[[], Config], kit: Callable[[], Kit], reload: Callable[[], None],
                  parent: QWidget | None = None, together: Together | None = None,
-                 admission: capacity.Admission | None = None) -> None:
+                 admission: capacity.Admission | None = None, runner: Any = None) -> None:
         """cfg and kit give the current ones (they change when something is saved); reload applies what was saved."""
         super().__init__(parent)
         self.cfg, self.kit, self.reload = cfg, kit, reload
         self.together = together
+        self.runner = runner
+        self.agent_link = None
         self.admission = admission or capacity.Admission()
         self._filling = False
         self._adding: dict[str, dict[str, Any]] = {}
@@ -99,7 +102,8 @@ class ToolsWindow(QDialog):
         for name, icon, build in (("Browser", "globe", self._browser_tab), ("Folders", "folder", self._folders_tab),
                                   ("Connections", "plug", self._mcp_tab), ("Skills", "wand-sparkles", self._skills_tab),
                                   ("Schedule", "calendar-clock", self._schedule_tab), ("Phone", "smartphone", self._phone_tab),
-                                  ("Parallel tasks", "sliders-horizontal", self._parallel_tab)):
+                                  ("Parallel tasks", "sliders-horizontal", self._parallel_tab),
+                                  ("External agents", "plug", self._agents_tab)):
             page = QWidget()
             page.setObjectName("pane")
             lay = QVBoxLayout(page)
@@ -108,7 +112,8 @@ class ToolsWindow(QDialog):
             lay.addWidget(_label(name, "title"))
             build(lay)
             self.shell.add_page(name, icon, scrolled(page))
-        self.parallel_index = self.shell.pages.count() - 1
+        self.parallel_index = self.shell.pages.count() - 2
+        self.agents_index = self.parallel_index + 1
         self.shell.pages.currentChanged.connect(self._page_changed)
         self.shell.add_to_bar(QWidget(), 1)
         done = _button("Done", self.accept)
@@ -370,9 +375,126 @@ class ToolsWindow(QDialog):
 
     # ------------------------------------------------------------ connections (MCP)
 
+    def _agents_tab(self, lay):
+        from .agent_link import CLIENTS
+        lay.addWidget(_label("Let a local MCP client request tasks from this Jester. You approve each task on this "
+                             "computer. Your models and spending limits apply. Review the answer before sharing it."))
+        self.agent_status = _label("Off", "status")
+        self.agent_enable = _button("Start session", self.enable_agents, True)
+        self.agent_disable = _button("Disconnect", self.disconnect_agents)
+        self.agent_disable.setEnabled(False)
+        lay.addLayout(_row(self.agent_status, None, self.agent_enable, self.agent_disable))
+        lay.addWidget(_label("Client", "dim"))
+        self.agent_client = QComboBox()
+        self.agent_client.setAccessibleName("MCP client")
+        self.agent_client.addItems(CLIENTS)
+        self.agent_client.currentTextChanged.connect(self.agent_config)
+        lay.addWidget(self.agent_client)
+        self.agent_hint = _label("", "dim")
+        lay.addWidget(self.agent_hint)
+        self.agent_text = QPlainTextEdit()
+        self.agent_text.setReadOnly(True)
+        self.agent_text.setAccessibleName("External client configuration")
+        self.agent_text.setMinimumHeight(130)
+        self.agent_text.setPlaceholderText("Start a session to generate a temporary configuration.")
+        lay.addWidget(self.agent_text, 1)
+        self.agent_copy = _button("Copy configuration", self.copy_agents)
+        self.agent_test = _button("Test connection", self.test_agents)
+        lay.addLayout(_row(self.agent_copy, self.agent_test, None))
+        self.agent_note = _label("", "dim")
+        lay.addWidget(self.agent_note)
+        lay.addWidget(_label("Only one client at a time. Keep this configuration private. Closing Tools leaves the "
+                             "session active. Disconnect or quit Jester to revoke it. After restarting, copy a new "
+                             "configuration. Connections is for giving Jester tools from other servers.", "dim"))
+        self.agent_config()
+
+    def agent_config(self):
+        from .agent_link import snippet
+        client = self.agent_client.currentText()
+        hint = {"Codex": "Merge into your Codex config.toml.",
+                "Claude Code": "Merge into your local Claude Code MCP configuration. Keep it out of Git.",
+                "Cursor": "Merge into Cursor’s user mcp.json.",
+                "OpenCode": "Merge the mcp entry into opencode.json.",
+                "OpenClaw": "Use with an MCP adapter that accepts mcpServers. Native compatibility is unverified.",
+                "Custom MCP client": "Use this command and argument list with a local stdio MCP client."}
+        self.agent_hint.setText(hint[client] + " Reconnect the client, then ask it to call jester_info.")
+        address = self.agent_link.address if self.agent_link else ""
+        self.agent_text.setPlainText(snippet(client, address) if address else "")
+        self.agent_copy.setEnabled(bool(address))
+        self.agent_test.setEnabled(bool(address))
+        self.agent_note.clear()
+
+    def enable_agents(self):
+        from .agent_link import AgentLink
+        if self.runner is None:
+            self.agent_note.setText("Open Tools from the running Jester desktop app.")
+            return
+        if not self.agent_link:
+            self.agent_link = AgentLink(self.runner, self)
+            self.agent_link.changed.connect(self.agent_status.setText)
+        try:
+            self.agent_link.enable()
+        except OSError as e:
+            self.agent_note.setText(str(e))
+            return
+        self.agent_enable.setEnabled(False)
+        self.agent_disable.setEnabled(True)
+        self.agent_config()
+
+    def disconnect_agents(self):
+        if self.agent_link:
+            self.agent_link.disable()
+        self.agent_disable.setEnabled(False)
+        self.agent_enable.setEnabled(True)
+        self.agent_config()
+
+    def copy_agents(self):
+        if self.agent_link and self.agent_link.address:
+            QGuiApplication.clipboard().setText(self.agent_text.toPlainText())
+            self.agent_note.setText("Copied. Merge this entry without replacing other servers.")
+
+    def test_agents(self):
+        from .agent_link import command
+        from .widgets import Later
+        from jester_core.tools.mcp import Server
+        link = self.agent_link
+        if not link or not link.address:
+            return
+        if link.pipe:
+            self.agent_note.setText("A client is connected. Ask it to call jester_info or close it to run this test.")
+            return
+        address = link.address
+        cmd = command(address)
+        self.agent_test.setEnabled(False)
+        self.agent_note.setText("Checking the local MCP connection…")
+        later = Later(self)
+
+        def finish(ok):
+            if address == link.address:
+                self.agent_test.setEnabled(True)
+                self.agent_note.setText("Connected. The client can request tasks." if ok else
+                                        "Connection failed. Check that the Jester CLI is installed and no client is connected.")
+            later.deleteLater()
+
+        def check():
+            ok = False
+            server = Server("jester-check", {"command": cmd[0], "args": cmd[1:]})
+            try:
+                server.connect()
+                tools = {t["name"]: t for t in server.raw_tools}
+                ok = "jester_task" in tools and "local per task" in server.call(tools["jester_info"], {})
+            except Exception:
+                pass
+            finally:
+                server.close()
+                later.call.emit(lambda: finish(ok))
+
+        threading.Thread(target=check, daemon=True).start()
+
     def _mcp_tab(self, lay: QVBoxLayout) -> None:
         lay.addWidget(_label("Connect apps through MCP servers. Paste what the server's page shows: its JSON, a web address or a "
                              "command. Every use of a connected tool asks you first."))
+        lay.addLayout(_row(_button("Use Jester from an external agent", lambda: self.shell.show_page(self.agents_index)), None))
         self.servers = QListWidget()
         self.servers.setWordWrap(True)
         self.servers.setAccessibleName("Connections")

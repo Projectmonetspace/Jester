@@ -740,6 +740,7 @@ class DesktopApp:
                           ("Settings…", lambda _=False: self.open_setup()),
                           ("Tools…", self.open_tools),
                           ("Parallel tasks…", lambda _=False: self.open_tools(parallel=True)),
+                          ("External agents (MCP)…", lambda _=False: self.open_tools(agents=True)),
                           ("Task logs…", self.open_logs),
                           ("Check for updates…", self.check_updates),
                           ("Quit Jester", self.quit)):
@@ -805,6 +806,7 @@ class DesktopApp:
             old.deleteLater()                        # closed windows stayed in memory: 37 MB each time
         self._setup = SetupWindow(self.cfg, on_saved=self.reload_config, on_mic=self._lend_mic,
                                   forget_history=self.bar.forget_history)
+        self._setup.on_agents = lambda: self.open_tools(agents=True)
         self._setup.setWindowIcon(jester_icon())
         if page == "voice":
             self._setup.show_page(2)
@@ -818,15 +820,17 @@ class DesktopApp:
             return
         self._typed(text)
 
-    def open_tools(self, *, parallel: bool = False) -> None:
+    def open_tools(self, *, parallel: bool = False, agents: bool = False) -> None:
         """Browser, folders, connections, skills."""
         from .tools_window import ToolsWindow
 
         if getattr(self, "_tools", None) is None:
             self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together,
-                                      admission=self.session.background.admission)
+                                      admission=self.session.background.admission, runner=self.session)
             self._tools.setWindowIcon(jester_icon())
         self._tools.on_task = self._parallel_task if self.session.resident else None
+        if agents:
+            self._tools.shell.show_page(self._tools.agents_index)
         if parallel:
             self._tools.shell.show_page(self._tools.parallel_index)
         if self._tools.shell.pages.currentIndex() == self._tools.parallel_index:
@@ -919,6 +923,8 @@ class DesktopApp:
 
     def quit(self) -> None:
         self._closed = True
+        if getattr(self, "_tools", None) is not None:
+            self._tools.disconnect_agents()
         for t in self._timers:
             t.stop()
         if self.scheduler is not None:

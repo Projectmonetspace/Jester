@@ -148,3 +148,7 @@ At ec6378a the [expanded Linux run](PHASE-CHECKS.md#integration-results-on-2026-
 The [integrated comparison](PHASE-1.md#integrated-branch-repeat) at ef864ff retained all 360 observations. All 264 simulated commands executed once without a model request. Dispatch with the synthetic 200 ms wait fell from 219.95 to 16.33 ms. With tools ready the medians were 16.64 and 16.31 ms. Startup to the Qt pill event was 975 and 980 ms. No Windows timing claim.
 
 Every phase has an implementation or evaluation record. The next priority is the physical Windows portable comparison, including microphone timing, exactly-once application control and real UI Automation under interruptions. Also repeat Maps with usable listings and an independently approved workbook, test macOS and physical Android, and validate signing, upgrades, resource thresholds and privacy on devices. See [remaining checks](PHASE-CHECKS.md). All work remains local on feature/jester-next. No distribution, merge, tag or website changes.
+
+## New 1.0 scope after v0.10.0
+
+The user restated all seven phases after reviewing the shipped UI. The new [delivery register](ROADMAP-1.0.md) supersedes the earlier plan's narrower exit criteria. Codex goal active on feature/jester-1.0. No phase is complete yet. Check the register and handoff on each resumption.

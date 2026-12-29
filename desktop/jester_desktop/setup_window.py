@@ -97,6 +97,18 @@ class SetupWindow(QDialog):
             pane = self.panes[info["id"]] = SettingsPane(info["id"], self.edits, **extra.get(info["id"], {}))
             self.shell.add_page(info["title"], info["icon"], scrolled(pane))
             self.page_ids.append(info["id"])
+        self.on_agents = None
+        agents = QWidget()
+        agents.setObjectName("pane")
+        panel = QVBoxLayout(agents)
+        panel.addWidget(label("External agents", "big"))
+        panel.addWidget(label("Use Jester from Claude Code, Codex, Cursor or another local MCP client. "
+                              "You approve tasks here on the computer. Access starts off."))
+        panel.addWidget(button("Open external agent setup", self.open_agents, "primary"))
+        panel.addWidget(label("To give Jester tools from another MCP server, use Tools → Connections instead.", "dim"))
+        panel.addStretch()
+        self.shell.add_page("External agents", "plug", scrolled(agents))
+        self.page_ids.append("agents")
         self.shell.add_page("About Jester", "info", scrolled(AboutPage()), low=True)
         self.page_ids.append("about")
         self.found = QWidget()                        # what the search found; not in the sidebar
@@ -220,6 +232,12 @@ class SetupWindow(QDialog):
                 first = first.nextInFocusChain()
         QTimer.singleShot(0, there)
 
+    def open_agents(self):
+        if self.on_agents:
+            self.on_agents()
+        else:
+            self.say("Start Jester and choose Tools → External agents in the tray menu.")
+
     def _search(self, text: str) -> None:
         if not text.strip():
             self.show_page(self._before)
@@ -230,6 +248,8 @@ class SetupWindow(QDialog):
         hits = settings.search(text)
         titles = {p["id"]: p["title"] for p in settings.pages()}
         self.found_lay.addWidget(label("Search", "big"))
+        if any(word in text.casefold() for word in ("agent", "mcp", "codex", "cursor", "claude", "opencode", "openclaw")):
+            self.found_lay.addWidget(button("External agents (MCP)", self.open_agents, "found"))
         self.found_lay.addWidget(label(f"{len(hits)} {'setting' if len(hits) == 1 else 'settings'}" if hits else
                                        "No setting has these words. Models and keys are on their own pages", "dim"))
         self.found_lay.addSpacing(16)

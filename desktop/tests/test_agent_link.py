@@ -1,0 +1,154 @@
+"""Resident agent bridge with real piped subprocesses and disposable task targets."""
+import json
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtWidgets import QMessageBox
+
+from jester_core.loop import AgentControl, TaskResult
+from jester_core.tools.mcp import Server
+from jester_core.usage import UsageTracker
+from jester_desktop.agent_link import AgentLink, DesktopSession, command, snippet
+from jester_desktop.app import ensure_qapp
+
+
+def until(test):
+    end = time.monotonic() + 12
+    while not test():
+        ensure_qapp().processEvents()
+        time.sleep(0.005)
+        assert time.monotonic() < end
+
+
+class Runner:
+    _cancel_epoch = 0
+    cfg = SimpleNamespace(mode="act")
+    background = SimpleNamespace(asking=False, _lanes=lambda: ())
+
+    def __init__(self):
+        self.actions = []
+
+    def free(self):
+        return True
+
+    def cancel_external(self, control):
+        control.stop()
+
+    def start_external(self, task, epoch, callback):
+        self.actions.append(task)
+        self.finished = callback
+        self.control = AgentControl()
+        return self.control
+
+
+@pytest.fixture
+def link():
+    app = ensure_qapp()
+    server = AgentLink(Runner())
+    server.enable()
+    yield server
+    server.disable()
+    app.processEvents()
+
+
+def test_examples_including_windows_path(monkeypatch):
+    from pathlib import Path
+    monkeypatch.setattr(sys, "executable", str(Path("Test Folder") / "Jester.exe"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    args = command("test")
+    assert args == [str(Path("Test Folder") / "jester-cli.exe"), "mcp-stdio", "--desktop-session", "test"]
+    import tomllib
+    assert tomllib.loads(snippet("Codex", "test"))["mcp_servers"]["jester"]["args"] == args[1:]
+    assert json.loads(snippet("OpenCode", "test"))["mcp"]["jester"]["command"] == args
+    for name in ("Claude Code", "Cursor"):
+        assert json.loads(snippet(name, "test"))["mcpServers"]["jester"]["command"] == args[0]
+
+
+def task(s, text="Open Firefox"):
+    return s.call("jester_task", {"task": text})
+
+
+def status(s, ticket):
+    return s.call("jester_status", {"task_id": ticket["task_id"]})
+
+
+def decide(link, yes):
+    assert link.box
+    link.box.done(int(QMessageBox.StandardButton.Yes if yes else QMessageBox.StandardButton.No))
+
+
+@pytest.mark.parametrize("share", [True, False])
+def test_local_approval_and_result_review(link, share):
+    s = link.session = DesktopSession(link)
+    ticket = task(s)
+    assert not link.runner.actions
+    assert not link.box.button(QMessageBox.StandardButton.Yes).isEnabled()
+    with pytest.raises(ValueError):
+        task(s)
+    decide(link, True)
+    assert link.runner.actions == ["Open Firefox"]
+    link.runner.finished(TaskResult("a", "done", "Example", True, 2, UsageTracker()), False)
+    until(lambda: s.state == "review")
+    assert "summary" not in status(s, ticket)
+    decide(link, share)
+    result = status(s, ticket)
+    assert result["state"] == "done" and result["steps"] == 2 and result["calls"] == 0
+    assert result.get("summary") == ("Example" if share else None)
+
+
+def test_late_decision_busy_stopped_denied_and_revoke(link):
+    s = link.session = DesktopSession(link)
+    for bad in ("", "\n", "a" * 1001, [], "abc\u202eend"):
+        with pytest.raises(ValueError):
+            task(s, bad)
+    link.runner.cfg = SimpleNamespace(mode="point")
+    assert task(s)["state"] == "unavailable"
+    link.runner.cfg.mode = "act"
+    task(s)
+    decide(link, False)
+    assert s.state == "denied"
+    t = task(s)
+    link.runner._cancel_epoch += 1
+    decide(link, True)
+    assert s.state == "denied" and not link.runner.actions
+    with pytest.raises(ValueError):
+        status(DesktopSession(link), t)
+    task(s)
+    decide(link, True)
+    old = link.address
+    link.disable()
+    assert s.closed and link.runner.control.stopped
+    assert link.enable() != old
+
+
+def test_stdio_to_resident_and_disconnect(link):
+    spec = json.loads(snippet("Custom MCP client", link.address))
+    server = Server("jester", spec)
+    with ThreadPoolExecutor(1) as pool:
+        def request(fn, *args):
+            future = pool.submit(fn, *args)
+            until(future.done)
+            return future.result()
+
+        try:
+            request(server.connect)
+            assert server.state == "on", server.error
+            tools = {t["name"]: t for t in server.raw_tools}
+            def call(name, **kwargs):
+                return json.loads(request(server.call, tools[name], kwargs))
+
+            assert call("jester_info")["tasks"]
+            t = call("jester_task", task="Open Firefox")
+            assert t["state"] == "pending"
+            assert call("jester_cancel", task_id=t["task_id"])["state"] == "cancelled"
+            assert not link.runner.actions and link.box is None
+            t = call("jester_task", task="Open Firefox")
+            decide(link, True)
+            assert call("jester_status", task_id=t["task_id"])["state"] == "running"
+        finally:
+            server.close()
+        until(lambda: link.pipe is None)
+        assert link.runner.control.stopped

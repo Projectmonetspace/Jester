@@ -221,3 +221,21 @@ def test_a_box_that_ignores_ctrl_a_is_cleared_all_the_same(full, keys):
     d.still_full = lambda: full
     d.type_text("new", clear=True)
     assert did == [*keys, "new"]
+
+
+def test_settings_and_tools_find_same_agent_session(cfg):
+    app = appmod.DesktopApp(cfg, resident=True)
+    try:
+        app.open_setup()
+        app._setup.open_agents()
+        w = app._tools
+        assert w.shell.pages.currentIndex() == w.agents_index
+        w.agent_enable.click()
+        assert w.agent_link.address
+        address = w.agent_link.address
+        w.close()
+        app.open_tools(agents=True)
+        assert app._tools.agent_link.address == address
+    finally:
+        app.quit()
+    assert not w.agent_link.address

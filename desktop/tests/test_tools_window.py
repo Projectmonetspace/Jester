@@ -305,3 +305,24 @@ def test_capacity_reason_survives_rechecking_and_recovers(win, monkeypatch):
     now[0] += 11
     win.check_pc()
     assert "busy" not in win.swarm_state.text()
+
+
+def test_external_agent_page_can_test_and_revoke_a_live_session(win, qapp):
+    import time
+    win.runner = object()
+    win.shell.show_page(win.agents_index)
+    assert not win.agent_link and not win.agent_copy.isEnabled()
+    win.agent_enable.click()
+    try:
+        assert win.agent_link and win.agent_link.address
+        win.agent_client.setCurrentText("Codex")
+        assert "[mcp_servers.jester]" in win.agent_text.toPlainText()
+        win.agent_test.click()
+        end = time.monotonic() + 12
+        while not win.agent_test.isEnabled() and time.monotonic() < end:
+            qapp.processEvents()
+            time.sleep(0.005)
+        assert "Connected" in win.agent_note.text()
+    finally:
+        win.agent_disable.click()
+    assert not win.agent_link.address and not win.agent_text.toPlainText()

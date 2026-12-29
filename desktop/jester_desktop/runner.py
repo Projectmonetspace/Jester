@@ -496,6 +496,21 @@ class Session:
             self.ready_open = False
         self.hud.post({"state": "ready", "text": title, "reply": text[:600], "buttons": buttons, "steps": []})
 
+    def cancel_external(self, control: AgentControl) -> None:
+        """Never stop a newer task or discard unrelated work waiting behind this one."""
+        with self._lock:
+            if self.control is control and self.running:
+                self._stop_current()
+
+    def start_external(self, task: str, epoch: int, on_end: Callable) -> AgentControl | None:
+        """A locally approved MCP request uses the normal agent and its own cancellation handle."""
+        with self._lock:
+            if self.cfg.mode != "act" or epoch != self._cancel_epoch or not self.free():
+                return None
+            if not self._launch(task, "act", on_end=on_end, external=True):
+                return None
+            return self.control
+
     def start_scheduled(self, text: str, given: list[Any], on_end: Callable[[TaskResult | None, bool], None],
                         remote: RemoteAsk | None = None, done: list[Any] | None = None, kept: dict[str, str] | None = None) -> bool:
         """A scheduled task, or one from your phone, takes the screen now. False if something else was quicker."""
@@ -730,7 +745,8 @@ class Session:
 
     def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
                 on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
-                done: list[Any] | None = None, kept: dict[str, str] | None = None) -> bool:
+                done: list[Any] | None = None, kept: dict[str, str] | None = None, *,
+                external: bool = False) -> bool:
         """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
         something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept."""
         words = task.partition(MARK)[0]
@@ -748,7 +764,7 @@ class Session:
             cfg = replace(cfg, safety={**cfg.safety, "approval_timeout_s":
                                        float(cfg.safety.get("background_approval_timeout_s", APPROVAL_S))})
         self.ui.needs_you = None if on_end is None else (lambda text: self.notify("Jester needs you", text[:240]))
-        self.ui.remote = remote or (self.together.ask_away(words) if on_end is not None and self.together is not None else None)
+        self.ui.remote = remote or (self.together.ask_away(words) if not external and on_end is not None and self.together is not None else None)
         self._left, self._handed = None, False
         agent = Agent(cfg, self.device, self.ui, self.router, control=self.control,
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
@@ -764,7 +780,7 @@ class Session:
         driver = getattr(self.device, "input", None)
         if driver is not None:           # Stop, or your own mouse, also ends a long text half-way
             driver.cancelled = lambda: self.control.stopped or self.control.paused
-        store = None if given else self.store   # without its files a run can't be resumed; the schedule tells about it
+        store = None if given or external else self.store   # without its files a run can't be resumed; the schedule tells about it
         if store is not None:
             with self._lock:
                 waiting = list(self.queue)
@@ -826,7 +842,7 @@ class Session:
                         log.exception("after a scheduled task")
                 self._after(res, gen)
 
-        self._last = (task, mode)
+        self._last = None if external else (task, mode)
         self.thread = threading.Thread(target=work, name="jester-task", daemon=True)
         self.thread.start()
         return True
