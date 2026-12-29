@@ -1,0 +1,52 @@
+# Jester 1.0 delivery register
+
+User request of 2026-12-29 after trying v0.10.0. This supersedes the narrower build plan as the scope. Start with external agent integration. Keep building across phases without waiting for prompts. After any interruption read this file, BUILD-STATUS.md and /workspace/JESTER_HANDOFF.md, check git status and outstanding tests. Branch feature/jester-1.0 starts at 59db32a. Keep release actions separate.
+
+**Completion rule** — Every unchecked row remains open. An evaluation, CLI prototype, setting with no backend, development fixture or untested package does not establish delivery. For each item record its user entry point, implementation, reproducible acceptance test, evidence and platform limitations. Preserve negative results and raw timings. No credentials, user recordings, private data or screenshots in measurements. Require physical approval for sensitive operations regardless of caller. Keep advanced work opt-in, explain unsupported options, and measure disabled overhead.
+
+## 6. External agents first
+
+v0.10.0 has Tools → Connections for using other servers and a separate command-line MCP server. Its optional control mode only requests minimization of five named apps. No external-agent setup UI in that version.
+
+- [ ] 6A. Discoverable Tools and Settings navigation. Show direction, per-client setup, exact executable and permissions, copyable configuration, connection test, revocation and useful errors. Exercise packaged Windows, Linux and Mac paths.
+- [ ] 6B. Authenticated local MCP sessions with scoped task submission, status, cancellation, expiry, approvals, budget and no ambient network access. Prove denial, stale approvals, cross-client isolation and stop behavior.
+- [ ] 6C. Launch an app, inspect UI, click through a workflow, perform desktop tests, share a user-reviewed screenshot and return structured results. Respect blocked apps and prevent secret leakage. Exercise a real app from an MCP client.
+- [ ] 6D. Test Android via a paired device with its own consent. Verify actual interoperability with Claude Code, Codex, Cursor, OpenCode, OpenClaw and custom clients individually. Separate config examples from verified clients.
+
+## 1. Instant response
+
+- [ ] 1A. Expand deterministic local commands. Streaming STT with partial revisions, reversible early execution and exactly-once reconciliation. Say “open Chrome and search for the latest developments in artificial intelligence”. Observe early launch, zero planner calls, correct final search and no duplicates. Test negations, corrections, denied apps, cancellation and ordinary fallback.
+- [ ] 1B. Invalidate cached screen context when it changes. Profile and move measured bottlenecks into native OS APIs or Rust where justified. Reuse provider connections. Defer optional startup work. Measure cold, warm and first use together.
+- [ ] 1C. Expose a latency profiler. On Pentium and modern hardware measure local post-transcript dispatch <50 ms, visible pill response <100 ms, warm bar <50 ms, supported speech end to action <500 ms, cold launch to visible pill <1.5 s and idle <1% of a core. Report misses, p50/p95, RAM, CPU, model calls, spend and hardware. These are goals.
+
+## 2. Intelligent orchestration
+
+- [ ] 2A. Local, single and coordinated paths without a prefix. Classify unseen multilingual requests, dependencies and uncertainty beyond phrase lists. Estimate latency, memory and cost versus serial work. Select roles, worker count and model per worker. Validate misses and false launches independently.
+- [ ] 2B. Execute bounded research, official website checks, verification, deduplication and approved document production with shared evidence and cancellation. Test 100 Pune dental clinics, public business contacts, source attribution and Excel readback. Respect site restrictions. Flag shortfalls and duplicates explicitly.
+
+## 3. Parallel desktop
+
+- [ ] 3A. Independent per-app queues, scoped background keyboard and accessibility, separate browser sessions where supported, stale target and write conflict checks, one physical input owner, automatic pause on user intervention, shared results and dependencies.
+- [ ] 3B. Virtual cursor indicators and expandable pill task manager. Show active count, per-task progress, application, model, spending, findings, pause/resume, cancel and global controls. Test simultaneous Chrome research, Firefox news and Excel expense work, including interruption and focus safety.
+
+## 4. Adaptive hardware
+
+- [ ] 4A. Auto-detect and expose Economy, Balanced, Performance and Workstation with manual downshift and reasons. Evaluate starting tiers Pentium/4 GB, four cores/8 GB, eight threads/16 GB, twelve threads/32 GB. Preserve ordinary local and cloud commands on all tiers. Gate extra browser and desktop workers, speculative speech, continuous vision, local model size and verification on evidence.
+- [ ] 4B. Lightweight active sampling of RAM, CPU, GPU/VRAM, battery, responsiveness, queued work, network and model latency. Reduce concurrency and queue work under pressure, recover without oscillation, preserve approvals. No disabled-feature listeners or idle polling.
+
+## 5. Setup and distribution
+
+- [ ] 5A. First-run paths for free providers, supported authorized subscriptions, local private AI, own key and own server. Recommend and test configurations, explain data destinations and fallback, compare measured model speed and cost inside Settings.
+- [ ] 5B. One-click verified local model download, hardware-aware recommendations, inference readiness, recovery, offline operation and explicit provider fallback consent.
+- [ ] 5C. Signed Windows and macOS installers, authentic automatic updates, rollback, upgrades preserving credentials and preferences. Verify installed packages and tampered-update rejection. Requires real signing identities.
+
+## 7. Optional personal intelligence
+
+- [ ] 7A. Owner voice preference with opt-in enrollment and deletion, no authorization by voice. Camera understanding with per-use consent and visible stop.
+- [ ] 7B. Morning briefings, calendar preparation, location and notification triggers. Independent grants, revocation, lock-screen and battery tests.
+- [ ] 7C. Shared conversation history, reviewable workflow learning and proactive suggestions. User-controlled scope, retention, export and cross-device deletion. Never execute a learned action without permission.
+- [ ] 7D. Download compatible offline Android models and run on-device inference. Verify offline, thermal, memory and battery behavior and clear local model/data removal.
+
+## Progress and next action
+
+Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence only for their tested scope. First checkpoint is 6A and 6B. Revisit every open line before sign-off.
