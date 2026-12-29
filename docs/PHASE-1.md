@@ -131,3 +131,20 @@ At 4841feb choose the tray's **Performance** item or **Settings → Advanced →
 First pill is an estimate from process start to Qt's first visible frame, including any delay waiting to show the pill. Command bar time covers open to paint. These are application observations. Desktop composition and the time pixels reached the display are unknown. A negative voice action offset means it began before the recorded speech end. First-token latency is included in model wait. The last task excludes separately billed speech recognition and other workers. Samples are not comparable to a physical Pentium microphone benchmark.
 
 The offscreen Linux integration tests exercise first and warm painting, settings and tray entry points, data filtering, refresh and timer cancellation. 81 focused tests passed. A larger run passed 606 checks including X11 and active research. Windows and macOS require physical verification, including testing the corrected native command-bar handle used to request capture exclusion.
+
+### Named browser search on the 1.0 branch
+
+In Act mode try “Open Chrome and search for the latest developments in artificial intelligence” or “Open Firefox and do a search for rain today”. Explicit browser searches skip the app inventory. Desktop skips tool discovery while completing a local search. If the shortcut cannot finish, it loads the tool list once and takes a fresh observation before planning. Address-bar entry checks the named browser, including one opened during speech. Corrections such as “no wait” and “cancel that” no longer go directly into the query. They can still require interpretation by the usual command pipeline.
+
+[Raw paired measurements](data/search-dispatch.csv). Linux Python 3.12, two CPU quota, 8 GiB limit. Run `python bench/search_dispatch.py --before ../old --out results.csv` with 4d73c21 as the old checkout. Four alternating process pairs. Sample zero per condition is warmup. Each row times Agent.run through completion in a simulated desktop with a responsive address bar, zero settle delay, optional 200 ms tool lookup and a pre-recorded launch state for early trials. All 192 trials matched the exact launch, type and submit sequence with zero model calls, zero API cost. 96 tool lookups before, zero after. No audio, real app startup, networking, or physical input measured.
+
+| Imposed discovery delay | Already open from speech | Median ms before → after | p95 ms before → after | Median CPU ms before → after |
+|---|---|---|---|---|
+| None | No | 1.966 → 2.081 | 2.615 → 3.859 | 1.947 → 2.042 |
+| None | Yes | 1.489 → 1.697 | 8.400 → 2.576 | 1.475 → 1.669 |
+| 200 ms | No | 203.809 → 2.195 | 254.720 → 3.531 | 3.634 → 2.193 |
+| 200 ms | Yes | 203.398 → 2.471 | 221.040 → 6.474 | 3.305 → 2.458 |
+
+20 measured samples per cell. The ready medians were slightly slower. This change removes a specific wait. Windows already has a direct search shortcut when permitted. These results cannot predict a Pentium microphone or end-to-end improvement. 262 targeted Python checks passed, including blocked app cases, queued input and an early-open search with the wrong browser in front.
+
+Search code at f8b555c. Android JVM suite passed 1,874 checks with the shared fixtures and Vosk recordings. The earlier 59 app checks preceded the Kotlin search changes.
