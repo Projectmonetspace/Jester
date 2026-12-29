@@ -9,7 +9,7 @@
 5. Optional `jester_inspect` and `jester_screenshot` require separate permission to capture and then share the exact preview. The image is returned once, on a status poll. Review carefully. A monitor can include unrelated windows. Masking can miss sensitive content, particularly without accessibility data. Configured blocked apps disable previews entirely. The screenshot setting “never” blocks images. Turning off accessibility blocks control labels.
 6. Closing Tools keeps the session open. Disconnect, quit or let the one-hour timer expire to revoke access. Reconnecting after revocation requires a fresh configuration. Stopping cannot undo actions already sent.
 
-Only use on a trusted computer. Jester starts no network listener. Up to four local connections accommodate client discovery. Tickets are per connection and only one external request can run at a time. Access depends on local OS permissions and the temporary pipe name, which can appear in process arguments. A selected client name changes the example configuration only. It does not authenticate the calling application. Another program with access under your user account could submit requests. Deny unexpected prompts. The local confirmation dialog defaults to No and expires in 60 seconds. A program capable of controlling the same desktop could operate dialogs. There is no verified protection against that threat.
+Only use on a trusted computer. The MCP relay starts no network listener. Optional phone pairing uses the existing device link. Up to four local connections accommodate client discovery. Tickets are per connection and only one external request can run at a time. Access depends on local OS permissions and the temporary pipe name, which can appear in process arguments. A selected client name changes the example configuration only. It does not authenticate the calling application. Another program with access under your user account could submit requests. Deny unexpected prompts. The local confirmation dialog defaults to No and expires in 60 seconds. A program capable of controlling the same desktop could operate dialogs. There is no verified protection against that threat.
 
 ## Resident integration evidence
 
@@ -17,7 +17,23 @@ Linux source checkout, temporary profiles, no paid model calls. At f0b55ba, 135 
 
 The official MCP Python SDK 1.30.0 cancelled a pending request then ran “Open XTerm” through the desktop session on disposable Linux Xvfb with Openbox. Each trial opened one real window with zero model calls. [Initial run](data/resident-mcp-1.csv), [preview run](data/resident-mcp-2.csv), [multi-connection revision](data/resident-mcp-3.csv). Last run measured 735 ms for cold connection, 3,120 ms for the task and 1,823 ms for a reviewed screenshot. The benchmark simulated local dialog decisions and included the approval delays and polling. These single trials do not establish a speed change. Run `python bench/resident_mcp.py --out trial.csv` on a disposable test host with XTerm, Xvfb, Openbox and the SDK installed.
 
-Claude Code, Cursor, OpenCode and OpenClaw are configuration examples pending client validation. OpenClaw requires a compatible adapter. Packaged Windows and Mac paths, physical approvals, workflows with clicks and paired Android remain open.
+Claude Code, Cursor, OpenCode and OpenClaw are configuration examples pending client validation. OpenClaw requires a compatible adapter. Packaged Windows and Mac paths, physical approvals, workflows with clicks and physical Android remain open.
+
+## Paired Android tasks
+
+From 69476a8, use matching desktop and Android builds. Pair under **Tools → Phone** and leave exactly one paired phone connected. In **Tools → External agents**, check **Allow requests on one connected Android phone** before starting a new session. The session stays bound to that phone. Leave the option off to omit the Android tool.
+
+1. Unlock the phone, enable the Jester accessibility service, use Act mode on both devices and open Jester on Android. Keep both devices idle.
+2. The local client requests `jester_android_task` with a single `task` string. Review the task and selected phone on the desktop. Only after approval does Jester send the text to the phone.
+3. Review the request on the phone's home screen or **Your computer** and tap **Run on this phone** within a minute. The phone waits for live confirmation from the computer. A busy, locked or older phone cannot run this request via the ordinary handoff queue.
+4. Use the same connection to poll `jester_status`. The stages include contacting, awaiting_phone_approval, starting and running. The phone uses its configured models, permissions and budget. Additional prompts stay on the phone. Its summary returns to Jester on the desktop for review before the external client can read it. The phone has no direct screenshot or inspect tool here.
+5. Cancel with `jester_cancel`, stop on the phone or disconnect. There is no automatic retry. Loss of the final phone report leaves steps, usage and cost unknown. Check the phone before retrying. Closing the connection cannot reverse a completed action.
+
+External tasks skip personal memory recall, saved skills, resumable task storage and step logs. Provider data policies, normal billing records, visible app history and any actions actually taken still apply.
+
+**Validation.** Linux Xvfb, Python 3.12, JDK 21, debug Robolectric with the Python peer. 130 desktop checks and 59 Android app tests passed without skips. [All 21 pairing test durations](data/paired-agent-checks.csv) are JUnit case times including setup, not task latency. The first Android attempt could not resolve a Robolectric SDK. With both SDK jars available, the first 19 cases passed before adding two tests. The desktop run initially had three missing display failures, five skips and a test double without a HUD state. Fixed the fixture and used Xvfb for the clean rerun.
+
+`TogetherTest.residentMcpClientToPhoneAndBack` exercises the stdio relay, resident desktop, encrypted peer, simulated taps, one scripted phone model response and reviewed summary. No paid calls. Other cases cover denial, expiry after consent, stopping during a question and late starts. Desktop peer tests cover invalid and missing usage and revocation. Reproduce with `python -m pytest desktop/tests/{test_mobile_agent_link,test_together,test_agent_link,test_tools_window,test_desktop}.py` on a test display and `JESTER_PEER_SERVER="/absolute/path/to/python /absolute/path/to/desktop/tests/peer_server.py" ./gradlew :app:testDebugUnitTest` from android. Check the skipped count. No physical phone or live app workflow was tested here.
 
 ## Standalone server
 
