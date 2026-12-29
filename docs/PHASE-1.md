@@ -103,3 +103,23 @@ Both variants caught 48/48 explicit stops with no wrong shortcut. Clip 7 fell ba
 ## macOS startup measurement
 
 Before ca074bb the process-age helper returned no reading on macOS, so the packaged benchmark flagged a missing field. It now requests the current process's birth time via proc_pidinfo. The [Apple structure and operation number](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h) and [command length](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/param.h) match the expected 136-byte layout. Short reads, wrong PID, missing API or invalid timestamps yield no reading. The sample ends after the Qt event checkpoint. No new startup work runs outside measurement. The pre-existing macOS memory field is peak RSS. Do not compare it with Windows private memory. Sixteen checks passed, including simulated Darwin replies and a Linux measurement. A native Mac comparison still requires separate hardware and an instrumented comparison build. Older binaries without this field remain marked incomplete.
+
+## Integrated branch repeat
+
+[All 360 rows](data/integration-responsiveness.csv) for v0.9.0 (56cb348) and the integrated branch (ef864ff). Six alternating pairs, isolated Linux source processes after the regression suite finished, Qt offscreen under Xvfb. Same Python 3.12.14 and two-CPU quota as above. Reproduce with `xvfb-run -a python bench/responsiveness.py --before ../jester-before --rounds 6 --out trials.csv` using the baseline checkout and the desktop environment. All rows report success. The log contained Qt offscreen warnings about raising windows. No actual screen timing, microphone, network or model invocation.
+
+| Metric | Observations per build | Release median / p95 | Branch median / p95 |
+|---|---:|---:|---:|
+| Local dispatch with 200 ms discovery delay, ms | 60 | 219.95 / 245.05 | 16.33 / 19.41 |
+| Completion with delay, ms | 60 | 250.67 / 294.09 | 43.71 / 51.48 |
+| Process CPU with delay, ms | 60 | 50.38 / 93.54 | 43.68 / 51.26 |
+| Local dispatch with tools ready, ms | 60 | 16.64 / 23.61 | 16.31 / 21.19 |
+| Completion with tools ready, ms | 60 | 47.14 / 69.15 | 45.67 / 55.96 |
+| Process CPU with tools ready, ms | 60 | 47.01 / 69.06 | 45.60 / 53.57 |
+| Startup to ready pill, ms | 6 | 975 / 1,110 | 980 / 1,130 |
+| First command bar, ms | 6 | 8.35 / 36.43 | 8.23 / 41.52 |
+| Warm command bar, ms | 30 | 2.59 / 8.80 | 1.86 / 6.88 |
+| Idle CPU, % of one core | 6 | 0.259 / 0.862 | 0.187 / 0.533 |
+| Private memory, MiB | 6 | 93.23 / 93.36 | 93.35 / 93.55 |
+
+The first command of each condition in each process is a warmup. All 264 simulated scrolls including warmups had exactly one action and zero model calls. The release checked discovery once per command and the branch skipped it. The 204 ms difference is specific to the controlled delay. The ready case changed little. Each UI process opens the bar once and then five more times. Sampling idle CPU follows three seconds of settling and lasts about three seconds. Nearest-rank p95 is the maximum with six observations. Startup varied widely, the first bar's p95 rose and private memory increased slightly. No startup improvement established. Retain the earlier packaged Linux regressions and the outstanding physical checks.

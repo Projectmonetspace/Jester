@@ -140,3 +140,11 @@ Android agent rerun with Vosk and three supplied WAVs completed all 1,858 cases 
 ### 2026-12-29 UTC — Browser timing and public-site checks
 
 [Native click](PHASE-3-4.md#native-browser-clicks-on-linux) landed once in 8/8 traced trials after synchronization. The first transport experiment did not change the socket setting. Kept it as a control. With socket options verified at fa8616b, all ten Chromium runs passed. Click plus release median 101.03 → 28.14 ms. ec6378a sets TCP_NODELAY on the local browser server only. [Public-site reads](PHASE-3-4.md#background-reads-on-public-sites) passed all 72 two-page observations including warmups across both orders. Parallel medians fell from 117.27 to 58.84 ms and 109.55 to 57.13 ms. One sequential p95 rose. Full Linux rerun in progress.
+
+### 2026-12-29 UTC — Integrated branch checkpoint
+
+At ec6378a the [expanded Linux run](PHASE-CHECKS.md#integration-results-on-2026-12-29-utc) passed 3,606 with 36 skips and no failures in 313.62 seconds. Rechecked Android XML reports, the local development APK digest, its v2 signature, archive integrity and 4-byte alignment. No change in Android or spec since 014dd80. Removed the temporary Robolectric dependency symlink from the build environment.
+
+The [integrated comparison](PHASE-1.md#integrated-branch-repeat) at ef864ff retained all 360 observations. All 264 simulated commands executed once without a model request. Dispatch with the synthetic 200 ms wait fell from 219.95 to 16.33 ms. With tools ready the medians were 16.64 and 16.31 ms. Startup to the Qt pill event was 975 and 980 ms. No Windows timing claim.
+
+Every phase has an implementation or evaluation record. The next priority is the physical Windows portable comparison, including microphone timing, exactly-once application control and real UI Automation under interruptions. Also repeat Maps with usable listings and an independently approved workbook, test macOS and physical Android, and validate signing, upgrades, resource thresholds and privacy on devices. See [remaining checks](PHASE-CHECKS.md). All work remains local on feature/jester-next. No distribution, merge, tag or website changes.

@@ -12,6 +12,18 @@ Work in progress on `feature/jester-next`. The latest [build status](BUILD-STATU
 | 6 · Inbound MCP | [Real client and official SDK tests](PHASE-6.md). One process per client, capability query, named minimize with local approval, scoped status and cancellation. | OS launcher checks passed on Linux. Shared runtimes, script identity, real physical consent and cross-platform testing remain open. Keep private stdio opt-in. Do not expose a network endpoint. |
 | 7 · Personal features | [Local reminder tests, measured overhead, and assessment of other sources](PHASE-7.md). | Physical lock-screen and battery tests. Additional sensors and history sources remain disabled or unimplemented pending user consent and validation. |
 
+## Integration results on 2026-12-29 UTC
+
+| Check | Outcome | Limits |
+|---|---|---|
+| Linux through ec6378a | 3,606 passed, 36 skipped, zero failures in 313.62 s | Xvfb and offscreen Qt, Openbox, Chromium, XTerm and Vosk test recordings. Ten actions for other platforms, 25 Windows-specific cases and one real system voice case skipped. |
+| Android through 014dd80 | 1,858 JVM and 54 release-variant app tests passed, zero skips | Robolectric Android 15. The separate 16 debug paired-device checks cover overlapping cases. No Android or spec changes since the development APK. |
+| [Native Chromium delivery](PHASE-3-4.md#native-browser-clicks-on-linux) | 8/8 traced attempts after release synchronization. 10/10 in the subsequent socket comparison | Local fixture imposed a scripted click that did nothing. The subsequent native click reached the target once. |
+| [Public-site reads](PHASE-3-4.md#background-reads-on-public-sites) | Both public pages passed the text checks in all 72 observations across both socket settings. Parallel medians about 49% lower with immediate sends | Already loaded pages. No navigation, model or end-to-end answer timing. |
+| [Automatic research](PHASE-2.md#nine-live-trials-at-6815173) | All three automatic museum comparisons matched both expected answers. Across three modes, 8/9 matched | Earlier build, simulated hardware eligibility. All four separate Maps reads failed to obtain usable listings. |
+
+Reproduce the integrated test run in the desktop development environment with the dependencies above, the extension test's Playwright browser and the test wake model configured. The command was `QT_QPA_PLATFORM=offscreen xvfb-run -a python -m pytest -q -rs --tb=short --durations=10 core/tests desktop/tests bench/test_packaged.py`. Inspect the skip list when reproducing. The Android [platform record](PLATFORM-STATUS.md) lists the Gradle setup, recording variables and APK verification.
+
 ## Reproduction and privacy
 
 For Linux package comparisons use [bench/packaged.py](../bench/packaged.py), with a different output file for every attempt. See [Phase 1](PHASE-1.md) for the exact settings. This runner also accepts extracted Windows jester-cli.exe paths. It uses disposable Jester profiles. Use a dedicated test desktop. The measure command observes the desktop, and its timing file contains metrics only. Voice files are optional synthetic or prerecorded inputs.
