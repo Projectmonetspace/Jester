@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import shutil
 import statistics
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -223,14 +224,26 @@ class PageLink:
 
     def hovered(self, ref: str) -> bool:
         """The page says the real pointer is on that element (asked twice: the move may still be on its way)."""
+        args: dict[str, Any] = {"ref": ref, "name": self.names.get(ref)}
+        if sys.platform == "linux":
+            args["watchRelease"] = True
         for wait in (0.05, 0.12):
             time.sleep(wait)
             try:
-                if (self.do("hovered", {"ref": ref, "name": self.names.get(ref)}) or {}).get("value") is True:
+                if (self.do("hovered", args) or {}).get("value") is True:
                     return True
             except (ToolError, Unsure):
                 return False
         return False
+
+    def wait_release(self, ref: str) -> None:
+        """On X11, restoring the pointer too early can move the release off the button."""
+        try:
+            pending = self.link.post("hovered", {"ref": ref, "name": self.names.get(ref), "waitRelease": True})
+            if pending is not None:
+                pending.result(0.15)
+        except (TimeoutError, ToolError):
+            pass  # Navigation can remove the listener. Never replay the click.
 
 
 UNSURE = ActionResult(False, "the browser didn't say whether that worked; look at the screen before trying again")

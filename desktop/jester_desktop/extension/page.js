@@ -418,12 +418,40 @@
       text: parts.join("\n\n").replace(/[ \t\u00a0]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1_000_000) };
   }
 
+  // X11 may deliver the button release at the new location if we restore the
+  // pointer immediately. Synchronize with Chromium without storing event data.
+  let release = null;
+  function hovered({ ref, name: want, watchRelease, waitRelease }) {
+    if (waitRelease) return release?.ref === ref ? release.promise : false;
+    const el = find(ref);
+    same(el, want);
+    const on = el.matches(":hover") || !!(el.labels && [...el.labels].some((l) => l.matches(":hover")));
+    if (on && watchRelease) {
+      release?.finish?.(false);
+      const view = el.ownerDocument.defaultView;
+      let resolve;
+      const promise = new Promise((done) => { resolve = done; });
+      const finish = (ok) => {
+        view.removeEventListener("pointerup", up, true);
+        clearTimeout(timer);
+        resolve(ok);
+        // Keep the settled promise for a request that arrives after pointerup.
+        release = { ref, promise };
+      };
+      const up = (event) => { if (event.isTrusted) finish(true); };
+      const timer = setTimeout(() => finish(false), 400);
+      view.addEventListener("pointerup", up, true);
+      release = { ref, promise, finish };
+    }
+    return on;
+  }
+
   const OPS = { page, click, type: write, enter, scroll, text,
     back() {  // (the browser's own Back skips pages nobody clicked in)
       if (history.length < 2) throw new Error("there is no page before this one");
       setTimeout(() => history.back(), 0);
       return {};
     },
-    hovered: ({ ref, name: want }) => { const el = find(ref); same(el, want); return el.matches(":hover") || !!(el.labels && [...el.labels].some((l) => l.matches(":hover"))); } };
+    hovered };
   globalThis.__jesterPage = (op, args) => OPS[op](args);
 })();

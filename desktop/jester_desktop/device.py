@@ -303,7 +303,11 @@ class DesktopDevice:
             except Exception:
                 home = None
         try:
-            return self._perform(action, points, ref)
+            result = self._perform(action, points, ref)
+            if (home is not None and name == "click" and result.ok and ref is not None
+                    and sys.platform == "linux" and self.page is not None):
+                self.page.wait_release(ref)
+            return result
         finally:
             if home is not None and user_at == getattr(self.injected, "user_at", None):
                 try:

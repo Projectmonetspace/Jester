@@ -230,3 +230,34 @@ def test_verified_click_does_not_move_again_and_rejects_displacement():
     with pytest.raises(ValueError, match="pointer"):
         driver.click(120, 150, verified=True)
     assert calls == [(1, 1)]
+
+
+@pytest.mark.parametrize("reply", [True, "silent", "tab closed", None])
+def test_linux_native_click_waits_for_release_before_restoring_once(monkeypatch, reply):
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    link = FakeLink(web([BUY]), click={"native": True}, hovered=True)
+    d = device(link)
+    post = link.post
+
+    def answer(op, args=None):
+        if op == "hovered" and args.get("waitRelease"):
+            d.input.did.append(("release",))
+            link.answers[op] = reply
+        return post(op, args)
+
+    link.post = answer
+    assert go(d, "click").ok
+    assert [x[0] for x in d.input.did] == ["move", "click", "release", "put_back"]
+    watch, wait = [args for op, args in link.log if op == "hovered"]
+    assert watch["watchRelease"] and watch["ref"] == wait["ref"]
+
+
+def test_no_release_round_trip_on_windows(monkeypatch):
+    import sys
+
+    d = device(FakeLink(web([BUY]), click={"native": True}, hovered=True))
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert go(d, "click").ok
+    assert [args for op, args in d.page.link.log if op == "hovered"] == [{"ref": "1:d:0", "name": "Buy"}]
