@@ -131,9 +131,15 @@ class ToolsWindow(QDialog):
         if index == self.parallel_index:
             self.check_pc()
 
+    def _show_tasks(self):
+        if self.runner is not None:
+            self.runner.on_tasks()
+
     def _parallel_tab(self, lay: QVBoxLayout) -> None:
         lay.addWidget(_label("Keep using Firefox or another desktop app while Jester works in its own browser tab. "
                              "Only the foreground task uses your mouse and keyboard."))
+        lay.addLayout(_row(_button("Active tasks", self._show_tasks),
+                           _label("Or click the numbered circle on the pill.", "dim"), None))
         self.single_state = _label("", "status")
         lay.addWidget(self.single_state)
         self.first_task = QLineEdit()

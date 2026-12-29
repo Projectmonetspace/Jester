@@ -86,6 +86,11 @@ class Orchestrator:
         self._cancelled = threading.Event()
         self._parent: AgentControl | None = None
         self._outcomes: dict[int, str] = {}
+        self._findings: dict[int, str] = {}
+
+    def finding(self, number: int) -> str:
+        with self._lock:
+            return self._findings.get(number, "")
 
     def finished(self, number: int) -> bool:
         with self._lock:
@@ -130,7 +135,7 @@ class Orchestrator:
 
         def finish(text: str, success: bool = False) -> TaskResult:
             for r in routers:
-                for key in ("calls", "cost_usd", "tokens_in", "tokens_out", "estimated_usd", "reasoning_tokens"):
+                for key in ("calls", "unknown_cost_calls", "cost_usd", "tokens_in", "tokens_out", "estimated_usd", "reasoning_tokens"):
                     setattr(usage, key, getattr(usage, key) + getattr(r.usage, key))
             if timed_out.is_set():
                 return TaskResult("", "limit", "Research timed out.", False, 0, usage)
@@ -138,8 +143,13 @@ class Orchestrator:
                 return TaskResult("", "stopped", "Stopped by you", False, 0, usage)
             return TaskResult("", "done" if success else "failed", text, success, len(self.children), usage)
 
+        def ready() -> bool:
+            while control.paused and not control.stopped:
+                control.stop_event.wait(0.1)
+            return not control.stopped
+
         def ask(system: str, data: str) -> str:
-            if control.stopped:
+            if not ready():
                 return ""
             messages = [Message("system", system), Message("user", redact(privacy.clean(data)))]
             response = coordinator.complete("planner", messages, json_mode=system == PLAN, max_tokens=550,
@@ -176,6 +186,8 @@ class Orchestrator:
                 if child.control.stopped:
                     ok, text = False, "Stopped"
                 self._outcomes[n] = "Finished" if ok else text
+                self._findings[n] = text
+            bg.session.tasks_changed()
             return ok, text
 
         timed_out = threading.Event()
@@ -194,6 +206,7 @@ class Orchestrator:
         try:
             try:
                 coordinator = router(role_config(cfg, "coordinator"))
+                bg.active_usage = coordinator.usage
                 research_cfg = role_config(cfg, "research")
             except ValueError:
                 return finish("Check Orchestrator and research model settings. Use provider:model or leave them empty.")
@@ -210,6 +223,8 @@ class Orchestrator:
                     tasks = validate(json.loads(ask(PLAN, job.text))["tasks"])
             except (ValueError, KeyError, TypeError):
                 return finish("No valid research plan. Try two or three independent web lookups separated by |.")
+            if not ready():
+                return finish("")
             if why := bg.team_problem(check_busy=False):
                 return finish(why)
             with self._lock:
@@ -232,11 +247,12 @@ class Orchestrator:
                     children.append(child)
                 self.children = tuple(children)
                 self.phase = f"Researching in {len(children)} tabs"
+            bg.session.tasks_changed()
             bg.doing = self.phase
             with ThreadPoolExecutor(max_workers=len(children), thread_name_prefix="jester-research") as pool:
                 futures = [pool.submit(research, n, child, router(research_cfg)) for n, child in enumerate(children, 1)]
                 reports = [f.result() for f in futures]
-            if control.stopped:
+            if not ready():
                 return finish("")
             ok = all(item[0] for item in reports)
             lines = [f"[{i}] {text[:155]}" for i, (_, text) in enumerate(reports, 1)]

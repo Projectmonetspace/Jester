@@ -80,6 +80,7 @@ class HudView:
         self.on_hidden: Callable[[], None] = lambda: None
         self.hover: str | None = None            # hit-test key under the mouse
         self.pressed: str | None = None
+        self.task_count = 0
         self.expanded = False
         self.live_field = False                  # a real QLineEdit draws the steering text
         self.steer_text = ""
@@ -331,6 +332,8 @@ class HudView:
         for k in ("field", "send"):
             if k in r and self.panel.value > 0.9 and r[k].contains(pt):
                 return k
+        if self.task_count and r["orb"].contains(pt):
+            return "btn:tasks"
         if r["orb"].contains(pt) or r["pill"].contains(pt):
             return "pill"
         if r.get("panel") and r["panel"].height() > 4 and r["panel"].contains(pt):
@@ -499,6 +502,8 @@ class HudView:
             p.setBrush(body)
             p.drawEllipse(c, rad, rad)
         getattr(self, "_glyph_" + m.state, lambda *a: None)(p, c, rad / ORB_R)
+        if self.task_count:
+            self._paint_queue_badge(p, QPointF(c.x() + 15, c.y() + 15), self.task_count)
         if m.queue and m.state != "hidden":
             self._paint_queue_badge(p, QPointF(c.x() + 15, c.y() - 15), len(m.queue))
         p.restore()

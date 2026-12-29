@@ -188,6 +188,10 @@ class Session:
         self.store = store if store is not None else (TaskStore() if resident else None)
         self.recovered = self.store.recover() if self.store is not None else None
         self.current = ""
+        self.active_usage = None
+        self.step = 0
+        self.tasks_changed: Callable[[], None] = lambda: None
+        self.on_tasks: Callable[[], None] = lambda: None
         self._lock = threading.RLock()
         self._cancel_epoch = 0
         self._soft_stop = False     # the conductor stopped this task: carry on with the queue
@@ -791,6 +795,7 @@ class Session:
                     store.intent(1, opening, "")
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:
+            self.step = step
             if approved_as:
                 approved.append(approved_as)
             if store is not None:
@@ -801,8 +806,10 @@ class Session:
         agent.on_kept = store.keep if store is not None else None
         with self._lock:
             self.current = words
+            self.active_usage, self.step = agent.usage, 0
             self._gen += 1
             gen = self._gen
+        self.tasks_changed()
         self.hud.post({"state": "thinking", "text": "Starting…", "task": words, "clear_notes": True,
                        "model": "", "models": [], "steps": [], "tokens": 0, "cost_usd": 0,
                        "queue": self.queued_texts()})
@@ -852,6 +859,8 @@ class Session:
         with self._lock:
             soft = self._soft_stop
             self.current = ""
+            self.active_usage = None
+            self.tasks_changed()
             if res is not None and res.status == "stopped" and not soft and gen == self._gen:
                 # A hard stop inside the agent also cancels pending routing.
                 self._cancel_epoch += 1
@@ -960,6 +969,10 @@ class Session:
     # ---------------------------------------------------------------- events (GUI or listener threads)
 
     def on_button(self, name: str, auto: bool) -> None:
+        if name == "tasks":
+            if not auto:
+                self.on_tasks()
+            return
         if name in ("start", "skip"):
             if self.scheduler is not None:
                 self.scheduler.start_now() if name == "start" else self.scheduler.skip()
@@ -975,14 +988,17 @@ class Session:
         elif name == "clear":
             self.hud.post({"_keep": True, "clear_notes": True})
         elif name == "resume":
-            if self.control is not None and self.control.paused:
-                self.control.resume()
-                self.guard.arm(_pointer())
+            self.resume_foreground()
             self.ui.answers.put(("resume", ""))
         elif name in ("approve", "cancel", "done"):
             self.ui.answers.put((name, ""))
         elif name == "retry" and not self.running and getattr(self, "_last", None):
             self.start(*self._last)
+
+    def resume_foreground(self) -> None:
+        if self.control is not None and self.control.paused:
+            self.control.resume()
+            self.guard.arm(_pointer())
 
     def on_steer(self, text: str) -> None:
         self.submit(text)

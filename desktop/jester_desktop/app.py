@@ -56,6 +56,7 @@ AFTER_ERROR_S = 8.0   # one-shot runs: how long an error stays up (Retry still w
 
 class Bridge(QObject):
     openBar = Signal()
+    tasksChanged = Signal()
     talk = Signal(bool)
     finished = Signal(object)
     voiceLevel = Signal(float)
@@ -161,6 +162,9 @@ class DesktopApp:
         self.bar.set_history_size(int(cfg.log.get("history", 50)))
         self.bar.submitted.connect(self._typed)
         self.bar.micToggled.connect(self._mic_button)
+        self.bridge.tasksChanged.connect(self._tasks_changed)
+        self.session.tasks_changed = self.bridge.tasksChanged.emit
+        self.session.on_tasks = self.open_tasks
         self.session.on_command_bar = self.bridge.openBar.emit
         self.session.on_talk = self.bridge.talk.emit
         b = self.bridge
@@ -741,6 +745,7 @@ class DesktopApp:
                           ("Tools…", self.open_tools),
                           ("Parallel tasks…", lambda _=False: self.open_tools(parallel=True)),
                           ("External agents (MCP)…", lambda _=False: self.open_tools(agents=True)),
+                          ("Active tasks…", self.open_tasks),
                           ("Task logs…", self.open_logs),
                           ("Check for updates…", self.check_updates),
                           ("Quit Jester", self.quit)):
@@ -757,6 +762,24 @@ class DesktopApp:
                              for name, start in (("command_bar", "New task"), ("stop", "Stop"))}
         self._sync_tray()
         return True
+
+    def _tasks_changed(self) -> None:
+        s = self.session
+        count = int(bool(s.current))
+        for lane in s.background._lanes():
+            job = lane.current
+            if job:
+                count += 1
+                if job.team:
+                    count += sum(not job.team.finished(i) for i in range(1, len(job.team.children) + 1))
+        self.hud.view.task_count = count
+        self.hud.update()
+
+    def open_tasks(self) -> None:
+        from .active_tasks import ActiveTasks
+        if getattr(self, "_tasks", None) is None:
+            self._tasks = ActiveTasks(self.session)
+        self._tasks.present(self.hud)
 
     def open_logs(self) -> None:
         from .task_logs import TaskLogs

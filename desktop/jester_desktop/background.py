@@ -419,6 +419,7 @@ class Background:
         self.current: Job | None = None
         self.control: AgentControl | None = None
         self.ui: BackgroundInteraction | None = None
+        self.step = 0
         self.doing = ""
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
@@ -837,7 +838,9 @@ class Background:
                 waiting: list[tuple[str, str | None]] = [(j.text, None) for j in self.queue]
             approved: list[str] = []
             res = None
+            self.step = 0
             self.doing = "Starting…"
+            self.session.tasks_changed()
             if self.store is not None:
                 self.store.begin(job.text, None, waiting)
             try:
@@ -861,6 +864,7 @@ class Background:
                 with self._lock:
                     self.current, self.control, self.ui, self.active_usage = None, None, None, None
                     self.doing = ""
+                self.session.tasks_changed()
             try:
                 if job.on_end is not None:
                     job.on_end(res, bool(approved))
@@ -921,6 +925,7 @@ class Background:
         agent.given = list(job.results)
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:
+            self.step = step
             if approved_as:
                 approved.append(approved_as)
             if self.store is not None:

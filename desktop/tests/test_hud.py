@@ -18,8 +18,8 @@ from jester_desktop.hud.spring import Spring, Tween  # noqa: E402
 
 @pytest.fixture(scope="module")
 def app():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
+    from jester_desktop.app import ensure_qapp
+    return ensure_qapp()
 
 
 def _view(app, **kw):
@@ -328,3 +328,18 @@ def test_the_pill_lets_clicks_through_each_time_it_comes_back(app, monkeypatch):
         assert said                       # the same places as before, said once more
     w.hide()
     w.deleteLater()
+
+def test_live_count_has_separate_hit_area_and_keeps_pill_and_stop(app):
+    v = _view(app)
+    v.update({"state": "acting", "text": "Running", "buttons": ["stop"]})
+    run(v, 1.0)
+    orb = v._layout()["orb"].center()
+    assert v.hit(orb.x(), orb.y()) == "pill"
+    v.task_count = 3
+    img = QtGui.QImage(int(v.size()[0]), int(v.size()[1]), QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+    with QtGui.QPainter(img) as p:
+        v.paint(p)
+        v.paint(p, orb=True)
+    for key, expected in (("orb", "btn:tasks"), ("text", "pill"), ("btn:stop", "btn:stop")):
+        c = v._rects[key].center()
+        assert v.hit(c.x(), c.y()) == expected
