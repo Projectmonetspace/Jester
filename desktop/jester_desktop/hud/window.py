@@ -8,6 +8,7 @@ typing box and point-mode marker. Shown only while there is something to draw.
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -79,6 +80,7 @@ class CursorOverlay(QWidget):
 
 
 class HudWindow(QWidget):
+    first_paint_at: float | None = None
     docReceived = Signal(dict)  # thread-safe entry point for the agent loop
     _mapReceived = Signal(object)
     _dodgeRequested = Signal(bool, object)
@@ -395,6 +397,8 @@ class HudWindow(QWidget):
         else:
             self._cut.paint(p, self.view.paint)
         p.end()
+        if self.first_paint_at is None and self.view.appear.value >= 0.01 and self.view.model.state != "hidden":
+            self.first_paint_at = time.monotonic()
         self._sync_input_region()
         self._sync_editor()
         self._publish_rects()

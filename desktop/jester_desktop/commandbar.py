@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -35,6 +36,9 @@ HINT = "Enter to run · Tab: Do it / Show me · ↑ recent · Esc to close"
 
 
 class CommandBar(QWidget):
+    first_paint_ms: float | None = None
+    warm_paint_ms: float | None = None
+    _opening: float | None = None
     submitted = Signal(str, str)        # text, mode ("do" or "point")
     micToggled = Signal(bool)           # True: start dictating, False: stop
     closed = Signal()
@@ -85,6 +89,8 @@ class CommandBar(QWidget):
     # ------------------------------------------------------------ public (any thread for set_*)
 
     def open(self, text: str = "", mode: str | None = None) -> None:
+        if not self.isVisible():
+            self._opening = time.monotonic()
         if mode in MODES:
             self.mode = mode
         self.seg.set(1.0 if self.mode == "point" else 0.0, now=True)
@@ -98,7 +104,7 @@ class CommandBar(QWidget):
         self.raise_()
         self.activateWindow()
         self.editor.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
-        plat.exclude_from_capture(self)
+        plat.exclude_from_capture(int(self.winId()))
         self._wake()
 
     def close_bar(self) -> None:
@@ -296,6 +302,13 @@ class CommandBar(QWidget):
         p = QPainter(self)
         self._cut.paint(p, self._paint)
         p.end()
+        if self._opening is not None:
+            elapsed = round((time.monotonic() - self._opening) * 1000, 2)
+            self._opening = None
+            if self.first_paint_ms is None:
+                self.first_paint_ms = elapsed
+            else:
+                self.warm_paint_ms = elapsed
 
     def _paint(self, p: QPainter) -> None:
         r = self._rects()

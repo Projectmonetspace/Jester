@@ -746,6 +746,7 @@ class DesktopApp:
                           ("Parallel tasks…", lambda _=False: self.open_tools(parallel=True)),
                           ("External agents (MCP)…", lambda _=False: self.open_tools(agents=True)),
                           ("Active tasks…", self.open_tasks),
+                          ("Performance…", self.open_performance),
                           ("Task logs…", self.open_logs),
                           ("Check for updates…", self.check_updates),
                           ("Quit Jester", self.quit)):
@@ -780,6 +781,16 @@ class DesktopApp:
         if getattr(self, "_tasks", None) is None:
             self._tasks = ActiveTasks(self.session)
         self._tasks.present(self.hud)
+
+    def open_performance(self) -> None:
+        from .performance import Performance
+        if getattr(self, "_performance", None) is None:
+            self._performance = Performance(self)
+        if self._performance.isVisible():
+            self._performance.refresh()
+        self._performance.show()
+        self._performance.raise_()
+        self._performance.activateWindow()
 
     def open_logs(self) -> None:
         from .task_logs import TaskLogs
@@ -829,6 +840,7 @@ class DesktopApp:
             old.deleteLater()                        # closed windows stayed in memory: 37 MB each time
         self._setup = SetupWindow(self.cfg, on_saved=self.reload_config, on_mic=self._lend_mic,
                                   forget_history=self.bar.forget_history)
+        self._setup.on_performance = self.open_performance
         self._setup.on_agents = lambda: self.open_tools(agents=True)
         self._setup.setWindowIcon(jester_icon())
         if page == "voice":

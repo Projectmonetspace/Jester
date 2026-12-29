@@ -88,10 +88,12 @@ class SetupWindow(QDialog):
             self.shell.add_page(name, icon, page)
         self.panes = {"voice": more_voice}
         self.privacy = PrivacyTop(lambda: self.cfg)
+        self.on_performance = None
         extra = {"privacy": dict(above=[self.privacy],
                                  below=[remove_box(lambda: self.cfg, self.say, forget_history or clear_history)]),
                  "safety": dict(above=[self._always_on(locked_card)]),
-                 "advanced": dict(below=[share_box(lambda: self.cfg, self.edits, self._saved, self.say)])}
+                 "advanced": dict(above=[button("Open performance profiler", self.open_performance)],
+                                  below=[share_box(lambda: self.cfg, self.edits, self._saved, self.say)])}
         self.page_ids = ["models", "providers", "voice"]
         for info in settings.pages()[3:]:
             pane = self.panes[info["id"]] = SettingsPane(info["id"], self.edits, **extra.get(info["id"], {}))
@@ -232,6 +234,12 @@ class SetupWindow(QDialog):
                 first = first.nextInFocusChain()
         QTimer.singleShot(0, there)
 
+    def open_performance(self):
+        if self.on_performance:
+            self.on_performance()
+        else:
+            self.say("Choose Performance in the running Jester tray menu to inspect this session.")
+
     def open_agents(self):
         if self.on_agents:
             self.on_agents()
@@ -248,9 +256,14 @@ class SetupWindow(QDialog):
         hits = settings.search(text)
         titles = {p["id"]: p["title"] for p in settings.pages()}
         self.found_lay.addWidget(label("Search", "big"))
+        count = len(hits)
+        if any(word in text.casefold() for word in ("performance", "profiler", "speed", "latency", "timing")):
+            self.found_lay.addWidget(button("Performance profiler", self.open_performance, "found"))
+            count += 1
         if any(word in text.casefold() for word in ("agent", "mcp", "codex", "cursor", "claude", "opencode", "openclaw")):
             self.found_lay.addWidget(button("External agents (MCP)", self.open_agents, "found"))
-        self.found_lay.addWidget(label(f"{len(hits)} {'setting' if len(hits) == 1 else 'settings'}" if hits else
+            count += 1
+        self.found_lay.addWidget(label(f"{count} {'setting' if count == 1 else 'settings'}" if count else
                                        "No setting has these words. Models and keys are on their own pages", "dim"))
         self.found_lay.addSpacing(16)
         for s in hits[:40]:
