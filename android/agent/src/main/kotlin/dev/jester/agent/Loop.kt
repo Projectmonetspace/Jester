@@ -355,8 +355,10 @@ class Agent(
         }
 
         var queued = if (m == "act") Fastpath.match(task, platform) else null
-        val have = if (m == "act" && queued == null) try { device.appNames() } catch (e: Exception) { emptyList() } else emptyList()
-        var web = if (m == "act") Search.match(task, early?.app ?: "", have) else null
+        val opened = early?.app ?: ""
+        var web = if (m == "act" && queued == null) Search.match(task, opened) else null
+        val have = if (m == "act" && queued == null && web == null) try { device.appNames() } catch (e: Exception) { emptyList() } else emptyList()
+        if (have.isNotEmpty()) web = Search.match(task, opened, have)
         val first = web?.app ?: if (queued == null && early == null && skill == null && words == task0) Clauses.first(task, have) ?: ""
             else ""                                       // "open Clock and …": the model gets the rest, with Clock already there
         if (first.isNotEmpty()) {                        // then it is looked at again
@@ -385,7 +387,8 @@ class Agent(
                 var find: List<Map<String, Any?>>? = null
                 if (wanted != null && queued == null) {
                     if (notes.isEmpty() && DIDNT.none { st.history.lastOrNull()?.outcome?.startsWith(it) == true }) {
-                        val got = findSearch(st, wanted, tapped, obs, captureMs, first.isNotEmpty() || early != null)
+                        val target = if (opened.isNotEmpty() && wanted.app.isEmpty()) wanted.copy(app = opened) else wanted
+                        val got = findSearch(st, target, tapped, obs, captureMs, first.isNotEmpty() || early != null)
                         find = got.first; obs = got.second; captureMs = got.third
                     }
                     if (find == null || find.last()["action"] == "done") web = null

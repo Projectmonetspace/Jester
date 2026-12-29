@@ -124,7 +124,7 @@ class ConformanceTest {
         val b = b0.asMap()!!
         dynamicTest("${b["app"]}: ${b["bar"]}") {
             val bar = Element(4, "text_field", listOf(0.0, 0.0, 500.0, 20.0), name = b.str("bar"), editable = true)
-            val w = Search.Wanted("", "cats")
+            val w = Search.Wanted(b.str("requested"), "cats")
             val obs = Observation("desktop", 800, 600, listOf(bar), app = b.str("app"))
             assertEquals(b["ok"], Search.inFront(w, obs) && Search.look(w, obs) != null)
         }

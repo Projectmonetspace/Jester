@@ -65,7 +65,13 @@ object Search {
 
     /** [name]: what the app in front is called, if the device knows. */
     fun inFront(w: Wanted, obs: Observation, name: String? = null): Boolean = when {
-        w.inside.isEmpty() -> isBrowser(obs.app)
+        w.inside.isEmpty() -> {
+            val wanted = Apps.words(w.app).intersect(browsers) - "browser"
+            val front = Apps.words(obs.app).intersect(browsers)
+            val edge = setOf("edge", "msedge", "emmx")
+            front.isNotEmpty() && (wanted.isEmpty() || wanted.any { it in front } ||
+                (wanted.any { it in edge } && front.any { it in edge }))
+        }
         name != null -> Apps.words(name) == Apps.words(w.inside)
         else -> Apps.words("${obs.app} ${obs.windowTitle}").containsAll(Apps.bare(w.inside))
     }

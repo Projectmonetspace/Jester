@@ -678,8 +678,13 @@ class Agent:
         source, self.research_url = self.research_url, ""
         queued = fastpath.match(task, self.platform) if mode == "act" else None
         local = mode == "act" and self.platform in ("desktop", "android")
-        have = self._app_names() if local and queued is None else []
-        web = search.match(task, begun.app if begun is not None else "", have) if local else None
+        # A browser or a previously opened app can be identified from the
+        # command alone. Only ambiguous app names need the OS inventory.
+        opened = begun.app if begun is not None else ""
+        web = search.match(task, opened) if local and queued is None else None
+        have = self._app_names() if local and queued is None and web is None else []
+        if have:
+            web = search.match(task, opened, have)
         first = web.app if web is not None else ""
         if web is None and queued is None and begun is None and have and self._skill is None and not note:
             first = clauses.first(task, have) or ""      # "open Clock and …": the model gets the rest, with Clock already there
@@ -693,7 +698,7 @@ class Agent:
                 # A complete local command needs no tool catalogue. Discovery may
                 # wait for MCP servers. Pick once if a failure or interruption
                 # sends us back here for a planner turn, before taking its screen.
-                if toolbox is not None and not queued and not self.control.stopped:
+                if toolbox is not None and not queued and web is None and not self.control.stopped:
                     self._tools = toolbox.pick(said)
                     toolbox = None
                 gate = self._between_steps(st)
@@ -728,7 +733,8 @@ class Agent:
                     if notes or st.history and st.history[-1].outcome.startswith(DIDNT):
                         web = None
                     else:
-                        find, obs, capture_ms = self._find_search(st, web, tapped, obs, capture_ms, bool(first or begun))
+                        target = web._replace(app=opened) if opened and not web.app else web
+                        find, obs, capture_ms = self._find_search(st, target, tapped, obs, capture_ms, bool(first or begun))
                         web = web if find and find[-1]["action"] != "done" else None
                 if find and find[-1]["action"] != "done":        # a press on the way to the search field
                     tapped.append(next((e.label() for e in obs.elements if e.id == find[0]["target"]["element"]), ""))
@@ -746,6 +752,10 @@ class Agent:
                     logger.write(st.step + 1, "model", message="fast path", action={"actions": batch})
                     batch = [dict(a, _local=True) if a.get("action") == "done" else a for a in batch]
                     out = self._run_batch(st, obs, capture_ms, ((a, False) for a in batch), None, trusted=True)
+                elif toolbox is not None:
+                    # The local search fell through. Discover tools, recheck stop
+                    # and take a fresh observation before the first planner call.
+                    continue
                 else:
                     ask = self._chooser_question(st, obs)
                     if ask is not None and self._beside():

@@ -60,7 +60,14 @@ def match(command: str, opened: str = "", have: Sequence[str] = ()) -> Search | 
 def in_front(w: Search, obs: Observation, name: str | None = None) -> bool:
     """name: what the app in front is called, if the device knows."""
     if not w.inside:
-        return is_browser(obs.app)
+        if not is_browser(obs.app):
+            return False
+        # Another browser may still be in front while the named one starts.
+        wanted = _BROWSERS.intersection(apps.words(w.app)) - {"browser"}
+        visible = set(apps.words(obs.app))
+        if wanted.intersection({"edge", "msedge", "emmx"}):
+            wanted.update(("edge", "msedge", "emmx"))
+        return not wanted or not wanted.isdisjoint(visible)
     if name is not None:
         return apps.words(name) == apps.words(w.inside)
     return set(apps.bare(w.inside)) <= set(apps.words(f"{obs.app} {obs.window_title}"))

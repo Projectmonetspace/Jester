@@ -26,7 +26,7 @@ def screen(app, bar, value=""):
 
 @pytest.mark.parametrize("c", F["bars"], ids=lambda c: f"{c['app']}: {c['bar']}")
 def test_only_a_browsers_own_address_bar(c):
-    w, obs = search.Search("", "cats"), screen(c["app"], c["bar"])
+    w, obs = search.Search(c.get("requested", ""), "cats"), screen(c["app"], c["bar"])
     got = search.look(w, obs) if search.in_front(w, obs) else None
     assert (got is not None) is c["ok"]
     assert not c["ok"] or got[0]["target"] == {"element": 4} and got[0]["submit"]
@@ -68,7 +68,7 @@ class Computer:
 
 @pytest.fixture
 def go(quiet_ui=None):
-    def run(task, dev, begun=None, replies=(), blocked=()):
+    def run(task, dev, begun=None, replies=(), blocked=(), tools=None):
         cfg = load(None)
         cfg.safety["blocked_apps"] = list(blocked)
         cfg.roles = {"planner": ["fake:m"]}
@@ -82,6 +82,7 @@ def go(quiet_ui=None):
         from test_loop import UI
         a = Agent(cfg, dev, UI(), Router(cfg, providers={"fake": FakeProvider("fake", responder=model)}), settle_s=0)
         a.begun = begun
+        a.tools = tools
         return a.run(task), asked
     return run
 
@@ -250,3 +251,40 @@ def test_anything_less_clear_is_for_the_model_from_the_start(go, task):
     dev = Phone()
     _, asked = go(task, dev)
     assert dev.did == [] and asked
+
+
+@pytest.mark.parametrize("opened", [False, True])
+def test_browser_search_avoids_inventory_and_tools(go, monkeypatch, opened):
+    picks, inventory = [], []
+    monkeypatch.setattr(Agent, "_app_names", lambda self: inventory.append(True) or [])
+
+    class Tools:
+        def pick(self, text):
+            picks.append(text)
+            return {}
+
+    dev = Computer("Google Chrome" if opened else "Desktop")
+    rest = "search for the latest developments in artificial intelligence"
+    begun = Begun("Google Chrome", rest) if opened else None
+    result, asked = go("Open Chrome and " + rest, dev, begun, tools=Tools())
+    assert result.success and not asked and not picks and not inventory
+    assert dev.did == ([] if opened else [("open_app", "Chrome")]) + [
+        ("type", "the latest developments in artificial intelligence"), ("type", "")]
+
+
+def test_other_browser_gets_no_keystrokes_and_fallback_refreshes(go, monkeypatch):
+    monkeypatch.setattr(search, "APP_WAIT_S", 0)
+    dev = Computer("Firefox")
+    picks = []
+
+    class Tools:
+        def pick(self, text):
+            picks.append(text)
+            dev.app = "Changed during discovery"
+            return {}
+
+    task = "Open Chrome and search for cats"
+    result, asked = go(task, dev, Begun("Google Chrome", "search for cats"), tools=Tools())
+    assert dev.did == [] and picks == [task] and len(asked) == 1
+    assert "Changed during discovery" in asked[0]
+    assert result.summary == "by the model"

@@ -2,6 +2,17 @@
  "$comment": "search.match(): what is searched for without a model, null means the model does it. opened: the app just opened for the first part of what you said. inside: the app (not a browser) whose own search is used; it must be one of `have`. bars: is this field, in this app, the address bar? steps: what is done on this screen: a press on [id], typing into [id], or null (not there yet).",
  "have": ["Chrome", "Play Store", "Spotify", "YouTube", "Settings", "WhatsApp", "Files", "Google Maps"],
  "cases": [
+  {"command": "Open Chrome and search for the latest developments in artificial intelligence", "app": "Chrome", "query": "the latest developments in artificial intelligence"},
+  {"command": "Please run a web search for Himalayan lakes", "app": "", "query": "Himalayan lakes"},
+  {"command": "Open Firefox and do a search for rain today", "app": "Firefox", "query": "rain today"},
+  {"command": "do a search for rain today", "opened": "Google Chrome", "app": "", "query": "rain today"},
+  {"command": "do a search for rain today", "query": null},
+  {"command": "Open Chrome and run a search for cats no wait", "query": null},
+  {"command": "Open Chrome and search for cats. Actually stop", "query": null},
+  {"command": "Open Chrome and search for cats cancel that", "query": null},
+  {"command": "Open Chrome and google cats instead", "query": null},
+  {"command": "Open Chrome and search for my photos", "query": null},
+  {"command": "Open Chrome and do a web search for cats then email the results", "query": null},
   {
    "command": "Open Chrome and search about transformers in LLM",
    "app": "Chrome",
@@ -206,6 +217,11 @@
   }
  ],
  "bars": [
+  {"requested": "Google Chrome", "app": "org.mozilla.firefox", "bar": "Address and search bar", "ok": false},
+  {"requested": "Firefox", "app": "chrome.exe", "bar": "Address and search bar", "ok": false},
+  {"requested": "Microsoft Edge", "app": "com.microsoft.emmx", "bar": "Address and search bar", "ok": true},
+  {"requested": "Chrome", "app": "com.android.chrome", "bar": "Address and search bar", "ok": true},
+  {"requested": "browser", "app": "Firefox", "bar": "Address and search bar", "ok": true},
   {
    "app": "Google Chrome",
    "bar": "Address and search bar",
