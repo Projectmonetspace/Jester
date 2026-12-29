@@ -39,3 +39,18 @@ Two attempts stopped at Gradle toolchain discovery. The first used a JRE. The se
 014dd80 includes the Android changes used for this release-variant simulation. The privacy page previously listed only the first model for three roles. It now includes all configured providers for the planner, chooser, image chooser and grounder. Models lists those destinations and the spending policy, including the difference between zero for free-only and no cap. A custom server gets a generic label. Setup explains remote speech and separate server requirements. These labels describe possible destinations. They do not test a credential, verify a server's forwarding policy or guarantee actual spend. No added launch job or network call. Revert 014dd80 to remove the display changes.
 
 On this Linux worker with a two-core quota and 8 GiB memory limit, Gradle 8.14.3 and JDK 21 ran `:agent:test :app:testReleaseUnitTest --continue` in 9m 56s with JESTER_PEER_SERVER set. 1,857 JVM cases passed, one prerecorded Vosk check skipped for missing fixture variables. All 91 Kotlin routing cases passed. All 54 Robolectric app cases passed without skips, including 16 paired tests, six Settings, four Models and nine voice privacy checks. This tests the release variant on a simulated OS. Physical interaction, store upgrade and signing remain separate.
+
+## Android development APK and the recording rerun
+
+014dd80, same isolated JDK and SDK as above. For `:agent:test --rerun :app:assembleRelease --continue`, set JESTER_TEST_VOSK to the Linux Vosk library, JESTER_TEST_WAKE_MODEL to the integrity-checked English model, JESTER_TEST_WAVS to desktop/tests/data and retain the Python peer. All **1,858** JVM tests passed with no skips, including the recorded wake, stop and conversational clips. These replace the earlier JVM count. The app's 54 simulated tests are separate.
+
+The local release variant, built with an isolated debug keystore and JESTER_VERSION_NAME=0.9.0-dev, finished in 9m 5s including tests. R8 and lint completed. Build tools left two native libraries unstripped. No platform-tools or physical device. Archive CRC, APK Signature Scheme v2 via apksigner, the CI size limit, and `zipalign -c -p 4` passed. The initial 16 KiB alignment command used a flag unsupported by Build Tools 34.0.0. No 16 KiB compatibility claim.
+
+| Local APK property | Result |
+|---|---|
+| Package / version code | dev.jester.app / 900 |
+| Minimum / target API | 30 / 35 |
+| Bytes | 4,364,872 |
+| SHA-256 | `8300fc7b4f1fd5eda782d5540cdde95851f16c520088f7bddd050723aad9b52b` |
+
+Use a disposable Android test profile or emulator without an existing Jester installation. The application ID overlaps the release, and a different signing key can prevent installation over it. Keep any existing installation and data intact. Verification of the development signature does not establish a trusted release, successful install or physical-device behavior.

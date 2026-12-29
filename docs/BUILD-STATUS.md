@@ -124,3 +124,9 @@ After resuming, checked the saved logs and per-suite XML. Expanded Linux suite t
 ### 2026-12-29 UTC — Recorded speech and idle resource use
 
 Android agent rerun with Vosk and three supplied WAVs completed all 1,858 cases without skips or failures. [Idle stdio check](PHASE-6.md#idle-sessions) at 0e1ea21 measured about 19 MiB for metadata and 60 MiB for a separate dialog-capable child, eight successful checks. The Chrome clip was recognized exactly by the first decoder, then rejected by the second. Comparing stop behavior before adopting any change.
+
+### 2026-12-29 UTC — Development APK, Mac measurement and local model setup
+
+- [APK checks and rerun](PLATFORM-STATUS.md#android-development-apk-and-the-recording-rerun). Development key only. No physical device or distribution.
+- ca074bb adds process birth time for the Mac measurement command. Verified the structure against Apple's headers. 16 benchmark, CLI and simulated API checks passed. Older packages missing ready_s still report missing fields. Verify on physical Macs.
+- [Optional verified model staging](PHASE-5.md#optional-gguf-files) at bb411d6. 40 tests passed. All 21 local synthetic file checks at c8457d9 matched. Desktop integration started before this CLI addition, so keep the separate test counts.

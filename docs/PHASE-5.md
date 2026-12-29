@@ -12,3 +12,25 @@ A local planner preset can leave speech routed to a hosted model. Review the spe
 - Built both programs locally with the PyInstaller recipe, using the same Vosk wake files. Both first CLI self-tests failed on the phone link and warned about missing PortAudio. File tracing located a missing certificate policy file used by this Cloud Python runtime. Retained the runtime's original policy file inside both temporary builds. With that file present both program self-tests passed. Providing the PortAudio library, loader link and dependencies in the temporary test environment cleared the microphone warnings. The final app and CLI passed on both builds including the phone-link check. The CLI correctly identified all three prerecorded clips. This verifies library loading and prerecorded audio. A physical microphone, phone pairing and real keys remain unverified. Keep these builds local to this runtime.
 - The existing wake-model download in core/jester_core/wake.py checks archive size, SHA-256 and the extracted manifest and verifies files again before use. The test suite covers a damaged download, keeping an existing good copy, and refusing modified files. Voice setup already offers opt-in wake, Hindi and early command files. There is no general-purpose local model manager here.
 - Package provenance, publisher signing, official subscription access and real cross-platform upgrade testing remain open. A local replacement test cannot certify release artifacts. See [the full checkpoint](BUILD-STATUS.md).
+
+## Optional GGUF files
+
+At bb411d6, a separate CLI command can save one top-level public model file from Hugging Face. Obtain the publisher's complete repository revision, **file** SHA-256 and exact byte count from a trusted record. Substitute those values here.
+
+```sh
+jester fetch-model OWNER/REPOSITORY MODEL.gguf --revision COMMIT --sha256 FILE_SHA256 --bytes SIZE --out NEW_FILE.gguf
+```
+
+The prompt requires typing `download`. The new command is lazy-loaded. It does not change presets, send credentials, load weights or make a background request at startup. The hosting service and HTTPS redirect destinations can see download requests and the network address. A matching existing file is checked offline. The destination directory must exist, support hard links and have room for the file plus 64 MiB. File size does not predict how much working memory inference will require. On a low-memory laptop, keep the existing model choice unless you have established that it fits.
+
+The [download code](../desktop/jester_desktop/model_download.py) stages the file in the same directory, checks size, digest and GGUF magic, then creates the destination without replacing an existing path. An interrupted or failed transfer can be retried from the start. A forced system shutdown can leave a temporary staging directory. The digest checks the bytes against the supplied value. It cannot establish the publisher's identity, model safety or compatibility. Import the file separately into a compatible server if desired. Remove only the downloaded copy to reclaim space. Revert bb411d6 to remove the command.
+
+The first test attempt lacked X and exposed unwanted CLI setup on cancellation. Isolated the command from first-run setup. 40 checks then passed under Xvfb. [Raw synthetic trials](data/phase5-model.csv) at c8457d9 used `python bench/model_download.py --out trial.csv`, 8 MiB streamed in memory through HTTPX's mock transport into disposable local storage. No weights, external connection, inference, keys or cost. Round zero warmup, six measured in fixed order, with desktop tests running. All 21 outcomes and final directory listings matched. p95 is the largest of six observations. Peak allocation measures Python-tracked bytes during the operation.
+
+| Outcome | Wall p50 / p95 ms | CPU median ms | Median peak KiB |
+|---|---:|---:|---:|
+| Mismatch, rejected and removed | 18.07 / 24.53 | 18.07 | 140.9 |
+| Retry, verified and published locally | 17.31 / 34.86 | 17.31 | 140.8 |
+| Existing copy, verified offline | 10.10 / 14.89 | 10.10 | 261.2 |
+
+A real large transfer, a local inference server and low-storage devices remain untested. For Android see the [separate development package record](PLATFORM-STATUS.md#android-development-apk-and-the-recording-rerun).
