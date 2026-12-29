@@ -280,3 +280,21 @@ def test_cancel_before_browser_pickup_even_without_result_polling(link):
     p = link.post("bg_click", {"tab": 1}, cancel=stop)
     stop.set()
     assert e.next(hello=True) == {} and not p.sent
+
+
+def test_small_browser_replies_do_not_wait_for_an_ack(link, monkeypatch):
+    handler = link._server.RequestHandlerClass
+    setup = handler.setup
+    options = []
+
+    def observe(connection):
+        setup(connection)
+        options.append(connection.connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+
+    monkeypatch.setattr(handler, "setup", observe)
+    client = Ext(link)
+    try:
+        assert client.next(hello=True) == {}
+        assert options and all(options)
+    finally:
+        client.http.close()

@@ -238,6 +238,9 @@ class Link:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            # Local extension replies write headers and a small body separately.
+            # Send the body immediately, even while the header ACK is pending.
+            disable_nagle_algorithm = True
             timeout = 30
 
             def do_POST(self) -> None:
