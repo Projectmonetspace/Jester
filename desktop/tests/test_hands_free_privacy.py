@@ -216,7 +216,8 @@ def test_clouds_names_every_service_that_can_get_the_audio(monkeypatch):
 
 @pytest.mark.skipif(not os.environ.get("JESTER_TEST_WAKE_MODEL") or wake.lib_path() is None,
                     reason="needs vosk and JESTER_TEST_WAKE_MODEL (a folder made by packaging/fetch_wake_model.py)")
-def test_the_whole_way_with_the_real_engine(run):
+@pytest.mark.parametrize("with_shortcuts", [False, True])
+def test_the_whole_way_with_the_real_engine(run, with_shortcuts):
     """Recorded speech in at the microphone; what would leave the computer comes out."""
     # Exercise the real integrity check on a private copy in the isolated test home.
     shutil.copytree(os.environ["JESTER_TEST_WAKE_MODEL"], wake.data_dir() / "wake-model")
@@ -227,7 +228,9 @@ def test_the_whole_way_with_the_real_engine(run):
         return [pcm[i:i + 960] for i in range(0, len(pcm) - 959, 960)] + [b"\0" * 960] * 50
     mic, cloud = _FakeMic(_blocks(0.3, 0) + said("talk") + said("stop")), Cloud("Hey Jester, turn on dark mode.")
     busy = [False]
-    hf = run(wake.LocalEars(), cloud, mic=mic, busy=lambda: busy[0])
+    from jester_desktop.window_commands import SPOKEN
+    shortcuts = SPOKEN if with_shortcuts else ()
+    hf = run(wake.LocalEars(shortcuts=shortcuts), cloud, mic=mic, busy=lambda: busy[0], shortcuts=shortcuts)
     assert [hf.events.get(timeout=10) for _ in range(2)] == [("ignored", "")] * 2
     assert cloud.sent == []                                    # talk, and a "stop" with nothing to stop
     busy[0] = True

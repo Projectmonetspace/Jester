@@ -386,7 +386,7 @@ class LocalEars:
         shortcuts = tuple(shortcuts)
         self.shortcuts = {f"{self.word} {cmd}" for cmd in shortcuts}
         # Let negation, corrections and continuations compete with the shortcut.
-        # Leave the streaming wake spotter and stop recognizer unchanged.
+        # Leave the streaming wake spotter unchanged.
         extra = [*sorted(self.shortcuts), "do not", "don't", "never", "cancel", "wait", "and", "then", "or",
                  "no", "why", "how", "is", "to", "please", "open", "now", "files", "folder", "tabs",
                  "the", "my", "this", "all", "close", "maximize", "new", "app", "window"] if self.shortcuts else []
@@ -400,7 +400,11 @@ class LocalEars:
             extra.extend(f"{self.word} {prefix} {verb}" for prefix in negatives for verb in verbs)
             extra.extend(f"{self.word} {verb}" for verb in other)
         self._rec = self._open(engine, [*phrases, *extra])
-        self._stop_rec = self._open(engine, [*phrases, *_SOUNDS], guesses=10)
+        # A stop-only vocabulary can mistake a fast "minimize Chrome" for
+        # "stop". Give it the exact alternatives. A close stop still wins.
+        # Keep custom wake names and user-defined stop vocabularies unchanged.
+        alternatives = sorted(self.shortcuts) if self.word == "jester" and not own else []
+        self._stop_rec = self._open(engine, [*phrases, *_SOUNDS, *alternatives], guesses=10)
         self._spot_rec = self._open(engine, phrases)
         self._spot_lock = threading.Lock()             # it runs while an earlier sentence may still be in hear()
         self.hindi = self._hindi_rec = None

@@ -360,3 +360,35 @@ def test_shortcut_grammar_competes_with_full_negative_phrases_and_similar_verbs(
             "maria summarize", "maria maximize"} <= grammars[0]
     assert all("maria minimize chrome" not in grammar for grammar in grammars[1:])
     ears.close()
+
+
+def test_stop_decoder_can_also_hear_an_exact_shortcut():
+    engine = _Engine()
+    grammars = []
+    engine.recognizer = lambda phrases, guesses=0: grammars.append((set(phrases), guesses)) or "rec"
+    wake.LocalEars(engine=engine, shortcuts=("minimize chrome",))
+    stop = next(words for words, guesses in grammars if guesses)
+    assert {"stop", "jester minimize chrome"} <= stop
+    assert "jester minimize chrome" not in grammars[-1][0]  # streaming spotter
+
+
+def test_competing_stop_still_overrides_a_confident_shortcut():
+    engine = _Engine()
+    engine.confident_words = lambda rec, pcm: ([("jester", 0), ("minimize", 0.2), ("chrome", 0.6)], True)
+    engine.said = [("jester minimize chrome", 20), ("jester stop", 19)]
+    ears = wake.LocalEars(engine=engine, shortcuts=("minimize chrome",))
+    heard = ears.hear(b"")
+    assert heard.kind == "stop" and heard.named and not heard.shortcut
+
+
+def test_keep_custom_stop_grammar_separate():
+    engine = _Engine()
+    stop = set()
+    def capture(phrases, guesses=0):
+        if guesses:
+            stop.update(phrases)
+        return "rec"
+    engine.recognizer = capture
+    ears = wake.LocalEars(engine=engine, stops=("hey",), shortcuts=("minimize chrome",))
+    assert "hey" in stop and "jester minimize chrome" not in stop
+    ears.close()

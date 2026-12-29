@@ -8,11 +8,11 @@ from pathlib import Path
 from windows_voice import COMMANDS, SPOKEN, LocalEars, sound
 
 
-class WithCompetitors(LocalEars):
-    """Experiment only. Give the separate stop decoder the same valid shortcut phrases."""
+class OriginalStopGrammar(LocalEars):
+    """Reconstruct the older stop vocabulary for the control arm only."""
     def _open(self, engine, phrases, guesses=0):
         if guesses and engine is self.engine:
-            phrases = [*phrases, *sorted(self.shortcuts)]
+            phrases = [phrase for phrase in phrases if phrase not in self.shortcuts]
         return super()._open(engine, phrases, guesses)
 
 
@@ -23,7 +23,7 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     samples = [COMMANDS[0], "stop", "stop now", "stop stop", "do not minimize chrome",
                "minimize chrome no wait", "minimize chrome and open firefox", "stop minimize chrome"]
-    engines = [LocalEars(shortcuts=SPOKEN), WithCompetitors(shortcuts=SPOKEN)]
+    engines = [OriginalStopGrammar(shortcuts=SPOKEN), LocalEars(shortcuts=SPOKEN)]
     try:
         with args.out.open("x", newline="", encoding="utf8") as f:
             w = csv.writer(f, lineterminator="\n")
