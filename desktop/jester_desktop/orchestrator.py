@@ -88,6 +88,23 @@ class Orchestrator:
         self._outcomes: dict[int, str] = {}
         self._findings: dict[int, str] = {}
 
+    def wait_for_slot(self, child, number: int) -> None:
+        """A waiting reader owns no input and never releases another worker's pause."""
+        previous = child.doing
+        held = False
+        while not child.control.stopped:
+            limit = child.admission.research_slots(child.session.cfg.browser.get("capacity", "auto"))
+            with self._lock:
+                ahead = sum(i not in self._outcomes and not sibling.control.stopped and not sibling.control.paused
+                            for i, sibling in enumerate(self.children[:number - 1], 1))
+            if ahead < limit:
+                break
+            child.doing = "Waiting for resources"
+            held = True
+            child.control.stop_event.wait(0.5)
+        if held:
+            child.doing = previous
+
     def finding(self, number: int) -> str:
         with self._lock:
             return self._findings.get(number, "")
@@ -159,8 +176,19 @@ class Orchestrator:
         listings = listing_checks(job.text)
 
         def research(n: int, child: Background, worker: Router) -> tuple[bool, str]:
+            reported = 0
+
+            def check_slot():
+                nonlocal reported
+                if worker.usage.calls != reported:
+                    child.admission.report_response(worker.usage.last_latency_ms)
+                    reported = worker.usage.calls
+                self.wait_for_slot(child, n)
+
+            child.before_step = check_slot
             ok, text = False, "Didn't finish"
             try:
+                check_slot()
                 if not child.control.stopped:
                     result = child._one(child.current, child.control, [], research=worker)
                     if result.success and result.verified is not False and child.sources and result.summary.strip():
@@ -179,6 +207,7 @@ class Orchestrator:
             except Exception:
                 text = "Worker unavailable"
             finally:
+                child.before_step = None
                 if listings:
                     listings[n - 1].excerpts.clear()
                     child.on_read = None

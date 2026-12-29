@@ -213,6 +213,33 @@ class Admission:
         self.sampled = -1.0
         self.until = 0.0
         self.reason = ""
+        self.slow_at: float | None = None
+        self.free: int | None = None
+
+    def report_response(self, ms: float) -> None:
+        """Use observed model calls only. One slow response does not limit a different job."""
+        if ms <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            if ms < 10000:
+                self.slow_at = None
+            else:
+                if self.slow_at is not None and now - self.slow_at <= 60:
+                    self.until = now + 10
+                    self.reason = "Two slow model responses. Reducing parallel work temporarily."
+                self.slow_at = now
+
+    def research_slots(self, policy: str) -> int:
+        """Prioritize one reader when pressure rises. Sample only at active task boundaries."""
+        with self._lock:
+            if self._sample(policy, True):
+                return 1
+            if self.free is None:
+                return 3  # the initial hardware check just passed
+            if self.free < 6 * GIB:
+                return 1
+            return 3 if self.free >= 8 * GIB else 2
 
     def check(self, policy: str, *, active: bool = False) -> str:
         with self._lock:
@@ -224,6 +251,14 @@ class Admission:
         now = time.monotonic()
         if active and now - self.sampled < 2:
             return self.reason if now < self.until else ""
+        if active:
+            try:
+                _, self.free = memory()
+            except (OSError, ValueError, ImportError, KeyError, AttributeError):
+                self.free = 0
+            if self.free < MIN_FREE * GIB:
+                self.reason = "Low available memory. Waiting before adding background work."
+                self.until = now + 10
         charge = battery_percent()
         if charge is not None and charge <= 20:
             self.reason = "Battery at 20% or less. Connect power before starting parallel work."

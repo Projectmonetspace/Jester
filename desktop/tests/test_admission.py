@@ -59,3 +59,55 @@ def test_hardware_limits_are_enforced_at_dispatch(rig, monkeypatch):
     assert "Pentium" in rig.background.team_problem()
     assert "Pentium" in capacity.early_limit(rig.cfg)
     assert not rig.background.web_problem(False)
+
+
+def test_research_slots_low_memory_slow_model_and_recovery(monkeypatch):
+    now = [200.0]
+    free = [10]
+    monkeypatch.setattr(capacity, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    monkeypatch.setattr(capacity, "cpu_ticks", lambda: None)
+    monkeypatch.setattr(capacity, "memory", lambda: (16*capacity.GIB, free[0]*capacity.GIB))
+    guard = capacity.Admission()
+    assert guard.research_slots("auto") == 3
+    now[0] += 3
+    free[0] = 7
+    assert guard.research_slots("performance") == 2
+    now[0] += 3
+    free[0] = 2
+    assert guard.research_slots("performance") == 1
+    free[0] = 12
+    now[0] += 4
+    assert guard.research_slots("performance") == 1
+    now[0] += 8
+    assert guard.research_slots("performance") == 3
+    guard.report_response(12000)
+    assert guard.research_slots("auto") == 3
+    guard.report_response(12000)
+    assert guard.research_slots("auto") == 1
+    now[0] += 12
+    assert guard.research_slots("auto") == 3
+
+
+def test_waiting_reader_releases_on_cancel_or_sibling_completion(rig, monkeypatch):
+    import threading
+    from jester_core.loop import AgentControl
+    from jester_desktop.background import Background
+    from jester_desktop.orchestrator import Orchestrator
+    from test_background import until
+    team = Orchestrator()
+    a, b = team.children = (Background(rig, transient=True), Background(rig, transient=True))
+    a.control = AgentControl()
+    monkeypatch.setattr(b.admission, "research_slots", lambda _: 1)
+    for stop in (True, False):
+        b.control = AgentControl()
+        worker = threading.Thread(target=team.wait_for_slot, args=(b, 2), daemon=True)
+        worker.start()
+        until(lambda: b.doing == "Waiting for resources")
+        if stop:
+            b.control.stop()
+        else:
+            with team._lock:
+                team._outcomes[1] = "Finished"
+        worker.join(2)
+        assert not worker.is_alive() and not b.doing and not a.control.stopped

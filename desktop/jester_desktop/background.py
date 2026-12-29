@@ -419,6 +419,7 @@ class Background:
         self.current: Job | None = None
         self.control: AgentControl | None = None
         self.ui: BackgroundInteraction | None = None
+        self.before_step: Callable[[], None] | None = None
         self.step = 0
         self.doing = ""
         self._lock = threading.RLock()
@@ -921,6 +922,7 @@ class Background:
         self.active_usage = agent.usage
         agent.tools = box
         if research:
+            agent.before_step = self.before_step
             agent.research_url = job.source
         agent.given = list(job.results)
 

@@ -38,10 +38,13 @@ class UsageTracker:
     ran: dict[tuple[str, str], Ran] = field(default_factory=dict)   # what really ran, per job and model
     failed: dict[str, dict[str, str]] = field(default_factory=dict)  # job -> {model: why}, when no model answered
 
+    last_latency_ms: float = 0.0
+
     def add(self, resp: Response, price_in: float | None, price_out: float | None, *, role: str = "",
             asked: str = "", skipped: dict[str, str] | None = None) -> float | None:
         """Record one call. Returns its cost, or None when neither the provider nor the catalogue knows it.
         role: the job it did. asked: the model id in the request. skipped: models tried before it, and why not."""
+        self.last_latency_ms = resp.latency_ms
         u = resp.usage
         cost = u.cost_usd
         if cost is None and price_in is not None and price_out is not None:

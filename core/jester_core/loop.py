@@ -459,6 +459,7 @@ class Agent:
         self.router.budget.task_limited = True  # this router runs a task: the task's cost cap applies
         # Called after every completed action with (step, what it did, approved category or ""), so a
         # TaskStore can checkpoint it; a crash then never repeats a finished step.
+        self.before_step: Callable[[], None] | None = None  # optional read-only research scheduling point
         self.on_checkpoint: Callable[[int, str, str], None] | None = None
         self.on_intent: Callable[[int, str, str], None] | None = None      # the same, before something you approved is done
         self.kept: dict[str, str] = {}               # exact values it had kept by then (kept.py)
@@ -952,6 +953,8 @@ class Agent:
 
     def _between_steps(self, st: _State) -> _Finish | None:
         """Stop, pause and limit checks. Returns a finish, or None to carry on."""
+        if self.before_step and not self.control.stopped:
+            self.before_step()
         if self.control.stopped:
             return _Finish("stopped", "Stopped by you", False)
         if self.control.paused:
