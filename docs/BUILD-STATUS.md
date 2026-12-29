@@ -152,3 +152,8 @@ Every phase has an implementation or evaluation record. The next priority is the
 ## New 1.0 scope after v0.10.0
 
 The user restated all seven phases after reviewing the shipped UI. The new [delivery register](ROADMAP-1.0.md) supersedes the earlier plan's narrower exit criteria. Codex goal active on feature/jester-1.0. No phase is complete yet. Check the register and handoff on each resumption.
+
+### 1.0 development branch after the v0.10.0 UI review
+
+- 6A–D partial through 05300cf. See [external agents](PHASE-6.md) for how to use the new page and raw trials.
+- 3B partial at 3bd0a13. See [Active tasks](PHASE-3-4.md) and the six paired trials. Manager controls passed four focused tests including approval separation and stale task identity. A broader run found an order-dependent failure in the Qt cleanup test. Changed the HUD fixture to initialize through Jester. Subsequent runs each passed 209/210 with different failures, first the X11 window list (passed alone) and then a transparency check with two black pixel runs. Repeating under Xvfb with reset disabled. 4A next.

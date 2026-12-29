@@ -100,3 +100,27 @@ done
 | On first, parallel | 109.55 / 148.56 | 57.13 / 127.32 | 4.85 → 3.61 |
 
 Eight measured observations per condition after step zero, alternating sequential and parallel order. Nearest-rank p95 is the maximum. Median time fell in all four comparisons. The first sequential p95 rose by 11.35 ms. Process CPU excludes Chromium. Run [bench/browser_reads.py](../bench/browser_reads.py) with `--out first.csv` and again with `--reverse --out second.csv` on an isolated X display with Openbox, Playwright Chromium and the desktop environment installed. It makes public web requests and stores only result labels and measurements.
+
+## Active tasks in the 1.0 development branch
+
+Click the numbered circle on the pill, choose **Active tasks** in the tray or use **Tools → Parallel tasks → Active tasks**. The lower badge counts foreground, background and coordinating tasks plus unfinished research workers. The upper badge still counts waiting foreground commands. Clicking the pill text keeps the existing behavior. The new panel refreshes twice a second only while open. It clears task details when hidden.
+
+Select a task for its target, progress, model use and available charges. In-flight team details include sources and individual findings while the group is running. Usage reflects reported calls for the rows still listed. It can be incomplete during execution. Unpriced calls are flagged. This is not a billing ledger. Closing the panel leaves the task running. Stop cancels one current row or the coordinator group if selected. Stop all clears waiting work too. Pause applies between actions to current supported tasks. A request already sent can finish. Phone jobs and pending cards require their own controls. Later arrivals are outside the pause. Active tasks never approves an action.
+
+Remaining checks include real physical takeover, independent virtual cursor positions, actual Office, browser and Windows accessibility overlap, complete per-application progress and client-specific cost reconciliation. The task manager is a view of the underlying workers and does not create new operating system input devices.
+
+### Responsiveness comparison with v0.10.0
+
+[All 360 measurements](data/agent-ui-responsiveness.csv) from six pairs of alternating Linux source processes at 59db32a and 3bd0a13. Run `xvfb-run -a env QT_QPA_PLATFORM=offscreen python bench/responsiveness.py --before ../jester-010-base --out trials.csv --rounds 6`. Xvfb, two CPU quota, 8 GiB container. The new manager and MCP session stayed closed. First bar is the first invocation in each process. Idle CPU is a three-second sample after three seconds to settle. Private memory is MiB. Each command trial uses a simulated scroll with a fake device, no microphone, no live model and no spend. Command sample 0 is warmup. All 264 including warmups had one action and zero calls. Dispatch here measures the core agent and excludes the desktop task UI and speech.
+
+| Measure | Samples per build | Baseline median / p95 | Candidate median / p95 |
+|---|---:|---:|---:|
+| Startup to ready pill, ms | 6 | 845 / 1250 | 860 / 1030 |
+| First command bar, ms | 6 | 7.19 / 8.94 | 9.06 / 12.36 |
+| Warm command bar, ms | 30 | 1.90 / 5.18 | 1.94 / 5.16 |
+| Idle CPU, % of one core | 6 | 0.230 / 0.402 | 0.349 / 0.485 |
+| Private memory, MiB | 6 | 93.56 / 93.73 | 93.28 / 93.50 |
+| Ready command dispatch, ms | 60 | 16.61 / 21.71 | 16.79 / 24.27 |
+| Pending tool discovery dispatch, ms | 60 | 17.58 / 20.70 | 16.43 / 23.57 |
+
+No demonstrated overall speed gain. First bar and idle CPU were higher. Six-sample p95 is the maximum. Remeasure with active work, on packaged builds and physical hardware. The later profile changes are excluded.

@@ -52,3 +52,4 @@ v0.10.0 has Tools → Connections for using other servers and a separate command
 Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence only for their tested scope. First checkpoint is 6A and 6B. Revisit every open line before sign-off.
 
 - 6A–6D partial, through f0b55ba. [Resident setup, trust boundaries, client tests and raw runs](PHASE-6.md). Tools and Settings now expose External agents in source. Linux Codex discovery and cancellation and SDK-driven XTerm launch and screenshot passed. Client identity, packaged paths, click workflow, broader clients and phone verification still open. Next implement 3B while keeping the remaining checks open.
+- 3B partial through 3bd0a13. [Active tasks](PHASE-3-4.md) in the pill, tray and Tools shows worker state, usage and team findings. No independent virtual cursors yet. See BUILD-STATUS.md for test retries. 4A and 4B next.
