@@ -1,0 +1,10 @@
+run,build,group,revision,connect_ms,cancelled,task_ms,state,calls,windows,image_state,image_ms,ok,editor_ms,editor_calls,view_ms,view_calls,transitions
+1,baseline,pilot,0b52eb80b24a76ffb44f7437db162181b82c9045,2364.705,1,7042.223,done,0,1,done,2297.696,1,4409.306,1,3929.496,2,2
+2,baseline,pilot,a683a64ca1b8acadaf1fb34818166adcc7fcbd9f,832.756,1,6093.044,done,0,1,done,1788.464,1,3980.377,1,2752.387,2,2
+3,candidate,pilot,a683a64ca1b8acadaf1fb34818166adcc7fcbd9f,1236.543,1,3444.73,done,0,1,done,1904.32,1,2916.671,0,2604.121,0,2
+4,baseline,paired,5b7859bc2019fead6bce8c2c01994b86666d580b,614.37,1,3653.842,done,0,1,done,1863.031,1,2822.333,1,2718.546,2,2
+5,candidate,paired,5b7859bc2019fead6bce8c2c01994b86666d580b,551.939,1,3489.229,done,0,1,done,2030.649,1,2747.487,0,2745.346,0,2
+6,candidate,paired,5b7859bc2019fead6bce8c2c01994b86666d580b,494.997,1,3681.69,done,0,1,done,1900.461,1,2998.342,0,2781.24,0,2
+7,baseline,paired,5b7859bc2019fead6bce8c2c01994b86666d580b,457.278,1,3518.871,done,0,1,done,1824.735,1,2675.305,1,2631.857,2,2
+8,baseline,paired,5b7859bc2019fead6bce8c2c01994b86666d580b,440.326,1,3379.27,done,0,1,done,1759.864,1,3018.865,1,2796.399,2,2
+9,candidate,paired,5b7859bc2019fead6bce8c2c01994b86666d580b,472.715,1,3457.032,done,0,1,done,1990.747,1,2859.416,0,2590.637,0,2
