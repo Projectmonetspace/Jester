@@ -120,3 +120,7 @@ At 6d247b6 the expanded Linux regression run passed 3,564 with 36 skipped in 330
 ### 2026-12-29 UTC — Recovered full test results
 
 After resuming, checked the saved logs and per-suite XML. Expanded Linux suite through 08827ba passed 3,568 and skipped 36 in 482.37 s. [MCP launcher](PHASE-6.md#direct-launcher-checks) passed six more SDK sessions. [Android provider and spending disclosure](PLATFORM-STATUS.md#android-provider-disclosure-and-full-simulation) at 014dd80 passed the 54 release-variant app tests with a simulated phone. JVM 1,857 passed and one optional recording test skipped. Rerunning with the three fixture variables set while building a development APK. Inspect phone5.log. Investigating the repeated Chrome miss while preserving stop priority.
+
+### 2026-12-29 UTC — Recorded speech and idle resource use
+
+Android agent rerun with Vosk and three supplied WAVs completed all 1,858 cases without skips or failures. [Idle stdio check](PHASE-6.md#idle-sessions) at 0e1ea21 measured about 19 MiB for metadata and 60 MiB for a separate dialog-capable child, eight successful checks. The Chrome clip was recognized exactly by the first decoder, then rejected by the second. Comparing stop behavior before adopting any change.
