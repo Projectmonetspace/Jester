@@ -207,3 +207,20 @@ def test_stale_list_answers_now_and_refreshes_in_the_background(monkeypatch):
             break
         _time.sleep(0.01)
     assert reasoning.model_meta("deepseek/x") == GEMINI
+
+
+def test_ollama_setup_models_honour_off_and_explicit_requests():
+    from jester_core.config import load
+    r = Router(load())
+    try:
+        for model in ("qwen3:1.7b", "qwen3:4b"):
+            info = r.cfg.model_info("ollama", model)
+            assert r._extra(info) == {"reasoning_effort": "none"}
+            r.think = "high"
+            assert r._extra(info) is None
+            r.think = None
+            info.extra_body = {"reasoning_effort": "medium"}
+            assert r._extra(info) == info.extra_body
+        assert r._extra(r.cfg.model_info("ollama", "other")) is None
+    finally:
+        r.close()

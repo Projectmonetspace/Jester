@@ -241,6 +241,11 @@ class Router:
     def _extra(self, info: ModelInfo, role: str = "planner") -> dict[str, Any] | None:
         """Catalogue extras, plus OpenRouter's `reasoning` field so models don't think at length by default."""
         extra = dict(info.extra_body or {})
+        # These Ollama models think by default. The OpenAI-compatible chat
+        # endpoint uses reasoning_effort, unlike Ollama's native generate API.
+        if (info.provider == "ollama" and info.model in ("qwen3:1.7b", "qwen3:4b")
+                and self.thinking(role) == "off" and not {"think", "reasoning"} & extra.keys()):
+            extra.setdefault("reasoning_effort", "none")
         if info.provider == "openrouter" and "reasoning" not in extra:
             setting = self.thinking(role)
             want = reasoning.param(reasoning.model_meta(info.model), setting)
