@@ -17,6 +17,8 @@ def test_economy_and_low_battery_only_prevent_new_pairs(rig, monkeypatch):
 
 
 def test_cooldown_recovers_without_polling(monkeypatch):
+    # This test varies CPU ticks. Keep available RAM independent of other CI jobs.
+    monkeypatch.setattr(capacity, "memory", lambda: (16*capacity.GIB, 8*capacity.GIB))
     now = [100]
     ticks = iter([(25, 100), (26, 200), (115, 300), (205, 400)])
     monkeypatch.setattr(capacity, "time", SimpleNamespace(monotonic=lambda: now[0]))
@@ -62,6 +64,7 @@ def test_hardware_limits_are_enforced_at_dispatch(rig, monkeypatch):
 
 
 def test_research_slots_low_memory_slow_model_and_recovery(monkeypatch):
+    monkeypatch.setattr(capacity, "graphics", lambda: None)
     now = [200.0]
     free = [10]
     monkeypatch.setattr(capacity, "time", SimpleNamespace(monotonic=lambda: now[0]))
@@ -153,3 +156,78 @@ def test_mac_cpu_ticks_release_the_host_port(monkeypatch):
     library.host_statistics = lambda *_: 1
     assert capacity._mac_ticks() is None
     assert released == [(9, 17), (9, 17)]
+
+
+def test_first_reader_checks_memory_even_after_a_recent_cpu_check(monkeypatch):
+    monkeypatch.setattr(capacity, "graphics", lambda: None)
+    monkeypatch.setattr(capacity, "time", SimpleNamespace(monotonic=lambda: 100))
+    monkeypatch.setattr(capacity, "cpu_ticks", lambda: None)
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    monkeypatch.setattr(capacity, "memory", lambda: (16*capacity.GIB, 6*capacity.GIB))
+    guard = capacity.Admission()
+    assert not guard.check("auto")
+    assert guard.research_slots("auto") == 2
+
+
+def test_linux_graphics_skips_sleeping_and_malformed_devices(tmp_path):
+    for i, state, busy, used in [(0, "suspended", 100, 99), (1, "active", 80, 40), (2, "active", 110, 101),
+                                  (3, "active", "bad", 20), (4, "active", 97, 92)]:
+        d = tmp_path / f"card{i}" / "device"
+        (d / "power").mkdir(parents=True)
+        (d / "power" / "runtime_status").write_text(state)
+        (d / "gpu_busy_percent").write_text(str(busy))
+        (d / "mem_info_vram_used").write_text(str(used))
+        (d / "mem_info_vram_total").write_text("100")
+    assert capacity.linux_graphics(tmp_path) == (97, 92)
+    (tmp_path / "card4/device/mem_info_vram_total").unlink()
+    assert capacity.linux_graphics(tmp_path) == (80, 40)
+    assert capacity.linux_graphics(tmp_path / "missing") is None
+
+
+def test_only_during_research_graphics_pressure_cools_down_without_idle_timer(monkeypatch):
+    now = [100.0]
+    samples = [(97, 94), (65, 99), None]
+    monkeypatch.setattr(capacity, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(capacity, "graphics", lambda: samples.pop(0))
+    monkeypatch.setattr(capacity, "cpu_ticks", lambda: None)
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    monkeypatch.setattr(capacity, "memory", lambda: (16*capacity.GIB, 9*capacity.GIB))
+    guard = capacity.Admission()
+    assert not guard.check("auto", active=True)
+    assert guard.research_slots("economy") == 1
+    assert len(samples) == 3
+    for _ in range(20):
+        assert guard.research_slots("auto") == 1
+    assert len(samples) == 2 and "GPU" in guard.check("auto")
+    now[0] += 5
+    assert guard.research_slots("auto") == 1
+    now[0] += 6
+    assert guard.research_slots("auto") == 3
+    assert not samples
+
+
+def test_slow_driver_read_does_not_block_gui_or_allow_extra_research(monkeypatch):
+    import threading
+    entered, finish = threading.Event(), threading.Event()
+    guard = capacity.Admission()
+
+    def driver():
+        entered.set()
+        assert finish.wait(3)
+        return 97, 91
+
+    monkeypatch.setattr(capacity, "graphics", driver)
+    monkeypatch.setattr(capacity, "cpu_ticks", lambda: None)
+    monkeypatch.setattr(capacity, "memory", lambda: (16*capacity.GIB, 9*capacity.GIB))
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    reader = threading.Thread(target=guard.research_slots, args=("auto",))
+    reader.start()
+    try:
+        assert entered.wait(2)
+        assert not guard.check("auto")
+        assert guard.research_slots("auto") == 1
+    finally:
+        finish.set()
+        reader.join(3)
+    assert "GPU" in guard.check("auto")
+    assert "VRAM 91%" in guard.graphics_note

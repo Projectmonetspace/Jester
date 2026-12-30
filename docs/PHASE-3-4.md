@@ -149,3 +149,13 @@ The slowdown rule affects read-only research workers. Automatic throttling of ar
 ## Delayed task updates and macOS processor samples
 
 fe77324 timestamps the existing desktop task-count notification when it is sent. If processing that notification takes 500 ms or longer to begin, the shared admission guard reduces research to one reader for ten seconds and delays new parallel work. No additional timers. It ignores the sample if a worker holds the hardware lock. This checks responsiveness only at task events. The threshold is provisional. macOS active samples can now use HOST_CPU_LOAD_INFO and release the host port after each read. Windows and Linux continue to use their existing CPU sources. 40 focused Linux checks passed including simulated Mach counters, timing, contention and recovery. Physical CPU/battery behavior and GPU telemetry remain unverified.
+
+## Active memory and Linux graphics readings
+
+The first research reader now checks available RAM even after a recent processor check. A reproduced case with 6 GiB available returned three readers before the fix. The retest correctly returned two. CPU and RAM sampling use separate timestamps.
+
+On Linux, active research can read GPU busy and VRAM counters from the same already active DRM device if its driver exposes them. No subprocess, background timer, device identifier or telemetry. The sample is shared across readers for five seconds. At 95% GPU busy and at least 90% VRAM use on one device the scheduler allows one reader for ten seconds, then checks again at a worker boundary. Tools → Parallel tasks → Check this PC again displays the last available research sample. Unsupported or suspended devices do not contribute. These are provisional thresholds. The Windows and macOS GPU paths are still open.
+
+[Raw measurements](data/graphics-admission.csv) from python bench/graphics_admission.py --out trial.csv. Synthetic driver files on Linux, fixed test CPU and memory, 10 measured rounds after one warmup. Median first normal check 205 µs, subsequent 1,000 checks averaged 3.95 µs per check at the median. Economy skipped the probe in every round and its warm guard measured 0.074 µs. Real GPU latency and thermal effects remain unmeasured. This host had no DRM card.
+
+130 checks passed initially. The expanded group had 179 passes and a failure when the CPU-only cooldown test saw actual low RAM during Android packaging. With available RAM fixed in that fixture, 180/180 passed. Separate tests cover low memory, missing counters, suspended GPUs, a stalled driver, simultaneous readers and cooldown recovery.

@@ -1,4 +1,4 @@
-"""One desktop memory snapshot on explicit swarm requests. No polling or hardware inventory."""
+"""Hardware limits on admission and during work, without an idle polling service."""
 from __future__ import annotations
 
 import ctypes
@@ -220,6 +220,39 @@ def cpu_ticks() -> tuple[int, int] | None:
     return None
 
 
+def linux_graphics(root: Path) -> tuple[int, int] | None:
+    """Read matching busy and dedicated VRAM counters on already active DRM devices."""
+    sample = None
+    try:
+        cards = list(root.iterdir())
+    except OSError:
+        return None
+    for card in cards:
+        if not card.name.startswith("card") or not card.name[4:].isdigit():
+            continue
+        device = card / "device"
+        try:
+            if (device / "power/runtime_status").read_text().strip() != "active":
+                continue
+            busy = int((device / "gpu_busy_percent").read_text())
+            used = int((device / "mem_info_vram_used").read_text())
+            total = int((device / "mem_info_vram_total").read_text())
+        except (OSError, ValueError):
+            continue
+        if 0 <= busy <= 100 and total > 0 and 0 <= used <= total:
+            current = busy, used * 100 // total
+            # Do not combine a busy first device with a full second device.
+            if busy >= 95 and current[1] >= 90:
+                return current
+            if sample is None or busy > sample[0]:
+                sample = current
+    return sample
+
+
+def graphics() -> tuple[int, int] | None:
+    return linux_graphics(Path("/sys/class/drm")) if sys.platform == "linux" else None
+
+
 class Admission:
     """One per session. Active work may slow new admissions, never revoke an approval."""
 
@@ -231,6 +264,9 @@ class Admission:
         self.reason = ""
         self.slow_at: float | None = None
         self.free: int | None = None
+        self.memory_at = self.graphics_at = float("-inf")
+        self._graphics_lock = threading.Lock()
+        self.graphics_note = ""
 
     def report_ui_delay(self, seconds: float) -> None:
         """Reuse task-count events. Never block the GUI on a worker's hardware sample."""
@@ -258,8 +294,34 @@ class Admission:
                     self.reason = "Two slow model responses. Reducing parallel work temporarily."
                 self.slow_at = now
 
+    def _research_graphics(self) -> bool:
+        """Called on worker threads only. No GUI lock held during driver reads."""
+        # Simultaneous readers should share a fast probe, not lose half a
+        # second to the resource wait loop because another reader got here first.
+        if not self._graphics_lock.acquire(timeout=0.02):
+            return False
+        try:
+            now = time.monotonic()
+            if now - self.graphics_at < 5:
+                return True
+            sample = graphics()
+            self.graphics_at = now
+            self.graphics_note = ""
+            if sample is not None:
+                busy, used = sample
+                self.graphics_note = f"Last research sample · GPU {busy}% busy · VRAM {used}% used"
+                if busy >= 95 and used >= 90:
+                    with self._lock:
+                        self.reason = "GPU and video memory busy. Reducing parallel work temporarily."
+                        self.until = max(self.until, now + 10)
+            return True
+        finally:
+            self._graphics_lock.release()
+
     def research_slots(self, policy: str) -> int:
         """Prioritize one reader when pressure rises. Sample only at active task boundaries."""
+        if policy == "economy" or not self._research_graphics():
+            return 1
         with self._lock:
             if self._sample(policy, True):
                 return 1
@@ -277,9 +339,10 @@ class Admission:
         if policy == "economy":
             return "Economy mode allows one background task. Choose Automatic in Advanced settings for parallel work."
         now = time.monotonic()
-        if active and now - self.sampled < 2:
+        if active and now - self.memory_at < 2:
             return self.reason if now < self.until else ""
         if active:
+            self.memory_at = now
             try:
                 _, self.free = memory()
             except (OSError, ValueError, ImportError, KeyError, AttributeError):

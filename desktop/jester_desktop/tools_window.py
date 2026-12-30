@@ -307,6 +307,8 @@ class ToolsWindow(QDialog):
         policy = self.cfg().browser.get("capacity", "auto")
         self._hardware = capacity.swarm_problem(details, policy=policy) or self.admission.check(policy)
         self._team_hardware = self._hardware or capacity.swarm_problem(orchestrator=True, policy=policy)
+        if self.admission.graphics_note:
+            details.append(self.admission.graphics_note)
         self.hardware.setText(" ".join(details))
         self._parallel_state()
 
