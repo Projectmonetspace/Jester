@@ -307,6 +307,21 @@ def test_capacity_reason_survives_rechecking_and_recovers(win, monkeypatch):
     assert "busy" not in win.swarm_state.text()
 
 
+def test_connections_links_to_external_agents_without_granting_access(win, qapp):
+    from PySide6.QtWidgets import QPushButton
+
+    win.runner = object()
+    win.shell.show_page(next(i for i, row in enumerate(win.shell.rows) if row.text() == "Connections"))
+    qapp.processEvents()
+    button, = (b for b in win.shell.pages.currentWidget().findChildren(QPushButton)
+               if b.text().startswith("External agents"))
+    assert button.isVisible()
+    button.click()
+    assert win.shell.pages.currentIndex() == win.agents_index
+    assert not win.agent_link and not win.agent_text.toPlainText()
+    assert not win.agent_phone.isChecked() and not win.agent_preview.isChecked()
+
+
 def test_external_agent_page_can_test_and_revoke_a_live_session(win, qapp):
     import time
     win.runner = object()

@@ -6,6 +6,8 @@ AI model you choose.
 It runs on Windows, macOS, Linux (X11) and Android 11 or later. It works with OpenRouter, OpenAI, Anthropic, Gemini, Ollama,
 LM Studio and any OpenAI-compatible server, including uncensored models. It asks before it sends, buys or deletes.
 
+**Testing the 1.0 development branch?** [Find External agents, MCP, parallel tasks and other new controls](docs/TRY-1.0.md). The v0.10.0 download has a different menu.
+
 ![Jester is asked to look up the height of the Eiffel Tower and write it down. It searches Wikipedia, opens the article, switches to a text editor and types the answer: 330 metres.](docs/images/jester-demo.gif)
 
 _A real run at real speed: 17 seconds, $0.0008. "Look up how tall the Eiffel Tower is on Wikipedia, then write it in the open text

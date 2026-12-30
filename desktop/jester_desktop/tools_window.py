@@ -592,9 +592,9 @@ class ToolsWindow(QDialog):
         threading.Thread(target=check, daemon=True).start()
 
     def _mcp_tab(self, lay: QVBoxLayout) -> None:
-        lay.addWidget(_label("Connect apps through MCP servers. Paste what the server's page shows: its JSON, a web address or a "
+        lay.addWidget(_label("Let Jester use tools from other MCP servers. Paste the server’s JSON, web address or "
                              "command. Every use of a connected tool asks you first."))
-        lay.addLayout(_row(_button("Use Jester from an external agent", lambda: self.shell.show_page(self.agents_index)), None))
+        lay.addLayout(_row(_button("External agents · Let an MCP client use Jester…", lambda: self.shell.show_page(self.agents_index)), None))
         self.servers = QListWidget()
         self.servers.setWordWrap(True)
         self.servers.setAccessibleName("Connections")

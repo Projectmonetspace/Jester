@@ -1,0 +1,38 @@
+# Where to find Jester 1.0 development features
+
+The **v0.10.0** installer has **Tools → Connections**. It lets Jester call another MCP server. The **External agents** setup for letting a local MCP client call the running Jester is on the **feature/jester-1.0** development branch. The separate v0.10.0 command-line server has [limited controls](PHASE-6.md#standalone-server).
+
+## Run this checkout
+
+Quit any older tray instance. From the root of this development checkout or extracted source archive, use Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync --locked --all-packages
+uv run --locked jester app
+```
+
+This starts the desktop app and can use your existing Jester profile. Use a test OS account to isolate settings. Keep API keys and session configuration private. Android needs its own matching app build. This source tree is a work in progress. [Delivery register](ROADMAP-1.0.md) tracks remaining checks.
+
+## Let an MCP client use the running app
+
+1. From the tray, open **Tools → Connections → External agents · Let an MCP client use Jester…**. The **External agents** sidebar item goes to the same page. Access starts off.
+2. In Act mode choose **Start session**. Leave the optional screen and phone permissions off for the first test. Choose your client, test the relay and use the generated entry in the client's private configuration. Reconnect the client.
+3. Ask the client to call `jester_info`, then request “Open Calculator” with `jester_task`. Review the local prompt. Have the client poll `jester_status` for the returned ticket on the same connection. Denying the prompt should leave Calculator closed.
+4. Choose **Disconnect** when finished. Closing the window leaves the session active until disconnected, expired or Jester exits.
+
+Treat the temporary address as a credential. The client selector formats configuration. It cannot prove which process made a request. Use a trusted account, check every prompt and review results before sharing. Screen tasks may send data to your selected provider and incur charges. [Permissions, phone setup and client test evidence](PHASE-6.md).
+
+## Other controls to try
+
+| Where | What to try | Limits and evidence |
+|---|---|---|
+| Settings → Advanced → Open performance profiler | Finish a command and refresh. Copy numeric timing data as CSV. | [Measurement boundaries](PHASE-1.md#local-performance-profiler-on-featurejester-10) |
+| Tools → Parallel tasks | Check this PC again. Read the hardware profile and any reason given for limiting workers. Say “Jester, swarm” for help. | Pentium and Celeron retain single background work. [Thresholds and tests](PHASE-3-4.md) |
+| Numbered circle on the pill or Tools → Parallel tasks → Active tasks | View worker activity, findings and controls. | Cursor markers show task targets. Only one task owns the physical mouse. [Desktop coverage](PHASE-3-4.md) |
+| Tools → Parallel tasks → Allow automatic Orchestrator research | With the extension paired, Swarm enabled and sufficient resources, ask “Compare Chrome and Firefox”. | [Supported requests and cost](PHASE-2.md). Some requests use the ordinary agent. |
+| Tools → Parallel tasks → Review Maps results for Excel | Review supported two-city research results and choose a new file. | [Evidence limits and raw export measurements](PHASE-2.md#local-excel-export-on-the-10-branch) |
+| Settings → Providers → Choose how to run Jester | Check the recommendation and supported Ollama download. | [Offline test and data destinations](PHASE-5.md). Voice and research have separate settings. |
+| Tools → Skills → Suggest repeated workflows until Jester exits | Review a suggested skill after repeating an eligible successful task. | [Opt-in, session-only suggestions](PHASE-7.md) |
+| Tools → Schedule → Morning briefing | Select a local calendar export, review a day and edit meeting notes. | [One read, no background sync](PHASE-7.md#local-calendar-and-morning-briefing) |
+
+See [raw measurements](data/) and [test history](BUILD-STATUS.md). Results from simulated workflows and Linux hosts do not establish Windows, macOS or phone performance.
