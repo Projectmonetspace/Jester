@@ -40,7 +40,8 @@ def saved():
 
 def test_every_page_and_every_setting_is_there(net):  # noqa: F811
     w = window()
-    assert w.page_ids == ["models", "providers", "voice", "behaviour", "appearance", "shortcuts", "privacy", "safety", "advanced", "about"]
+    assert w.page_ids == ["models", "providers", "voice", "behaviour", "appearance", "shortcuts", "privacy", "safety", "advanced", "agents", "about"]
+    assert w.shell.rows[w.page_ids.index("agents")].text() == "External agents"
     assert [r.text() for r in w.shell.rows][3:9] == ["Behaviour", "Appearance", "Shortcuts", "Privacy", "Safety", "Advanced"]
     assert set(w.edits.rows) == {s["key"] for s in settings.all_settings()}
     for p in w.page_ids:

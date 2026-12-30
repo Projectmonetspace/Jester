@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from jester_core.secrets import hide_secrets
 from . import look
+from .hud import theme
 from .hud.platform import exclude_from_capture
 from .orchestrator import RESEARCH
 
@@ -146,14 +147,14 @@ def cursor_icon(position):
     pixmap.fill(Qt.GlobalColor.transparent)
     with QPainter(pixmap) as painter:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QColor("#738198"))
-        painter.setBrush(QColor("#182231"))
+        painter.setPen(QColor(theme.MUTED))
+        painter.setBrush(QColor(theme.CHIP))
         painter.drawRoundedRect(1, 1, 110, 62, 9, 9)
         cx, cy = round(10 + 92*x/width), round(10 + 44*y/height)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#68e6cf"))
+        painter.setBrush(QColor(theme.TEXT))
         painter.drawEllipse(cx-8, cy-8, 16, 16)
-        painter.setBrush(QColor("#182231"))
+        painter.setBrush(QColor(theme.CHIP))
         painter.drawEllipse(cx-3, cy-3, 6, 6)
     return QIcon(pixmap)
 
