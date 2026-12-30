@@ -337,6 +337,7 @@ class ListenService : Service() {
      */
     private inner class PhoneEars {
         private var rec: SpeechRecognizer? = null
+        private var turn: RecognitionTurn? = null
         private var onDevice = true
         private var closed = false
         private var speaking = false
@@ -364,7 +365,8 @@ class ListenService : Service() {
         private var called = false               // its name was heard in this sentence
         private fun alive() { seen = SystemClock.elapsedRealtime() }
         /** Nothing new for a moment: "open Chrome" was all of it. */
-        private val still = Runnable { if (!closed && soFar.isNotEmpty()) early?.partial(soFar)?.let(::openNow) }
+        private val still = Runnable { if (!closed && soFar.isNotEmpty() && turn?.current(TaskRunner.voiceGeneration) == true)
+            early?.partial(soFar)?.let(::openNow) }
 
         private fun openNow(found: EarlyListener.Found) {
             if (Talker.isEcho(soFar)) return
@@ -391,7 +393,9 @@ class ListenService : Service() {
             rec = r
             goesTo(if (local) Where.PHONE else Where.ONLINE)
             speaking = false
-            r.setRecognitionListener(listener(local))
+            val current = RecognitionTurn()
+            turn = current
+            r.setRecognitionListener(listener(local, current))
             seen = SystemClock.elapsedRealtime()
             try {
                 r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -404,8 +408,11 @@ class ListenService : Service() {
             } catch (e: Exception) { event("Phone speech recognition failed to start (${e.javaClass.simpleName})"); restart(1000) }
         }
 
-        private fun listener(local: Boolean) = object : RecognitionListener {
+        private fun listener(local: Boolean, mine: RecognitionTurn) = object : RecognitionListener {
+            private fun active() = !closed && !muted && mine === turn && mine.current(TaskRunner.voiceGeneration)
+
             override fun onBeginningOfSpeech() {
+                if (!active()) return
                 alive()
                 speaking = true
                 fresh()
@@ -416,17 +423,28 @@ class ListenService : Service() {
                 // Most likely Jester's own voice; if it's you, your words show it.
                 if (!Talker.speaking) TaskRunner.onSpeech(true, free)
             }
-            override fun onEndOfSpeech() { alive(); early?.end()?.let(::openNow); if (speaking) TaskRunner.onSpeech(false) }
+            override fun onEndOfSpeech() {
+                if (!active()) return
+                alive()
+                early?.end()?.let(::openNow)
+                if (speaking) TaskRunner.onSpeech(false)
+            }
             override fun onResults(b: Bundle?) {
+                if (closed || mine !== turn || !mine.finish()) return
+                val generation = TaskRunner.voiceGeneration
+                val begun = TaskRunner.takeEarly()
                 failures = 0
                 val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
                 fresh()                             // the whole sentence counts now
-                if (text.isEmpty()) { release(false); TaskRunner.forgetEarly(); if (speaking) TaskRunner.onHeard("ignored", "") }
-                else stt.execute { handle(text, 0.0) }   // seconds 0: this recogniser doesn't invent words
+                if (text.isEmpty() || muted || !mine.valid(generation)) {
+                    release(false)
+                    if (speaking) TaskRunner.onHeard("ignored", "")
+                } else stt.execute { handle(text, 0.0, begun = begun, generation = generation) }
                 speaking = false
                 restart(0)
             }
             override fun onError(error: Int) {
+                if (closed || mine !== turn || !mine.finish()) return
                 alive()
                 if (speaking) { speaking = false; TaskRunner.onSpeech(false) }
                 fresh()
@@ -451,6 +469,7 @@ class ListenService : Service() {
             override fun onBufferReceived(b: ByteArray?) {}
             /** The sentence so far, from the same recogniser: nothing more is recorded or sent for it. */
             override fun onPartialResults(b: Bundle?) {
+                if (!active()) return
                 val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
                 alive()
                 if (!called && named(text)) {       // you said its name: it stops talking now, not when you have finished
@@ -474,7 +493,13 @@ class ListenService : Service() {
         /** Start afresh after a task, unless you are speaking right now: then it starts again after your sentence anyway. */
         fun refresh() { main.post { if (!speaking && !main.hasCallbacks(again)) restart(150) } }
 
-        private fun destroy() { rec?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }; rec = null }
+        private fun destroy() {
+            turn = null  // cancel() can call the old listener synchronously
+            main.removeCallbacks(still)
+            TaskRunner.forgetEarly()
+            rec?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }
+            rec = null
+        }
 
         fun close() { closed = true; main.post { main.removeCallbacks(watch); destroy() } }
     }
@@ -514,14 +539,14 @@ class ListenService : Service() {
     }
 
     /** One phrase turned into text, by either engine: decide what it means and act on it. */
-    private fun handle(text: String, seconds: Double, why: String = "") {
-        if (!running) return
+    private fun handle(text: String, seconds: Double, why: String = "", begun: TaskRunner.Early? = null, generation: Long? = null) {
+        if (!running || (generation != null && generation != TaskRunner.voiceGeneration)) return
         // Jester's own voice through the speaker isn't for Jester.
         val mine = yours(text)
-        act(if (mine.isEmpty() && text.isNotBlank()) HandsFreeRules.Heard("echo", text) else rules.hear(mine, seconds), text, why)
+        act(if (mine.isEmpty() && text.isNotBlank()) HandsFreeRules.Heard("echo", text) else rules.hear(mine, seconds), text, why, begun, generation)
     }
 
-    private fun act(heard: HandsFreeRules.Heard, text: String, why: String = "") {
+    private fun act(heard: HandsFreeRules.Heard, text: String, why: String = "", begun: TaskRunner.Early? = null, generation: Long? = null) {
         if (heard.kind in setOf("stop", "wake", "sleep", "dismiss", "command")) main.post { Talker.stop() } // you talked over it
         event(when (heard.kind) {
             "echo" -> "Ignored Jester's own voice: “${text.take(50)}”"
@@ -537,7 +562,8 @@ class ListenService : Service() {
         if (heard.kind == "ignored" && TaskRunner.isRunning && audio?.isMusicActive != true && Conductor.newTask(text) != null)
             main.post { TaskRunner.note("For the next task say “${rules.wakeWord.replaceFirstChar { it.uppercase() }}, …”") }
         main.post {
-            TaskRunner.onHeard(heard.kind, heard.text)
+            if (generation != null && (!running || muted || generation != TaskRunner.voiceGeneration)) return@post
+            TaskRunner.onHeard(heard.kind, heard.text, begun)
             if (heard.kind == "sleep") { JesterApp.instance.prefs.handsFree = false; stopSelf() }
         }
     }

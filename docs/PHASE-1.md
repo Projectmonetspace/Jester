@@ -182,3 +182,18 @@ Normal dispatch was 0.79 ms slower at the median on this busy host. The improvem
 ### Repeat without Gradle
 
 [Second run](data/voice-replay-quiet.csv) with --pairs 6 --samples 20 and the same baseline, after the Android suite finished. All 120 original and 120 updated first deliveries produced the expected actions. All 120 original replays added an action. None of the 120 updated replays did. Median first delivery went from 7.346 to 8.961 ms and p95 from 12.179 to 12.823 ms. Median repeat went from 5.315 to 0.008 ms. First delivery median process CPU went from 5.603 to 7.580 ms. These figures include scheduling and simulated task execution, and the original process ran twice as many tasks per trial. They cannot isolate the CPU cost of the ID check. No planner traffic. First delivery remains an optimization opportunity.
+
+## Android early-launch decision
+
+The phone recognizer used a two-second wait before checking whether its early worker had opened the app. A timeout could leave the worker free to launch the same app after normal execution started. The development change withdraws any lookup that has not yet handed off to Android at final transcription. A launch already in progress can finish within two seconds. If its outcome is still unknown the task stops with a warning. Cancellation can prevent pending dispatch but cannot recall a launch sent to Android. Recognition callbacks are scoped to their individual turn.
+
+[Raw JVM replay](data/android-early-replay.csv) from [EarlyReplay.kt](../bench/EarlyReplay.kt). Three alternating pairs per case. The baseline models the former join and decision. The updated branch uses the actual EarlyDispatch class. The subsequent normal launch is simulated. No Android apps, audio, real provider requests or fees. Measured from the final result until the launch decision, excluding normal dispatch work.
+
+| Case | Old median ms | New median ms | Old simulated launches in 3 runs | New launches |
+|---|---:|---:|---:|---:|
+| Launch complete | 0.018 | 0.026 | 3 | 3 |
+| Lookup takes 100 ms | 99.97 | 0.019 | 3 | 3 |
+| Lookup takes 2.2 s | 2001.56 | 0.015 | 6 | 3 |
+| OS response takes 2.2 s | 2000.14 | 2004.44 | 6 | 3 |
+
+The last case reports an uncertain outcome instead of claiming completion. Faster handoff during a pending lookup does not measure time to an actual window. Physical phone checks remain open.

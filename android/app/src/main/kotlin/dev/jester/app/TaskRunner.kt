@@ -126,10 +126,11 @@ object TaskRunner {
     @Volatile private var handed = false
 
     /** An app that opens while you are still speaking. Its sentence may still turn out to be another one. */
-    private class Early(val app: String, val have: List<String>, val moments: Moments) {
-        @Volatile var ok = false
-        lateinit var opening: Thread
+    internal class Early(val app: String, val have: List<String>, val moments: Moments) {
+        val dispatch = EarlyDispatch()
     }
+
+    internal val voiceGeneration: Long get() = cancellations.get()
 
     private var early: Early? = null          // main thread
 
@@ -144,25 +145,40 @@ object TaskRunner {
         val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { return }
         val this_ = Early(found.app, found.have, Moments())
         early = this_
-        this_.opening = Thread({
+        val generation = voiceGeneration
+        Thread({
             try {
                 val pkg = service.apps().filter { it.second == found.app }.map { it.first }.distinct().singleOrNull() ?: return@Thread
                 val front = service.front() ?: return@Thread
                 if (!EarlyListener.allowed(cfg, found.app, front, Observation("android", 0, 0, app = pkg, windowTitle = found.app))) return@Thread
-                this_.moments.mark("act")
-                this_.ok = service.openEarly(pkg).ok
+                this_.dispatch.send {
+                    if (voiceGeneration != generation || ListenService.muted || service !== JesterService.instance) false
+                    else {
+                        this_.moments.mark("act")
+                        service.openEarly(pkg).ok
+                    }
+                }
             } catch (e: Exception) { /* the whole sentence is still to come */ }
         }, "jester-early-open").apply { isDaemon = true; start() }
     }
 
     /** Its sentence is over and wasn't a task, or couldn't be understood. Main thread. */
-    fun forgetEarly() { early = null }
+    fun forgetEarly() { takeEarly() }
+
+    /** Bind a partial to its final callback before the recognizer starts the next turn. */
+    internal fun takeEarly(): Early? {
+        val result = early
+        early = null
+        result?.dispatch?.withdraw()
+        return result
+    }
 
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
                        onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null, external: String? = null): String? {
         if (!demo && onEnd == null && resumed == null && handleMemory(task, mode == "act") != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
+        forgetEarly()
         val app = JesterApp.instance
         val service = JesterService.instance
         if (!demo && service == null) return "Turn on Jester in Accessibility settings first"
@@ -200,15 +216,23 @@ object TaskRunner {
         thread = Thread({
             var res: TaskResult? = null
             try {
-                if (begun != null) {
-                    begun.opening.join(2000)
-                    val left = if (begun.ok) Clauses.rest(task, begun.app, begun.have) else null
+                val launch = begun?.dispatch?.resolve()
+                if (begun != null && launch == EarlyDispatch.Result.OPENED) {
+                    val left = Clauses.rest(task, begun.app, begun.have)
                     if (left != null) {
                         agent.begun = Begun(begun.app, left.text, left.changed)
                         agent.moments = begun.moments
-                    } else if (begun.ok) note("I opened ${begun.app}, but that isn't what you said. It stays open")
+                    } else note("I opened ${begun.app}, but that isn't what you said. It stays open")
                 }
-                res = agent.run(task, mode)
+                res = when {
+                    launch != EarlyDispatch.Result.UNCERTAIN -> agent.run(task, mode)
+                    ctl.stopped -> TaskResult("", "stopped", "Stopped by you", false, 0, router.usage)
+                    else -> {
+                        val warning = "Android hasn't confirmed the app opened. Check the screen. I stopped to avoid opening it twice."
+                        main.post { if (!ctl.stopped && control === ctl) message(warning) }
+                        TaskResult("", "failed", warning, false, 0, router.usage)
+                    }
+                }
                 if (!demo && external == null && res.status == "done" && res.success && res.steps > 0) lastGood = Triple(agent.said, res.history, res.evidence)
             } finally {
                 agent.router.close()
@@ -421,10 +445,8 @@ object TaskRunner {
         }
     }
 
-    fun onHeard(kind: String, text: String) {
+    internal fun onHeard(kind: String, text: String, begun: Early? = null) {
         val app = JesterApp.instance
-        val begun = early
-        early = null
         when (kind) {
             "command" -> {
                 shown = false; readyOpen = false; readySeq++
@@ -489,7 +511,7 @@ object TaskRunner {
     }
 
     fun onListeningStopped() {
-        early = null
+        forgetEarly()
         if (keepPill && !isRunning && _hud.value.str("state") != "done") hideReady()
         readyOpen = false
     }
@@ -504,6 +526,7 @@ object TaskRunner {
     fun stop(reason: String = "Stopped by you") {
         cancellations.incrementAndGet()
         val clear = Runnable {
+            forgetEarly()
             starting = false
             next.drop()
             Scheduled.skip()

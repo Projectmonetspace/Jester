@@ -403,6 +403,10 @@ private fun About() {
         Image(painterResource(R.drawable.project_monet_mark_white), null, Modifier.size(40.dp))
         Text("Project Monet", fontWeight = FontWeight.Medium)
     }
-    Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
-    UpdateCheck()
+    if (BuildConfig.BUILD_TYPE == "preview") {
+        Note("Jester Preview ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · Apache-2.0. This test app has its own data. GitHub releases update the regular Jester app separately.")
+    } else {
+        Note("Jester ${BuildConfig.VERSION_NAME} · Apache-2.0 · open source. Distributed as an APK on GitHub Releases: Google Play restricts apps that use Accessibility this way, so Jester is not on the Play Store.")
+        UpdateCheck()
+    }
 }

@@ -160,6 +160,7 @@ private fun Root() {
 private fun Onboarding(onDone: () -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val appName = context.getString(R.string.app_name)
     val connected by JesterService.connected.collectAsState()
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { step++ }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -167,18 +168,21 @@ private fun Onboarding(onDone: () -> Unit) {
         Spacer(Modifier.height(20.dp))
         when (step) {
             0 -> {
-                Title("Jester does things on your phone for you")
+                Title("$appName does things on your phone for you")
+                if (BuildConfig.BUILD_TYPE == "preview") {
+                    Note("Test build · separate settings and data. Keep only one Jester listening or using Accessibility at a time. You can skip Accessibility for the camera preview.")
+                }
                 Body("Type or say what you want (\"turn on dark mode\", \"reply to Sam that I'm running late\"). Jester reads the screen and taps, types and swipes until it's done. It works with the AI model you choose.")
                 Safety()
                 Next("Get started") { step++ }
             }
             1 -> {
-                Title("Turn on Jester in Accessibility")
+                Title("Turn on $appName in Accessibility")
                 Body("Android lets an app read the screen and tap for you only through Accessibility. Jester uses it only while a task you started is running.")
-                Body("Settings → Accessibility → Installed apps (or Downloaded apps) → Jester → On.")
-                Note("Installed the APK yourself? On Android 13 and later the switch may be greyed out (\"Restricted setting\"). Open App info for Jester, tap ⋮ (top right) → Allow restricted settings, then try again.")
+                Body("Settings → Accessibility → Installed apps (or Downloaded apps) → $appName → On.")
+                Note("Installed the APK yourself? On Android 13 and later the switch may be greyed out (\"Restricted setting\"). Open App info for $appName, tap ⋮ (top right) → Allow restricted settings, then try again.")
                 Spacer(Modifier.height(12.dp))
-                StatusLine(connected, if (connected) "Jester is on" else "Not on yet")
+                StatusLine(connected, if (connected) "$appName is on" else "Not on yet")
                 Spacer(Modifier.height(12.dp))
                 if (!connected) {
                     Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility settings") }
@@ -260,6 +264,7 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit, onCamera: () ->
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         Spacer(Modifier.height(8.dp))
+        if (BuildConfig.BUILD_TYPE == "preview") Note("Preview · ${BuildConfig.GIT_SHA} · separate from the installed release")
         val listening by ListenService.active.collectAsState()
         val roles = remember(listening) { rolesLine(JesterApp.instance) }
         StatusLine(connected, if (connected) "Ready · " + roles else "Accessibility is off: Jester can't see the screen")
