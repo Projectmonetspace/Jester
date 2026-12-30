@@ -81,6 +81,7 @@ class Orchestrator:
     def __init__(self) -> None:
         self.children: tuple[Background, ...] = ()
         self.pages: tuple[str, ...] = ()
+        self.listings = None
         self.phase = "Planning research"
         self._lock = threading.Lock()
         self._cancelled = threading.Event()
@@ -210,9 +211,12 @@ class Orchestrator:
                 child.before_step = None
                 if listings:
                     listings[n - 1].excerpts.clear()
+                    listings[n - 1].hosts.clear()
                     child.on_read = None
             with self._lock:
                 if child.control.stopped:
+                    if listings:
+                        listings[n - 1].matches.clear()
                     ok, text = False, "Stopped"
                 self._outcomes[n] = "Finished" if ok else text
                 self._findings[n] = text
@@ -287,6 +291,11 @@ class Orchestrator:
             lines = [f"[{i}] {text[:155]}" for i, (_, text) in enumerate(reports, 1)]
             answer = "\n".join(lines)
             if listings:
+                if job.remote is None:
+                    from .listing_export import Listings
+                    accepted = tuple(row for check in listings for row in check.matches)
+                    if accepted:
+                        self.listings = Listings(accepted, sum(check.quota for check in listings))
                 lines = [f"[{i}] {text}" for i, (_, text) in enumerate(reports, 1)]
                 answer = "\n".join(lines)
                 if len(answer) > 450:

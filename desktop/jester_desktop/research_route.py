@@ -91,14 +91,18 @@ class ListingEvidence:
         self.city = city
         self.quota = quota
         self.excerpts: list[str] = []
+        self.hosts: list[str] = []
+        self.matches: list[tuple[str, str, str, str]] = []
 
     def read(self, url: str, text: str) -> None:
         page = urlsplit(url)
         if (page.scheme == "https" and page.hostname in ("www.google.com", "www.google.co.in", "maps.google.com")
                 and page.path.startswith("/maps/") and len(self.excerpts) < 10):
             self.excerpts.append(" ".join(text.casefold().split()))
+            self.hosts.append(page.hostname)
 
     def supported(self, report: str) -> list[str]:
+        self.matches.clear()
         rows = {}
         for line in report.splitlines():
             name, _, address = line.partition("|")
@@ -107,13 +111,17 @@ class ListingEvidence:
                 continue
             if re.search(r"@|https?://|[|]|(?:\d[ .+-]*){9}", name + " " + address, re.I):
                 continue
-            for excerpt in self.excerpts:
+            if not name.isprintable() or not address.isprintable():
+                continue
+            for excerpt, host in zip(self.excerpts, self.hosts):
                 # Require the name and address near each other on a page mentioning this city.
                 if not re.search(r"(?<!\w)" + re.escape(self.city.casefold()) + r"(?!\w)", excerpt):
                     continue
                 start = excerpt.find(name.casefold())
                 if start >= 0 and address.casefold() in excerpt[start + len(name):start + 300]:
-                    rows.setdefault(address.casefold(), f"{name} | {address}")
+                    if address.casefold() not in rows:
+                        rows[address.casefold()] = f"{name} | {address}"
+                        self.matches.append((self.city, name, address, host))
                     break
             if len(rows) >= self.quota:
                 break

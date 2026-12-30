@@ -311,6 +311,9 @@ def test_map_results_require_matching_excerpts_and_keep_every_row(team, monkeypa
     pages = team.background.last_pages or (team.background.last_report,)
     assert all(len(p) <= 600 for p in pages)
     assert sum(page.count("High Street") for page in pages) == count
+    sheet = team.background.last_listings
+    assert sheet.requested == len(sheet.rows) == count
+    assert all(row[3] == "www.google.com" for row in sheet.rows)
     if count == 50:
         assert team.background.swarm_control("research results page two") == pages[1]
         assert "No such" in team.background.swarm_control("research results page 0")

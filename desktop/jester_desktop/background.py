@@ -421,6 +421,7 @@ class Background:
         self.sources: list[str] = []
         self.on_read: Callable[[str, str], None] | None = None
         self.last_report = ""
+        self.last_listings = None
         self.last_pages: tuple[str, ...] = ()
         self.active_usage: UsageTracker | None = None
         self.queue: list[Job] = []
@@ -509,6 +510,7 @@ class Background:
                 return why
             self.last_report = ""
             self.last_pages = ()
+            self.last_listings = None
             job.team = Orchestrator()
             self._enqueue(job)
             return ""
@@ -892,6 +894,7 @@ class Background:
                     res = job.team.run(self, job, control)
                     if res.status != "stopped" and job.remote is None:
                         self.last_pages = job.team.pages if res.status in ("done", "failed") else ()
+                        self.last_listings = job.team.listings if res.status in ("done", "failed") else None
                         self.last_report = res.summary
                 else:
                     res = self._one(job, control, approved)

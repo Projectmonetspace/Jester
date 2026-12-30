@@ -195,7 +195,71 @@ class ToolsWindow(QDialog):
         self.team_run = _button("Start research", self._start_research)
         lay.addLayout(_row(self.team_run, _button("Swarm status", lambda: self._control("swarm status")),
                            _button("Stop Swarm", lambda: self._control("stop swarm")), None))
+        self.export_listings = _button("Review Maps results for Excel…", self._export_listings)
+        self.writing_listings = False
+        self.export_listings.setEnabled(False)
+        self.export_state = _label("", "dim")
+        lay.addLayout(_row(self.export_listings, None))
+        lay.addWidget(self.export_state)
         lay.addStretch(1)
+
+    def _listings(self):
+        return getattr(getattr(self.runner, "background", None), "last_listings", None)
+
+    def _export_listings(self):
+        from .widgets import Later
+        items = self._listings()
+        if not items or self.writing_listings:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Review Maps results")
+        dialog.resize(580, 500)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(_label(items.title, "title"))
+        layout.addWidget(_label("Names and addresses matched nearby page text. They can still be incorrect. "
+                                "Save a new, unencrypted workbook with these rows and their source hosts."))
+        preview = QPlainTextEdit()
+        preview.setAccessibleName("Listings for export")
+        preview.setReadOnly(True)
+        preview.setPlainText(items.preview())
+        layout.addWidget(preview)
+        layout.addLayout(_row(_button("Cancel", dialog.reject), None, _button("Choose new file…", dialog.accept)))
+        accepted = dialog.exec()
+        dialog.deleteLater()
+        if not accepted:
+            return
+        filename, _ = QFileDialog.getSaveFileName(self, "Save a new workbook", "Listings.xlsx", "Excel (*.xlsx)",
+                                                  options=QFileDialog.Option.DontConfirmOverwrite)
+        if not filename:
+            return
+        if self._listings() is not items:
+            self.export_state.setText("Research changed. Review the latest results before saving.")
+            return
+        path = Path(filename)
+        if not path.suffix:
+            path = path.with_suffix(".xlsx")
+        self.writing_listings = True
+        self.export_listings.setEnabled(False)
+        self.export_state.setText("Checking the workbook…")
+        later = Later(self)
+
+        def finish(text):
+            self.writing_listings = False
+            self.export_state.setText(text)
+            self.export_listings.setEnabled(bool(self._listings()))
+            later.deleteLater()
+
+        def write():
+            try:
+                items.write(path)
+                message = "Saved and checked. " + items.title
+            except FileExistsError:
+                message = "File already exists. Choose a new name."
+            except Exception:
+                message = "Could not save a checked workbook. Check the folder, free space and .xlsx extension."
+            later.call.emit(lambda: finish(message))
+
+        threading.Thread(target=write, name="jester-listings", daemon=True).start()
 
     def _control(self, command: str) -> None:
         if self.on_task:
@@ -229,6 +293,10 @@ class ToolsWindow(QDialog):
         self._parallel_state()
 
     def _parallel_state(self) -> None:
+        items = self._listings()
+        self.export_listings.setEnabled(bool(items) and not self.writing_listings)
+        self.export_listings.setToolTip(items.title if items else
+            "Available after a local two-city Maps research task returns matching listings.")
         cfg, link = self.cfg(), self.kit().browser
         reason = ""
         if self.on_task is None or not cfg.desktop.get("stay_open", True):
