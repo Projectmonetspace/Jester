@@ -773,12 +773,33 @@ def cmd_selftest(args: argparse.Namespace) -> int:
                     time.sleep(0.02)
                 if not app.hud.isVisible():
                     raise RuntimeError("the pill doesn't show")
+                # Exercise the same Settings entry and sibling executable
+                # that a user of this particular package will get.
+                app._setup.open_agents()
+                tools = app._tools
+                if tools.shell.pages.currentIndex() != tools.agents_index:
+                    raise RuntimeError("Settings did not open External agents")
+                try:
+                    tools.agent_enable.click()
+                    if not tools.agent_test.isEnabled() or tools.agent_text.toPlainText().strip() == "":
+                        raise RuntimeError("External agent setup did not create a session")
+                    tools.agent_test.click()
+                    deadline = time.monotonic() + 20
+                    while not tools.agent_test.isEnabled() and time.monotonic() < deadline:
+                        app.qapp.processEvents()
+                        time.sleep(.01)
+                    if not tools.agent_note.text().startswith("Connected."):
+                        raise RuntimeError("The packaged MCP relay could not answer a capability query")
+                finally:
+                    tools.disconnect_agents()
+                if tools.agent_text.toPlainText():
+                    raise RuntimeError("External agent configuration remained visible after disconnection")
                 app._tools.close()
                 app._setup.close()
                 app.kit.close()
             finally:
                 os.environ.pop("JESTER_HOME") if before is None else os.environ.__setitem__("JESTER_HOME", before)
-        return "starts, with its tray menu and windows"
+        return "starts, with its tray menu, windows and MCP relay"
     check("the app", whole_app)
 
     def extension() -> str:
