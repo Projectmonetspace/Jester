@@ -107,11 +107,11 @@ object Clauses {
         if (name.size in 1..most) Apps.choose(name.joinToString(" "), have)?.takeIf { it.whole }?.index else null
 
     /** The app right after "open", whatever comes next: the grammar has no words for the rest of your sentence. */
-    private fun suggests(w: List<String>, have: List<String>): Int? {
+    private fun suggests(w: List<String>, lookup: (List<String>) -> Int?): Int? {
         val i = start(w)
         val n = at(w, i, open)
-        if (n == 0) return command(w)?.let { whole(it.name, have) }
-        return (minOf(w.size, i + n + most + 1) downTo i + n + 1).firstNotNullOfOrNull { whole(tidy(w.subList(i + n, it)), have) }
+        if (n == 0) return command(w)?.let { lookup(it.name) }
+        return (minOf(w.size, i + n + most + 1) downTo i + n + 1).firstNotNullOfOrNull { lookup(tidy(w.subList(i + n, it))) }
     }
 
     /** The app that "open <app> and …" begins with, if more is left to do after it and you didn't think better of it. */
@@ -122,7 +122,11 @@ object Clauses {
     }
 
     /** One sentence, look by look. [over]: nothing can come any more, so nobody needs to go on listening for it. */
-    class Early(private val have: List<String>) {
+    class Early(have: List<String>) {
+        private val catalogue = Apps.WholeNames(have)
+        private val have = catalogue.labels
+        private fun lookup(name: List<String>): Int? =
+            if (name.size in 1..most) catalogue.find(name.joinToString(" ")) else null
         var over = false
             private set
         private var last: Int? = null
@@ -138,14 +142,14 @@ object Clauses {
          *  word. [at]: how much sound that was, in seconds. Returns the app to open (its place in the list), once. */
         fun feed(suggested: String, dictated: String, at: Double): Int? {
             if (over) return null
-            val app = suggests(heard(suggested), have)
+            val app = suggests(heard(suggested), ::lookup)
             if (app != last) { last = app; since = at }
             val now = heard(dictated)
             if (now != words) { words = now; still = at }
             val order = command(words)
             var fits = order != null
             all = null
-            val exact = order?.let { whole(it.name, have) }
+            val exact = order?.let { lookup(it.name) }
             if (exact != named) { named = exact; namedAt = at }
             val said = exact ?: app?.takeIf { order != null && words.none { w -> w in articles } && alike(order.name, Apps.bare(have[it])) }
             if (order != null && !order.joined && app != null && said == app) {

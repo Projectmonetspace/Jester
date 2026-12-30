@@ -20,8 +20,10 @@ object Apps {
         Normalizer.normalize(name, Normalizer.Form.NFC).lowercase().split(NOT_A_WORD).filter { it.isNotEmpty() }
 
     /** The words that name the app: without its maker in front and its kind at the end, as long as something is left. */
-    fun bare(name: String): List<String> {
-        var w = words(name)
+    fun bare(name: String): List<String> = stripped(words(name))
+
+    private fun stripped(words: List<String>): List<String> {
+        var w = words
         while (w.size > 1 && w.take(1) in makers) w = w.drop(1)
         while (true) {
             val n = listOf(2, 1).firstOrNull { w.size > it && w.takeLast(it) in kinds } ?: return w
@@ -30,11 +32,30 @@ object Apps {
     }
 
     /** An entry beside the app: "Uninstall Foo", "Foo Help". */
-    private fun helper(w: List<String>) = w.size > 1 && beside.any { w.take(it.size) == it || w.takeLast(it.size) == it }
+    private val lengths by lazy { beside.map { it.size }.distinct() }
+    private fun helper(w: List<String>) = w.size > 1 && lengths.any { w.take(it) in beside || w.takeLast(it) in beside }
+
+    /** One private lookup per sentence. Repeated updates often ask twice about the same app.
+     * Discard the last candidate with the sentence. Never share it between listeners. */
+    internal class WholeNames(have: List<String>) {
+        val labels = have.toList()
+        private var candidate: String? = null
+        private var result: Int? = null
+
+        fun find(name: String): Int? {
+            if (candidate != name) {
+                result = choose(name, labels)?.takeIf { it.whole }?.index
+                candidate = name
+            }
+            return result
+        }
+    }
 
     fun choose(name: String, have: List<String>): Found? {
-        val want = bare(name)
-        val joined = words(name).joinToString("")
+        val request = words(name)
+        val want = stripped(request)
+        val joined = request.joinToString("")
+        val short = want.joinToString("")
         if (want.isEmpty()) return null
         val named = mutableListOf<Int>()
         val partly = mutableListOf<Int>()
@@ -43,8 +64,8 @@ object Apps {
             if (w.isEmpty()) continue
             if (w.joinToString("") == joined) return Found(i, true)
             if (helper(w)) continue
-            val b = bare(h)
-            if (b.joinToString("") == want.joinToString("")) named += i
+            val b = stripped(w)
+            if (b.joinToString("") == short) named += i
             else if (b.takeLast(want.size) == want || b.take(want.size) == want) partly += i
         }
         for ((found, whole) in listOf(named to true, partly to false)) {
