@@ -239,3 +239,32 @@ def test_settings_and_tools_find_same_agent_session(cfg):
     finally:
         app.quit()
     assert not w.agent_link.address
+
+
+def test_settings_search_reveals_tool_controls_without_activating_them(cfg):
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from jester_desktop.setup_window import _TOOL_LINKS
+
+    app = appmod.DesktopApp(cfg, resident=True)
+    try:
+        app.open_setup()
+        setup = app._setup
+        app.open_tools()
+        win = app._tools
+        win.resize(890, 520)
+        for page, title, widget, aliases in _TOOL_LINKS:
+            setup._search(aliases[0])
+            QApplication.processEvents()
+            match, = (b for b in setup.found.findChildren(QPushButton)
+                      if b.text() == f"{page} → {title}" and not b.isHidden())
+            match.click()
+            for _ in range(3):
+                QApplication.processEvents()
+            pane = win.shell.pages.currentWidget()
+            target = getattr(win, widget)
+            assert pane.isAncestorOf(target) and target.isVisible()
+            assert pane.viewport().rect().contains(target.mapTo(pane.viewport(), target.rect().center())), title
+        assert not win.agent_link and not win.allow_team.isChecked() and not win.learn.isChecked()
+        assert not setup.edits.pending and not win.estimate_note.text()
+    finally:
+        app.quit()

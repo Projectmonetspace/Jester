@@ -844,6 +844,7 @@ class DesktopApp:
                                   forget_history=self.bar.forget_history)
         self._setup.on_performance = self.open_performance
         self._setup.on_agents = lambda: self.open_tools(agents=True)
+        self._setup.on_tool_link = self._show_tool_link
         self._setup.setWindowIcon(jester_icon())
         if page == "voice":
             self._setup.show_page(2)
@@ -856,6 +857,16 @@ class DesktopApp:
             self.session._toast("Answer the pending question before starting a new task")
             return
         self._typed(text)
+
+    def _show_tool_link(self, page: str, widget: str) -> None:
+        self.open_tools()
+        tools = self._tools
+        index = next(i for i, row in enumerate(tools.shell.rows) if row.text() == page)
+        tools.shell.show_page(index)
+        target = getattr(tools, widget)
+        pane = tools.shell.pages.currentWidget()
+        # Wait for Qt to lay out the newly shown pane, including disabled controls.
+        QTimer.singleShot(0, tools, lambda: pane.ensureWidgetVisible(target, 16, 54))
 
     def open_tools(self, *, parallel: bool = False, agents: bool = False) -> None:
         """Browser, folders, connections, skills."""

@@ -31,6 +31,20 @@ from .widgets import button, clear, label, scrolled
 STYLE = look.STYLE
 
 
+# Page, result label, widget and search aliases. Navigation does not click a control.
+_TOOL_LINKS = (
+    ("Connections", "MCP servers", "paste", ("mcp", "connections", "tool server")),
+    ("Parallel tasks", "Swarm and hardware", "allow_swarm", ("swarm", "hardware", "parallel", "pentium", "economy")),
+    ("Parallel tasks", "Automatic research", "allow_team", ("orchestrat", "automatic research", "subagent", "sub-agent")),
+    ("Parallel tasks", "Research estimate", "estimate_button", ("estimate", "research cost", "research speed")),
+    ("Parallel tasks", "Background Windows apps", "allow_windows", ("desktop agent", "parallel desktop", "windows program")),
+    ("Parallel tasks", "Review Maps results for Excel", "export_listings", ("excel", "maps", "leads")),
+    ("Skills", "Suggest repeated workflows", "learn", ("workflow", "skill", "suggestion")),
+    ("Schedule", "Morning briefing", "briefing_button", ("briefing", "calendar", "meeting notes", ".ics")),
+    ("Phone", "Pair a phone", "phone_connect", ("pair", "phone link", "connect a phone", "android")),
+)
+
+
 class SetupWindow(QDialog):
     def __init__(self, cfg: jconfig.Config | None = None, on_saved: Callable[[], None] | None = None,
                  on_mic: Callable[[bool], None] = lambda on: None,
@@ -103,6 +117,7 @@ class SetupWindow(QDialog):
         from .agent_link import CLIENTS
         self.agent_clients = CLIENTS[:-1]
         self.on_agents = None
+        self.on_tool_link = None
         agents = QWidget()
         agents.setObjectName("pane")
         panel = QVBoxLayout(agents)
@@ -248,6 +263,12 @@ class SetupWindow(QDialog):
         else:
             self.say("Start Jester and choose Tools → External agents in the tray menu.")
 
+    def _tool_link(self, page: str, widget: str):
+        if self.on_tool_link:
+            self.on_tool_link(page, widget)
+        else:
+            self.say(f"Start Jester and choose Tools → {page} in the tray menu.")
+
     def _browse_models(self, kind: str) -> None:
         from jester_core.catalogue import View
         self.show_page(0)
@@ -288,6 +309,12 @@ class SetupWindow(QDialog):
                 or any(client.partition(" ")[0].casefold() in text.casefold() for client in self.agent_clients)):
             self.found_lay.addWidget(button("External agents (MCP)", self.open_agents, "found"))
             count += 1
+        query = text.casefold()
+        for page, title, widget, aliases in _TOOL_LINKS:
+            if any(alias in query for alias in aliases):
+                jump = lambda p=page, w=widget: self._tool_link(p, w)
+                self.found_lay.addWidget(button(f"{page} → {title}", jump, "found"))
+                count += 1
         self.found_lay.addWidget(label(f"{count} {'setting' if count == 1 else 'settings'}" if count else
                                        "No setting has these words. Models and keys are on their own pages", "dim"))
         self.found_lay.addSpacing(16)

@@ -24,6 +24,8 @@ Treat the temporary address as a credential. The client selector formats configu
 
 ## Other controls to try
 
+Use **Settings → Search** in the running app. Try “MCP” for both connection directions, or search for “Swarm”, “Orchestrator”, “estimate”, “Excel”, “workflow”, “calendar” or “Android”. The shortcut scrolls to the control without enabling it. Disabled options show their requirements.
+
 | Where | What to try | Limits and evidence |
 |---|---|---|
 | Settings → Advanced → Open performance profiler | Finish a command and refresh. Copy numeric timing data as CSV. | [Measurement boundaries](PHASE-1.md#local-performance-profiler-on-featurejester-10) |
