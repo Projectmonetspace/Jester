@@ -197,3 +197,16 @@ The phone recognizer used a two-second wait before checking whether its early wo
 | OS response takes 2.2 s | 2000.14 | 2004.44 | 6 | 3 |
 
 The last case reports an uncertain outcome instead of claiming completion. Faster handoff during a pending lookup does not measure time to an actual window. Physical phone checks remain open.
+
+### Restore an existing window on Linux X11 or macOS
+
+Use “Jester, restore the Firefox window” by text or after transcription. Jester accepts one recognized application with an explicit window request. It refuses to pick among multiple matches and does not launch a missing application. Restoring may raise a window depending on the window manager. “Restore files” and mixed commands stay outside this shortcut. No change to the standalone MCP interface or the Windows path.
+
+[Raw measurements](data/restore-x11.csv) with `python bench/restore_x11.py` on Linux. Openbox, Xvfb, a new Mousepad process and a temporary profile. The first cycle includes startup of the command parser. Each cycle minimizes, repeats, restores and repeats. All 44 results matched independently read X11 states on the same window. Warm medians and maxima for the remaining ten cycles in ms follow.
+
+| Command | Median | Maximum | Repeat median | Repeat maximum |
+|---|---:|---:|---:|---:|
+| Minimize | 18.497 | 21.442 | 6.655 | 8.870 |
+| Restore | 15.843 | 21.598 | 6.626 | 20.094 |
+
+These are parser and native execution times. No speech, planner, focus wait, startup or cloud cost. This is a newly supported route with no prior local restore baseline. macOS checks use simulated Accessibility calls. Native Wayland window control remains unsupported.

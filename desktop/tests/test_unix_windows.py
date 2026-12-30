@@ -21,7 +21,12 @@ def test_shortcuts_and_hardware(monkeypatch, platform):
     assert parse("Jester, minimize files, Chrome, Chat GPT, Chrome") == [
         ("minimize", "explorer"), ("minimize", "chrome"), ("minimize", "chatgpt")]
     assert parse("minimize chrome and open mail") is None
-    assert parse("restore files") is None
+    assert parse("Jester, restore the Firefox window.") == [("restore", "firefox")]
+    assert parse("Restore the Google Chrome window, please") == [("restore", "chrome")]
+    for unsafe in ("restore files", "restore Chrome", "restore previous window", "restore window",
+                   "restore Chrome window and open Gmail", "don't restore Chrome window",
+                   "minimize Firefox then restore Chrome window", "restore my backup window"):
+        assert parse(unsafe) is None
     monkeypatch.setattr(capacity, "sys", system)
     monkeypatch.setattr(capacity, "processor", lambda: "core")
     monkeypatch.setattr(capacity, "logical_processors", lambda: 8)
@@ -64,8 +69,11 @@ def test_ax(monkeypatch):
         return 0, "Title"
 
     def write(obj, key, value):
-        assert key == "AXMinimized" and value is True
-        minimized.append(obj)
+        assert key == "AXMinimized"
+        if value:
+            minimized.append(obj)
+        else:
+            minimized.remove(obj)
         return 0
 
     ax = SimpleNamespace(AXIsProcessTrusted=lambda: True, AXUIElementCreateApplication=lambda pid: pid,
@@ -84,6 +92,15 @@ def test_ax(monkeypatch):
             res = uw._mac(app, [], lambda: False)
             assert res.ok and res.data.get("already", False) == repeat
     assert minimized == ["a", "b", "c"]
+    assert not uw._mac("chrome", [], lambda: True, restore=True).ok
+    assert not uw._mac("chrome", ["private.site"], lambda: False, restore=True).ok
+    windows[2].append("d")
+    assert not uw._mac("chrome", [], lambda: False, restore=True).ok
+    windows[2].pop()
+    assert minimized == ["a", "b", "c"]
+    assert uw._mac("chrome", [], lambda: False, restore=True).ok
+    assert uw._mac("chrome", [], lambda: False, restore=True).data.get("already")
+    assert minimized == ["a", "c"]
     ax.AXIsProcessTrusted = lambda: False
     assert "Accessibility" in uw._mac("finder", [], lambda: False).error
 
@@ -127,6 +144,13 @@ def test_x11_window_state(monkeypatch):
                 assert result.data.get("already", False) == repeat
             print(f"Three windows, repeat={repeat}: {(time.monotonic() - start)*1000:.1f} ms")
             assert all(w.get_wm_state().state == Xutil.IconicState for w in handles)
+        assert not uw._x11("jestertestbrowser", [], lambda: True, restore=True).ok
+        for repeat in (False, True):
+            result = uw.run(("restore", "jestertestbrowser"), [], lambda: False)
+            assert result.ok, result.error
+            assert result.data.get("already", False) == repeat
+            assert [w.get_wm_state().state for w in handles] == [
+                Xutil.IconicState, Xutil.NormalState, Xutil.IconicState]
     finally:
         d.close()
         wm.terminate()

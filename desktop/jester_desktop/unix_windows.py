@@ -1,4 +1,4 @@
-"""Minimize an existing application window. Never launch or activate an app."""
+"""Minimize or unminimize an existing window. Never launch an app."""
 from __future__ import annotations
 
 import os
@@ -37,12 +37,14 @@ def _matches(name: str, app: str) -> bool:
     return name == app or (name == "explorer" and app in _FILES)
 
 
-def _minimize(name, windows, blocked, cancelled, valid, iconic, send) -> ActionResult:
+def _change(name, windows, blocked, cancelled, valid, iconic, send, restore) -> ActionResult:
     active = next((w for w in windows if w.active), None)
     matches = [w for w in windows if _matches(name, w.name)] if name else ([active] if active else [])
     if not matches:
         return ActionResult(False, f"No open {name or 'active'} window found.")
-    if len(matches) > 1 and active not in matches:
+    if len(matches) > 1 and (restore or active not in matches):
+        if restore:
+            return ActionResult(False, "Several windows match. Choose one in your task switcher.")
         return ActionResult(False, "Several windows match. Bring the one you want to the front and try again.")
     target = active if active in matches else matches[0]
     if blocked and (not active or any(
@@ -51,22 +53,27 @@ def _minimize(name, windows, blocked, cancelled, valid, iconic, send) -> ActionR
     )):
         return ActionResult(False, "Can't confirm the windows are allowed by your blocked apps setting.")
     state = iconic(target)
-    if state is None or not valid(target) or cancelled():
+    if state is None or not valid(target) or (blocked and target is not active and not valid(active)) or cancelled():
         return ActionResult(False, "Window unavailable or task changed. No action taken.")
-    if state:
-        return ActionResult(True, data={"summary": f"{target.app} is already minimized.", "already": True})
+    desired_minimized = not restore
+    if bool(state) == desired_minimized:
+        detail = "is not minimized" if restore else "is already minimized"
+        return ActionResult(True, data={"summary": f"{target.app} {detail}.", "already": True})
     if send(target):
         deadline = time.monotonic() + 0.6
         while not cancelled():
-            if iconic(target):
-                return ActionResult(True, data={"summary": f"Minimized {target.app}."})
+            observed = iconic(target)
+            if observed is not None and bool(observed) == desired_minimized:
+                verb = "Restored" if restore else "Minimized"
+                return ActionResult(True, data={"summary": f"{verb} {target.app}."})
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.01)
-    return ActionResult(False, f"Couldn't confirm minimize for {target.app}.")
+    op = "restore" if restore else "minimize"
+    return ActionResult(False, f"Couldn't confirm {op} for {target.app}.")
 
 
-def _mac(name, blocked, cancelled):
+def _mac(name, blocked, cancelled, restore=False):
     import ApplicationServices as ax
     from AppKit import NSWorkspace
 
@@ -101,14 +108,14 @@ def _mac(name, blocked, cancelled):
             return False
         return not blocked or str(read(w.handle, "AXTitle") or "") == w.title
 
-    return _minimize(name, windows, blocked, cancelled, valid,
+    return _change(name, windows, blocked, cancelled, valid,
                      lambda w: read(w.handle, "AXMinimized"),
-                     lambda w: ax.AXUIElementSetAttributeValue(w.handle, "AXMinimized", True) == 0)
+                     lambda w: ax.AXUIElementSetAttributeValue(w.handle, "AXMinimized", not restore) == 0, restore)
 
 
-def _x11(name, blocked, cancelled):
+def _x11(name, blocked, cancelled, restore=False):
     if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" and not os.environ.get("JESTER_VIRTUAL"):
-        return ActionResult(False, "Wayland restricts window control. Local minimize needs an X11 session.")
+        return ActionResult(False, "Wayland restricts window control. Local window control needs an X11 session.")
     from Xlib import X, Xutil
     from Xlib.display import Display
     from Xlib.protocol.event import ClientMessage
@@ -146,22 +153,28 @@ def _x11(name, blocked, cancelled):
 
         def iconic(w):
             state = w.handle.get_wm_state()
-            return None if state is None else state.state == Xutil.IconicState
+            if state is None or state.state not in (Xutil.NormalState, Xutil.IconicState):
+                return None
+            return state.state == Xutil.IconicState
 
         def send(w):
+            if restore:
+                w.handle.map()
+                d.flush()
+                return True
             event = ClientMessage(window=w.handle, client_type=atoms["WM_CHANGE_STATE"],
                                   data=(32, [Xutil.IconicState, 0, 0, 0, 0]))
             root.send_event(event, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
             d.flush()
             return True
 
-        return _minimize(name, windows, blocked, cancelled, valid, iconic, send)
+        return _change(name, windows, blocked, cancelled, valid, iconic, send, restore)
     finally:
         d.close()
 
 
 def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool]) -> ActionResult:
     op, name = command
-    if op != "minimize":
+    if op != "minimize" and not (op == "restore" and name):
         return ActionResult(False, "Unsupported local window command.")
-    return (_mac if sys.platform == "darwin" else _x11)(name, blocked, cancelled)
+    return (_mac if sys.platform == "darwin" else _x11)(name, blocked, cancelled, restore=op == "restore")

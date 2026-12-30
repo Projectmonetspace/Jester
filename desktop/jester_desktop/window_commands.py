@@ -71,9 +71,21 @@ _SEPARATOR = re.compile(r"\s*(?:[,;!।]|\.(?!exe\b))+\s*(?:(?:and then|and|then
 _LIST_NAMES = frozenset(_ALIASES.values()) | {"chrome", "firefox", "notepad", "chatgpt"}
 
 
+_RESTORE_NAMES = _LIST_NAMES | {
+    "finder", "safari", "nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm",
+    "chromium", "brave", "opera", "vivaldi", "mousepad", "gedit", "xterm", "terminal",
+}
+
+
 def commands(text: str, *, unix: bool = False) -> list[tuple[str, str]] | None:
     """Recognize a whole request before acting. A mixed request stays with the normal planner."""
     if unix:
+        # Never reinterpret "restore files", "restore Firefox" or "restore previous window".
+        if len(text) <= 120 and re.search(r"\brestore\s", text, re.I):
+            if not re.search(r"\swindow(?:,?\s+please)?[.!?।]*\s*$", text, re.I):
+                return None
+            item = parse(text)
+            return [item] if item and item[0] == "restore" and item[1] in _RESTORE_NAMES else None
         # "Files" is a desktop file manager. Don't reinterpret "restore files".
         if not re.search(r"minimi[sz]e|मिनिमाइज़", text, re.I):
             return None
