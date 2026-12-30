@@ -277,3 +277,23 @@ def test_dry_bench_runs_with_and_without_the_chooser():
     assert m["instant"]["all"]["success_rate"] == 1.0 and m["jester-0.5"]["all"]["success_rate"] == 1.0
     assert m["jester-0.5"]["all"]["chooser_share"] > 0 and m["instant"]["all"]["chooser_share"] == 0
     assert "Time / step" in bench.table(rep)
+
+
+def test_matching_encoders_reuse_one_clean_image_per_observation(monkeypatch):
+    from jester_core import loop
+    original = loop.encode
+    encoded = []
+
+    def count(image, *args, **kwargs):
+        encoded.append(image)
+        return original(image, *args, **kwargs)
+
+    monkeypatch.setattr(loop, "encode", count)
+    for fmt, expected in (("jpeg", 2), ("png", 3)):
+        a, fake, dev, _ = agent([OPEN_MAIL, DONE], [OTHER], observation={"send_image": "always", "format": fmt})
+        encoded.clear()
+        assert a.run("check on the mail situation").success
+        assert len(fake.decided) == 1 and len(fake.requests) == 2
+        assert len(encoded) == expected
+        assert encoded[0] is not encoded[-1]
+        assert fake.requests[0].messages[-1].images[0].data_b64 != fake.requests[1].messages[-1].images[0].data_b64

@@ -429,6 +429,7 @@ class _Question:
     state: Any
     questions: dict[str, Any]
     options: dict[str, Any]
+    prepared: tuple[int, int, Image] | None = None  # JPEG for this sanitized observation only
 
 
 def _short(lines: list[str]) -> list[str]:
@@ -775,7 +776,8 @@ class Agent:
                     else:
                         out = self._chooser_turn(st, obs, capture_ms, ask) if ask is not None else _PLAN
                         if out == _PLAN:
-                            out = self._planner_turn(st, obs, capture_ms)
+                            out = self._planner_turn(st, obs, capture_ms, prepared=ask.prepared if ask else None)
+                    ask = None  # never carry a screenshot into the next observation
                 if isinstance(out, _Finish):
                     return finish(out)
         except DeviceLost as e:
@@ -1141,13 +1143,17 @@ class Agent:
                                         int(self.cfg.observation.get("max_elements", 150)),
                                         "\n".join(filter(None, [self.wishes, prompts.app_rule(self.app_rules, obs)])))
         role = "chooser"
+        prepared = None
         if self._chooser_image(st, obs):
             if self.router.first_available("chooser_vision") is not None:
                 role = "chooser_vision"
-            frame = encode(obs.image, min(1280, int(self.cfg.observation.get("max_edge", 1280))), "jpeg",
-                           int(self.cfg.observation.get("quality", 70)))
-            state = [state, {"type": "image_url", "image_url": {"url": f"data:{frame.mime};base64,{frame.b64}"}}]
-        return _Question(role, state, chooser.questions(opts, obs, bool(st.history)), opts)
+            edge = min(1280, int(self.cfg.observation.get("max_edge", 1280)))
+            quality = int(self.cfg.observation.get("quality", 70))
+            frame = encode(obs.image, edge, "jpeg", quality)
+            image = Image(frame.b64, frame.mime, frame.width, frame.height)
+            prepared = (edge, quality, image)
+            state = [state, {"type": "image_url", "image_url": {"url": f"data:{image.mime};base64,{image.data_b64}"}}]
+        return _Question(role, state, chooser.questions(opts, obs, bool(st.history)), opts, prepared)
 
     def _beside(self) -> bool:
         """Ask the planner at the same moment? Most answers of the decision model are "not a click", and then the planner's is already
@@ -1210,7 +1216,8 @@ class Agent:
         st.chooser_last = (el.role, el.label())
         return self._run_batch(st, obs, capture_ms, iter([(action, False)]), {"t_req": t_req, "ttft": None})
 
-    def _planner_turn(self, st: _State, obs: Observation, capture_ms: float, ask: _Question | None = None) -> _Finish | None:
+    def _planner_turn(self, st: _State, obs: Observation, capture_ms: float, ask: _Question | None = None,
+                      *, prepared: tuple[int, int, Image] | None = None) -> _Finish | None:
         """ask: put this to the decision model at the same moment. A click it is sure of before the planner begins is taken."""
         before = (st.chooser_streak, st.chooser_last, st.force_image, st.saw_image, st.last_sent_sig, st.last_image_size, self.frames.last_hash)
         st.chooser_streak = 0
@@ -1227,12 +1234,18 @@ class Agent:
                                     thoughts=st.thoughts, kept=st.kept, wishes=self.wishes, app_rules=self.app_rules,
                                     own_prompts=self.own_prompts, low=st.low)
         images: list[Image] = []
+        if ask is not None:
+            prepared = ask.prepared
         if send_image:
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
-            frame = encode(obs.image, edge, self.cfg.observation.get("format", "jpeg"),
-                           int(self.cfg.observation.get("quality", 70)))
-            images = [Image(frame.b64, frame.mime, frame.width, frame.height)]
-            st.last_image_size = (frame.width, frame.height)
+            fmt = self.cfg.observation.get("format", "jpeg")
+            quality = int(self.cfg.observation.get("quality", 70))
+            if prepared and prepared[:2] == (edge, quality) and fmt == "jpeg":
+                images = [prepared[2]]
+            else:
+                frame = encode(obs.image, edge, fmt, quality)
+                images = [Image(frame.b64, frame.mime, frame.width, frame.height)]
+            st.last_image_size = (images[0].width, images[0].height)
             self.frames.mark_sent(obs.frame_hash)
             st.last_sent_sig = (obs.app, _sig(obs))
         st.force_image = st.look = False
@@ -1270,7 +1283,7 @@ class Agent:
             if isinstance(e.by, dict):
                 st.force_image = force
                 return self._take_pick(st, obs, capture_ms, e.by, t_req)
-            return self._planner_turn(st, obs, capture_ms)
+            return self._planner_turn(st, obs, capture_ms, prepared=prepared)
         except BudgetExceeded as e:
             st.logger.write(st.step, "error", message=str(e))
             return _Finish("limit", "Stopped at the spending limit: " + str(e)[:200], False)
