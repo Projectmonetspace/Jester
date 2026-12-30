@@ -268,3 +268,37 @@ def test_settings_search_reveals_tool_controls_without_activating_them(cfg):
         assert not setup.edits.pending and not win.estimate_note.text()
     finally:
         app.quit()
+
+
+@pytest.mark.parametrize("page,setup", [("external-agents", False), ("parallel", True)])
+def test_launch_a_tools_page_without_grant_or_losing_command_bar(cfg, monkeypatch, page, setup):
+    from jester_core import onboard
+    from jester_desktop.cli import build_parser
+    cfg.voice.update(hands_free=False, asked=True)
+    monkeypatch.setattr(onboard, "needs_setup", lambda _: setup)
+    monkeypatch.setattr(appmod.DesktopApp, "add_tray", lambda self: False)
+    args = build_parser().parse_args(["app", "--open-tools", page])
+    results = []
+
+    def run(app):
+        def check():
+            try:
+                if setup:
+                    results.append(app._setup.isVisible() and not app.bar.isVisible())
+                    app._setup.close()
+                tools = app._tools
+                expected = tools.agents_index if page == "external-agents" else tools.parallel_index
+                results.append(tools.isVisible() and tools.shell.pages.currentIndex() == expected)
+                results.append(not app.bar.isVisible() and not tools.agent_link and not tools.allow_team.isChecked())
+                tools.close()
+                results.append(app.bar.isVisible())
+                app.bar.close_bar()
+            finally:
+                app.quit()
+        app.later(350, check)
+        app.later(5000, app.quit)
+        return app.qapp.exec()
+
+    monkeypatch.setattr(appmod.DesktopApp, "exec", run)
+    assert appmod.run_resident(cfg, tools_page=args.open_tools, say=lambda _: None) == 0
+    assert results == [True] * (4 if setup else 3)

@@ -81,3 +81,4 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 1A partial. [Named window restore on X11 and macOS](PHASE-1.md#restore-an-existing-window-on-linux-x11-or-macos), with a real Mousepad trial on X11, simulated macOS calls and no change to the MCP minimize tool.
 - 4B partial. [Delay the second task between actions under pressure](PHASE-3-4.md#two-active-tasks-under-pressure) and check macOS internal battery state. Real hardware, GPU support outside Linux and independent network latency remain open.
 - 1A partial. [Accelerated prefix matching on desktop](PHASE-1.md#installed-app-matching-during-speech). Model-free simulated comparisons, performance and memory measured. A real Pentium microphone-to-action check is still needed.
+- 6A and 3B discovery. [Open the requested Tools page at startup](TRY-1.0.md#launch-directly-into-tools-on-windows-macos-or-linux) after setup. No access or permission granted on entry.

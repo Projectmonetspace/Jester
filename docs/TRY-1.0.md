@@ -13,6 +13,24 @@ uv run --locked jester app
 
 This starts the desktop app and can use your existing Jester profile. Use a test OS account to isolate settings. Keep API keys and session configuration private. Android needs its own matching app build. This source tree is a work in progress. [Delivery register](ROADMAP-1.0.md) tracks remaining checks.
 
+### Launch directly into Tools on Windows, macOS or Linux
+
+Quit the installed version in the tray first. From the extracted development source folder, use one of these commands. The same commands work in PowerShell. The first run may install dependencies from the lockfile. Jester uses your ordinary desktop profile and OS keychain. Use an isolated test OS account if you want to keep settings separate.
+
+To inspect inbound MCP permissions, run
+
+```sh
+uv run --locked --all-packages jester app --open-tools external-agents
+```
+
+To check hardware eligibility and research controls, run
+
+```sh
+uv run --locked --all-packages jester app --open-tools parallel
+```
+
+If Jester needs initial setup or voice preferences, close that window to continue to Tools. Neither command starts an external session or enables parallel work. These are development source commands. The shared package version is still 0.10.0 until release preparation. The installed v0.10.0 build does not offer these flags.
+
 ## Let an MCP client use the running app
 
 1. From the tray, open **Tools → Connections → External agents · Let an MCP client use Jester…**. The **External agents** sidebar item goes to the same page. Access starts off.

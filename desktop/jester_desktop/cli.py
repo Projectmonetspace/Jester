@@ -453,7 +453,8 @@ def cmd_app(args: argparse.Namespace) -> int:
     cfg = _load(args)
     router = _fake_router(args, cfg)
     try:
-        return run_resident(cfg, open_bar=args.open, router=router, tee=_hud_printer(args.quiet), **_gui_args(args))
+        return run_resident(cfg, open_bar=args.open, tools_page=args.open_tools, router=router,
+                            tee=_hud_printer(args.quiet), **_gui_args(args))
     finally:
         if router is not None:
             router.close()
@@ -1482,7 +1483,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.set_defaults(func=cmd_run, mode=None)
 
     appp = sub.add_parser("app", help="stay running with hotkeys, the command bar and push-to-talk", parents=[common])
-    appp.add_argument("--open", action="store_true", help="open the command bar right away")
+    entry = appp.add_mutually_exclusive_group()
+    entry.add_argument("--open", action="store_true", help="open the command bar right away")
+    entry.add_argument("--open-tools", choices=("external-agents", "parallel"),
+                       help="open a Tools page after setup without granting permissions")
     appp.add_argument("-q", "--quiet", action="store_true")
     appp.add_argument("--fake-script", metavar="FILE.json", help=argparse.SUPPRESS)
     appp.set_defaults(func=cmd_app)

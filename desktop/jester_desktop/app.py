@@ -1032,7 +1032,7 @@ def run_once(cfg: Config, task: str, mode: str | None = None, *, router: Any = N
 
 
 def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, reduce_motion: bool | None = None,
-                 open_bar: bool = False, tee: Callable[[dict[str, Any]], None] | None = None,
+                 open_bar: bool = False, tools_page: str | None = None, tee: Callable[[dict[str, Any]], None] | None = None,
                  say: Callable[[str], None] = print) -> int:
     app = DesktopApp(cfg, router=router, theme=theme, reduce_motion=reduce_motion, tee=tee, resident=True)
     listening = app.session.start_listening()
@@ -1047,15 +1047,28 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     elif not cfg.voice.get("hands_free") and not cfg.voice.get("asked"):
         say("How do you want to talk to Jester? The setup window is open.")
         setup_page = "voice"
-    defer_bar = setup_page is not None and not (listening or tray)
+    defer_bar = (setup_page is not None or bool(tools_page)) and not (listening or tray)
+
+    def initial_tools() -> None:
+        if app._closed:
+            return
+        app.open_tools(agents=tools_page == "external-agents", parallel=tools_page == "parallel")
+        if not listening:
+            app._tools.finished.connect(lambda _: app.bar.open() if not app._closed else None,
+                                        Qt.ConnectionType.SingleShotConnection)
+
     if setup_page is not None:
         def first_setup() -> None:
             app.open_setup(setup_page)
-            if defer_bar:
+            if tools_page:
+                app._setup.finished.connect(lambda _: initial_tools(), Qt.ConnectionType.SingleShotConnection)
+            elif defer_bar:
                 # Setup takes focus. Opening the fallback bar before it would dismiss
                 # the bar and quit the whole app before the user could save settings.
                 app._setup.finished.connect(lambda _: app.bar.open() if not app._closed else None)
         app.later(100, first_setup)
+    elif tools_page:
+        app.later(0, initial_tools)
     hk = app.hotkeys
     note = app.session.recovery_note()
     if note:  # a crash cut a task off last time: offer it back, never re-run it on its own
@@ -1079,12 +1092,13 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
         say(f"Jester is ready.  {hotkey_label(hk['command_bar'])}: new task  ·  hold {hotkey_label(hk['talk'])}: talk"
             f"  ·  Esc Esc or {hotkey_label(hk['stop'])}: stop  ·  {hotkey_label(hk['panel'])}: details")
     else:
-        say("The command bar will open after setup." if defer_bar else
+        say("The command bar will open when you close Tools." if tools_page else
+            "The command bar will open after setup." if defer_bar else
             "Global hotkeys are unavailable on this desktop (see README: Wayland). The command bar is open instead.")
         open_bar = True
     say("Tray icon: click for a new task." if tray else "Ctrl+C here quits Jester.")
     if not (listening or tray):
         app.bar.closed.connect(lambda: None if app.session.running else app.quit())  # no other way back in
-    if open_bar and not defer_bar:
+    if open_bar and not defer_bar and not tools_page:
         app.later(0, lambda: app.bar.open())
     return app.exec()
