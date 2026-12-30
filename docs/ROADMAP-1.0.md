@@ -65,3 +65,5 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 7C partial, d100226. [Opt-in workflow suggestions](PHASE-7.md#reviewable-workflow-suggestions-on-the-10-branch) in Tools → Skills. Shared history remains open.
 - 2B partial, 65f8cda. [Reviewed Excel export](PHASE-2.md#local-excel-export-on-the-10-branch) in Tools → Parallel tasks. Synthetic workbooks passed. Live business research and official-source verification remain open.
 - 1B partial, 543045a. Matching chooser and planner JPEG requests share one encoding within a single observation. No reuse across observations. Recheck supported formats and comparison measurements.
+- 4B partial at fe77324. [UI delays and macOS CPU](PHASE-3-4.md#delayed-task-updates-and-macos-processor-samples) use active events. GPU/VRAM and physical thresholds remain open.
+- 6D and 3A. 18aa2fd [paired stop](PHASE-6.md#paired-stop-during-delivery) passed the deferred receipt tests on desktop and simulated Android.
