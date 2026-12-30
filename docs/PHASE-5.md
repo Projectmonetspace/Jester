@@ -34,3 +34,11 @@ The first test attempt lacked X and exposed unwanted CLI setup on cancellation. 
 | Existing copy, verified offline | 10.10 / 14.89 | 10.10 | 261.2 |
 
 A real large transfer, a local inference server and low-storage devices remain untested. For Android see the [separate development package record](PLATFORM-STATUS.md#android-development-apk-and-the-recording-rerun).
+
+## First-run desktop guide
+
+5e6e7c2 adds **Settings → Providers → Choose how to run Jester**. This expands on first setup. Search settings for “setup” to return to it. Recommend for this PC reads the current hardware tier and free memory once. Economy or less than 4 GiB free suggests looking at hosted free tiers. Performance or Workstation with at least 8 GiB free suggests inspecting installed models. These are suggestions, never automatic provider changes.
+
+Browse free and local opens the filtered planner list. A free model can require a key, and voice, other roles and fallback calls can still incur costs. For a key, choose its issuer in Providers. For your server, Add server opens the existing compatible endpoint form. Subscription sign-in is unavailable. Never paste a session token or password. Model speed and estimated cost comparisons were already in Models. Provider checks can contact the service. No network probe is needed for the hardware recommendation.
+
+56 Linux desktop tests passed across setup, Tools, external agents and the paired link. Tests simulate provider responses, low-end and higher-end hardware and check that guidance neither saves choices nor purchases inference. The earlier setup and GGUF notes above describe their original revisions.

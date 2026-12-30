@@ -58,3 +58,4 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 6D partial at 69476a8. [Paired Android tasks](PHASE-6.md#paired-android-tasks) use a live two-step phone grant. Simulated Android with the Python peer passed. Physical checks remain open.
 - 1A partial at f8b555c. [Named browser checks and lookup measurements](PHASE-1.md#named-browser-search-on-the-10-branch). Cold app launch and partial speech on hardware remain open.
 - 6C partial. [Mousepad](PHASE-6.md#native-app-workflow) through 5b7859b exercised launch, inspect, two verified tab transitions, screenshot and cancellation. Windows and macOS app runs and human approvals remain open.
+- 5A partial at 5e6e7c2. [Setup guide](PHASE-5.md#first-run-desktop-guide) opens in Providers. No supported subscription sign-in yet.
