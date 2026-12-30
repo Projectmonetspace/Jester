@@ -100,12 +100,14 @@ class SetupWindow(QDialog):
             pane = self.panes[info["id"]] = SettingsPane(info["id"], self.edits, **extra.get(info["id"], {}))
             self.shell.add_page(info["title"], info["icon"], scrolled(pane))
             self.page_ids.append(info["id"])
+        from .agent_link import CLIENTS
+        self.agent_clients = CLIENTS[:-1]
         self.on_agents = None
         agents = QWidget()
         agents.setObjectName("pane")
         panel = QVBoxLayout(agents)
         panel.addWidget(label("External agents", "big"))
-        panel.addWidget(label("Use Jester from Claude Code, Codex, Cursor or another local MCP client. "
+        panel.addWidget(label(f"Use Jester from {', '.join(self.agent_clients)} or another local MCP client. "
                               "You approve tasks here on the computer. Access starts off."))
         panel.addWidget(button("Open external agent setup", self.open_agents, "primary"))
         panel.addWidget(label("To give Jester tools from another MCP server, use Tools → Connections instead.", "dim"))
@@ -282,7 +284,8 @@ class SetupWindow(QDialog):
         if any(word in text.casefold() for word in ("performance", "profiler", "speed", "latency", "timing")):
             self.found_lay.addWidget(button("Performance profiler", self.open_performance, "found"))
             count += 1
-        if any(word in text.casefold() for word in ("agent", "mcp", "codex", "cursor", "claude", "opencode", "openclaw")):
+        if (any(word in text.casefold() for word in ("agent", "mcp"))
+                or any(client.partition(" ")[0].casefold() in text.casefold() for client in self.agent_clients)):
             self.found_lay.addWidget(button("External agents (MCP)", self.open_agents, "found"))
             count += 1
         self.found_lay.addWidget(label(f"{count} {'setting' if count == 1 else 'settings'}" if count else
