@@ -31,3 +31,11 @@ Focused tests cover no matching when disabled, whole words, duplicate topics, on
 | Workflow learning | Keep user-authored skills. No passive recording | Preview, edit, approve, expire and remove learned steps before execution |
 
 These are design assessments. No additional sensors, calendar integration, background monitors or biometrics shipped in this branch.
+
+## Reviewable workflow suggestions on the 1.0 branch
+
+d100226 adds **Tools → Skills → Suggest repeated workflows until Jester exits**. Default off. This covers successful local foreground Act tasks. After the same task with the same supported guide steps twice, Jester offers a generic reminder. Choose **Review suggestion**, inspect the exact request, edit the steps, remove private information and give it a distinctive name. Cancel keeps the draft. Discard removes it. Turning the option off clears suggestion state. Nothing starts automatically. Saved skills continue using the normal skill matching rules and approval checks. Select the skill and use Delete to remove it.
+
+The suggestion tracker stores up to 12 session-only fingerprints and one draft in RAM. It never records input events. It accepts 2–25 successful app launch, named click, scroll or hotkey steps. It skips typed content, tool calls, explicit approval steps, detected secrets, external requests, scheduled jobs, task continuations and already matched skills. It can miss real repeats, and labels or requests can still include personal information. Existing logging and manual last-task skill capture are separate. Approved skills persist locally under Jester's vault settings and can be included in planner requests. No cross-device learning or new background service.
+
+129 focused checks passed including a real agent loop with a simulated screen and scripted provider, no extra calls, editable Qt review, refusal to overwrite a name, revocation, save and delete. [Raw local benchmark](data/workflow-review.csv) from python bench/suggestions.py --out new.csv on Linux with Android tests running. One warmup and 20 alternating batches per mode, 100 synthetic completions per batch. Disabled branch median 0.017 µs per completion, enabled 885 µs (p95 1,430 µs, median process CPU 564 µs). Each enabled batch found 50 repeats. This isolates matching after a task, excluding UI, storage and execution. No idle timer or inference call.
