@@ -97,3 +97,14 @@ The policy requires two distinct fixed names with the same provider ID, compatib
 | Compare Chrome and Firefox | Yes | 1344.963 | 811.803 |
 
 A comparison with an alternative costs additional local processing. The two-check path with an alternative is an experimental baseline. These numbers measure the admission decision, excluding model inference and task completion. The first fixture for the vision test inherited image support on both fake models. Giving the alternative an explicit text-only capability corrected the test.
+
+### Public product comparisons across languages
+
+feb4630 uses [one catalogue](../spec/research-pairs.json) for Python and Kotlin. Known pairs in supported English, French, German, Spanish, Portuguese, Hindi and Hinglish forms can become two read-only research prompts without a planner call. Permissions, capacity, model settings and spending limits still apply to execution. Mixed tasks, unknown names and private subjects in the [fixture](../spec/fixtures/research_pairs.json) stay on the single path.
+
+Run `python bench/routing.py --cases spec/fixtures/research_pairs.json --out trial.csv` from a development checkout. Each timing is a mean over 100 local decisions after the initial classification. Linux, no model calls or charges. Median and nearest-rank p95 across those 34 means are shown below. These examples were used during development. Overall language accuracy, provider quality and end-to-end speed remain unmeasured.
+
+| Revision and raw results | Correct pairs | Correct single | Median / p95 µs |
+|---|---:|---:|---:|
+| [2c0369b](data/routes-pairs-before.csv) | 0/15 | 19/19 | 25.986 / 72.915 |
+| [feb4630](data/routes-pairs-after.csv) | 15/15 | 19/19 | 18.377 / 49.124 |

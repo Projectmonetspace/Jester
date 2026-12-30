@@ -224,3 +224,19 @@ On desktop a partial command could normalize hundreds of labels again for each c
 | 1,000 | 57.044 / 0.078 | 51.914 / 7.343 | 12.956 / 0.014 | 344,522 |
 
 Warm values are medians. The single cold miss at 500 names took 11.60 ms versus 6.90 ms before. Index construction can also cost more than an exact hit near the beginning of a list. Memory is net traced Python allocation after one match, excluding the labels the caller already owns. Actual process memory and Pentium results still need measurement.
+
+### Android app matching during speech
+
+c0449b9 remembers the last whole-app match for the current sentence. Changing the candidate forces another lookup. The per-turn decision retains the existing ambiguity and duplicate checks.
+
+[Raw candidate timings](data/android-match-candidate.csv) from [AppMatch.java](../bench/AppMatch.java). Linux, Java 21, two virtual CPUs, 256 MiB JVM heap. Four paired runs with alternating order, 31 trials per size and version. Drop rounds 0–5 for the warm comparison, leaving 100 samples. Each trial creates a matcher, then feeds four partials with simulated times 0, 120, 250 and 500 ms. Each returned Chrome exactly once at the simulated 120 ms mark. Wall time includes scheduling. No model calls or charges.
+
+| Installed labels | Before median / p95 ms | After median / p95 ms |
+|---:|---:|---:|
+| 100 | 8.441 / 16.040 | 2.478 / 6.971 |
+| 500 | 11.826 / 25.272 | 5.690 / 10.543 |
+| 1,000 | 15.150 / 36.072 | 9.777 / 20.645 |
+
+Run `java -XX:ActiveProcessorCount=2 -Xmx256m -cp "agent.jar:kotlin-stdlib.jar" bench/AppMatch.java before` with the 2c0369b agent JAR, then repeat with c0449b9 and the label `after`. Use the same JDK and Kotlin 2.2.0 standard library. Pair and order are added to the collected rows. The p95 is nearest rank. These are synthetic transcript decisions on a Linux JVM. Microphone, speech recognition, Android runtime and app startup need separate phone testing.
+
+A discarded full index slowed the 1,000-label median from 21.572 to 28.481 ms [under build load](data/android-match.csv). On a [quieter repeat](data/android-match-quiet.csv) its median went from 16.088 to 17.157 ms and p95 from 25.328 to 31.691 ms. Compare each approach with its own baseline.

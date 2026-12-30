@@ -78,3 +78,7 @@ The desktop Settings search also finds **Shared conversation**. [Limits and dele
 2. Open **Tools → Parallel tasks → Research models**. The menus include your planner choices, currently pinned models and recent tests. Leave **Planner chain** selected to keep your usual fallbacks. To authorize a choice, pin a primary and select an alternative from the same provider. Check the displayed reason before saving. Readers see page text. The coordinator sees the request and reports. The provider can route calls to another host.
 3. Try **Estimate time and cost** with “Compare Chrome and Firefox”. Estimating sends nothing. Use **Active tasks** to see models actually used on a run. Start a real task only if you are comfortable with the destinations and potential cost.
 4. To undo model selection, choose **Off** for each alternative. Select **Planner chain** for each primary to restore the original fallbacks. Save. These settings apply to new research tasks.
+
+## Try an automatic comparison
+
+In the development build, try “How does Firefox compare to Chrome?”, “Vergleiche Jester und OpenUltron” or “क्रोम और फ़ायरफ़ॉक्स में क्या अंतर है?” without a special command. On desktop use **Tools → Parallel tasks** to check capacity and preview the decision first. The local matcher recognizes [specific product names and sentence forms](../spec/research-pairs.json). Research still requires working models, browser access and budget. A private request such as “How does Chrome compare to my files?” should stay single.
