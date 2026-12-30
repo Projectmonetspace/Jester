@@ -102,12 +102,19 @@ class ProvidersPage(QWidget):
                       "Local models need an installed server and enough memory. A local server can forward requests. "
                       "Review voice and fallback destinations in Models.", "dim")
         outer.addWidget(intro)
-        scroll = QScrollArea()
+        scroll = self.scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         inner = QWidget()
         inner.setObjectName("pane")
-        self.lay = QVBoxLayout(inner)
+        from .setup_guide import Guide
+        self.browse = lambda kind: None
+        content = QVBoxLayout(inner)
+        content.setContentsMargins(0, 0, 0, 0)
+        self.guide = Guide(self, onboard.needs_setup(self.cfg()))
+        content.addWidget(self.guide)
+        self.lay = QVBoxLayout()
+        content.addLayout(self.lay)
         self.lay.setContentsMargins(0, 6, 10, 16)
         self.lay.setSpacing(0)
         scroll.setWidget(inner)
@@ -121,8 +128,10 @@ class ProvidersPage(QWidget):
         self.field = None
         clear(self.lay)
         main, more = keys.rows(self.cfg())
+        self.provider_rows = {}
         for r in main:
-            self.lay.addWidget(self._row(r))
+            self.provider_rows[r.id] = self._row(r)
+            self.lay.addWidget(self.provider_rows[r.id])
         self.lay.addWidget(self._custom())
         b = button("Hide other providers" if self.more else f"Show {len(more)} other providers", self._toggle_more, "link")
         put_icon(b, "chevron-up" if self.more else "chevron-down", th.NAV)

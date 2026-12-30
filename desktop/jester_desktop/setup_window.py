@@ -72,6 +72,7 @@ class SetupWindow(QDialog):
 
         self.models = ModelsPage(lambda: self.cfg, self._saved, self.say)
         self.providers = ProvidersPage(lambda: self.cfg, self._saved, self.say, self._key_added)
+        self.providers.browse = self._browse_models
         self.voice = VoicePage(lambda: self.cfg, self._saved, self.say, on_mic)
         self.edits = Edits(lambda: self.cfg)
         self.edits.changed.connect(self._count)
@@ -146,8 +147,7 @@ class SetupWindow(QDialog):
             self.show_page(0)
         else:
             self.show_page(1)
-            self.say("Add a key to start. One OpenRouter key gives you every model, paid per use; Gemini and Groq have "
-                     "free tiers.", "info")
+            self.say("Choose a setup above or add a provider key. Review the model and its fallbacks before use.", "info")
             if not any(r.source for r in keys.rows(self.cfg)[0]):
                 self.providers.edit("openrouter")
 
@@ -246,6 +246,25 @@ class SetupWindow(QDialog):
         else:
             self.say("Start Jester and choose Tools → External agents in the tray menu.")
 
+    def _browse_models(self, kind: str) -> None:
+        from jester_core.catalogue import View
+        self.show_page(0)
+        m = self.models
+        if m.slot != "planner":
+            m.choose_for("planner")
+        m.look = View("local" if kind == "local" else "all",
+                      frozenset() if kind == "local" else frozenset({"free"}), "", "cost")
+        m._set_controls()
+        m._view_changed()
+        self.say("Choose an installed Ollama planner. Check every fallback and voice setting for hosted models."
+                 if kind == "local" else "Check the provider's free tier and add its key in Providers. Voice and fallbacks can cost extra.")
+
+    def _open_guide(self) -> None:
+        self.show_page(1)
+        self.providers.guide.body.show()
+        self.providers.scroll.verticalScrollBar().setValue(0)
+        self.providers.guide.choice.setFocus()
+
     def _search(self, text: str) -> None:
         if not text.strip():
             self.show_page(self._before)
@@ -257,6 +276,9 @@ class SetupWindow(QDialog):
         titles = {p["id"]: p["title"] for p in settings.pages()}
         self.found_lay.addWidget(label("Search", "big"))
         count = len(hits)
+        if any(w in text.casefold() for w in ("setup", "subscription", "free", "ollama", "server", "local model")):
+            self.found_lay.addWidget(button("Choose how to run Jester", self._open_guide, "found"))
+            count += 1
         if any(word in text.casefold() for word in ("performance", "profiler", "speed", "latency", "timing")):
             self.found_lay.addWidget(button("Performance profiler", self.open_performance, "found"))
             count += 1

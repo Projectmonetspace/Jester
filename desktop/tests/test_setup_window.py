@@ -523,3 +523,48 @@ def test_nothing_flashes_up_as_a_window_of_its_own_while_it_is_built(which, net)
         if kit is not None:
             kit.close()
     assert seen == [f"{type(w).__name__} {w.objectName()}"]
+
+
+def test_first_run_setup_choices_and_measurement_boundaries(net, monkeypatch):
+    from jester_desktop import capacity
+    w = window(key="")
+    g = w.providers.guide
+    assert g.body.isVisible()
+    monkeypatch.setattr(capacity, "processor", lambda: "Intel Pentium")
+    monkeypatch.setattr(capacity, "logical_processors", lambda: 4)
+    monkeypatch.setattr(capacity, "memory", lambda: (8 * capacity.GIB, 3 * capacity.GIB))
+    g.suggest.click()
+    assert "Economy" in g.reason.text() and g.choice.currentData() == "free"
+    g.next.click()
+    assert w.pages.currentIndex() == 0 and w.models.slot == "planner"
+    assert "free" in w.models.look.chips
+    w._open_guide()
+    g.choice.setCurrentIndex(g.choice.findData("subscription"))
+    assert not g.next.isEnabled() and "cookie" in g.detail.text()
+    g.choice.setCurrentIndex(g.choice.findData("server"))
+    g.next.click()
+    assert w.providers.editing == "+" and w.providers.c_key.text() == ""
+    g.choice.setCurrentIndex(g.choice.findData("key"))
+    g.next.click()
+    assert not w.told and not net.paid
+    w.close()
+
+
+def test_guide_local_recommendation_and_remote_endpoint(net, monkeypatch):
+    from jester_desktop import capacity
+    w = window()
+    w._open_guide()
+    g = w.providers.guide
+    monkeypatch.setattr(capacity, "processor", lambda: "Modern")
+    monkeypatch.setattr(capacity, "logical_processors", lambda: 12)
+    monkeypatch.setattr(capacity, "memory", lambda: (32 * capacity.GIB, 24 * capacity.GIB))
+    g.suggest.click()
+    assert g.choice.currentData() == "local" and g.check.isVisible()
+    g.next.click()
+    assert w.models.look.tab == "local" and w.models.slot == "planner"
+    w._open_guide()
+    w.cfg.providers["ollama"]["base_url"] = "https://remote.example/v1"
+    g.update_choice()
+    assert not g.next.isEnabled() and not g.check.isVisible()
+    assert not w.told and not net.paid
+    w.close()
