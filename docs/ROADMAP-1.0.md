@@ -62,3 +62,6 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 5B partial. [Pinned local installation and CPU trials](PHASE-5.md#guided-local-ollama-setup-on-the-10-branch), 83aa5f3 and a8492ee. Offline 1.7B checked, 4B and physical machines pending.
 - 6A partial. [Linux packaged relay check](PHASE-6.md#linux-packaged-relay-check) passed on 7faa56a with test-environment dependencies.
 - 3A/B partial. [Virtual cursors and takeover](PHASE-3-4.md#virtual-cursors-and-takeover) through 8fb5022. Desktop task markers and Windows process-scoped pause need physical testing.
+- 7C partial, d100226. [Opt-in workflow suggestions](PHASE-7.md#reviewable-workflow-suggestions-on-the-10-branch) in Tools → Skills. Shared history remains open.
+- 2B partial, 65f8cda. [Reviewed Excel export](PHASE-2.md#local-excel-export-on-the-10-branch) in Tools → Parallel tasks. Synthetic workbooks passed. Live business research and official-source verification remain open.
+- 1B partial, 543045a. Matching chooser and planner JPEG requests share one encoding within a single observation. No reuse across observations. Recheck supported formats and comparison measurements.
