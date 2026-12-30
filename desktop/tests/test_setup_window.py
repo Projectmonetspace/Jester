@@ -568,3 +568,51 @@ def test_guide_local_recommendation_and_remote_endpoint(net, monkeypatch):
     assert not g.next.isEnabled() and not g.check.isVisible()
     assert not w.told and not net.paid
     w.close()
+
+
+def test_opt_in_local_install_and_separate_use(net, monkeypatch):
+    from jester_desktop import capacity, local_install
+    monkeypatch.setattr(capacity, "processor", lambda: "Modern")
+    monkeypatch.setattr(capacity, "logical_processors", lambda: 4)
+    monkeypatch.setattr(capacity, "memory", lambda: (8 * capacity.GIB, 5 * capacity.GIB))
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    seen = []
+
+    def verify(cfg, model, cancel, report):
+        seen.append(model)
+        report("Checking…")
+        return .72
+
+    monkeypatch.setattr(local_install, "install", verify)
+    w = window(key="")
+    g = w.providers.guide
+    g.choice.setCurrentIndex(g.choice.findData("local"))
+    assert g.download.isVisible() and not seen and not g.use_model.isVisible()
+    g.download.click()
+    assert pump(lambda: g.use_model.isVisible())
+    assert seen == [local_install.SMALL] and not w.told and not net.paid
+    assert "0.72 s" in g.progress.text()
+    g.use_model.click()
+    assert w.cfg.roles["planner"] == ["ollama:qwen3:1.7b"] and w.told
+    assert not slots.chain(w.cfg, "grounder") and not slots.chain(w.cfg, "clicker")
+    w.close()
+
+
+def test_cancel_local_setup_has_no_late_apply(net, monkeypatch):
+    from jester_desktop import local_install
+    monkeypatch.setattr(local_install, "recommend", lambda cfg: local_install.SMALL)
+
+    def verify(cfg, model, cancel, report):
+        cancel.wait(5)
+        return 1.0
+
+    monkeypatch.setattr(local_install, "install", verify)
+    w = window(key="")
+    g = w.providers.guide
+    g.choice.setCurrentIndex(g.choice.findData("local"))
+    g.download.click()
+    assert g.download.text() == "Stop setup"
+    g.download.click()
+    assert pump(lambda: g.cancel is None)
+    assert not g.use_model.isVisible() and not w.told and not net.paid
+    w.close()

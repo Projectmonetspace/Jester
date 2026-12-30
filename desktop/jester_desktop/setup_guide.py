@@ -1,6 +1,7 @@
 """Provider setup choices. Hardware is read once on request. Browsing never runs a model."""
 from __future__ import annotations
 
+import threading
 from urllib.parse import urlsplit
 
 from jester_core.config import expand_url
@@ -81,6 +82,13 @@ class Guide(QFrame):
         for b in (self.next, self.suggest, self.check):
             actions.addWidget(b)
         content.addLayout(actions)
+        self.download = button("Download and test", self.install)
+        self.use_model = button("Use for screen tasks", self.apply_install)
+        self.progress = label("", "dim")
+        self.cancel = self.offer = self.verified = None
+        content.addWidget(self.progress)
+        content.addWidget(self.download, 0, Qt.AlignmentFlag.AlignLeft)
+        content.addWidget(self.use_model, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.body)
         self.choice.currentIndexChanged.connect(self.update_choice)
         self.update_choice()
@@ -99,7 +107,100 @@ class Guide(QFrame):
         self.detail.setText(text)
         self.next.setText(action)
         self.next.setEnabled(ready and key != "subscription")
-        self.check.setVisible(key == "local" and ready)
+        local = key == "local" and ready
+        self.check.setVisible(local)
+        self.progress.setVisible(local)
+        self.download.setVisible(local and self.verified is None)
+        self.use_model.setVisible(local and self.verified is not None)
+        if local and self.verified is None and self.cancel is None:
+            self.refresh_offer()
+
+    def refresh_offer(self):
+        from . import local_install
+        try:
+            self.offer = local_install.recommend(self.page.cfg())
+        except local_install.SetupError as error:
+            self.progress.setText(str(error))
+            self.offer = None
+            self.download.setText("Check hardware again")
+            return
+        self.progress.setText(
+            f"Ollama must be running. Download {self.offer.name} ({self.offer.size / 1e9:.2f} GB) "
+            "from the Ollama registry if missing, verify the model and test a fixed prompt locally. "
+            "This text model uses app labels. Your settings stay unchanged until you choose it.")
+        self.download.setText("Download and test")
+
+    def install(self):
+        from . import local_install
+        if self.cancel is not None:
+            self.cancel.set()
+            self.download.setEnabled(False)
+            self.progress.setText("Stopping after the current network operation…")
+            return
+        if self.offer is None:
+            self.refresh_offer()
+            return
+        cfg, model = self.page.cfg(), self.offer
+        cancel = self.cancel = threading.Event()
+        self.download.setText("Stop setup")
+        self.progress.setText("Checking local Ollama…")
+        self.choice.setEnabled(False)
+        self.suggest.setEnabled(False)
+        self.check.setEnabled(False)
+
+        def send(fn):
+            try:
+                self.page._later.call.emit(fn)
+            except RuntimeError:
+                cancel.set()
+
+        def report(text):
+            send(lambda: self.progress.setText(text) if not cancel.is_set() else None)
+
+        def finish(elapsed, error):
+            self.cancel = None
+            for b in (self.choice, self.suggest, self.check, self.download):
+                b.setEnabled(True)
+            if error or cancel.is_set():
+                self.progress.setText(error or "Stopped. Your settings are unchanged.")
+                self.download.setText("Retry setup")
+                return
+            self.verified = model
+            self.download.hide()
+            self.use_model.show()
+            self.progress.setText(
+                f"{model.name} passed the local reply test in {elapsed:.2f} s. Using it replaces the screen planner, "
+                "turns off the separate clicker and pixel finder and removes screen model fallbacks. "
+                "Voice, research overrides and connected tools remain unchanged and may send data elsewhere.")
+
+        def run():
+            elapsed, error = None, ""
+            try:
+                elapsed = local_install.install(cfg, model, cancel, report)
+            except local_install.SetupError as e:
+                error = str(e)
+            except Exception:
+                error = "Setup failed. Check Ollama and retry."
+            send(lambda: finish(elapsed, error))
+
+        threading.Thread(target=run, name="jester-model-setup", daemon=True).start()
+
+    def apply_install(self):
+        from . import local_install
+        if self.verified is None:
+            return
+        try:
+            path = local_install.use_for_screen(self.page.cfg(), self.verified)
+            self.page.saved(path)
+        except local_install.SetupError as error:
+            self.progress.setText(str(error))
+            return
+        except (OSError, ValueError):
+            self.progress.setText("Could not save the planner. Check your settings file.")
+            return
+        self.verified = None
+        self.update_choice()
+        self.page.say("Local screen planner saved. Review voice and research destinations in Models.", "ok")
 
     def recommend(self):
         choice, reason = advice(self.page.cfg())
