@@ -511,9 +511,9 @@ class ToolsWindow(QDialog):
         from .agent_link import snippet
         client = self.agent_client.currentText()
         hint = {"Codex": "Merge into your Codex config.toml.",
-                "Claude Code": "Use your private Claude Code MCP configuration.",
+                "Claude Code": "Use private user scope, not a project file. Run claude mcp list in a trusted folder to check the connection.",
                 "Cursor": "Merge into Cursor’s user mcp.json.",
-                "OpenCode": "Merge the mcp entry into opencode.json.",
+                "OpenCode": "Merge mcp into your private user config at ~/.config/opencode/opencode.json. Keep it out of the project.",
                 "OpenClaw": "Use with an MCP adapter that accepts mcpServers. Native compatibility is unverified.",
                 "Custom MCP client": "Use this command and argument list with a local stdio MCP client."}
         self.agent_hint.setText(hint[client] + " Reconnect the client, then ask it to call jester_info.")

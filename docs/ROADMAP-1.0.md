@@ -71,3 +71,5 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 6A discoverability, 5cf0808 [development guide](TRY-1.0.md) and Connections shortcut tested without opening a session.
 - 7A partial, 86c02c2 [one-shot Android photo review](PHASE-7.md#ask-about-a-photo-on-android) and four Robolectric checks. Physical camera, model quality and owner voice remain open.
 - 1A partial, d242cd4 [voice callback reconciliation](PHASE-1.md#early-launch-and-repeated-voice-callbacks) passed simulated race and duplicate checks. Distinct sentence IDs and real speech remain open.
+- 2A partial, f89f0f9 [local cost and model time preview](PHASE-2.md#previewing-research-and-choosing-a-team-size) with automatic reader ceiling and slower-team fallback. Heuristic only. General semantic routing, role selection and real comparison trials remain open.
+- 6D partial. Claude Code and OpenCode [discovery](PHASE-6.md#claude-code-and-opencode-discovery) passed three times each on Linux. Client-initiated actions and real human approvals still need testing.

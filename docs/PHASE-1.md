@@ -178,3 +178,7 @@ d242cd4. Three failures reproduced in tests against 86c02c2. A final callback du
 | Updated duplicate, no extra action expected | 24/24 | 0.0075 | 0.0097 | 0.0074 |
 
 Normal dispatch was 0.79 ms slower at the median on this busy host. The improvement is avoiding every repeated action in the trial. 118 early speech, listener and desktop checks passed after the change.
+
+### Repeat without Gradle
+
+[Second run](data/voice-replay-quiet.csv) with --pairs 6 --samples 20 and the same baseline, after the Android suite finished. All 120 original and 120 updated first deliveries produced the expected actions. All 120 original replays added an action. None of the 120 updated replays did. Median first delivery went from 7.346 to 8.961 ms and p95 from 12.179 to 12.823 ms. Median repeat went from 5.315 to 0.008 ms. First delivery median process CPU went from 5.603 to 7.580 ms. These figures include scheduling and simulated task execution, and the original process ran twice as many tasks per trial. They cannot isolate the CPU cost of the ID check. No planner traffic. First delivery remains an optimization opportunity.

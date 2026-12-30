@@ -1,8 +1,6 @@
 # Build status and resume checkpoint
 
-Read [the exit checks](PHASE-CHECKS.md), [BUILD-PLAN.md](BUILD-PLAN.md) and the external handoff before resuming. Record checks here even when they fail.
-
-**Current direction** — Continue in Codex on feature/jester-next. The split in CLAUDE-CODE.md is historical. No reliance on external implementation, including for Android, packaging or platform tests. Keep the old worktree as a separate archived starting point. Latest dated checkpoint below supersedes earlier assignments.
+Read [the delivery register](ROADMAP-1.0.md), this file from the bottom and /workspace/JESTER_HANDOFF.md after any interruption. Continue on **feature/jester-1.0** from 59db32a. The earlier plan, initial checks and feature/jester-next notes below are historical. Preserve raw checks, failed runs and outstanding items. No release until separately authorized.
 
 | Phase | State | Next dependency |
 |---|---|---|
@@ -170,3 +168,6 @@ The user restated all seven phases after reviewing the shipped UI. The new [deli
 - cd7857f adds the [local morning briefing](PHASE-7.md#local-calendar-and-morning-briefing) in Schedule. 28 focused tests passed. The CLI and GUI Linux development builds passed selftest with the same host prerequisites as the earlier relay test.
 - 5cf0808 links the [development controls](TRY-1.0.md) from the README and explicitly labels the inbound MCP path from Connections. One test needed an X server. The rerun on Xvfb passed 53/53 including navigation without a session.
 - 86c02c2 [Android camera review](PHASE-7.md#ask-about-a-photo-on-android) passed 4 Robolectric checks. Full app suite started. d242cd4 fixes [three reproducible voice delivery failures](PHASE-1.md#early-launch-and-repeated-voice-callbacks). 118/118 tests and 24/24 correct replays with no extra actions, slower first delivery during Android testing.
+- Android app [64/64](data/android-photo-suite.csv), 14 Robolectric classes in 7m13s. The [voice replay repeat](data/voice-replay-quiet.csv) avoided all 120 additional actions with a 1.62 ms first-delivery median increase.
+- f89f0f9 research estimates and worker ceiling. 109 passed and 4 missed routes when three readers were always budgeted. After adjusting to fit two, 114 passed. [Raw measurements](data/research-estimate.csv). Full core and desktop run started on this revision.
+- [CLI discovery](PHASE-6.md#claude-code-and-opencode-discovery) passed 3/3 with each of two more clients, zero provider calls. The discovery test uses temporary homes. No credentials required.

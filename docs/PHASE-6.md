@@ -17,7 +17,7 @@ Linux source checkout, temporary profiles, no paid model calls. At f0b55ba, 135 
 
 The official MCP Python SDK 1.30.0 cancelled a pending request then ran “Open XTerm” through the desktop session on disposable Linux Xvfb with Openbox. Each trial opened one real window with zero model calls. [Initial run](data/resident-mcp-1.csv), [preview run](data/resident-mcp-2.csv), [multi-connection revision](data/resident-mcp-3.csv). Last run measured 735 ms for cold connection, 3,120 ms for the task and 1,823 ms for a reviewed screenshot. The benchmark simulated local dialog decisions and included the approval delays and polling. These single trials do not establish a speed change. Run `python bench/resident_mcp.py --out trial.csv` on a disposable test host with XTerm, Xvfb, Openbox and the SDK installed.
 
-Claude Code, Cursor, OpenCode and OpenClaw are configuration examples pending client validation. OpenClaw requires a compatible adapter. Packaged Windows and Mac paths, physical approvals, workflows with clicks and physical Android remain open.
+Claude Code and OpenCode have since passed [discovery](#claude-code-and-opencode-discovery). Cursor and OpenClaw remain configuration examples pending validation. OpenClaw requires a compatible adapter. Packaged Windows and Mac paths, physical approvals, workflows with clicks and physical Android remain open.
 
 ## Paired Android tasks
 
@@ -89,3 +89,13 @@ b2bffcf extends selftest to navigate Settings → External agents, start access,
 18aa2fd fixes a stop race for regular paired tasks, in both directions. A task in the sender's retry queue may already be running. Removing the retry used to suppress the stop message. Both clients now remove the retry and send a separate stop for that task ID. A stop can be retained for 600 seconds. Loss of connectivity can still delay or prevent a stop and an action already dispatched may finish. This does not add offline queuing to the separate external-agent consent path.
 
 The initial desktop suite caught a missing stop. With the receipt acknowledgement deliberately withheld, the same missing message reproduced against the old sender in desktop/tests/test_together.py. After the fix the delayed-acknowledgement case passed among 117 Linux tests covering the paired link, UI navigation, theme and task controls. Android app debug unit suite on 2026-12-30 UTC passed 60/60 with no skips. TogetherTest.stopAfterDeliveryBeforeAcknowledgement used Robolectric with the Python peer_server.py and took 0.974 s including pairing. This time is a test duration. No physical Android, microphone, network-loss latency or release-package claim.
+
+## Claude Code and OpenCode discovery
+
+At f89f0f9 on Linux, Claude Code 2.1.358 and OpenCode 1.19.6 each initialized the resident MCP session, requested the tools and received four entries in all three runs. [Raw CLI and protocol results](data/mcp-clients.csv). Median wall time for a fresh `mcp list` process was 956 ms and 4,015 ms respectively with the Python test suite running. Time includes client startup and checking server health. No model inference, API keys or task calls. This verifies discovery and configuration, not task execution or approval handling by either client.
+
+With both CLIs on PATH, run `python bench/mcp_clients.py --out fresh.csv`. Each run uses isolated temporary profiles and a new local session with preview and Android off. The only trusted test folder is an empty temporary working directory. The benchmark counts methods and tool entries at the server. Client output can contain the session address and is never saved.
+
+- **Claude Code**. Use the user scope of the CLI's MCP configuration. With Jester's session enabled, open a trusted working directory and run `claude mcp list`. Current Claude Code can skip local servers in untrusted folders.
+- **OpenCode**. Merge the generated mcp entry in the private user config. The Linux run used `~/.config/opencode/opencode.json`. Run `opencode mcp list`.
+- Disconnect the session and remove or replace the temporary entry when finished. Never commit the entry. Cursor and OpenClaw still need client validation.
