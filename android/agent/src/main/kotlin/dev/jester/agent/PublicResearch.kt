@@ -10,7 +10,24 @@ object PublicResearch {
     private val repeated = Regex("""\b([\w-]{1,40}(?: [\w-]{1,40}){0,2}) (?:and|or|vs\.?|versus) \1[.?!]?$""", RegexOption.IGNORE_CASE)
     private val link = Regex("""https?://\S*""", RegexOption.IGNORE_CASE)
     private val publicForm = Regex("""https?://(?:[a-z0-9-]{1,63}\.){1,12}[a-z]{2,63}(?:/[\w./~-]*)?[.,]?""", RegexOption.IGNORE_CASE)
-    private val products = "jester|openultron|opensky|openskydive|deskdive|skyfall|freefall|skydive|chrome|firefox|edge|safari|brave|opera|vivaldi|chromium|python|rust|kotlin|swift|java|javascript|typescript|go|libreoffice|onlyoffice|microsoft office|google docs|visual studio code|visual studio|android studio|intellij idea|android|ios|macos|windows|linux|ubuntu|debian".split('|').toSet()
+    private val pairs by lazy { Spec.loadJson("research-pairs.json") }
+    private val products by lazy { pairs.strings("products").toSet() }
+    private val phrases by lazy { pairs.list("phrases").map { it.asList()!!.filterIsInstance<String>() } }
+
+    private fun publicPair(text: String): Boolean {
+        val request = text.lowercase().trimEnd('.', '?', '!', '।').trimEnd()
+        val aliases = pairs.map("aliases")
+        for ((start, join, end) in phrases) {
+            if (!request.startsWith(start) || !request.endsWith(end)) continue
+            val body = request.removePrefix(start).removeSuffix(end)
+            val i = body.indexOf(join)
+            if (i < 0) continue
+            val a = body.take(i).let { aliases.str(it, it) }
+            val b = body.drop(i + join.length).let { aliases.str(it, it) }
+            if (a != b && a in products && b in products) return true
+        }
+        return false
+    }
     private val comparison = Regex("""(?:please |can you |could you )?compare (?:the )?([\w+ -]{1,60}?) (?:and|vs\.?|versus) (?:the )?([\w+ -]{1,60}?)(?:,? please)?[.?!]?""", RegexOption.IGNORE_CASE)
     private val weather = Regex("""(?:([a-z]+) aur ([a-z]+) ka mausam batao|([\u0900-\u097f]+) और ([\u0900-\u097f]+) का मौसम बताओ)[.!?।]?""", RegexOption.IGNORE_CASE)
     private const val PLACE = "([a-z]+(?: [a-z]+){0,2})"
@@ -23,6 +40,7 @@ object PublicResearch {
             return !repeated.containsMatchIn(text) && link.findAll(text).all { publicForm.matches(it.value) }
         }
         if (text.length > 400) return false
+        if (publicPair(text)) return true
         comparison.matchEntire(text)?.destructured?.let { (a, b) ->
             return !a.equals(b, true) && a.lowercase() in products && b.lowercase() in products
         }

@@ -1,0 +1,146 @@
+{
+  "products": [
+    "jester",
+    "openultron",
+    "opensky",
+    "openskydive",
+    "deskdive",
+    "skyfall",
+    "freefall",
+    "skydive",
+    "chrome",
+    "firefox",
+    "edge",
+    "safari",
+    "brave",
+    "opera",
+    "vivaldi",
+    "chromium",
+    "python",
+    "rust",
+    "kotlin",
+    "swift",
+    "java",
+    "javascript",
+    "typescript",
+    "go",
+    "libreoffice",
+    "onlyoffice",
+    "microsoft office",
+    "google docs",
+    "visual studio code",
+    "visual studio",
+    "android studio",
+    "intellij idea",
+    "android",
+    "ios",
+    "macos",
+    "windows",
+    "linux",
+    "ubuntu",
+    "debian"
+  ],
+  "aliases": {
+    "क्रोम": "chrome",
+    "फ़ायरफ़ॉक्स": "firefox",
+    "फायरफॉक्स": "firefox",
+    "जेस्टर": "jester"
+  },
+  "phrases": [
+    [
+      "how does ",
+      " compare to ",
+      ""
+    ],
+    [
+      "how does ",
+      " compare with ",
+      ""
+    ],
+    [
+      "what's the difference between ",
+      " and ",
+      ""
+    ],
+    [
+      "what is the difference between ",
+      " and ",
+      ""
+    ],
+    [
+      "comparez ",
+      " et ",
+      ""
+    ],
+    [
+      "quelle est la différence entre ",
+      " et ",
+      ""
+    ],
+    [
+      "compara ",
+      " y ",
+      ""
+    ],
+    [
+      "¿qué diferencia hay entre ",
+      " y ",
+      ""
+    ],
+    [
+      "qué diferencia hay entre ",
+      " y ",
+      ""
+    ],
+    [
+      "vergleiche ",
+      " und ",
+      ""
+    ],
+    [
+      "was ist der unterschied zwischen ",
+      " und ",
+      ""
+    ],
+    [
+      "compare ",
+      " e ",
+      ""
+    ],
+    [
+      "qual a diferença entre ",
+      " e ",
+      ""
+    ],
+    [
+      "",
+      " aur ",
+      " mein kya farak hai"
+    ],
+    [
+      "",
+      " aur ",
+      " mein kya fark hai"
+    ],
+    [
+      "",
+      " aur ",
+      " ki tulna karo"
+    ],
+    [
+      "",
+      " और ",
+      " की तुलना करो"
+    ],
+    [
+      "",
+      " और ",
+      " की तुलना करें"
+    ],
+    [
+      "",
+      " और ",
+      " में क्या अंतर है"
+    ]
+  ]
+}

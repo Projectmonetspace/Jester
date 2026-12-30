@@ -5,10 +5,12 @@ import re
 from urllib.parse import urlsplit
 
 from jester_core.config import Config, limit
+from jester_core import spec
 
 # Bare names could be people, documents or private projects. Only known public
 # products get an implicit "compare features" interpretation without a fact word.
-_PRODUCTS = frozenset("""jester|openultron|opensky|openskydive|deskdive|skyfall|freefall|skydive|chrome|firefox|edge|safari|brave|opera|vivaldi|chromium|python|rust|kotlin|swift|java|javascript|typescript|go|libreoffice|onlyoffice|microsoft office|google docs|visual studio code|visual studio|android studio|intellij idea|android|ios|macos|windows|linux|ubuntu|debian""".split("|"))
+_PAIRS = spec.load_json("research-pairs.json")
+_PRODUCTS = frozenset(_PAIRS["products"])
 _PAIR = re.compile(r"(?:please |can you |could you )?compare (?:the )?([\w+ -]{1,60}?) (?:and|vs\.?|versus) (?:the )?([\w+ -]{1,60}?)(?:,? please)?[.?!]?", re.I)
 _PLACES = r"([a-z]+(?: [a-z]+){0,2})"
 _LISTINGS = re.compile(r"(?:please )?find (?:me )?(?:(\d{1,3}) )?(?:public )?(?:business listings|leads) on google maps in "
@@ -28,14 +30,30 @@ _LINK = re.compile(r"https?://\S*", re.I)
 _PUBLIC_FORM = re.compile(r"https?://(?:[a-z0-9-]{1,63}\.){1,12}[a-z]{2,63}(?:/[\w./~-]*)?[.,]?", re.I)
 
 
+def _public_pair(text: str) -> tuple[str, str] | None:
+    if match := _PAIR.fullmatch(text):
+        a, b = match.groups()
+        if a.casefold() != b.casefold() and {a.casefold(), b.casefold()} <= _PRODUCTS:
+            return a, b
+    # Match a complete request and both public products. Never pass the surrounding prose to readers.
+    request = text.lower().rstrip(".?!।").rstrip()
+    aliases = _PAIRS["aliases"]
+    for start, join, end in _PAIRS["phrases"]:
+        if request.startswith(start) and request.endswith(end):
+            left, sep, right = request[len(start):].removesuffix(end).partition(join)
+            if sep:
+                a, b = aliases.get(left, left), aliases.get(right, right)
+                if a != b and a in _PRODUCTS and b in _PRODUCTS:
+                    return a, b
+    return None
+
+
 def independent(text: str) -> list[str] | None:
     """Build two read-only lookups locally. Keep global quotas for the final merge."""
     if len(text) > 400 or _EXCLUDE.search(text):
         return None
-    if match := _PAIR.fullmatch(text):
-        a, b = match.groups()
-        if a.casefold() != b.casefold() and {a.casefold(), b.casefold()} <= _PRODUCTS:
-            return [f"Find the main features and supported platforms of {name} from public documentation." for name in (a, b)]
+    if pair := _public_pair(text):
+        return [f"Find the main features and supported platforms of {name} from public documentation." for name in pair]
     if match := _WEATHER.fullmatch(text):
         a, b = match.groups()[:2] if match[1] else match.groups()[2:]
         if a.casefold() != b.casefold():

@@ -249,6 +249,10 @@ def test_small_private_and_mixed_tasks_stay_out_of_research(text):
 
 
 @pytest.mark.parametrize("text", ["Compare Jester and OpenUltron", "Compare Chrome vs. Firefox",
+                                  "How does Chrome compare to Edge?", "Jester aur OpenSkydive ki tulna karo",
+                                  "क्रोम और फ़ायरफ़ॉक्स में क्या अंतर है?", "Compara Ubuntu y Debian",
+                                  "Vergleiche Chrome und Firefox", "Comparez Jester et OpenUltron",
+                                  "Qual a diferença entre Windows e Linux?",
                                   "Pune aur Delhi ka mausam batao", "मुंबई और पुणे का मौसम बताओ",
                                   "Find me 50 leads on Google Maps in Pune and Mumbai"])
 def test_local_split_skips_planning_and_keeps_workers_read_only(team, text, monkeypatch):
@@ -330,7 +334,7 @@ def test_maps_does_not_credit_redirects_unseen_addresses_or_duplicates():
     assert check.supported(row + "\n" + row + "\nBookshop | 8 Broad Street") == [row]
 
 
-@pytest.mark.parametrize("fixture", ["research", "research_extra"])
+@pytest.mark.parametrize("fixture", ["research", "research_extra", "research_pairs"])
 def test_shared_android_and_desktop_routes(fixture):
     from jester_core import spec
     from jester_desktop.background import automatic_research
