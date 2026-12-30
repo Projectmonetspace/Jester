@@ -43,8 +43,9 @@ class EarlyListener:
         threading.Thread(target=self._run, args=(ears, sentence, blocks, cancel), name="jester-early", daemon=True).start()
 
     def feed(self, block: bytes) -> None:
-        if self._blocks is not None:
-            self._blocks.put(block)
+        blocks = self._blocks
+        if blocks is not None:
+            blocks.put(block)
 
     def end(self) -> None:
         """The sentence is over: from now on its whole text counts."""

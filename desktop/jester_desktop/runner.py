@@ -12,6 +12,7 @@ import re
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -230,6 +231,7 @@ class Session:
         self.typing: Callable[[], bool] = lambda: False   # you are writing or saying something (set by the app)
         self.scheduler: Any = None
         self._early: _Early | None = None
+        self._final_ids: deque[int] = deque(maxlen=64)  # recent consumed or withdrawn voice sentences, no text
         self._last_id = 0           # the last sentence that arrived whole, or began early
         self.together: Together | None = None   # your phone, once the app has set it up
         self._left: dict[str, Any] | None = None   # the last task if it wasn't finished: "continue this on my phone"
@@ -283,10 +285,12 @@ class Session:
         text = same(text, " ".join(text.split()))
         if not text:
             return ""
-        if isinstance(text, Said):
-            with self._lock:
-                self._last_id = max(self._last_id, text.id)
         with self._lock:
+            if isinstance(text, Said) and text.id > 0:
+                if text.id in self._final_ids:
+                    return ""
+                self._final_ids.append(text.id)
+                self._last_id = max(self._last_id, text.id)
             epoch, gen = self._cancel_epoch, self._gen
         if conductor.stop_scope(text) == "all":
             self.stop()
@@ -390,17 +394,11 @@ class Session:
             if (d := gate.evaluate({"action": "open_app", "name": str(app)}, obs)).decision != "allow":
                 log.info("early: not opening %s: %s", app, d.reason)
                 return False
-        with self._lock:
-            if app.id <= self._last_id or not self._idle_now():
-                return False
-            self._last_id = app.id
-            self._early = early = _Early(app, have)
-            if self.store is not None:
-                self.store.begin(f"Open {app}", None, [])
-                self.store.intent(1, f"Opening {app}", "")
-        self.hud.post({"_keep": True, "note": {"text": f"Opening {app}", "ttl_ms": TOAST_MS}})
 
         def work() -> None:
+            with self._lock:
+                if epoch != self._cancel_epoch:
+                    return
             app.moments.mark("act")
             try:
                 got = opener(str(app))
@@ -414,8 +412,27 @@ class Session:
                 if early is self._early and self.store is not None and got.ok:
                     self.store.checkpoint(1, f"Opening {app}")
 
-        early.thread = threading.Thread(target=work, name="jester-early-open", daemon=True)
-        early.thread.start()
+        with self._lock:
+            if app.id <= self._last_id or not self._idle_now():
+                return False
+            self._last_id = app.id
+            self._early = early = _Early(app, have)
+            if self.store is not None:
+                self.store.begin(f"Open {app}", None, [])
+                self.store.intent(1, f"Opening {app}", "")
+            # Publish only a joinable opener. The final transcript can arrive even
+            # during the HUD notification. Never hold the session lock over OS I/O.
+            epoch = self._cancel_epoch
+            early.thread = threading.Thread(target=work, name="jester-early-open", daemon=True)
+            try:
+                early.thread.start()
+            except RuntimeError:
+                self._early = None
+                if self.store is not None:
+                    self.store.end()
+                return False
+        self.hud.post({"_keep": True, "note": {"text": f"Opening {app}", "ttl_ms": TOAST_MS}})
+
         threading.Thread(target=self._forget_early, args=(early,), name="jester-early-wait", daemon=True).start()
         return True
 
@@ -432,6 +449,9 @@ class Session:
     def _drop_early(self) -> None:
         early, self._early = self._early, None
         if early is not None:
+            # A late transcript after Stop or expiry must not launch the app again.
+            if early.app.id > 0 and early.app.id not in self._final_ids:
+                self._final_ids.append(early.app.id)
             early.over.set()
             if self.store is not None and not self.running:
                 self.store.end()

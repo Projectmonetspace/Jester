@@ -478,3 +478,40 @@ def test_cancel_discards_audio_waiting_to_decode():
     listener.drop()
     release.set()
     assert finished.wait(3) and sent == []
+
+
+def test_final_transcript_during_opening_notification(pc, monkeypatch):
+    post = pc.hud.post
+    seen = []
+
+    def deliver(doc):
+        post(doc)
+        if doc.get("note", {}).get("text") == "Opening Google Chrome" and not seen:
+            seen.append(True)
+            pc.submit(said("Open Chrome and scroll down"))
+            assert ended(pc).success
+
+    monkeypatch.setattr(pc.hud, "post", deliver)
+    assert pc.begin_early(early(), APPS)
+    assert seen and pc.dev.did == [("early", "Google Chrome"), ("scroll", None)] and not pc.asked
+
+
+def test_final_transcript_is_consumed_once_but_a_new_sentence_can_repeat(pc):
+    assert pc.begin_early(early(), APPS)
+    task = "Open Chrome and scroll down"
+    pc.submit(said(task))
+    assert ended(pc).success
+    assert pc.submit(said(task)) == ""
+    assert pc.dev.did == [("early", "Google Chrome"), ("scroll", None)]
+    assert pc.begin_early(early(2), APPS)
+    pc.submit(said(task, 2))
+    assert ended(pc).success
+    assert pc.dev.did == [("early", "Google Chrome"), ("scroll", None)] * 2
+
+
+def test_final_transcript_after_stop_cannot_reopen_a_cancelled_launch(pc):
+    assert pc.begin_early(early(), APPS)
+    until(lambda: pc.dev.did)
+    pc.stop()
+    assert pc.submit(said("Open Chrome and scroll down")) == ""
+    assert not pc.running and pc.dev.did == [("early", "Google Chrome")] and not pc.asked
