@@ -178,6 +178,7 @@ class Session:
                  store: TaskStore | None = None, kit: Kit | None = None) -> None:
         self.cfg = cfg
         self._memory: Memory | None = None
+        self.suggestions: Any = None  # only allocated by the local Tools session opt-in
         self._skills: Skills | None = None
         self._last_good: tuple[str, list[Any], str] | None = None  # the last task that worked, to save as a skill
         self.kit = kit   # files, MCP connections, browser: what you turned on besides the screen
@@ -821,6 +822,10 @@ class Session:
                        "model": "", "models": [], "steps": [], "tokens": 0, "cost_usd": 0,
                        "queue": self.queued_texts()})
 
+        learning = self.suggestions if (not external and on_end is None and not given and not done
+                                        and not remote and not kept and task == words and not begun
+                                        and (mode or cfg.mode) == "act" and cfg.skills.get("enabled", True)) else None
+
         def work() -> None:
             res = None
             try:
@@ -835,6 +840,13 @@ class Session:
                 res = agent.run(task, mode=mode)
                 if not external and res.status == "done" and res.success and res.steps:
                     self._last_good = (agent.said, list(res.history), res.evidence)
+                    if (learning and self.suggestions is learning and not approved and agent.said == words
+                            and not getattr(agent, "_skill", None) and self.cfg.skills.get("enabled", True)):
+                        try:
+                            if learning.consider(words, res.history) and self.suggestions is learning:
+                                self._toast("Repeated task. Review a skill suggestion in Tools → Skills.")
+                        except Exception:
+                            log.debug("Skipped workflow suggestion")
             except Exception as e:  # never leave the HUD stuck
                 log.exception("task crashed")
                 self.hud.post({"state": "error", "text": f"Crashed: {e}"[:200], "buttons": ["retry"]})

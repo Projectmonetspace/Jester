@@ -598,6 +598,14 @@ class ToolsWindow(QDialog):
     def _skills_tab(self, lay: QVBoxLayout) -> None:
         lay.addWidget(_label("When a task went well, say <b>“save this as a skill called weekly report”</b>. Then just say "
                              "<b>“weekly report”</b>: Jester repeats it with the steps that worked."))
+        self.learn = QCheckBox("Suggest repeated workflows until Jester exits")
+        self.learn.clicked.connect(self._learn)
+        self.review = _button("Review suggestion…", self._review)
+        self.discard = _button("Discard", self._discard)
+        lay.addLayout(_row(self.learn, None, self.review, self.discard))
+        lay.addWidget(_label("After two matching successful tasks, review the request and steps here. "
+                             "Click labels may contain private information. Turn off to clear suggestions. "
+                             "Only saved skills persist. Nothing runs automatically.", "dim"))
         self.skill_list = QListWidget()
         self.skill_list.setWordWrap(True)
         self.skill_list.setAccessibleName("Skills")
@@ -605,6 +613,67 @@ class ToolsWindow(QDialog):
         self.skill_note = _label("", "dim")
         lay.addWidget(self.skill_note)
         lay.addLayout(_row(_button("Delete", self.delete_skill), None, _button("Import SKILL.md…", self.pick_skill)))
+
+    def _learn(self, enabled):
+        if self.runner is None:
+            return
+        if enabled and self.cfg().skills.get("enabled", True):
+            from .suggestions import Suggestions
+            self.runner.suggestions = Suggestions()
+        else:
+            self.runner.suggestions = None
+        self.refresh()
+
+    def _discard(self):
+        if tracker := getattr(self.runner, "suggestions", None):
+            tracker.draft = None
+        self.refresh()
+
+    def _review(self):
+        tracker = getattr(self.runner, "suggestions", None)
+        if not tracker or not tracker.draft:
+            return
+        draft = tracker.draft
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Review a repeated workflow")
+        dialog.resize(530, 480)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(_label("Original request · kept with this skill"))
+        task = QPlainTextEdit()
+        task.setPlainText(draft.task)
+        task.setReadOnly(True)
+        task.setAccessibleName("Original request")
+        layout.addWidget(task)
+        name = QLineEdit()
+        name.setPlaceholderText("Skill name, at least two words")
+        name.setAccessibleName("New skill name")
+        name.setMaxLength(skills.rules()["max_name_chars"])
+        layout.addWidget(name)
+        layout.addWidget(_label("Edit the steps before saving. Remove anything private or unexpected."))
+        guide = QPlainTextEdit()
+        guide.setPlainText("\n".join(draft.steps))
+        guide.setAccessibleName("Suggested steps")
+        layout.addWidget(guide)
+        layout.addWidget(_label("Saved locally until deleted. Your planner can receive the guide when you use "
+                                "the skill. Normal approvals still apply. Saving does not run it.", "dim"))
+        status = _label("")
+        status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(status)
+
+        def save():
+            if self.runner.suggestions is not tracker or not self.cfg().skills.get("enabled", True):
+                dialog.reject()
+                return
+            ok, message = tracker.save(draft, name.text(), guide.toPlainText())
+            if ok:
+                dialog.accept()
+            else:
+                status.setText(message)
+        layout.addLayout(_row(_button("Cancel", dialog.reject), None, _button("Save skill", save, True)))
+        if dialog.exec():
+            self.skill_note.setText("Saved. Say the skill name to run it.")
+        dialog.deleteLater()
+        self.refresh()
 
     def pick_skill(self) -> None:
         got, _ = QFileDialog.getOpenFileName(self, "A skill file", str(Path.home()), "Skills (*.md)")
@@ -842,6 +911,15 @@ class ToolsWindow(QDialog):
 
     def refresh(self) -> None:
         cfg, kit = self.cfg(), self.kit()
+        available = self.runner is not None and cfg.skills.get("enabled", True)
+        tracker = getattr(self.runner, "suggestions", None)
+        if tracker and not available:
+            self.runner.suggestions = tracker = None
+        self.learn.setEnabled(available)
+        self.learn.setChecked(bool(tracker))
+        self.learn.setToolTip("" if available else "Requires a running session with skills enabled.")
+        self.review.setVisible(bool(tracker and tracker.draft))
+        self.discard.setVisible(bool(tracker and tracker.draft))
         if self.shell.pages.currentIndex() == self.parallel_index:
             self._parallel_state()
         link = kit.browser
