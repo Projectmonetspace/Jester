@@ -4,7 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QSize, QTimer, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
     QPlainTextEdit, QVBoxLayout,
@@ -43,6 +44,13 @@ class Entry:
             return "Paused"
         return self.activity or "Working"
 
+    def cursor(self):
+        ui = self.owner.ui
+        if (isinstance(self.job, str) or self.complete or self.control.stopped
+                or getattr(ui, "control", None) is not self.control):
+            return None
+        return ui.cursor
+
     def details(self):
         usage = self.usage
         models = ", ".join(usage.by_model.copy()) if usage else ""
@@ -50,6 +58,9 @@ class Entry:
         steps = self.owner.step
         lines = [self.title, f"{self.target} · {self.status}", f"{steps} steps · {cost}",
                  models or ("Model details unavailable" if usage and usage.calls else "No model calls yet")]
+        if position := self.cursor():
+            x, y, width, height = position
+            lines.append(f"Virtual cursor · last target ({x}, {y}) in {width} × {height}")
         if self.number and self.owner.sources:
             lines.append("Read " + ", ".join(self.owner.sources[-5:]))
         if self.finding:
@@ -126,6 +137,27 @@ def charge(rows):
     return f"{calls} call{'s' if calls != 1 else ''} · ${cost:.4f}{suffix}"
 
 
+def cursor_icon(position):
+    """A miniature worker viewport. No screenshots, screen overlay or mouse events."""
+    if not position:
+        return QIcon()
+    x, y, width, height = position
+    pixmap = QPixmap(112, 64)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    with QPainter(pixmap) as painter:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor("#738198"))
+        painter.setBrush(QColor("#182231"))
+        painter.drawRoundedRect(1, 1, 110, 62, 9, 9)
+        cx, cy = round(10 + 92*x/width), round(10 + 44*y/height)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#68e6cf"))
+        painter.drawEllipse(cx-8, cy-8, 16, 16)
+        painter.setBrush(QColor("#182231"))
+        painter.drawEllipse(cx-3, cy-3, 6, 6)
+    return QIcon(pixmap)
+
+
 class ActiveTasks(QDialog):
     def __init__(self, session):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
@@ -142,6 +174,7 @@ class ActiveTasks(QDialog):
         self.count.setObjectName("title")
         layout.addWidget(self.count)
         self.listing = QListWidget()
+        self.listing.setIconSize(QSize(56, 32))
         self.listing.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.listing.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.listing.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -224,6 +257,12 @@ class ActiveTasks(QDialog):
             if i >= self.listing.count():
                 self.listing.addItem(QListWidgetItem())
             item = self.listing.item(i)
+            pos = row.cursor()
+            key = list(pos) if pos else None
+            if item.data(Qt.ItemDataRole.UserRole) != key:
+                item.setData(Qt.ItemDataRole.UserRole, key)
+                item.setIcon(cursor_icon(pos))
+                item.setToolTip("Virtual cursor · last successful target in this task" if pos else "")
             label = f"{hide_secrets(row.target)}  ·  {hide_secrets(row.status)[:36]}  —  {hide_secrets(row.title)[:100]}"
             if item.text() != label:
                 item.setText(label)

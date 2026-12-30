@@ -232,6 +232,12 @@ class BackgroundInteraction:
         self.place = "In the background"
         self.remote: RemoteAsk | None = None       # your phone may answer too
         self._shown_at = 0.0
+        self.cursor: tuple[int, int, int, int] | None = None
+
+    def moved(self, point: tuple[int, int], width: int, height: int) -> None:
+        """Last accepted target in this worker's coordinate system. Never inject input."""
+        x, y = point
+        self.cursor = (x, y, width, height) if 0 <= x < width and 0 <= y < height else None
 
     def hud(self, state: dict[str, Any]) -> None:
         if self.bg.current and self.bg.current.lane and state.get("state") == "thinking":
@@ -945,6 +951,7 @@ class Background:
             if self.store is not None:
                 self.store.checkpoint(step, text, approved_as)
 
+        agent.on_cursor = ui.moved
         agent.on_checkpoint = checkpoint
         agent.on_intent = self.store.intent if self.store is not None else None
         agent.on_kept = self.store.keep if self.store is not None else None

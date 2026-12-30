@@ -236,9 +236,12 @@ def test_a_click_approves_it(rig):
     s.script += [reply(OPEN), reply(SEND), reply(DONE)]
     s.submit("in the background, send the message")
     until(lambda: s.hud.shown[0] == "approval")
+    ui = s.background.ui
+    assert ui.cursor is None
     time.sleep(0.8)
     s.on_button("approve", False)
     until(lambda: s.told and s.told[-1][0] == "Done in the background")
+    assert ui.cursor == (50, 20, 1000, 700)
     assert s.tab.sent == 1 and s.tab.log[-1] != "bg_close"                      # it did something: the tab stays
 
 

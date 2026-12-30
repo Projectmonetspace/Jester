@@ -93,3 +93,28 @@ def test_foreground_resume_cannot_answer_a_card_or_drop_queue(rig, busy):
     assert not rig.control.paused and rig.ui.answers.empty()
     item.apply("stop")
     assert rig.control.stopped and rig.queue == [("Next", None)]
+
+
+def test_virtual_cursors_are_independent_and_cleared_on_reassignment(rig):
+    from jester_desktop.background import BackgroundInteraction
+    app = ensure_qapp()
+    a = run(rig.background, "One")
+    b = run(a._second_lane(), "Two")
+    for lane in (a, b):
+        lane.ui = BackgroundInteraction(lane, lane.control, None)
+    a.ui.moved((0, 0), 400, 250)
+    b.ui.moved((399, 249), 400, 250)
+    w = ActiveTasks(rig)
+    w.show()
+    app.processEvents()
+    icons = [w.listing.item(i).icon().pixmap(56, 32).toImage() for i in range(2)]
+    assert all(not icon.isNull() for icon in icons) and icons[0] != icons[1]
+    assert "last target (0, 0)" in w.detail.toPlainText()
+    w.listing.setCurrentRow(1)
+    assert "last target (399, 249)" in w.detail.toPlainText()
+    a.ui.moved((400, 250), 400, 250)
+    run(b, "Replacement")
+    w.refresh()
+    assert all(w.listing.item(i).icon().isNull() for i in range(2))
+    w.close()
+    a.ui = b.ui = None
