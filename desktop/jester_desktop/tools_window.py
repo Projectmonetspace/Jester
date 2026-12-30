@@ -767,7 +767,15 @@ class ToolsWindow(QDialog):
 
     # ------------------------------------------------------------ schedule
 
+    def _briefing(self):
+        from .briefing_window import BriefingWindow
+        dialog = BriefingWindow(self)
+        dialog.exec()
+        dialog.deleteLater()
+
     def _schedule_tab(self, lay: QVBoxLayout) -> None:
+        lay.addLayout(_row(_button("Morning briefing…", self._briefing),
+                           _label("Local .ics calendar and meeting notes", "dim"), None))
         lay.addWidget(_label("Say or type when: <b>“every morning at 9 check my email”</b>, <b>“remind me at 6 to call "
                              "Mum”</b>, <b>“whenever a new file appears in Downloads, sort it”</b>. Start the task with "
                              "<b>“in the background”</b> and it leaves your screen alone. Schedules run while Jester is open."))

@@ -38,6 +38,7 @@ if not (MODEL / "graph" / "Gr.fst").is_file():
 FOLDER = "wake-model" if (MODEL / "graph" / "words.txt").is_file() else "wake-model-early"       # fetched with --early
 datas += [(str(p), str(Path(FOLDER) / p.parent.relative_to(MODEL))) for p in MODEL.rglob("*") if p.is_file()]
 
+datas += collect_data_files("tzdata")  # IANA time zones for local calendar briefings on Windows
 hidden = collect_submodules("jester_core") + collect_submodules("jester_desktop") + collect_submodules("keyring.backends")
 hidden += ["sounddevice", "_cffi_backend", "docx", "openpyxl", "pptx", "pypdf", "lxml._elementpath"]  # the microphone (PortAudio ships inside on Windows and macOS)
 if sys.platform == "win32":

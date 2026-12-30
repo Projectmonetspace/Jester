@@ -80,7 +80,7 @@ def test_selftest_passes_from_source(tmp_path, monkeypatch):
     out = tmp_path / "selftest.txt"
     assert main(["selftest", "--out", str(out)]) == 0
     text = out.read_text()
-    assert text.rstrip().endswith("PASS") and "ok    offline task" in text and "MCP relay" in text
+    assert text.rstrip().endswith("PASS") and "ok    offline task" in text and "MCP relay" in text and "ok    briefing" in text
 
 
 def test_output_survives_a_legacy_code_page(monkeypatch):

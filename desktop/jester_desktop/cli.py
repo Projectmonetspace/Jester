@@ -736,6 +736,22 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         return "Word, Excel, PowerPoint and PDF files made and read back"
     check("documents", office)
 
+    def calendar_probe() -> str:
+        import tempfile
+        from pathlib import Path
+        from datetime import datetime, timezone
+
+        from .briefing import read
+        local = datetime(2026, 12, 30, 5, 0, tzinfo=timezone.utc).astimezone()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            path = Path(d) / "example.ics"
+            path.write_text("BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:sample\n"
+                            "DTSTART;TZID=Asia/Kolkata:20261223T103000\nRRULE:FREQ=WEEKLY\n"
+                            "SUMMARY:Check\nEND:VEVENT\nEND:VCALENDAR\n", encoding="utf-8")
+            assert read(path, local.date()).entries == (local.strftime("%H:%M") + "    Check",)
+        return "local calendar, time zone and weekly meeting"
+    check("briefing", calendar_probe)
+
     def windows() -> str:
         from .app import ensure_qapp
         from .commandbar import CommandBar
