@@ -163,3 +163,18 @@ Search code at f8b555c. Android JVM suite passed 1,874 checks with the shared fi
 | Repeat after | 2 | 112.88 | 176.90 | 177.40 |
 
 The first comparison was 5.2% slower overall and the repeat after workspace recovery was 23.8% faster. The first process pair had widely different CPU times per encode across processes. The reliable finding is one fewer compression when both requests match. There is no general end-to-end speed claim. A background run at reduced scheduling priority while other suites ran had two timing misses (0.566 s against 0.45 s and 3.127 s against 1.9 s). The 28 chooser and concurrency tests then passed at normal priority and the full focused group repeated with 147/147 passing. No time limits were relaxed.
+
+## Early launch and repeated voice callbacks
+
+d242cd4. Three failures reproduced in tests against 86c02c2. A final callback during the pill notification could join an unstarted worker and crash. A duplicate after a successful run and a late callback after Stop each started another task. Jester now publishes a joinable opener before the notification, checks the cancellation generation and remembers the last 64 positive sentence IDs consumed or withdrawn, without storing their text. A new utterance with the same words remains valid. This cannot catch duplicates given different IDs or undo a launch already handed to the OS. It does not prove the cause of any earlier incident on a physical laptop.
+
+[Raw results](data/voice-replay.csv) from xvfb-run -a python bench/voice_replay.py --before /path/to/86c02c2 --out fresh.csv. Linux simulation during an Android test run. Three alternating process pairs, one warmup per process, 24 measured commands per revision. Each simulated early Chrome launch received the final “Open Chrome and search about transformer in llm” twice. Measurements include submission through worker completion, excluding the earlier launch request, audio and transcription. Zero provider calls or cost.
+
+| Delivery | First action sequence correct | Median wall ms | p95 wall ms | Median process CPU ms |
+|---|---:|---:|---:|---:|
+| Original final | 24/24 | 9.826 | 36.030 | 5.781 |
+| Updated final | 24/24 | 10.619 | 38.895 | 8.417 |
+| Original duplicate, no extra action expected | 0/24 | 7.517 | 26.923 | 5.141 |
+| Updated duplicate, no extra action expected | 24/24 | 0.0075 | 0.0097 | 0.0074 |
+
+Normal dispatch was 0.79 ms slower at the median on this busy host. The improvement is avoiding every repeated action in the trial. 118 early speech, listener and desktop checks passed after the change.

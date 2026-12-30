@@ -68,3 +68,6 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 4B partial at fe77324. [UI delays and macOS CPU](PHASE-3-4.md#delayed-task-updates-and-macos-processor-samples) use active events. GPU/VRAM and physical thresholds remain open.
 - 6D and 3A. 18aa2fd [paired stop](PHASE-6.md#paired-stop-during-delivery) passed the deferred receipt tests on desktop and simulated Android.
 - 7B partial at cd7857f. [Local calendar](PHASE-7.md#local-calendar-and-morning-briefing) in Schedule, editable notes and one-read scope. Automatic delivery and other sources remain open.
+- 6A discoverability, 5cf0808 [development guide](TRY-1.0.md) and Connections shortcut tested without opening a session.
+- 7A partial, 86c02c2 [one-shot Android photo review](PHASE-7.md#ask-about-a-photo-on-android) and four Robolectric checks. Physical camera, model quality and owner voice remain open.
+- 1A partial, d242cd4 [voice callback reconciliation](PHASE-1.md#early-launch-and-repeated-voice-callbacks) passed simulated race and duplicate checks. Distinct sentence IDs and real speech remain open.
