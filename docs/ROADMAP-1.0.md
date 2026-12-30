@@ -67,3 +67,4 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 1B partial, 543045a. Matching chooser and planner JPEG requests share one encoding within a single observation. No reuse across observations. Recheck supported formats and comparison measurements.
 - 4B partial at fe77324. [UI delays and macOS CPU](PHASE-3-4.md#delayed-task-updates-and-macos-processor-samples) use active events. GPU/VRAM and physical thresholds remain open.
 - 6D and 3A. 18aa2fd [paired stop](PHASE-6.md#paired-stop-during-delivery) passed the deferred receipt tests on desktop and simulated Android.
+- 7B partial at cd7857f. [Local calendar](PHASE-7.md#local-calendar-and-morning-briefing) in Schedule, editable notes and one-read scope. Automatic delivery and other sources remain open.
