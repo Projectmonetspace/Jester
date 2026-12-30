@@ -140,7 +140,8 @@ class Orchestrator:
 
     def run(self, bg: Background, job: Job, control: AgentControl) -> TaskResult:
         from .background import Background, Job
-        cfg = bg.session.cfg
+        from .research_models import select
+        cfg, _ = select(bg.session.cfg)
         budget = Budget(cfg.limits, shared=True)
         usage = UsageTracker()
         routers: list[Router] = []

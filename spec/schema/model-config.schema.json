@@ -814,6 +814,8 @@
         "orchestrator": { "type": "boolean" },
         "coordinator_model": { "type": "string" },
         "research_model": { "type": "string" },
+        "coordinator_alternate": { "type": "string" },
+        "research_alternate": { "type": "string" },
         "swarm": { "type": "boolean" },
         "keep_tabs": {
           "type": "integer",

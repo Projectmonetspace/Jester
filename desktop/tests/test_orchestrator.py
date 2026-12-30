@@ -408,3 +408,114 @@ def test_plan_above_cost_based_worker_limit_starts_no_tabs(team):
     until(lambda: team.background._thread is None)
     assert len(team.seen) == 1 and "exactly two" in team.seen[0][-1].text
     assert not team.tab.log and "two-reader budget" in team.background.last_report
+
+
+def _two_roles(team, monkeypatch):
+    import time
+    from jester_core import speedtest
+    cfg = team.cfg
+    cfg.browser.update(research_model="fake:reader", research_alternate="fake:quick",
+                       coordinator_model="fake:boss", coordinator_alternate="fake:other")
+    cfg.providers["fake"]["models"] = [
+        {"id": name, "price_in": 1, "price_out": 2, "free": False}
+        for name in ("reader", "quick", "boss", "other", "m")]
+    cfg.limits.update(no_task_limit=True, no_daily_limit=True)
+    saved = {"fake:"+name: {"s": duration, "at": time.time()}
+             for name, duration in [("reader", 1), ("quick", 0.8), ("boss", 1), ("other", 0.9), ("m", 1)]}
+    monkeypatch.setattr(speedtest, "saved", lambda: saved)
+    return cfg, saved
+
+
+@pytest.mark.parametrize("why", ["older", "future", "missing", "tiny", "nan", "failed", "invalid", "alias",
+                                 "decision", "vision", "json", "host", "output", "input", "unknown", "negative",
+                                 "different", "unpinned", "same"])
+def test_do_not_switch_without_compatible_rates_and_evidence(team, monkeypatch, why):
+    from jester_desktop.research_models import select
+    cfg, saved = _two_roles(team, monkeypatch)
+    primary, alt = cfg.providers["fake"]["models"][:2]
+    row = saved["fake:quick"]
+    if why == "older":
+        row["at"] -= 8 * 86400
+    elif why == "future":
+        row["at"] += 600
+    elif why == "missing":
+        row.clear()
+    elif why in ("tiny", "nan", "failed", "invalid"):
+        row["s"] = {"tiny": 0.8001, "nan": float("nan"), "failed": None, "invalid": True}[why]
+    elif why == "alias":
+        cfg.browser["research_alternate"] = "fake:@free-flash"
+    elif why == "decision":
+        alt["decisions"] = True
+    elif why == "vision":
+        primary["vision"] = True
+        alt["vision"] = False
+    elif why == "json":
+        primary["json_mode"] = True
+    elif why == "host":
+        alt["hosts"] = [{"price_in": 1}]
+    elif why in ("output", "input", "unknown", "negative"):
+        alt["price_out" if why == "output" else "price_in"] = {"output": 2.1, "input": 1.1, "unknown": None, "negative": -1}[why]
+    elif why == "different":
+        cfg.providers["another"] = cfg.providers["fake"]
+        saved["another:quick"] = row
+        cfg.browser["research_alternate"] = "another:quick"
+    elif why == "unpinned":
+        cfg.browser["research_model"] = ""
+    elif why == "same":
+        cfg.browser["research_alternate"] = "fake:reader"
+    frozen, reason = select(cfg)
+    assert frozen.browser["research_model"] == cfg.browser["research_model"] and reason
+    assert frozen.browser["coordinator_model"] == "fake:boss"
+    assert not team.seen and not team.tab.log
+
+
+def test_selected_roles_reach_workers_and_estimate_without_changing_settings(team, monkeypatch):
+    from jester_desktop.research_estimate import estimate
+    cfg, saved = _two_roles(team, monkeypatch)
+    cfg.providers["fake"]["models"][1].update(price_in=0.5, price_out=1)
+    plan = estimate(cfg, "Compare Chrome and Firefox")
+    assert plan.team_s == pytest.approx(2.6)
+    assert plan.team_cost == pytest.approx(.0036)
+    assert "Readers use fake:quick" in plan.describe() and "Coordinator uses fake:boss" in plan.describe()
+    provider = team.router.provider("fake")
+    assert not provider.requests and not team.tab.log
+
+    def answer(req):
+        if req.messages[0].text == MERGE:
+            assert req.model == "boss"
+            return "Both open [1] [2]"
+        assert req.model == "quick"
+        if "Two new messages" in req.messages[-1].text:
+            return reply(DONE)
+        return reply(OPEN)
+
+    provider.responder = answer
+    team.submit("Compare Chrome and Firefox")
+    until(lambda: team.background._thread is None, 12)
+    assert team.background.last_report.startswith("Both open")
+    assert [r.model for r in provider.requests] == ["quick"] * 4 + ["boss"]
+    assert cfg.browser["research_model"] == "fake:reader"
+    assert cfg.browser["coordinator_model"] == "fake:boss"
+    saved["fake:other"]["s"] = 0.2
+    assert "Coordinator uses fake:other" in estimate(cfg, "Compare Chrome and Firefox").describe()
+
+
+def test_disabled_alternatives_do_not_read_or_probe(team, monkeypatch):
+    from jester_core import speedtest
+    from jester_desktop.research_models import select
+    monkeypatch.setattr(speedtest, "saved", lambda: pytest.fail("read measurements"))
+    assert select(team.cfg) == (team.cfg, "")
+
+
+def test_admission_uses_one_measurement_snapshot(team, monkeypatch):
+    from jester_core import speedtest
+    from jester_desktop.research_route import admission_problem
+    cfg, saved = _two_roles(team, monkeypatch)
+    cfg.limits.update(no_task_limit=False, max_cost_usd=.02)
+    reads = []
+    monkeypatch.setattr(speedtest, "saved", lambda: reads.append(True) or saved)
+    assert not admission_problem(cfg, "Compare Chrome and Firefox")
+    assert len(reads) == 1
+    cfg.limits.update(max_cost_usd=0)
+    assert "exceeds" in admission_problem(cfg, "Compare Chrome and Firefox")
+    assert len(reads) == 2

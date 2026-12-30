@@ -80,3 +80,20 @@ Model timing uses saved short probes from Settings → Models. It sums coordinat
 | Separate research role | 0.387 | 160.41 | 276.46 | 192.87 | 216.38 |
 
 The first product comparison took 6.79 ms, including imports. This measures routing only. The initial three-reader rule missed four valid requests at the default $0.05 cap. After adding the two-reader ceiling, 114 checks passed including a plan above that ceiling. Broader semantic routing, measured dynamic role selection, real source verification and long dependency chains remain open.
+
+### Choosing models from saved speed tests
+
+[Setup](TRY-1.0.md#let-jester-choose-a-faster-model-for-a-research-role). Readers and coordinator each have an optional explicitly authorized alternative. Ordinary local commands and single-agent work are unchanged. With no alternative the selector returns immediately. The shared research budget and minimum hardware gates remain in force. The roles are fixed at job start. An earlier estimate may go stale if the user changes settings, reruns a test or a measurement expires.
+
+The policy requires two distinct fixed names with the same provider ID, compatible advertised vision and JSON support, known token prices no higher on either side, and a short test taking at least 20% less time. Seven days is the freshness limit. Decision-only models and configured host routing tables are excluded. These checks cannot predict reasoning quality, per-request fees, real duration, provider routing, loads or answer length. A short response to a fixed prompt is a hint. Pinning a role replaces its fallback chain and a failed call may end the job.
+
+[Raw admission timings under build load](data/model-roles-loaded.csv) from `python bench/model_roles.py`. Generated speed records in an isolated profile. Zero actual provider calls or spend. Same Linux host as the Android preview build. The two-check path first checks the budget, then calculates a second estimate for timing. The unified path checks both using one snapshot. Ten alternating batches of 100 decisions after round zero. Median batch wall time per decision follows, in microseconds.
+
+| Request | Alternative authorized | Two checks | Unified |
+|---|---|---:|---:|
+| Minimize Chrome | No | 0.444 | 0.387 |
+| Minimize Chrome | Yes | 0.359 | 0.373 |
+| Compare Chrome and Firefox | No | 640.532 | 495.776 |
+| Compare Chrome and Firefox | Yes | 1344.963 | 811.803 |
+
+A comparison with an alternative costs additional local processing. The two-check path with an alternative is an experimental baseline. These numbers measure the admission decision, excluding model inference and task completion. The first fixture for the vision test inherited image support on both fake models. Giving the alternative an explicit text-only capability corrected the test.

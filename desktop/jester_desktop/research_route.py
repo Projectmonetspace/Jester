@@ -89,6 +89,25 @@ def prefer_single(cfg: Config, goal: str) -> bool:
         return False  # unavailable timing data never disables a working setup
 
 
+def admission_problem(cfg: Config, text: str) -> str:
+    """One consistent set of measurements for both the budget and time comparison."""
+    cost = "The estimated research cost exceeds your limits or cannot be checked."
+    if not (cfg.browser.get("research_model") or cfg.browser.get("coordinator_model")):
+        return "" if affordable(cfg, text) else cost
+    from .research_estimate import estimate
+    try:
+        plan = estimate(cfg, text)
+        for key in ("max_cost_usd", "max_daily_usd"):
+            cap = limit(cfg.limits, key)
+            if cap is not None and plan.team_cost > cap:
+                return cost
+        if plan.prefer_single:
+            return "Saved model timings favor a single task. No browser workers started."
+    except (KeyError, ValueError, IndexError, TypeError, AttributeError, OverflowError, OSError):
+        return cost
+    return ""
+
+
 class ListingEvidence:
     """Ephemeral excerpts from allowed Maps reads. A search term alone proves nothing."""
 

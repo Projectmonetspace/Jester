@@ -51,7 +51,10 @@ def saved(now: float | None = None) -> dict[str, dict[str, Any]]:
     now = now or time.time()
     try:
         doc = json.loads(_file().read_text(encoding="utf-8"))
-        return {str(k): v for k, v in doc.items() if isinstance(v, dict) and now - float(v["at"]) < KEEP_S}
+        if not isinstance(doc, dict):
+            return {}
+        return {str(k): v for k, v in doc.items()
+                if isinstance(v, dict) and type(v.get("at")) in (float, int) and now - KEEP_S < v["at"] <= now}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
 

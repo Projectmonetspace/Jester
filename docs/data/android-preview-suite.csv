@@ -1,0 +1,71 @@
+class,test,seconds,result
+dev.jester.app.BitmapImageTest,theClockAndTheCursorAreNot,45.938,passed
+dev.jester.app.BitmapImageTest,aFileLeavingAFolderIsAChangeThatTheFingerprintMisses,0.655,passed
+dev.jester.app.CameraDisabledTest,disabledImagesDoNotOfferCapture,94.155,passed
+dev.jester.app.CameraPreviewTest,captureOnlyPreviewsAndDiscardReturnsToCameraButton,56.336,passed
+dev.jester.app.CameraQuestionTest,singlePreviewSentToReviewedModelOnly,28.766,passed
+dev.jester.app.CameraQuestionTest,freeOnlyBlocksPaidImage,0.369,passed
+dev.jester.app.ConsentScreenTest,the question before every sentence is sent,41.887,passed
+dev.jester.app.EarlyDispatchTest,successFailureAndUnknownOutcomeStayDistinct,0.18,passed
+dev.jester.app.EarlyDispatchTest,racingFinalAndOpenerHaveOnlyOneOwner,0.276,passed
+dev.jester.app.EarlyDispatchTest,stalledStartIsNeverRetried,0.018,passed
+dev.jester.app.EarlyDispatchTest,terminalResultsAreConsumedOnceAndStopsInvalidated,0.011,passed
+dev.jester.app.EarlyDispatchTest,normalFinalDoesNotWaitForLateLookup,0.004,passed
+dev.jester.app.HindiQuestionTest,it asks until you answer,32.799,passed
+dev.jester.app.LookTest,pills,25.192,passed
+dev.jester.app.LookTest,everyStateHasASignOfItsOwn,0.53,passed
+dev.jester.app.LookTest,screens,2.921,passed
+dev.jester.app.LookTest,wordsAreLightWithoutASurface,0.263,passed
+dev.jester.app.ModelsPageTest,whatYouTapIsWhatTheNextTaskUses,23.377,passed
+dev.jester.app.ModelsPageTest,aModelThatPointsWellCanFindPixels,3.072,passed
+dev.jester.app.ModelsPageTest,aPresetSetsEveryJobButTheVoice,0.307,passed
+dev.jester.app.ModelsPageTest,everyJobHasItsList,4.733,passed
+dev.jester.app.PresetTest,itClearsYourOwnPlannerAndOtherProfilesDoNot,9.086,passed
+dev.jester.app.ScheduledTest,countsDownAndCanBeSkipped,21.369,passed
+dev.jester.app.ScheduledTest,theTapStartsIt,5.23,passed
+dev.jester.app.ScheduledTest,aReminderIsANotification,0.226,passed
+dev.jester.app.ScheduledTest,aRunThatWasCutOffIsToldNotRepeated,0.308,passed
+dev.jester.app.ScheduledTest,settingsOpenWithSchedulesInThem,1.188,passed
+dev.jester.app.ScheduledTest,startsByItselfAndTellsHowItWent,1.201,passed
+dev.jester.app.ScheduledTest,lockedPhoneWaitsForYourTap,0.307,passed
+dev.jester.app.ScheduledTest,sayingItSetsTheAlarm,0.27,passed
+dev.jester.app.ScheduledTest,theAppOpens,0.664,passed
+dev.jester.app.SettingsPagesTest,aTapSavesAndResetPutsItBack,20.373,passed
+dev.jester.app.SettingsPagesTest,thePillInOtherSizesAndStyles,0.604,passed
+dev.jester.app.SettingsPagesTest,settingsFromBeforeStillMeanTheSame,0.184,passed
+dev.jester.app.SettingsPagesTest,everyPageOpensAndShowsItsSettings,6.163,passed
+dev.jester.app.SettingsPagesTest,theListOfTasksKeepsAsManyAsYouSay,0.31,passed
+dev.jester.app.SettingsPagesTest,whatYouSetReachesTheAgent,0.218,passed
+dev.jester.app.TogetherTest,pairedBrowserJobs,9.823,passed
+dev.jester.app.TogetherTest,reviewedConversationBothWaysWithRealDesktop,2.835,passed
+dev.jester.app.TogetherTest,externalNeedsPhoneTapAndLiveConfirmation,10.969,passed
+dev.jester.app.TogetherTest,residentMcpClientToPhoneAndBack,10.48,passed
+dev.jester.app.TogetherTest,automaticResearchOnlyForComparisons,1.203,passed
+dev.jester.app.TogetherTest,automaticResearchKeepsCorrectionsLocalAndLabelsTheRequest,1.242,passed
+dev.jester.app.TogetherTest,theComputerStopsIt,2.34,passed
+dev.jester.app.TogetherTest,disconnectStopsExternalQuestion,2.04,passed
+dev.jester.app.TogetherTest,onMyComputer,1.203,passed
+dev.jester.app.TogetherTest,stopAfterDeliveryBeforeAcknowledgement,1.194,passed
+dev.jester.app.TogetherTest,pictures,4.565,passed
+dev.jester.app.TogetherTest,forgetting,0.941,passed
+dev.jester.app.TogetherTest,anAnswerThereOrAStopClosesTheQuestion,0.964,passed
+dev.jester.app.TogetherTest,memoryIsShared,1.329,passed
+dev.jester.app.TogetherTest,spokenBrowserTasks,0.938,passed
+dev.jester.app.TogetherTest,files,1.393,passed
+dev.jester.app.TogetherTest,aTaskFromTheComputerRunsHereAndAsksThereToo,1.614,passed
+dev.jester.app.TogetherTest,phoneGrantExpiresBeforeStart,1.175,passed
+dev.jester.app.TogetherTest,lockedItWaitsForYourTap,1.666,passed
+dev.jester.app.TogetherTest,goesOnOnTheComputer,2.104,passed
+dev.jester.app.TogetherTest,theWholeWayBothWays,3.497,passed
+dev.jester.app.TogetherTest,externalRequestsFailClosed,1.204,passed
+dev.jester.app.TogetherTest,orchestratorRequiresUpdatedComputerAndIsStoppedAsOneTask,0.984,passed
+dev.jester.app.VoicePrivacyTest,when the detector breaks twice the service stops and nothing was sent,13.674,passed
+dev.jester.app.VoicePrivacyTest,with Jester's own detector the service sends nothing before the wake word,0.721,passed
+dev.jester.app.VoicePrivacyTest,the cloud alone needs a yes for that provider,0.62,passed
+dev.jester.app.VoicePrivacyTest,the notification changes when the phone's recogniser goes online,0.337,passed
+dev.jester.app.VoicePrivacyTest,hands-free is off on a new phone and stays on after an upgrade,0.191,passed
+dev.jester.app.VoicePrivacyTest,"without a recogniser hands-free stays off and says why, also with a key",0.17,passed
+dev.jester.app.VoicePrivacyTest,it says who gets your speech before you turn it on,0.141,passed
+dev.jester.app.VoicePrivacyTest,Jester's own detector is offered and never fetched by itself,0.176,passed
+dev.jester.app.VoicePrivacyTest,the choice in setup on the pretend phone,13.236,passed
+dev.jester.app.VoiceTestScreenTest,it counts each word and sends nothing,33.031,passed

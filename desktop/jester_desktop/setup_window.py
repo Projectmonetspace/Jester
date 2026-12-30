@@ -36,6 +36,7 @@ _TOOL_LINKS = (
     ("Connections", "MCP servers", "paste", ("mcp", "connections", "tool server")),
     ("Parallel tasks", "Swarm and hardware", "allow_swarm", ("swarm", "hardware", "parallel", "pentium", "economy")),
     ("Parallel tasks", "Automatic research", "allow_team", ("orchestrat", "automatic research", "subagent", "sub-agent")),
+    ("Parallel tasks", "Research models", "role_button", ("research model", "reader model", "coordinator", "faster model")),
     ("Parallel tasks", "Research estimate", "estimate_button", ("estimate", "research cost", "research speed")),
     ("Parallel tasks", "Background Windows apps", "allow_windows", ("desktop agent", "parallel desktop", "windows program")),
     ("Parallel tasks", "Review Maps results for Excel", "export_listings", ("excel", "maps", "leads")),

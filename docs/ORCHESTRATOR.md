@@ -51,6 +51,8 @@ By default the coordinator and the researchers use your planner chain. To overri
 model settings or set `coordinator_model` and `research_model` under `[browser]` in `config.toml`.
 Each takes a configured `provider:model` reference. Leave either empty to inherit the planner chain.
 
+The 1.0 branch adds **Tools → Parallel tasks → Research models**. Choose a primary per role and optionally authorize a faster alternative. The advanced settings are `research_alternate` and `coordinator_alternate`. [Selection criteria and measurements](PHASE-2.md#choosing-models-from-saved-speed-tests).
+
 ## Automatic routing check
 
 In six separate runs without a command prefix, Jester read both pages and returned both expected times every time. Median time was 8.08 seconds with named pages and 10.44 seconds with planning (three runs each). We submitted the two questions below directly at `8f50db6`, with the same isolated Linux setup.

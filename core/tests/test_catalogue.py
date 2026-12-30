@@ -349,3 +349,15 @@ def test_pasted_local_names(text, want):
             catalogue.local_ref(text)
     else:
         assert catalogue.local_ref(text) == want
+
+
+def test_bad_speedtest_entries_do_not_promote_models(tmp_path, monkeypatch):
+    import json
+    path = tmp_path / "times.json"
+    monkeypatch.setattr(speedtest, "_file", lambda: path)
+    path.write_text("[]")
+    assert speedtest.saved() == {}
+    now = 1_000_000
+    path.write_text(json.dumps({"valid": {"s": 1, "at": now}, "invalid": {"at": True}, "old": {"at": 1},
+                                "future": {"at": now+1}, "missing": {}}))
+    assert speedtest.saved(now) == {"valid": {"s": 1, "at": now}}

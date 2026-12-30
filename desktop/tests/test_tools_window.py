@@ -372,3 +372,31 @@ def test_research_estimate_is_local_does_not_start_or_enable_anything(win, monke
     win.estimate_button.click()
     assert "No task started" in win.estimate_note.text()
     assert not calls and not win.allow_team.isChecked()
+
+
+def test_research_model_review_and_off_switch(win, monkeypatch, qapp):
+    import time
+    from jester_core import speedtest
+    from jester_desktop.research_dialog import ResearchDialog
+    cfg = win.cfg()
+    cfg.providers["fake"] = {"kind": "fake", "models": [{"id": n, "free": True} for n in ["a", "b"]]}
+    times = {"fake:a": {"s": 2, "at": time.time()}, "fake:b": {"s": 1, "at": time.time()}}
+    monkeypatch.setattr(speedtest, "saved", lambda: times)
+    monkeypatch.setattr(speedtest, "run", lambda *_: pytest.fail("ran a model test"))
+    dialog = ResearchDialog(cfg, win)
+    dialog.show()
+    qapp.processEvents()
+    assert dialog.height() <= 520
+    assert "off" in dialog.preview.text()
+    for name, ref in (("research_model", "fake:a"), ("research_alternate", "fake:b")):
+        box = dialog.choices[name]
+        box.setCurrentIndex(box.findData(ref))
+    assert "Readers use fake:b" in dialog.preview.text()
+    assert not jconfig.load().browser["research_alternate"]
+    dialog.save()
+    cfg = jconfig.load()
+    assert cfg.browser["research_model"] == "fake:a" and cfg.browser["research_alternate"] == "fake:b"
+    again = ResearchDialog(cfg, win)
+    again.choices["research_alternate"].setCurrentIndex(0)
+    again.save()
+    assert not jconfig.load().browser["research_alternate"]

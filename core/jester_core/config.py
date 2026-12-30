@@ -46,7 +46,8 @@ DEFAULTS: dict[str, Any] = {
     "files": {"folders": [], "keep_deleted_days": 30},
     "skills": {"enabled": True},
     "browser": {"enabled": True, "port": 47831, "keep_tabs": 3, "swarm": False,
-                "capacity": "auto", "parallel_windows": False, "orchestrator": False, "coordinator_model": "", "research_model": ""},
+                "capacity": "auto", "parallel_windows": False, "orchestrator": False, "coordinator_model": "", "research_model": "",
+                "coordinator_alternate": "", "research_alternate": ""},
     # Tasks and reminders for later. countdown_s: how long the pill warns you before a scheduled task takes the screen.
     "schedules": {"enabled": True, "countdown_s": 10, "morning": "09:00", "afternoon": "14:00", "evening": "18:00",
                   "night": "21:00"},
@@ -475,6 +476,8 @@ folders = []           # e.g. ["~/Documents", "~/Downloads"]: Jester may read an
 # orchestrator = true  # also needs swarm and supported hardware
 # coordinator_model = ""  # provider:model for splitting and comparing, empty uses the planner
 # research_model = ""     # provider:model for web workers, empty uses the planner
+# research_alternate = ""  # optional faster same-provider model for a pinned reader
+# coordinator_alternate = ""  # optional faster same-provider model for a pinned coordinator
 # swarm = true        # allow pairs on supported hardware, including requests from a phone
 # enabled = false      # don't use the browser extension
 # port = 47831         # where it finds Jester on this computer (set the same port in its popup)

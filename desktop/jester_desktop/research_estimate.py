@@ -9,6 +9,7 @@ from jester_core.config import Config, limit, split_ref
 
 from .orchestrator import comparison, validate
 from .research_route import independent, listing_checks
+from .research_models import alternatives, select
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class Estimate:
     team_s: float | None
     single_s: float | None
     unknown_price: bool
+    selection: str = ""
 
     @property
     def prefer_single(self) -> bool:
@@ -41,7 +43,7 @@ class Estimate:
         return (f"{workers} readers × {self.per_worker} calls + {self.coordinator} coordinator calls. "
                 f"Estimate for {calls} calls ≈${self.team_cost:.6f} vs one worker ≈${self.single_cost:.6f}.{price} "
                 f"{timing}{choice} Excludes browsing, retries and queue time. Actual charges vary. "
-                "Permissions, hardware and spending checks still apply.")
+                "Permissions, hardware and spending checks still apply." + (" " + self.selection if self.selection else ""))
 
 
 def estimate(cfg: Config, goal: str, *, timing: bool = True) -> Estimate:
@@ -56,6 +58,12 @@ def estimate(cfg: Config, goal: str, *, timing: bool = True) -> Estimate:
         workers, coordinator = len(tasks), 0 if listing_checks(goal) else 1
     else:
         workers, coordinator, planned = 3, 2, True
+    saved = None
+    selection = ""
+    if alternatives(cfg):
+        from jester_core import speedtest
+        saved = speedtest.saved()
+        cfg, selection = select(cfg, saved)
     planner = cfg.roles["planner"][0]
     research = cfg.browser.get("research_model", "").strip() or planner
     merge = cfg.browser.get("coordinator_model", "").strip() or planner
@@ -88,9 +96,10 @@ def estimate(cfg: Config, goal: str, *, timing: bool = True) -> Estimate:
     team_s = single_s = None
     if timing:
         from jester_core import speedtest
-        saved = speedtest.saved()
+        if saved is None:
+            saved = speedtest.saved()
         durations = {ref: saved.get(ref, {}).get("s") for ref in refs}
         if all(type(s) in (int, float) and 0 < s <= 600 for s in durations.values()):
             team_s = calls * durations[research] + coordinator * durations.get(merge, 0)
             single_s = serial * durations[planner]
-    return Estimate(workers, calls, coordinator, planned, team_cost, single_cost, team_s, single_s, fallback)
+    return Estimate(workers, calls, coordinator, planned, team_cost, single_cost, team_s, single_s, fallback, selection)

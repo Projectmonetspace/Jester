@@ -185,6 +185,8 @@ class ToolsWindow(QDialog):
                              "A coordinator splits it across two or three tabs and compares their reports. "
                              "Planning and comparison can cost two extra model calls. All tabs share sign-ins. "
                              "Separate lookups with | to skip both extra calls. Say “orchestrator results” to recall the answer.", "dim"))
+        self.role_button = _button("Research models…", self._research_models)
+        lay.addLayout(_row(self.role_button, _label("Set readers, coordinator and faster alternatives", "dim"), None))
         self.team_state = _label("", "status")
         lay.addWidget(self.team_state)
         self.research_goal = QLineEdit()
@@ -271,6 +273,15 @@ class ToolsWindow(QDialog):
         if self.on_task:
             self.hide()
             self.on_task(command)
+
+    def _research_models(self) -> None:
+        from .research_dialog import ResearchDialog
+        dialog = ResearchDialog(self.cfg(), self)
+        if dialog.exec():
+            self.reload()
+            self.estimate_note.clear()
+            self.check_pc()
+        dialog.deleteLater()
 
     def _estimate_research(self) -> None:
         from .research_estimate import estimate

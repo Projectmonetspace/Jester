@@ -53,3 +53,10 @@ Choose **Jester Preview** in the launcher. This development APK for Android 11+ 
 4. Select and copy text if you want to use it in another task. **Close and clear** before starting the follow-up. Check that both views close and reopening starts empty. The clipboard and original logs are separate.
 
 The desktop Settings search also finds **Shared conversation**. [Limits and deletion](PHASE-7.md#shared-conversation).
+
+## Let Jester choose a faster model for a research role
+
+1. In **Settings → Models**, measure the models you want to compare. These short tests can incur provider charges.
+2. Open **Tools → Parallel tasks → Research models**. The menus include your planner choices, currently pinned models and recent tests. Leave **Planner chain** selected to keep your usual fallbacks. To authorize a choice, pin a primary and select an alternative from the same provider. Check the displayed reason before saving. Readers see page text. The coordinator sees the request and reports. The provider can route calls to another host.
+3. Try **Estimate time and cost** with “Compare Chrome and Firefox”. Estimating sends nothing. Use **Active tasks** to see models actually used on a run. Start a real task only if you are comfortable with the destinations and potential cost.
+4. To undo model selection, choose **Off** for each alternative. Select **Planner chain** for each primary to restore the original fallbacks. Save. These settings apply to new research tasks.

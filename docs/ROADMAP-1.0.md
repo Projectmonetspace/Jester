@@ -77,3 +77,4 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 5C partial. e9ef502 separate opt-in Android Preview build and identity, local signature only. Release installers and signed updates remain open.
 - 1A partial. 6f14ef1 [Android speech reconciliation](PHASE-1.md). Simulated delayed app lookups and late dispatch covered. 1586570 added Settings search links for Swarm, Orchestrator and related controls. See [navigation](TRY-1.0.md).
 - 7C partial. [Shared conversation](PHASE-7.md#shared-conversation) offers live, manually reviewed text between paired devices. Automatic history sync is off. Physical device and accessibility checks remain open.
+- 2A partial. [Choose an authorized faster model for each role](PHASE-2.md#choosing-models-from-saved-speed-tests). Desktop Settings and Tools control which alternatives are allowed. Tested with scripted workers. Real model quality, dependent research and semantic routing remain open.
