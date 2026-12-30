@@ -340,8 +340,9 @@ class Session:
         if (self.resident and self.cfg.browser.get("orchestrator") and self.cfg.browser.get("swarm")
                 and not self.running and not self.background.running and self.hud.view.model.state not in ("approval", "paused")):
             from .background import Job, automatic_research
-            from .research_route import affordable
-            if automatic_research(text) and affordable(self.cfg, text) and not self.background.start_team(Job(str(text)), mode):
+            from .research_route import affordable, prefer_single
+            if (automatic_research(text) and affordable(self.cfg, text) and not prefer_single(self.cfg, text)
+                    and not self.background.start_team(Job(str(text)), mode)):
                 self._answer("Comparing sources in parallel. Say “swarm status” or “stop swarm”.")
                 return "answer"
         reply = self._memory_command(text)

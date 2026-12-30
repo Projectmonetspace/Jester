@@ -352,3 +352,23 @@ def test_profiles_show_the_effective_limit_and_explain_the_ceiling(win, monkeypa
     win.check_pc()
     assert "Economy profile" in win.hardware.text() and "Detected Workstation" in win.hardware.text()
     assert not win.swarm_run.isEnabled() and "Economy" in win.swarm_state.text()
+
+
+def test_research_estimate_is_local_does_not_start_or_enable_anything(win, monkeypatch):
+    from jester_core import speedtest
+
+    calls = []
+    win.on_task = calls.append
+    win.cfg().roles["planner"] = ["fake:m"]
+    win.cfg().providers["fake"] = {"kind": "fake"}
+    monkeypatch.setattr(speedtest, "saved", lambda: {})
+    win.estimate_button.click()
+    assert "Enter a web" in win.estimate_note.text()
+    win.research_goal.setText("Compare Chrome and Firefox")
+    win.estimate_button.click()
+    assert "2 readers" in win.estimate_note.text() and "Measure speed" in win.estimate_note.text()
+    win.research_goal.setText("one | one")
+    assert not win.estimate_note.text()
+    win.estimate_button.click()
+    assert "No task started" in win.estimate_note.text()
+    assert not calls and not win.allow_team.isChecked()

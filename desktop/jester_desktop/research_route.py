@@ -4,8 +4,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from jester_core.budget import worst_case
-from jester_core.config import Config, limit, split_ref
+from jester_core.config import Config, limit
 
 # Bare names could be people, documents or private projects. Only known public
 # products get an implicit "compare features" interpretation without a fact word.
@@ -71,17 +70,23 @@ def affordable(cfg: Config, text: str) -> bool:
     cap = min((c for c in ceilings if c is not None), default=None)
     if cap is None:
         return True
+    from .research_estimate import estimate
     try:
-        unknown = tuple(cfg.limits.get("unknown_price_per_m", [5.0, 15.0]))
-        estimate = 0.0
-        # Two reads, reports and a merge. A nonlocal split also needs planning.
-        for role, calls in (("research", 4), ("coordinator", 1 if independent(text) else 2)):
-            ref = cfg.browser.get(role + "_model") or cfg.roles["planner"][0]
-            price = cfg.model_info(*split_ref(ref)).price_for()
-            estimate += calls * worst_case(800, 200, *price, unknown=unknown)
-        return estimate <= cap
-    except (KeyError, IndexError, TypeError, ValueError):
+        return estimate(cfg, text, timing=False).team_cost <= cap
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError):
         return False
+
+
+def prefer_single(cfg: Config, goal: str) -> bool:
+    # Identical first choices cannot make our parallel critical path longer.
+    # Do not load speed-test code or read a file for the usual setup.
+    if not (cfg.browser.get("research_model") or cfg.browser.get("coordinator_model")):
+        return False
+    from .research_estimate import estimate
+    try:
+        return estimate(cfg, goal).prefer_single
+    except (KeyError, ValueError, IndexError, TypeError, AttributeError, OverflowError, OSError):
+        return False  # unavailable timing data never disables a working setup
 
 
 class ListingEvidence:

@@ -253,7 +253,12 @@ class Orchestrator:
                 elif local := independent(job.text):
                     tasks = validate(local)
                 else:
-                    tasks = validate(json.loads(ask(PLAN, job.text))["tasks"])
+                    from .research_estimate import estimate
+                    ceiling = estimate(cfg, job.text, timing=False).workers
+                    goal = job.text if ceiling == 3 else f"Use exactly two independent lookups for this goal.\n{job.text}"
+                    tasks = validate(json.loads(ask(PLAN, goal))["tasks"])
+                    if len(tasks) > ceiling:
+                        return finish("The proposed plan exceeds the estimated two-reader budget. No tabs opened.")
             except (ValueError, KeyError, TypeError):
                 return finish("No valid research plan. Try two or three independent web lookups separated by |.")
             if not ready():

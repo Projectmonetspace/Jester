@@ -338,3 +338,73 @@ def test_shared_android_and_desktop_routes(fixture):
     for label, examples in cases.items():
         for text in examples:
             assert automatic_research(text) == (label == "team"), text
+
+
+def test_cost_and_timing_depend_on_parallel_stages(team, monkeypatch):
+    from jester_core import speedtest
+    from jester_desktop.research_estimate import estimate
+    from jester_desktop.research_route import affordable, prefer_single
+
+    goal = "Compare Chrome and Firefox"
+    team.cfg.roles["planner"] = ["fake:m"]
+    team.cfg.browser.update(research_model="fake:r", coordinator_model="fake:c")
+    team.cfg.providers["fake"]["models"] = [
+        {"id": name, "price_in": 5, "price_out": 10, "free": False} for name in ("m", "r", "c")]
+    saved = {"fake:m": {"s": 1}, "fake:r": {"s": 4}, "fake:c": {"s": 2}}
+    monkeypatch.setattr(speedtest, "saved", lambda: saved)
+    plan = estimate(team.cfg, goal)
+    assert (plan.workers, plan.per_worker, plan.coordinator, plan.planned) == (2, 2, 1, False)
+    assert plan.team_cost == pytest.approx(0.03)
+    assert plan.team_cost == plan.single_cost
+    assert (plan.team_s, plan.single_s) == (10, 5)
+    assert prefer_single(team.cfg, goal)
+    assert "favors one" in plan.describe()
+    manual = estimate(team.cfg, "first lookup | second lookup | third lookup")
+    assert (manual.workers, manual.coordinator, manual.team_s) == (3, 0, 8)
+    maps = estimate(team.cfg, "Find me 17 leads on Google Maps in Pune and Mumbai")
+    assert (maps.workers, maps.coordinator, maps.team_s) == (2, 0, 8)
+    pages = estimate(team.cfg, "Compare opening hours at https://one.org and https://two.org")
+    assert (pages.workers, pages.per_worker, pages.coordinator) == (2, 1, 1)
+    other = "Compare opening hours in Paris and Rome"
+    team.cfg.limits.update(no_task_limit=False, max_cost_usd=0.10)
+    unknown = estimate(team.cfg, other)
+    assert unknown.planned and unknown.workers == 3 and unknown.coordinator == 2
+    team.cfg.limits.update(no_task_limit=False, max_cost_usd=0.04)
+    assert estimate(team.cfg, other).workers == 2
+    assert affordable(team.cfg, other)
+    team.cfg.limits["max_cost_usd"] = 0.032
+    assert not affordable(team.cfg, other)
+    assert affordable(team.cfg, goal)
+    for invalid in (None, False, -1, 0, "fast", float("nan"), float("inf")):
+        saved["fake:r"]["s"] = invalid
+        assert not prefer_single(team.cfg, goal)
+    saved["fake:r"]["s"] = 1
+    assert not prefer_single(team.cfg, goal)
+    saved["fake:r"]["s"] = 10
+    team.cfg.providers["fake"]["models"][1]["free"] = True
+    assert not prefer_single(team.cfg, goal)
+    assert not team.seen and not team.tab.log
+
+
+def test_slower_and_costlier_saved_timings_avoid_automatic_swarm(team, monkeypatch):
+    from jester_core import speedtest
+    team.cfg.roles["planner"] = ["fake:m"]
+    team.cfg.browser["research_model"] = "fake:r"
+    team.cfg.providers["fake"]["models"] = [
+        {"id": "m", "free": True}, {"id": "r", "price_in": 1, "price_out": 1, "free": False}]
+    team.cfg.limits.update(no_task_limit=True, no_daily_limit=True)
+    monkeypatch.setattr(speedtest, "saved", lambda: {"fake:m": {"s": 1}, "fake:r": {"s": 10}})
+    monkeypatch.setattr(team.background, "start_team", lambda *a: pytest.fail("started workers"))
+    starts = []
+    monkeypatch.setattr(team, "start", lambda goal, mode: starts.append(goal))
+    assert team.submit("Compare Chrome and Firefox") == "start"
+    assert starts == ["Compare Chrome and Firefox"]
+
+
+def test_plan_above_cost_based_worker_limit_starts_no_tabs(team):
+    team.cfg.limits.update(no_task_limit=False, max_cost_usd=0.05, unknown_price_per_m=[5, 15])
+    team.script.append(json.dumps({"tasks": ["A", "B", "C"]}))
+    assert team.submit("Compare admission prices at the Louvre and the Prado") == "answer"
+    until(lambda: team.background._thread is None)
+    assert len(team.seen) == 1 and "exactly two" in team.seen[0][-1].text
+    assert not team.tab.log and "two-reader budget" in team.background.last_report

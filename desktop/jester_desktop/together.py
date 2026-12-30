@@ -527,12 +527,14 @@ class Together:
             why = "Enable Stay ready after a task on the computer."
         elif research:
             from .background import automatic_research
-            from .research_route import affordable
+            from .research_route import affordable, prefer_single
             goal = tasks[0].text
             if automatic and not automatic_research(goal):
                 why = "This request needs a single task. No browser workers started."
             elif automatic and not affordable(self.session.cfg, goal):
                 why = "The estimated research cost exceeds your limits or cannot be checked."
+            elif automatic and prefer_single(self.session.cfg, goal):
+                why = "Saved model timings favor a single task. No browser workers started."
             else:
                 why = self.session.background.start_team(job(tasks[0]))
         else:

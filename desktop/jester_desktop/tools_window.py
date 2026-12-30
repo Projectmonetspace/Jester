@@ -193,7 +193,13 @@ class ToolsWindow(QDialog):
         self.research_goal.setMaxLength(4000)
         lay.addWidget(self.research_goal)
         self.team_run = _button("Start research", self._start_research)
-        lay.addLayout(_row(self.team_run, _button("Swarm status", lambda: self._control("swarm status")),
+        self.estimate_button = _button("Estimate time and cost", self._estimate_research)
+        self.estimate_note = _label("", "dim")
+        self.estimate_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.research_goal.textChanged.connect(lambda: self.estimate_note.clear())
+        lay.addLayout(_row(self.team_run, self.estimate_button, None))
+        lay.addWidget(self.estimate_note)
+        lay.addLayout(_row(_button("Swarm status", lambda: self._control("swarm status")),
                            _button("Stop Swarm", lambda: self._control("stop swarm")), None))
         self.export_listings = _button("Review Maps results for Excel…", self._export_listings)
         self.writing_listings = False
@@ -265,6 +271,18 @@ class ToolsWindow(QDialog):
         if self.on_task:
             self.hide()
             self.on_task(command)
+
+    def _estimate_research(self) -> None:
+        from .research_estimate import estimate
+        goal = self.research_goal.text().strip()
+        if not goal:
+            self.estimate_note.setText("Enter a web research goal above. Estimating starts no tasks.")
+            self.research_goal.setFocus()
+            return
+        try:
+            self.estimate_note.setText(estimate(self.cfg(), goal).describe())
+        except (KeyError, ValueError, IndexError, TypeError, AttributeError, OSError, OverflowError):
+            self.estimate_note.setText("Check the research goal, model selections and prices. No task started.")
 
     def _start_research(self) -> None:
         self.check_pc()
