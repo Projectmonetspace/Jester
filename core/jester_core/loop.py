@@ -460,7 +460,7 @@ class Agent:
         self.router.budget.task_limited = True  # this router runs a task: the task's cost cap applies
         # Called after every completed action with (step, what it did, approved category or ""), so a
         # TaskStore can checkpoint it; a crash then never repeats a finished step.
-        self.before_step: Callable[[], None] | None = None  # optional read-only research scheduling point
+        self.before_step: Callable[[], None] | None = None  # optional worker scheduling point before a fresh observation
         self.on_cursor: Callable[[Point, int, int], None] | None = None
         self.on_checkpoint: Callable[[int, str, str], None] | None = None
         self.on_intent: Callable[[int, str, str], None] | None = None      # the same, before something you approved is done

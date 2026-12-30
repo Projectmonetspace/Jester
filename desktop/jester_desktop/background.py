@@ -944,6 +944,33 @@ class Background:
         dev = workers.WorkerDevice(job.where, command, control.stop)
         return dev, None if kit is None else kit.worker_box(files=job.where == workers.VIRTUAL)
 
+    def _wait_for_capacity(self, control: AgentControl, deadline: float) -> None:
+        """The second lane yields before reading the next screen, never with a pending approval."""
+        first = self.session.background
+        if first is self:
+            return
+        previous = self.doing
+        waiting = False
+        try:
+            while not control.stopped and not control.paused:
+                other, ui = first.control, first.ui
+                if (not first.current or not other or other.stopped or other.paused
+                        or (ui and ui.card is not None)):
+                    return
+                policy = self.session.cfg.browser.get("capacity", "auto")
+                reason = self.admission.check(policy, active=True)
+                if not reason:
+                    return
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise DeviceLost("Task time limit reached while waiting for resources.")
+                self.doing = "Waiting for resources. " + reason
+                waiting = True
+                control.stop_event.wait(min(0.25, remaining))
+        finally:
+            if waiting:
+                self.doing = previous
+
     def _one(self, job: Job, control: AgentControl, approved: list[str], *, research: Router | None = None) -> TaskResult:
         s = self.session
         if job.phone:
@@ -968,6 +995,9 @@ class Background:
         if research:
             agent.before_step = self.before_step
             agent.research_url = job.source
+        elif job.lane == 2:
+            deadline = time.monotonic() + float(s.cfg.limits.get("max_minutes", 15)) * 60
+            agent.before_step = lambda: self._wait_for_capacity(control, deadline)
         agent.given = list(job.results)
 
         def checkpoint(step: int, text: str, approved_as: str) -> None:

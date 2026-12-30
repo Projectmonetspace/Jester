@@ -231,3 +231,132 @@ def test_slow_driver_read_does_not_block_gui_or_allow_extra_research(monkeypatch
         reader.join(3)
     assert "GPU" in guard.check("auto")
     assert "VRAM 91%" in guard.graphics_note
+
+
+def test_second_lane_waits_before_first_model_call_and_recovers(rig, monkeypatch):
+    import threading
+    from test_background import PAIR, DONE, reply, until
+    pc(monkeypatch)
+    primary = rig.background
+    pressure = threading.Event()
+    pressure.set()
+    release_first = threading.Event()
+    seen = []
+
+    def check(policy, *, active=False):
+        return "Low available memory." if active and pressure.is_set() else ""
+
+    def respond(req):
+        goal = req.messages[-1].text
+        seen.append(goal)
+        if "check mail" in goal:
+            assert release_first.wait(6)
+        return reply(DONE)
+
+    monkeypatch.setattr(primary.admission, "check", check)
+    rig.router.provider("fake").responder = respond
+    try:
+        rig.submit(PAIR)
+        until(lambda: primary.second and "Waiting for resources" in primary.second.doing and seen)
+        assert len(seen) == 1 and "check mail" in seen[0]
+        assert "Waiting for resources" in primary._swarm_status()[1]
+        pressure.clear()
+        until(lambda: len(seen) == 2)
+        assert "read news" in seen[1] and primary.running
+    finally:
+        release_first.set()
+    until(lambda: len(rig.told) == 2)
+    assert len(seen) == 2
+
+
+def test_second_lane_wait_keeps_pause_stop_and_time_limit(rig, monkeypatch):
+    import threading
+    import time
+    import pytest
+    from jester_core.datatypes import DeviceLost
+    from jester_core.loop import AgentControl
+    from jester_desktop.background import Job
+    from test_background import until
+    primary = rig.background
+    other = primary._second_lane()
+    primary.current, primary.control = Job("first"), AgentControl()
+    other.doing = "Checking a page"
+    monkeypatch.setattr(primary.admission, "check", lambda *a, **kw: "Low battery")
+    try:
+        for interrupt in ("pause", "stop", "first paused", "first waiting", "first ended"):
+            control = AgentControl()
+            t = threading.Thread(target=other._wait_for_capacity, args=(control, time.monotonic()+6), daemon=True)
+            t.start()
+            until(lambda: "Low battery" in other.doing)
+            if interrupt == "pause":
+                control.pause()
+            elif interrupt == "stop":
+                control.stop()
+            elif interrupt == "first paused":
+                primary.control.pause()
+            elif interrupt == "first waiting":
+                primary.ui = SimpleNamespace(card={"prompt": "Approve?"})
+            else:
+                primary.current = None
+            t.join(2)
+            assert not t.is_alive() and other.doing == "Checking a page"
+            assert control.paused == (interrupt == "pause")
+            assert control.stopped == (interrupt == "stop")
+            primary.control.resume()
+            primary.ui = None
+        primary.current = Job("another")
+        with pytest.raises(DeviceLost, match="time limit"):
+            other._wait_for_capacity(AgentControl(), time.monotonic()-1)
+    finally:
+        primary.current = primary.control = primary.ui = None
+
+
+def test_mac_power_reads_only_internal_discharging_batteries_and_releases_copies(monkeypatch):
+    from jester_desktop import mac_power
+    sources = [{b"Type": b"UPS"}, {b"Type": b"InternalBattery", b"Power Source State": b"Battery Power",
+                                b"Current Capacity": 1200, b"Max Capacity": 6000}]
+    created, released = [], []
+
+    def owned(value):
+        created.append(value)
+        return value
+
+    def read(number, kind, target):
+        assert kind == 4
+        target._obj.value = number
+        return True
+
+    io = SimpleNamespace(IOPSCopyPowerSourcesInfo=lambda: owned("snapshot"),
+                         IOPSCopyPowerSourcesList=lambda _: owned("list"),
+                         IOPSGetPowerSourceDescription=lambda _, ref: sources[ref-1])
+    cf = SimpleNamespace(CFArrayGetCount=lambda _: len(sources), CFArrayGetValueAtIndex=lambda _, i: i+1,
+                         CFStringCreateWithCString=lambda _, key, enc: owned(key),
+                         CFDictionaryGetValue=lambda d, k: d.get(k), CFEqual=lambda a, b: a == b,
+                         CFGetTypeID=type, CFNumberGetTypeID=lambda: int, CFNumberGetValue=read,
+                         CFRelease=released.append)
+    monkeypatch.setattr(capacity, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(mac_power, "_api", lambda: (io, cf))
+    for state, used, total, expected in [(b"Battery Power", 1200, 6000, 20), (b"AC Power", 1, 100, None),
+                                         (None, 12, 100, None), (b"Battery Power", "3", 100, None),
+                                         (b"Battery Power", 6, 0, None), (b"Battery Power", 101, 100, None),
+                                         (b"Battery Power", 100, 100, 100)]:
+        sources[-1].update({b"Power Source State": state, b"Current Capacity": used, b"Max Capacity": total})
+        created.clear()
+        released.clear()
+        assert capacity.battery_percent() == expected
+        assert released == created[::-1] and released[-2:] == ["list", "snapshot"]
+    io.IOPSCopyPowerSourcesList = lambda _: None
+    released.clear()
+    assert capacity.battery_percent() is None
+    assert released == ["snapshot"]
+
+
+def test_bad_linux_battery_does_not_hide_another_supply(monkeypatch, tmp_path):
+    monkeypatch.setattr(capacity, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(capacity, "Path", lambda _: tmp_path)
+    for i, value in enumerate(["bad", "-3", "500", "10"]):
+        supply = tmp_path / f"BAT{i}"
+        supply.mkdir()
+        (supply / "status").write_text("Discharging")
+        (supply / "capacity").write_text(value)
+        assert capacity.battery_percent() == (10 if i == 3 else None)

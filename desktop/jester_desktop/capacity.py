@@ -179,10 +179,18 @@ def battery_percent() -> int | None:
             status = (ctypes.c_ubyte * 12)()
             if ctypes.windll.kernel32.GetSystemPowerStatus(status) and status[0] == 0 and status[2] <= 100:
                 return int(status[2])
+        elif sys.platform == "darwin":
+            from .mac_power import remaining
+            return remaining()
         elif sys.platform == "linux":
             for supply in Path("/sys/class/power_supply").glob("BAT*"):
-                if (supply / "status").read_text().strip() == "Discharging":
-                    return int((supply / "capacity").read_text())
+                try:
+                    if (supply / "status").read_text().strip() == "Discharging":
+                        charge = int((supply / "capacity").read_text())
+                        if 0 <= charge <= 100:
+                            return charge
+                except (OSError, ValueError):
+                    continue
     except (AttributeError, OSError, ValueError):
         pass
     return None
