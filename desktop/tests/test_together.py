@@ -487,3 +487,15 @@ def test_automatic_phone_research_rechecks_pc_routing_and_budget(pair, monkeypat
         pair.phone.say({"t": "research_start", "automatic": True, "jobs": [{"id": tid, "text": goal}]})
         response = pair.phone.get("state", where=lambda m: m["state"] == "ended")
         assert not response["ok"] and expected in response["text"]
+
+
+def test_stop_delivered_task_before_receipt_acknowledgement(pair, monkeypatch):
+    phone = pair.phone
+    say = phone.say
+    monkeypatch.setattr(phone, "say", lambda msg: None if isinstance(msg, dict) and msg.get("t") == "ack" else say(msg))
+    pair.submit("on my phone, open the clock")
+    task = phone.get("task")
+    assert any(m["t"] == "task" and m["id"] == task["id"] for _, m in pair.t.peers._kept[phone.id].values())
+    pair.stop()
+    assert phone.get("stop", timeout=2)["id"] == task["id"]
+    assert all(m["t"] != "task" for _, m in pair.t.peers._kept[phone.id].values())

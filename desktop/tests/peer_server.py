@@ -36,6 +36,16 @@ def main():
         cmd, _, rest = line.strip().partition(" ")
         if cmd == "pair":
             say(event="code", code=p.open_pairing())
+        elif cmd == "hold_task_ack":
+            original = p._new
+
+            def delayed(who, conn, msg):
+                if msg.get("t") == "task":
+                    msg.pop("m", None)
+                return original(who, conn, msg)
+
+            p._new = delayed
+            say(event="holding")
         elif cmd == "send":
             p.send(p.pick(), json.loads(rest), keep_s=60)
         elif cmd == "file":

@@ -259,7 +259,9 @@ object Together {
     fun stopThere(id: String? = null): Boolean {
         val these = _view.value.there.filter { id == null || it.id == id }
         for (t in these) {
-            if (peer?.dropKept { it.str("t") == "task" && it.str("id") == t.id } == 0) send(mapOf("t" to "stop", "id" to t.id), 600)
+            // A task can already be running before its acknowledgement reaches this phone.
+            peer?.dropKept { it.str("t") == "task" && it.str("id") == t.id }
+            send(mapOf("t" to "stop", "id" to t.id), 600)
             gone(t.id)
         }
         return these.isNotEmpty()

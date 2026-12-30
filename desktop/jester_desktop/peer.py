@@ -410,7 +410,7 @@ class Peers:
             return conn is not None
 
     def drop_kept(self, who: str, wanted: Callable[[dict[str, Any]], bool]) -> int:
-        """Take back what hasn't been delivered."""
+        """Prevent replay. Pending acknowledgements do not prove non-delivery."""
         with self._lock:
             kept = self._kept.get(who) or {}
             gone = [m for m, (_, msg) in kept.items() if wanted(msg)]

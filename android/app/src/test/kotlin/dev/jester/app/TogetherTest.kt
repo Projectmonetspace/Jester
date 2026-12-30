@@ -367,6 +367,16 @@ class TogetherTest {
         until("both tasks gone") { Together.view.value.there.isEmpty() }
     }
 
+    @Test fun stopAfterDeliveryBeforeAcknowledgement() {
+        tell("hold_task_ack")
+        sees("holding")
+        Together.give("Open the calculator")
+        val task = hears("task")
+        assertTrue(Together.stopThere(task.str("id")))
+        assertEquals(task.str("id"), hears("stop").str("id"))
+        assertTrue(Together.view.value.there.isEmpty())
+    }
+
     @Test fun onMyComputer() {
         assertTrue("Test PC" in TaskRunner.handleMemory("on my computer, find the invoice")!!)
         val t = hears("task")

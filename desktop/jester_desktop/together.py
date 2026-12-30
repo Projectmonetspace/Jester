@@ -370,8 +370,10 @@ class Together:
             began, heard = False, time.monotonic()
             while True:
                 if control.stopped:
-                    if not self.peers.drop_kept(who, lambda m: m.get("id") == t.id and m["t"] == "task"):
-                        self.peers.send(who, {"t": "stop", "id": t.id}, keep_s=600)
+                    # A retained request can already be running while its ACK is in flight.
+                    # Cancel redelivery and independently stop this task on the other device.
+                    self.peers.drop_kept(who, lambda m: m.get("id") == t.id and m["t"] == "task")
+                    self.peers.send(who, {"t": "stop", "id": t.id}, keep_s=600)
                     return end("stopped", "Stopped by you")
                 try:
                     msg = t.box.get(timeout=0.2)
