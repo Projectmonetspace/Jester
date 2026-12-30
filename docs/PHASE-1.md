@@ -148,3 +148,18 @@ In Act mode try “Open Chrome and search for the latest developments in artific
 20 measured samples per cell. The ready medians were slightly slower. This change removes a specific wait. Windows already has a direct search shortcut when permitted. These results cannot predict a Pentium microphone or end-to-end improvement. 262 targeted Python checks passed, including blocked app cases, queued input and an early-open search with the wrong browser in front.
 
 Search code at f8b555c. Android JVM suite passed 1,874 checks with the shared fixtures and Vosk recordings. The earlier 59 app checks preceded the Kotlin search changes.
+
+### One encoding within a single observation
+
+543045a passes the chooser's JPEG to the planner only for the same sanitized observation with identical format, quality and edge limit. The next observation gets new bytes. No hash lookup, cross-task image storage or change to which models get images. The previous code encoded the same screen twice when a chooser deferred to a vision planner. The PNG mismatch test still requires separate encodings.
+
+[First comparison](data/chooser-frame.csv) and [repeat](data/chooser-frame-repeat.csv). Run python bench/shared_frame.py --before /path/to/65f8cda --out new.csv. Simulated 1920×1080 mail screen with image sending forced on, two scripted plans and one scripted chooser per task. Four alternating process pairs per comparison, four runs per process including a warmup excluded from medians. The simulated image digests matched throughout both comparisons. API cost $0.
+
+| Trial | JPEG encodes | Median encode CPU ms | Median task CPU ms | Median task wall ms |
+|---|---:|---:|---:|---:|
+| First before | 3 | 274.45 | 357.80 | 361.12 |
+| First after | 2 | 261.33 | 376.12 | 379.95 |
+| Repeat before | 3 | 164.10 | 231.66 | 232.87 |
+| Repeat after | 2 | 112.88 | 176.90 | 177.40 |
+
+The first comparison was 5.2% slower overall and the repeat after workspace recovery was 23.8% faster. The first process pair had widely different CPU times per encode across processes. The reliable finding is one fewer compression when both requests match. There is no general end-to-end speed claim. A background run at reduced scheduling priority while other suites ran had two timing misses (0.566 s against 0.45 s and 3.127 s against 1.9 s). The 28 chooser and concurrency tests then passed at normal priority and the full focused group repeated with 147/147 passing. No time limits were relaxed.
