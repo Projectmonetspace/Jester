@@ -111,3 +111,45 @@ def test_waiting_reader_releases_on_cancel_or_sibling_completion(rig, monkeypatc
                 team._outcomes[1] = "Finished"
         worker.join(2)
         assert not worker.is_alive() and not b.doing and not a.control.stopped
+
+
+def test_delayed_task_counter_reduces_research_without_blocking_the_ui(rig, monkeypatch):
+    from jester_desktop.app import DesktopApp
+    now = [50.0]
+    monkeypatch.setattr(capacity.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    monkeypatch.setattr(capacity, "cpu_ticks", lambda: None)
+    monkeypatch.setattr(capacity, "memory", lambda: (16 * capacity.GIB, 10 * capacity.GIB))
+    guard = rig.background.admission
+    fake = SimpleNamespace(session=rig, hud=SimpleNamespace(view=SimpleNamespace(), update=lambda: None))
+    DesktopApp._tasks_changed(fake, now[0] - 0.1)
+    assert guard.research_slots("auto") == 3
+    with guard._lock:
+        DesktopApp._tasks_changed(fake, now[0] - 1)
+    assert not guard.reason
+    DesktopApp._tasks_changed(fake, now[0] - 0.6)
+    assert guard.research_slots("auto") == 1
+    assert "window was slow" in guard.check("auto")
+    now[0] += 11
+    assert guard.research_slots("auto") == 3
+    assert guard.research_slots("economy") == 1
+
+
+def test_mac_cpu_ticks_release_the_host_port(monkeypatch):
+    released = []
+
+    def read(host, kind, ticks, count):
+        assert (host, kind) == (17, 3)
+        ticks[:] = [112, 30, 50, 4]
+        return 0
+
+    library = SimpleNamespace(mach_host_self=lambda: 17, host_statistics=read,
+                              mach_port_deallocate=lambda task, host: released.append((task, host)))
+    import ctypes
+    fake = SimpleNamespace(CDLL=lambda _: library, byref=ctypes.byref, c_uint32=ctypes.c_uint32)
+    monkeypatch.setattr(ctypes.c_uint32, "in_dll", lambda lib, name: 9)
+    monkeypatch.setattr(capacity, "ctypes", fake)
+    assert capacity._mac_ticks() == (50, 196)
+    library.host_statistics = lambda *_: 1
+    assert capacity._mac_ticks() is None
+    assert released == [(9, 17), (9, 17)]

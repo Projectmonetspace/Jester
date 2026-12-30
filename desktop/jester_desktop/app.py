@@ -56,7 +56,7 @@ AFTER_ERROR_S = 8.0   # one-shot runs: how long an error stays up (Retry still w
 
 class Bridge(QObject):
     openBar = Signal()
-    tasksChanged = Signal()
+    tasksChanged = Signal(float)
     talk = Signal(bool)
     finished = Signal(object)
     voiceLevel = Signal(float)
@@ -163,7 +163,7 @@ class DesktopApp:
         self.bar.submitted.connect(self._typed)
         self.bar.micToggled.connect(self._mic_button)
         self.bridge.tasksChanged.connect(self._tasks_changed)
-        self.session.tasks_changed = self.bridge.tasksChanged.emit
+        self.session.tasks_changed = lambda: self.bridge.tasksChanged.emit(time.monotonic())
         self.session.on_tasks = self.open_tasks
         self.session.on_command_bar = self.bridge.openBar.emit
         self.session.on_talk = self.bridge.talk.emit
@@ -764,8 +764,10 @@ class DesktopApp:
         self._sync_tray()
         return True
 
-    def _tasks_changed(self) -> None:
+    def _tasks_changed(self, posted: float | None = None) -> None:
         s = self.session
+        if posted is not None:
+            s.background.admission.report_ui_delay(time.monotonic() - posted)
         count = int(bool(s.current))
         for lane in s.background._lanes():
             job = lane.current

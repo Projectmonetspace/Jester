@@ -188,6 +188,20 @@ def battery_percent() -> int | None:
     return None
 
 
+def _mac_ticks() -> tuple[int, int] | None:
+    # Darwin HOST_CPU_LOAD_INFO, CPU_STATE_USER, SYSTEM, IDLE, NICE.
+    lib = ctypes.CDLL(None)
+    host = lib.mach_host_self()
+    stats = (ctypes.c_uint32 * 4)()
+    count = ctypes.c_uint32(len(stats))
+    try:
+        if lib.host_statistics(host, 3, stats, ctypes.byref(count)) or count.value != len(stats):
+            return None
+        return stats[2], sum(stats)
+    finally:
+        lib.mach_port_deallocate(ctypes.c_uint32.in_dll(lib, "mach_task_self_"), host)
+
+
 def cpu_ticks() -> tuple[int, int] | None:
     """System idle and total ticks. Sampling at task boundaries avoids a blocking sleep."""
     try:
@@ -195,6 +209,8 @@ def cpu_ticks() -> tuple[int, int] | None:
             idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
             if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
                 return idle.value, kernel.value + user.value
+        elif sys.platform == "darwin":
+            return _mac_ticks()
         elif sys.platform == "linux":
             with Path("/proc/stat").open() as f:
                 fields = list(map(int, f.readline().split()[1:9]))
@@ -215,6 +231,18 @@ class Admission:
         self.reason = ""
         self.slow_at: float | None = None
         self.free: int | None = None
+
+    def report_ui_delay(self, seconds: float) -> None:
+        """Reuse task-count events. Never block the GUI on a worker's hardware sample."""
+        if seconds < 0.5 or not self._lock.acquire(blocking=False):
+            return
+        try:
+            now = time.monotonic()
+            if now >= self.until:
+                self.reason = "Jester's window was slow to respond. Reducing parallel work temporarily."
+            self.until = max(self.until, now + 10)
+        finally:
+            self._lock.release()
 
     def report_response(self, ms: float) -> None:
         """Use observed model calls only. One slow response does not limit a different job."""
