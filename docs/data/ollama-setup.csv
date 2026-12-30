@@ -1,0 +1,10 @@
+stage,run,seconds,probe_s,ok,usd,notes
+install,0,43.97260,,0,0,model downloaded then missing test llama-server executable
+offline_generate,0,9.05450,9.03786,1,0,restored runtime
+planner_before,0,37.63564,,1,0,83aa5f3
+planner_before,1,38.02020,,1,0,83aa5f3
+planner_before,2,37.48963,,1,0,83aa5f3
+offline_generate,1,10.76197,10.74730,1,0,offline retry
+planner_after,0,6.80513,,1,0,a8492ee
+planner_after,1,6.41470,,1,0,a8492ee
+planner_after,2,5.48791,,1,0,a8492ee

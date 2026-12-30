@@ -42,3 +42,22 @@ A real large transfer, a local inference server and low-storage devices remain u
 Browse free and local opens the filtered planner list. A free model can require a key, and voice, other roles and fallback calls can still incur costs. For a key, choose its issuer in Providers. For your server, Add server opens the existing compatible endpoint form. Subscription sign-in is unavailable. Never paste a session token or password. Model speed and estimated cost comparisons were already in Models. Provider checks can contact the service. No network probe is needed for the hardware recommendation.
 
 56 Linux desktop tests passed across setup, Tools, external agents and the paired link. Tests simulate provider responses, low-end and higher-end hardware and check that guidance neither saves choices nor purchases inference. The earlier setup and GGUF notes above describe their original revisions.
+
+## Guided local Ollama setup on the 1.0 branch
+
+83aa5f3 adds **Settings → Providers → Choose how to run Jester → Run on this computer → Download and test**. Start Ollama on the default local port first. Economy, low memory and reported battery below 20% block automatic downloads. Balanced needs 4 GiB free to offer Qwen3 1.7B (about 1.36 GB). Performance and Workstation can offer 4B (about 2.5 GB) at 8 GiB free. These are provisional thresholds. The disk check covers the home drive only.
+
+The guide checks for a matching installed digest before contacting the registry. For missing models, it verifies the HTTPS manifest against release pins in [local_install.py](../desktop/jester_desktop/local_install.py), asks Ollama to pull, then checks the installed manifest digest reported by Ollama. It refuses mismatches and trusts Ollama to verify its layers. Cancel leaves settings alone and Ollama can retain parts for retry. The fixed OK probe uses the local generate API and unloads the model. The separate **Use for screen tasks** button changes the planner, clears screen fallback roles and leaves voice, tools and research overrides alone. Review destinations separately. Text-only models cannot interpret screen pixels. Local planner selection alone cannot guarantee offline operation. 4fc658a keeps standard loopback checks, catalogue and inference calls off environment proxies.
+
+### CPU experiment on 2026-12-30 UTC
+
+Linux x86-64, two CPU quota, 8 GiB memory limit, Ollama 0.40.26, temporary memory-backed model store. Economy correctly blocked automatic setup. For this isolated experiment the installer saw a simulated four logical processors. Actual compute limits remained unchanged. The real 1.7B pull reached the probe at 43.85 s. The first probe failed because the test runtime was missing llama-server. After restoring that executable, two offline retries reused the downloaded copy and passed. [Raw setup and pilot](data/ollama-setup.csv). No hosted calls or user data. No 4B test.
+
+The OpenAI-compatible planner ignored Jester's thinking-off preference on these two Qwen3 models. a8492ee sends reasoning_effort=none for them when off, preserving explicit overrides. Use [bench/ollama_planner.py](../bench/ollama_planner.py) with an isolated Ollama server, OLLAMA_KEEP_ALIVE=0, OLLAMA_NO_CLOUD=1, the pinned model already installed, and a fresh --out path for each revision. The planner uses the same user text “Reply only with OK.”, temperature 0 and 96-token ceiling. Each group ran serially, before first, with three calls and model unloading between requests.
+
+| Revision | Median wall seconds | Input / output tokens per request | Median Python CPU seconds | Passed | API USD |
+|---|---:|---:|---:|---:|---:|
+| [83aa5f3](data/ollama-before.csv) | 42.249 | 15 / 91 | 0.0100 | 3/3 | 0 |
+| [a8492ee](data/ollama-after.csv) | 7.624 | 21 / 3 | 0.0161 | 3/3 | 0 |
+
+The repeat was 5.54× faster by median wall time. Pilot medians were 37.636 and 6.415 s. CPU figures exclude the Ollama server. This checks one short response, with case and terminal periods normalized. It does not establish planning quality, energy savings, general task speed or Windows performance. 74 focused Linux setup and navigation tests, 127 provider and UI tests and 26 reasoning tests passed in separate runs with overlap.
