@@ -55,7 +55,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleInstance"
-            android:taskAffinity="dev.jester.app.command"
+            android:taskAffinity="${applicationId}.command"
             android:theme="@style/Theme.Jester.Sheet"
             android:windowSoftInputMode="stateVisible|adjustResize">
             <intent-filter>
@@ -70,7 +70,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/share_label"
-            android:taskAffinity="dev.jester.app.share"
+            android:taskAffinity="${applicationId}.share"
             android:theme="@style/Theme.Jester.Sheet">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

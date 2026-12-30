@@ -36,6 +36,15 @@ android {
     }
 
     buildTypes {
+        // Opt in so ordinary CI, user builds and release signing stay unchanged.
+        if (project.hasProperty("jesterPreview")) create("preview") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            matchingFallbacks += "debug"
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

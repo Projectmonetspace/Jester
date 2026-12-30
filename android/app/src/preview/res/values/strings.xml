@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jester Preview</string>
+    <string name="share_label">Your computer · Jester Preview</string>
+    <string name="service_label">Jester Preview</string>
+</resources>
