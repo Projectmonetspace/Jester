@@ -90,3 +90,15 @@ def test_ipv6_and_ipv4_take_turns():
     info = lambda *hs: [(socket.AF_INET6 if ":" in h else socket.AF_INET, 1, 6, "", (h, 443)) for h in hs]    # noqa: E731
     assert base._in_turn(info("a::1", "a::2", "1.1.1.1", "1.1.1.2")) == ["a::1", "1.1.1.1", "a::2", "1.1.1.2"]
     assert base._in_turn(info("1.1.1.1", "1.1.1.1")) == ["1.1.1.1"]
+
+
+def test_model_requests_to_loopback_do_not_go_to_a_proxy(net, monkeypatch):
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.setenv("HTTP_PROXY", "http://10.0.0.1:8080")
+    local = net.url.replace("two.test", "127.0.0.1")
+    assert base.http_client(2).get(local).text == "OK"
+    assert [h for h, _ in net.tried] == ["127.0.0.1"]
+    with pytest.raises(httpx.ConnectError):
+        base.http_client(2).get(net.url)
+    assert net.tried[-1][0] == "10.0.0.1"

@@ -313,7 +313,8 @@ def refresh(cfg: Config, client: httpx.Client | None = None) -> Catalogue:
     """Load every list again and save it. A source that fails keeps its rows from last time."""
     import httpx
     own = client is None
-    c = client or httpx.Client(timeout=30, headers={"User-Agent": "Jester"})
+    from .providers.base import DIRECT_LOCAL
+    c = client or httpx.Client(mounts=DIRECT_LOCAL, timeout=30, headers={"User-Agent": "Jester"})
     old = cached()
     jobs: dict[str, Callable[[], list[Model]]] = {"openrouter": lambda: load_openrouter(c),
                                                   "ollama": lambda: load_ollama(cfg, c)}

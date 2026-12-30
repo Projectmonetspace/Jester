@@ -279,6 +279,11 @@ def _race(client: Any) -> Any:
     return client
 
 
+# A local model request can contain a screenshot. Never send standard
+# loopback destinations to an environment-configured HTTP proxy.
+DIRECT_LOCAL = {f"all://{host}": None for host in ("localhost", "127.0.0.1", "[::1]")}
+
+
 def _one_client() -> Any:
     global _shared
     with _shared_lock:
@@ -287,7 +292,7 @@ def _one_client() -> Any:
 
             import httpx
 
-            _shared = _race(httpx.Client(limits=httpx.Limits(keepalive_expiry=60.0),
+            _shared = _race(httpx.Client(mounts=DIRECT_LOCAL, limits=httpx.Limits(keepalive_expiry=60.0),
                                          cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[]))))     # no cookies from anybody
         return _shared
 

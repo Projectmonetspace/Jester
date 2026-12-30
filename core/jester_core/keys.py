@@ -126,7 +126,8 @@ def test(cfg: Config, pid: str, client: httpx.Client | None = None, value: str =
     if p.get("key_env") and not key:
         return Check(False, "No key saved.")
     own = client is None
-    c = client or httpx.Client(timeout=15)
+    from .providers.base import DIRECT_LOCAL
+    c = client or httpx.Client(mounts=DIRECT_LOCAL, timeout=15)
     try:
         if pid == "openrouter":
             info = picks.key_info(key or "", c)
