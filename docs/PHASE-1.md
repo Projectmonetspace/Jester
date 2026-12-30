@@ -210,3 +210,17 @@ Use “Jester, restore the Firefox window” by text or after transcription. Jes
 | Restore | 15.843 | 21.598 | 6.626 | 20.094 |
 
 These are parser and native execution times. No speech, planner, focus wait, startup or cloud cost. This is a newly supported route with no prior local restore baseline. macOS checks use simulated Accessibility calls. Native Wayland window control remains unsupported.
+
+### Installed app matching during speech
+
+On desktop a partial command could normalize hundreds of labels again for each candidate prefix. Matching now indexes exact and simplified app names and checks partial matches only when needed. One in-memory catalogue uses the ordered installed labels as its key. A rename, reorder or edit invalidates it. No transcript, dictated query, app handle or launch decision is cached.
+
+[Raw rounds](data/app-match.csv) and [generated comparisons](data/app-match-cases.csv). Run `python bench/app_match.py --before <checkout-of-9fa502c>` and `python bench/check_app_match.py --before <checkout-of-9fa502c>` from the new environment. Python 3.12.14 on Linux. These synthetic lists are similar in size to Start menu inventories. No Windows COM enumeration, physical microphone, model call, spend or actual launch is included. Both implementations selected Chrome exactly once in every four-update replay. The scripted audio positions were 0, 120, 250 and 500 ms. Times below measure CPU work and scheduling by wall clock, without waiting between those simulated offsets. Eleven warm alternating rounds follow one cold round per case. All 10,000 generated comparisons agreed across 500 catalogues.
+
+| Labels | Warm prefix before / after (ms) | Cold prefix before / after (ms) | Warm “chrome” before / after (ms) | Additional retained bytes |
+|---:|---:|---:|---:|---:|
+| 100 | 5.123 / 0.068 | 5.103 / 1.546 | 1.213 / 0.006 | 32,786 |
+| 500 | 28.277 / 0.099 | 31.872 / 6.669 | 6.767 / 0.014 | 167,930 |
+| 1,000 | 57.044 / 0.078 | 51.914 / 7.343 | 12.956 / 0.014 | 344,522 |
+
+Warm values are medians. The single cold miss at 500 names took 11.60 ms versus 6.90 ms before. Index construction can also cost more than an exact hit near the beginning of a list. Memory is net traced Python allocation after one match, excluding the labels the caller already owns. Actual process memory and Pentium results still need measurement.

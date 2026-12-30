@@ -6,6 +6,7 @@ goes on from there)."""
 from __future__ import annotations
 
 import unicodedata
+from functools import lru_cache
 from collections.abc import Sequence
 
 from . import spec
@@ -22,7 +23,10 @@ def words(name: str) -> list[str]:
 
 def bare(name: str) -> list[str]:
     """The words that name the app: without its maker in front and its kind at the end, as long as something is left."""
-    w = words(name)
+    return _bare(words(name))
+
+
+def _bare(w: list[str]) -> list[str]:
     while len(w) > 1 and (w[0],) in _MAKERS:
         w = w[1:]
     while (n := next((n for n in (2, 1) if len(w) > n and tuple(w[-n:]) in _KINDS), 0)):
@@ -30,33 +34,60 @@ def bare(name: str) -> list[str]:
     return w
 
 
+_LENGTHS = tuple({len(p) for p in _NOT})
+
+
 def _helper(w: list[str]) -> bool:
     """An entry beside the app: "Uninstall Foo", "Foo Help"."""
-    return any(tuple(w[:len(p)]) == p or tuple(w[-len(p):]) == p for p in _NOT) and len(w) > 1
+    return len(w) > 1 and any(tuple(w[:n]) in _NOT or tuple(w[-n:]) in _NOT for n in _LENGTHS)
+
+
+@lru_cache(maxsize=1)
+def _catalogue(have: tuple[str, ...]):
+    """Only installed names, never speech. An edit or reorder changes the key and the returned indices."""
+    exact: dict[str, int] = {}
+    whole: dict[str, int | None] = {}
+    parts: list[tuple[int, tuple[str, ...]]] = []
+    for i, name in enumerate(have):
+        w = words(name)
+        if not w:
+            continue
+        joined = "".join(w)
+        exact.setdefault(joined, i)
+        if _helper(w):
+            continue
+        b = _bare(w)
+        key = "".join(b)
+        first = whole.setdefault(key, i)
+        if first is not None and first != i and words(have[first]) != w:
+            whole[key] = None
+        if len(b) > 1:
+            parts.append((i, tuple(b)))
+    return exact, whole, parts
 
 
 def choose(name: str, have: Sequence[str]) -> tuple[int, bool] | None:
-    """(which one, is that its whole name?) or None when no app or more than one fits."""
-    want, joined = bare(name), "".join(words(name))
-    if not want:
+    """Prefer exact, then maker/kind-stripped, then unambiguous prefix or suffix."""
+    w = words(name)
+    if not w or not have:
         return None
-    named: list[int] = []
-    partly: list[int] = []
-    for i, h in enumerate(have):
-        w = words(h)
-        if not w:
-            continue
-        if "".join(w) == joined:
-            return i, True                                # word for word, also "Windows Help" if you ask for that
-        if _helper(w):
-            continue
-        b = bare(h)
-        if "".join(b) == "".join(want):
-            named.append(i)
-        elif b[-len(want):] == want or b[:len(want)] == want:
-            partly.append(i)
-    for found, whole in ((named, True), (partly, False)):
-        if found:
-            one = len({tuple(words(have[i])) for i in found}) == 1    # the same app twice is still one
-            return (found[0], whole) if one else None
-    return None
+    joined = "".join(w)
+    if "".join(words(have[0])) == joined:
+        return 0, True
+    labels = tuple(have)
+    exact, whole, parts = _catalogue(labels)
+    if joined in exact:
+        return exact[joined], True
+    want = tuple(_bare(w))
+    key = "".join(want)
+    if key in whole:
+        found = whole[key]
+        return (found, True) if found is not None else None
+    match = None
+    for i, b in parts:
+        if b[-len(want):] == want or b[:len(want)] == want:
+            if match is None:
+                match = i
+            elif words(labels[match]) != words(labels[i]):
+                return None
+    return (match, False) if match is not None else None
