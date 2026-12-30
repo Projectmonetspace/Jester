@@ -69,9 +69,9 @@ def independent(text: str) -> list[str] | None:
         for i, place in enumerate((a, b)):
             number = str((total + 1 - i) // 2) if count else "some"
             tasks.append(f"Look up {number} public business listings on Google Maps in {place}. "
-                         "Return one result per line, exactly as Name | public street address, copied from visible results. "
+                         "Return one result per line, exactly as Name | public street address, copied from visible results, including the city in each address. "
                          "Do not return phone numbers, links, emails or commentary. "
-                         "If the map or results are inaccessible or incomplete, report the gap and mark success false.")
+                         "If the map or results are inaccessible or incomplete, keep the rows you found and mark success false.")
         return tasks
     return None
 
@@ -126,6 +126,25 @@ def admission_problem(cfg: Config, text: str) -> str:
     return ""
 
 
+def _whole(text: str, phrase: str, start: int = 0, end: int | None = None) -> int:
+    """A match cannot start or end inside a word or house number."""
+    while (i := text.find(phrase, start, end)) >= 0:
+        j = i + len(phrase)
+        if (i == 0 or not text[i-1].isalnum()) and (j == len(text) or not text[j].isalnum()):
+            return i
+        start = i + 1
+    return -1
+
+
+def _nearby(excerpt: str, name: str, address: str) -> bool:
+    start = 0
+    while (i := _whole(excerpt, name, start)) >= 0:
+        if _whole(excerpt, address, i + len(name), i + 300) >= 0:
+            return True
+        start = i + len(name)
+    return False
+
+
 class ListingEvidence:
     """Ephemeral excerpts from allowed Maps reads. A search term alone proves nothing."""
 
@@ -155,15 +174,17 @@ class ListingEvidence:
                 continue
             if not name.isprintable() or not address.isprintable():
                 continue
+            business, street = (" ".join(field.casefold().split()) for field in (name, address))
+            if _whole(street, self.city.casefold()) < 0:
+                continue
+            # Keep different businesses sharing one address. Preserve unit and house-number separators.
+            key = business, " ".join(street.replace(",", " ").split())
+            if key in rows:
+                continue
             for excerpt, host in zip(self.excerpts, self.hosts):
-                # Require the name and address near each other on a page mentioning this city.
-                if not re.search(r"(?<!\w)" + re.escape(self.city.casefold()) + r"(?!\w)", excerpt):
-                    continue
-                start = excerpt.find(name.casefold())
-                if start >= 0 and address.casefold() in excerpt[start + len(name):start + 300]:
-                    if address.casefold() not in rows:
-                        rows[address.casefold()] = f"{name} | {address}"
-                        self.matches.append((self.city, name, address, host))
+                if _nearby(excerpt, business, street):
+                    rows[key] = f"{name} | {address}"
+                    self.matches.append((self.city, name, address, host))
                     break
             if len(rows) >= self.quota:
                 break

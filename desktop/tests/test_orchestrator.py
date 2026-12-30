@@ -523,3 +523,50 @@ def test_admission_uses_one_measurement_snapshot(team, monkeypatch):
     cfg.limits.update(max_cost_usd=0)
     assert "exceeds" in admission_problem(cfg, "Compare Chrome and Firefox")
     assert len(reads) == 2
+
+
+@pytest.mark.parametrize("status,verified,kept", [
+    ("failed", None, True), ("failed", False, False), ("stopped", None, False),
+    ("cancelled", None, False), ("error", None, False), ("limit", None, False),
+])
+def test_partial_maps_report_only_keeps_supported_rows(team, monkeypatch, status, verified, kept):
+    def one(self, job, control, approved, *, research):
+        city = "Pune" if job.lane == 1 else "Mumbai"
+        self.sources.append("www.google.com")
+        row = f"Bookshop | 11 High Street, {city}"
+        self.on_read("https://www.google.com/maps/place/", row.replace("|", ""))
+        report = row + "\nUnseen | 2 Forest Lane, Pune\nNo more results"
+        return TaskResult("", status, report, False, 1, UsageTracker(), verified=verified)
+
+    monkeypatch.setattr(Background, "_one", one)
+    team.submit("Find 4 leads on Google Maps in Pune and Mumbai")
+    until(lambda: team.background._thread is None)
+    assert team.told[-1][0] == "Research incomplete" and not team.seen
+    sheet = team.background.last_listings
+    assert "Unseen" not in team.background.last_report
+    if kept:
+        assert sheet.title == "2 of 4 listings · incomplete"
+        assert team.background.last_report.count("1/2") == 2
+        assert {row[0] for row in sheet.rows} == {"Pune", "Mumbai"}
+    else:
+        assert sheet is None and "High Street" not in team.background.last_report
+
+
+def test_listing_evidence_requires_a_whole_business_and_local_address():
+    from jester_desktop.research_route import ListingEvidence
+    check = ListingEvidence("Pune", 5)
+    check.read("https://www.google.com/maps/search/books",
+               "Pune search results  SuperBookshop 11 High Street, Pune\n"
+               "Bookshop 1 Broad Street, Mumbai\nBookshop 21 High Street, Pune")
+    assert check.supported("Bookshop | 11 High Street, Pune\nBookshop | 1 High Street, Pune\n"
+                           "Bookshop | 1 Broad Street, Mumbai\nBookshop | 21 High Street, Pune") == [
+                               "Bookshop | 21 High Street, Pune"]
+
+
+def test_listing_evidence_merges_format_variants_but_keeps_colocated_businesses():
+    from jester_desktop.research_route import ListingEvidence
+    check = ListingEvidence("Pune", 5)
+    check.read("https://www.google.com/maps/place/",
+               "Shop A 10 High Street, Pune\nShop A 10 HIGH STREET Pune\nShop B 10 High Street, Pune")
+    rows = check.supported("Shop A | 10 High Street, Pune\nShop A | 10 HIGH STREET Pune\nShop B | 10 High Street, Pune")
+    assert rows == ["Shop A | 10 High Street, Pune", "Shop B | 10 High Street, Pune"]

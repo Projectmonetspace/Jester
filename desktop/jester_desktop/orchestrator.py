@@ -193,16 +193,19 @@ class Orchestrator:
                 check_slot()
                 if not child.control.stopped:
                     result = child._one(child.current, child.control, [], research=worker)
-                    if result.success and result.verified is not False and child.sources and result.summary.strip():
-                        if listings:
-                            check = listings[n - 1]
-                            rows = check.supported(redact(result.summary))
-                            ok = len(rows) == check.quota
-                            text = f"{check.city} ({len(rows)}/{check.quota})" + (" — incomplete" if not ok else "")
-                            text += "".join("\n" + row for row in rows)
-                        else:
-                            ok = True
-                            text = redact(" ".join(result.summary.split()))[:800]
+                    readable = result.verified is not False and bool(child.sources) and bool(result.summary.strip())
+                    if listings:
+                        # A reader can honestly report a shortfall. Never expose unchecked report text,
+                        # including diagnostics or rows from a cancelled or rejected attempt.
+                        check = listings[n - 1]
+                        collect = readable and result.status in ("done", "failed")
+                        rows = check.supported(redact(result.summary)) if collect else []
+                        ok = result.status == "done" and result.success and len(rows) == check.quota
+                        text = f"{check.city} ({len(rows)}/{check.quota})" + (" — incomplete" if not ok else "")
+                        text += "".join("\n" + row for row in rows)
+                    elif result.success and readable:
+                        ok = True
+                        text = redact(" ".join(result.summary.split()))[:800]
                     else:
                         text = ("Unverified result" if result.verified is False else
                                 "No supporting page read" if result.success else redact(result.summary)[:180])
@@ -301,7 +304,7 @@ class Orchestrator:
                     from .listing_export import Listings
                     accepted = tuple(row for check in listings for row in check.matches)
                     if accepted:
-                        self.listings = Listings(accepted, sum(check.quota for check in listings))
+                        self.listings = Listings(accepted, sum(check.quota for check in listings), incomplete=not ok)
                 lines = [f"[{i}] {text}" for i, (_, text) in enumerate(reports, 1)]
                 answer = "\n".join(lines)
                 if len(answer) > 450:

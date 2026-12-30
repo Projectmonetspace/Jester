@@ -108,3 +108,11 @@ Run `python bench/routing.py --cases spec/fixtures/research_pairs.json --out tri
 |---|---:|---:|---:|
 | [2c0369b](data/routes-pairs-before.csv) | 0/15 | 19/19 | 25.986 / 72.915 |
 | [feb4630](data/routes-pairs-after.csv) | 15/15 | 19/19 | 18.377 / 49.124 |
+
+### Partial Maps results and incomplete workbooks
+
+A worker that marks a lookup incomplete can still return matching rows. Previously the scheduler discarded those rows for Excel and showed unverified text in the summary. Jester now filters both outputs through the same local checks. Rejected, cancelled, stopped, errored or time-limited results contribute no rows. A reported failure keeps the incomplete label even if the count happens to match.
+
+Each address must include the requested city. Names and numbers need word boundaries. Comma, case or whitespace variants of an address with the same business count once. Different businesses at the same address can both appear. This can miss genuine listings without a city and can still confuse neighboring records within 300 characters. An excerpt cannot establish that a business is genuine, reachable or officially verified.
+
+Seven of eight added checks failed on the previous code. After the changes, all 100 tests in test_orchestrator.py and test_listing_export.py passed in 24.51 seconds, including a ninth check for the incomplete workbook label. [Before](data/maps-coverage-before.csv) and [after](data/maps-coverage-after.csv) from `python bench/listing_export.py --out trial.csv`. Six synthetic 100-row workbooks per version, Linux, concurrent Gradle and pytest load, no model, browser or spend. All 12 reopened correctly. Median warm match time was 23.393 / 10.130 ms and export 266.648 / 281.603 ms excluding trial 0. The time variation under load is too large to infer a speed change. Live Maps and official contact verification remain open.

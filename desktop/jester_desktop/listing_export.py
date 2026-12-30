@@ -11,10 +11,11 @@ class Listings:
     # city, business, address, source host. No browser query, page body or session data.
     rows: tuple[tuple[str, str, str, str], ...]
     requested: int
+    incomplete: bool = False
 
     @property
     def title(self):
-        state = " · incomplete" if len(self.rows) != self.requested else ""
+        state = " · incomplete" if self.incomplete or len(self.rows) != self.requested else ""
         return f"{len(self.rows)} of {self.requested} listings{state}"
 
     def preview(self):

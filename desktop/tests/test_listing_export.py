@@ -54,3 +54,11 @@ def test_review_export_cancel_and_stale_results(win, tmp_path, monkeypatch):
             break
         QTest.qWait(20)
     assert path.is_file() and "Saved" in win.export_state.text()
+
+
+def test_failed_worker_keeps_incomplete_label_even_at_target(tmp_path):
+    path = tmp_path / "shortfall.xlsx"
+    Listings(sample().rows, 1, incomplete=True).write(path)
+    book = load_workbook(path)
+    assert book["Coverage"]["A1"].value == "1 of 1 listings · incomplete"
+    book.close()

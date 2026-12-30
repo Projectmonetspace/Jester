@@ -84,3 +84,4 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 6A and 3B discovery. [Open the requested Tools page at startup](TRY-1.0.md#launch-directly-into-tools-on-windows-macos-or-linux) after setup. No access or permission granted on entry.
 - 1A partial. [Android per-turn app matching](PHASE-1.md#android-app-matching-during-speech) improved warm matcher latency on the JVM. Real phone and microphone timings remain open.
 - 2A partial. [Shared product comparisons](PHASE-2.md#public-product-comparisons-across-languages) passed 34/34 prepared cases on each platform. This covers named products and specific questions. Open-ended classification remains open.
+- 2B partial. [Incomplete Maps workbooks](PHASE-2.md#partial-maps-results-and-incomplete-workbooks) retain matching rows from a reported shortfall. Live results and official sources remain open.
