@@ -59,3 +59,6 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 1A partial at f8b555c. [Named browser checks and lookup measurements](PHASE-1.md#named-browser-search-on-the-10-branch). Cold app launch and partial speech on hardware remain open.
 - 6C partial. [Mousepad](PHASE-6.md#native-app-workflow) through 5b7859b exercised launch, inspect, two verified tab transitions, screenshot and cancellation. Windows and macOS app runs and human approvals remain open.
 - 5A partial at 5e6e7c2. [Setup guide](PHASE-5.md#first-run-desktop-guide) opens in Providers. No supported subscription sign-in yet.
+- 5B partial. [Pinned local installation and CPU trials](PHASE-5.md#guided-local-ollama-setup-on-the-10-branch), 83aa5f3 and a8492ee. Offline 1.7B checked, 4B and physical machines pending.
+- 6A partial. [Linux packaged relay check](PHASE-6.md#linux-packaged-relay-check) passed on 7faa56a with test-environment dependencies.
+- 3A/B partial. [Virtual cursors and takeover](PHASE-3-4.md#virtual-cursors-and-takeover) through 8fb5022. Desktop task markers and Windows process-scoped pause need physical testing.
