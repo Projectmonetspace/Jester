@@ -563,6 +563,29 @@ class Background:
             self.second._tabs, self.second._tabs_lock = self._tabs, self._tabs_lock
         return self.second
 
+    def window_input(self, position: tuple[int, int] | None) -> None:
+        """Use existing input hooks. Never wait for a worker lock on the listener thread."""
+        if not self.current and not (self.second and self.second.current):
+            return
+        pid = None
+        for lane in self._lanes():
+            control, job = lane.control, lane.current
+            if not control or not job or not job.window_pid or not job.window or control.stopped:
+                continue
+            if pid is None:
+                try:
+                    pid = native.input_process(position)
+                except (OSError, AttributeError, ValueError):
+                    pid = 0
+            if pid and pid != job.window_pid:
+                continue
+            if lane.control is not control or lane.current is not job:
+                continue
+            ui = lane.ui
+            if ui and ui.control is control and isinstance(ui.device, native.WindowDevice):
+                ui.device.interrupt()
+            control.pause("You used this program" if pid else "Could not identify the active program")
+
     def _window_queue(self, job: Job) -> str:
         """Route only local, explicit, tool-free Windows work. Never split a process."""
         with self._lock:

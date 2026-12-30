@@ -37,6 +37,7 @@ class GuardCallbacks:
     takeover: Callable[[str], None] = lambda reason: None
     hotkey: Callable[[str], None] = lambda name: None          # command_bar, panel
     talk: Callable[[bool], None] = lambda down: None           # push-to-talk press / release
+    window_input: Callable[[tuple[int, int] | None], None] | None = None
 
 
 @dataclass
@@ -156,6 +157,8 @@ class Guard:
         if injected or self.injected.claim((float(x), float(y)), self.deadband_px) or self._ours(injected, (x, y)):
             return
         self.injected.user_input()
+        if pressed and self.callbacks.window_input:
+            self.callbacks.window_input((int(x), int(y)))
         if pressed and self.armed:
             self._takeover("You clicked, so I paused")
 
@@ -163,6 +166,8 @@ class Guard:
         if self._ours(injected, (x, y)):
             return
         self.injected.user_input()
+        if self.callbacks.window_input:
+            self.callbacks.window_input((int(x), int(y)))
         if self.armed:
             self._takeover("You scrolled, so I paused")
 
@@ -201,7 +206,11 @@ class Guard:
                 combo.down = True
                 self._fire(combo.name, True)
                 return  # a hotkey is not a takeover
-        if self.armed and not any(c.down for c in self._combos) and not _is_modifier(k):
+        if any(c.down for c in self._combos) or _is_modifier(k):
+            return
+        if self.callbacks.window_input:
+            self.callbacks.window_input(None)
+        if self.armed:
             self._takeover("You pressed a key, so I paused" if key != Key.esc else "Paused. Press Esc again to stop")
 
     def _on_release(self, key: Any, injected: bool = False) -> None:

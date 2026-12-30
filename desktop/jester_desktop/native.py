@@ -75,6 +75,7 @@ def _win() -> Any:
     u, g = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")  # type: ignore[attr-defined]
     H = ctypes.c_void_p
     for f, res, args in (
+            (u.WindowFromPoint, H, [w.POINT]),
             (u.GetWindowDC, H, [H]), (u.ReleaseDC, ctypes.c_int, [H, H]), (u.PrintWindow, w.BOOL, [H, H, w.UINT]),
             (u.GetWindowRect, w.BOOL, [H, ctypes.POINTER(w.RECT)]), (u.IsWindow, w.BOOL, [H]), (u.IsWindowEnabled, w.BOOL, [H]), (u.IsIconic, w.BOOL, [H]),
             (u.ShowWindowAsync, w.BOOL, [H, ctypes.c_int]), (u.IsZoomed, w.BOOL, [H]),
@@ -89,6 +90,14 @@ def _win() -> Any:
         f.restype, f.argtypes = res, args
     _dlls = u, g
     return _dlls
+
+
+def input_process(position: tuple[int, int] | None) -> int:
+    """Route a key to the foreground process and a pointer event to the window under it."""
+    from ctypes import wintypes as w
+    u, _ = _win()
+    hwnd = u.GetForegroundWindow() if position is None else u.WindowFromPoint(w.POINT(*position))
+    return _pid(hwnd) if hwnd else 0
 
 
 def _top_level() -> list[int]:
@@ -178,6 +187,7 @@ class WindowDevice:
     def __init__(self, hwnd: int, name: str, max_elements: int = 150) -> None:
         self.hwnd, self.name, self.max_elements = hwnd, name, max_elements
         self.pid = _pid(hwnd)
+        self._input_epoch = self._observed_epoch = 0
         self._uia: Any = None
         self._els: dict[int, Element] = {}
         self._live: dict[str, Any] = {}                  # native id -> the control itself
@@ -211,7 +221,11 @@ class WindowDevice:
             return extra
         return [self.hwnd, *reversed(extra)]             # the front one last
 
+    def interrupt(self) -> None:
+        self._input_epoch += 1
+
     def observe(self) -> Observation:
+        self._observed_epoch = self._input_epoch
         from PIL import Image
 
         u, _ = _win()
@@ -293,6 +307,8 @@ class WindowDevice:
             return ActionResult(False, "that isn't in the window now; look again")
         u, _ = _win()
         front, wins = u.GetForegroundWindow(), self._windows()
+        if self._observed_epoch != self._input_epoch:
+            return ActionResult(False, "You used this program. Read the window again before acting.")
         t0 = time.monotonic()
         try:
             if name == "click":

@@ -258,7 +258,8 @@ class ToolsWindow(QDialog):
         self.windows_state.setText("Disabled. " + blocked if blocked else
             "Off. Enable parallel Windows programs above to run independent tasks." if not windows else
             "Say “in the background, in Notepad, …” for each open program. Same-process requests queue. "
-            "No file or MCP tools. Each job can use model calls.")
+            "Clicks, scrolling and typing in that program pause its task when input monitoring is available. "
+            "Resume in Active tasks. No file or MCP tools. Each job can use model calls.")
         team = cfg.browser.get("orchestrator", False)
         self.allow_team.setChecked(team)
         self.allow_team.setEnabled(team or (allowed and not self._team_hardware))

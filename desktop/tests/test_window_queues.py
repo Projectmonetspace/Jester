@@ -99,3 +99,54 @@ def test_queued_windows_do_not_start_after_revocation(lanes):
     bg.stop_current(bg.current)
     until(lambda: bg._thread is None)
     assert len(started) == 2 and bg.second.running
+
+
+def test_physical_input_pauses_only_the_matching_process(lanes, monkeypatch):
+    bg, started = lanes
+    guard = bg.session.guard
+    guard.callbacks.window_input = bg.window_input
+    seen = []
+
+    def target(point):
+        seen.append(point)
+        return {(-31, 9): 101, (20, 30): 100, None: 101}.get(point, 15)
+
+    monkeypatch.setattr(native, "input_process", target)
+    guard._on_click(2, 3, None, True)
+    assert not seen
+    bg.handle("in the background, A")
+    bg.handle("in the background, B")
+    until(lambda: len(started) == 2)
+    a, b = bg.control, bg.second.control
+    guard._on_click(-31, 9, None, True, injected=True)
+    guard._on_click(-31, 9, None, False)
+    guard._on_move(-31, 9)
+    assert not seen
+    guard._on_click(0, 1, None, True)
+    assert not a.paused and not b.paused
+    guard._on_click(-31, 9, None, True)
+    assert a.paused and not b.paused
+    a.resume()
+    guard._on_scroll(20, 30, 0, 1)
+    assert not a.paused and b.paused
+    b.resume()
+    bg.window_input(None)
+    assert a.paused and not b.paused
+    assert seen == [(0, 1), (-31, 9), (20, 30), None]
+    monkeypatch.setattr(native, "input_process", lambda point: 0)
+    bg.window_input(None)
+    assert a.paused and b.paused
+
+
+def test_interrupt_invalidates_observed_targets_even_after_fast_resume(monkeypatch):
+    win = SimpleNamespace(IsWindow=lambda h: True, GetForegroundWindow=lambda: 18,
+                          WindowFromPoint=lambda pt: 19 if (pt.x, pt.y) == (-10, 20) else 0)
+    monkeypatch.setattr(native, "_win", lambda: (win, None))
+    monkeypatch.setattr(native, "_pid", lambda h: h + 100)
+    assert native.input_process(None) == 118
+    assert native.input_process((-10, 20)) == 119
+    dev = native.WindowDevice(19, "Editor")
+    monkeypatch.setattr(dev, "_windows", lambda: [19])
+    dev.interrupt()
+    result = dev.perform({"action": "scroll"}, {})
+    assert not result.ok and "Read the window again" in result.error

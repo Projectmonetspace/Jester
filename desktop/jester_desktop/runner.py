@@ -241,6 +241,8 @@ class Session:
         cb = self.guard.callbacks
         cb.stop = self.stop
         cb.takeover = self.on_takeover
+        if sys.platform == "win32":
+            cb.window_input = self.background.window_input
         cb.hotkey = self.on_hotkey
         self.on_command_bar: Callable[[], None] = lambda: None
         self.on_talk: Callable[[bool], None] = lambda down: None
