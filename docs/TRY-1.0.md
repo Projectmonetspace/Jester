@@ -34,5 +34,6 @@ Treat the temporary address as a credential. The client selector formats configu
 | Settings → Providers → Choose how to run Jester | Check the recommendation and supported Ollama download. | [Offline test and data destinations](PHASE-5.md). Voice and research have separate settings. |
 | Tools → Skills → Suggest repeated workflows until Jester exits | Review a suggested skill after repeating an eligible successful task. | [Opt-in, session-only suggestions](PHASE-7.md) |
 | Tools → Schedule → Morning briefing | Select a local calendar export, review a day and edit meeting notes. | [One read, no background sync](PHASE-7.md#local-calendar-and-morning-briefing) |
+| Android Home → Ask about a photo | Review a camera preview and the chosen destination before sending. | [Provider charges, privacy and simulated checks](PHASE-7.md#ask-about-a-photo-on-android) |
 
 See [raw measurements](data/) and [test history](BUILD-STATUS.md). Results from simulated workflows and Linux hosts do not establish Windows, macOS or phone performance.
