@@ -225,6 +225,8 @@ class Session:
         self.thread: threading.Thread | None = None
         self.on_finished = on_finished or (lambda res: None)
         self.result: TaskResult | None = None
+        self._review_window = False
+        self._reviewable = False
         self.notify: Callable[[str, str], None] = lambda title, text: None   # a system notification (set by the app)
         self.background = Background(self)
         self.schedules = Schedules() if resident and cfg.schedules.get("enabled", True) else None
@@ -294,6 +296,9 @@ class Session:
             epoch, gen = self._cancel_epoch, self._gen
         if conductor.stop_scope(text) == "all":
             self.stop()
+            return "answer"
+        if self._review_open():
+            self._toast("Close Shared conversation before starting a task.")
             return "answer"
         if self.resident and (reply := self.background.swarm_control(text, mode)) is not None:
             if self.hud.view.model.state in ("approval", "paused"):
@@ -437,8 +442,12 @@ class Session:
         threading.Thread(target=self._forget_early, args=(early,), name="jester-early-wait", daemon=True).start()
         return True
 
+    def _review_open(self) -> bool:
+        # Keep the guard until the dialog has cleared its widgets, even if the link already closed.
+        return self._review_window or getattr(self.together, "conversation", None) is not None
+
     def _idle_now(self) -> bool:
-        return not (self.running or self.queue or self._early is not None or self._asking or self.background.asking)
+        return not (self._review_open() or self.running or self.queue or self._early is not None or self._asking or self.background.asking)
 
     def _forget_early(self, early: _Early) -> None:
         """Its sentence didn't come: it wasn't meant for Jester, or couldn't be understood."""
@@ -514,7 +523,7 @@ class Session:
 
     def free(self) -> bool:
         """Nothing is going on: no task, nothing waiting, no question on the pill, and you aren't talking to Jester."""
-        return (not self.running and not self.queue and not self.typing() and self._early is None
+        return (not self._review_open() and not self.running and not self.queue and not self.typing() and self._early is None
                 and self.hud.view.model.state in ("hidden", "ready", "done", "error"))
 
     def show_card(self, title: str, text: str, buttons: list[str]) -> None:
@@ -779,6 +788,8 @@ class Session:
         something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept."""
         words = task.partition(MARK)[0]
         with self._lock:
+            if self._review_open():
+                return False
             begun = self._take_early(task)
         self.ready_open = False
         if on_end is not None:
@@ -881,6 +892,8 @@ class Session:
                         self._left = store.current()
                     store.end()  # finished, failed or stopped: nothing to recover
                 self.result = res
+                self._reviewable = bool(not external and on_end is None and not given and not done and not remote
+                                        and not kept and words == task and res and res.success and res.status == "done")
                 if on_end is not None:
                     try:
                         on_end(res if res is not None or self.control.stopped else  # type: ignore[union-attr]
@@ -889,10 +902,19 @@ class Session:
                         log.exception("after a scheduled task")
                 self._after(res, gen)
 
+        self._reviewable = False
         self._last = None if external else (task, mode)
         self.thread = threading.Thread(target=work, name="jester-task", daemon=True)
         self.thread.start()
         return True
+
+    def review_exchange(self) -> str:
+        """A local user may explicitly load the last ordinary reply into an editable draft."""
+        with self._lock:
+            if self.running or not self._reviewable or not self.result or not self._last:
+                return ""
+            from jester_core.secrets import redact
+            return redact(f"Request — {self._last[0]}\nReply — {self.result.summary}")
 
     def _after(self, res: TaskResult | None, gen: int) -> None:
         """A task ended: start the next one, or wait for you."""

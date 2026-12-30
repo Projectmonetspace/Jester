@@ -73,6 +73,16 @@ object TaskRunner {
 
     val isRunning: Boolean get() = thread?.isAlive == true
 
+    @Volatile internal var reviewable = false
+        private set
+
+    internal fun reviewExchange(): String {
+        if (isRunning || !reviewable) return ""
+        val request = lastTask?.first ?: return ""
+        val result = lastResult.value ?: return ""
+        return dev.jester.agent.Redact.apply("Request — $request\nReply — ${result.summary}")
+    }
+
     /**
      * Start a task. mode is "act" (do it) or "point" (show me). demo = true runs on the built-in pretend phone
      * instead of the real screen, so people can see how it works without giving it a real app.
@@ -141,7 +151,7 @@ object TaskRunner {
     fun beginEarly(found: EarlyListener.Found) {
         val app = JesterApp.instance
         val service = JesterService.instance ?: return
-        if (early != null || isRunning || _pending.value != null || Scheduled.counting || ListenService.muted || app.prefs.showMode) return
+        if (early != null || isRunning || Together.reviewing || _pending.value != null || Scheduled.counting || ListenService.muted || app.prefs.showMode) return
         val cfg = try { app.prefs.agentConfig(app.keys) } catch (e: Exception) { return }
         val this_ = Early(found.app, found.have, Moments())
         early = this_
@@ -175,6 +185,7 @@ object TaskRunner {
 
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
                        onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null, external: String? = null): String? {
+        if (Together.reviewing) return "Close Shared conversation before starting a task"
         if (!demo && onEnd == null && resumed == null && handleMemory(task, mode == "act") != null) return null
         Talker.stop()  // a new task: stop reading the last answer
         if (isRunning) return "A task is already running"
@@ -195,6 +206,7 @@ object TaskRunner {
         externalId = external
         control = ctl
         val words = task.substringBefore(TaskStore.RESUME_MARK)  // your own words, without the note a resumed task carries
+        reviewable = false
         lastTask = if (external == null) words to mode else null
         if (onEnd == null) app.prefs.remember(words)
         val ui = OverlayInteraction(context.applicationContext, scheduled = onEnd != null, remote)
@@ -254,6 +266,8 @@ object TaskRunner {
                 }
             }
             _last.value = res
+            reviewable = !demo && external == null && onEnd == null && remote == null && resumed == null &&
+                task == words && res?.let { it.success && it.status == "done" } == true
         }, "jester-task").apply { isDaemon = true; start() }
         return null
     }

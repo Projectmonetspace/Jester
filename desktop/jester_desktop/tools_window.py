@@ -899,10 +899,32 @@ class ToolsWindow(QDialog):
             box.setChecked(bool(self.cfg().devices.get(key, True)))
             box.toggled.connect(lambda on, k=key: self._set_device(k, on))
             lay.addWidget(box)
+        self.chat_button = _button("Shared conversation…", self._conversation)
+        lay.addLayout(_row(self.chat_button, _label("Review text with one connected phone", "dim"), None))
         self.phone_connect = _button("Connect a phone", self.connect_phone, primary=True)
         self.phone_forget = _button("Forget", self.forget_phone)
         self.phone_send = _button("Send a file…", self.send_to_phone)
         lay.addLayout(_row(self.phone_forget, self.phone_send, None, self.phone_connect))
+
+    def _conversation(self) -> None:
+        from .conversation_window import ConversationWindow
+        item = self.phone_list.currentItem()
+        who = item.data(Qt.ItemDataRole.UserRole) if item else ""
+        t = self.together
+        if not t or not who or not t.peers.connected(who):
+            self.phone_note.setText("Select a connected phone for Shared conversation.")
+            return
+        if t.locked() or not (session := t.open_conversation(who)):
+            self.phone_note.setText("Unlock this computer and finish any current task first.")
+            return
+        t.session._review_window = True
+        try:
+            dialog = ConversationWindow(t, session, self)
+            dialog.exec()
+            dialog.deleteLater()
+        finally:
+            t.clear_conversation(session)
+            t.session._review_window = False
 
     def connect_phone(self) -> None:
         t = self.together

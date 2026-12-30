@@ -40,3 +40,16 @@ Use **Settings → Search** in the running app. Try “MCP” for both connectio
 | Android Home → Ask about a photo | Review a camera preview and the chosen destination before sending. | [Provider charges, privacy and simulated checks](PHASE-7.md#ask-about-a-photo-on-android) |
 
 See [raw measurements](data/) and [test history](BUILD-STATUS.md). Results from simulated workflows and Linux hosts do not establish Windows, macOS or phone performance.
+
+## Try the Android preview alongside your usual app
+
+Choose **Jester Preview** in the launcher. This development APK for Android 11+ has a local development signature and its own app ID, preferences, pairings and grants. It does not update the store or GitHub release. Use one Jester accessibility service and one listener at a time. Keep the release's services off during preview tests. Grant only the capabilities needed for your test. Removing the preview deletes its app data. Forget the preview pairing on the computer too.
+
+## Review an exchange with a paired device
+
+1. Pair the two development builds in **Tools → Phone** and **Home → Your computer**. Finish any screen task first.
+2. On the computer select the connected phone and click **Shared conversation**. On the phone open the computer card, then **Together → Shared conversation**. Wait for **Connected** on both.
+3. Type a short note or use **Load last exchange** after a successful local task. Check for sensitive details, edit and click the send button. Confirm the receiving screen shows exactly your reviewed text. Try “Open Firefox” as a note. Firefox should stay closed.
+4. Select and copy text if you want to use it in another task. **Close and clear** before starting the follow-up. Check that both views close and reopening starts empty. The clipboard and original logs are separate.
+
+The desktop Settings search also finds **Shared conversation**. [Limits and deletion](PHASE-7.md#shared-conversation).

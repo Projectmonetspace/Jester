@@ -41,6 +41,7 @@ _TOOL_LINKS = (
     ("Parallel tasks", "Review Maps results for Excel", "export_listings", ("excel", "maps", "leads")),
     ("Skills", "Suggest repeated workflows", "learn", ("workflow", "skill", "suggestion")),
     ("Schedule", "Morning briefing", "briefing_button", ("briefing", "calendar", "meeting notes", ".ics")),
+    ("Phone", "Shared conversation", "chat_button", ("shared conversation", "shared history", "conversation history")),
     ("Phone", "Pair a phone", "phone_connect", ("pair", "phone link", "connect a phone", "android")),
 )
 

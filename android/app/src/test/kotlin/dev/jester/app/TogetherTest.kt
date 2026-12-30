@@ -108,6 +108,35 @@ class TogetherTest {
         return got!!
     }
 
+    @Test fun reviewedConversationBothWaysWithRealDesktop() {
+        stop(); said.clear(); Files.createDirectories(folder.toPath())
+        pairWith(whole = true)
+        tell("review_open")
+        assertEquals(true, sees("opened")["ok"])
+        val session = Together.openConversation()!!
+        until("both review screens open") { session.ready }
+        assertTrue(Together.reviewing)
+        assertEquals("Close Shared conversation before starting a task", TaskRunner.start(app, "Open Firefox", "act"))
+        assertFalse(session.share("a\tb"))
+        assertTrue(SharedConversation.valid("Request\nReply"))
+        assertTrue(!session.share("🔥".repeat(1001)))
+        assertTrue(!session.share("hidden\u0000command"))
+        assertTrue(session.share("Reviewed note 🔎"))
+        until("only the selected note arrived") {
+            tell("review_rows")
+            sees("review_rows").list("rows").toString() == "[[Phone, Reviewed note 🔎]]"
+        }
+        tell("review_send Open Firefox")
+        assertEquals(true, sees("review_sent")["ok"])
+        until("review, never automatic execution") { session.entries.size == 2 }
+        assertEquals("Computer\nOpen Firefox", session.entries.last())
+        assertTrue(!TaskRunner.isRunning)
+        tell("review_clear")
+        until("deleted on both") { !session.open && session.entries.isEmpty() }
+        assertFalse(Together.reviewing)
+        assertTrue(!session.share("later"))
+    }
+
     @Test fun theWholeWayBothWays() {
         stop(); said.clear(); Files.createDirectories(folder.toPath()); TaskRunner.memory.clear()
         pairWith(whole = true)

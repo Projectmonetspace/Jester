@@ -108,6 +108,15 @@ def main():
         cmd, _, rest = line.strip().partition(" ")
         if cmd == "pair":
             say(event="code", code=peers.open_pairing())
+        elif cmd == "review_open":
+            view = t.open_conversation(peers.pick())
+            say(event="opened", ok=view is not None)
+        elif cmd == "review_send":
+            say(event="review_sent", ok=bool(t.conversation and t.conversation.share(rest)))
+        elif cmd == "review_rows":
+            say(event="review_rows", rows=t.conversation.view()[2] if t.conversation else [])
+        elif cmd == "review_clear":
+            t.clear_conversation()
         elif cmd == "mobile_client":
             mobile_client(s)
         elif cmd == "say":

@@ -268,6 +268,7 @@ private fun Connected(v: Together.View) {
     Note("Or say “on my computer, …”, “continue this on my computer”, “stop it on my computer”. To send a file, tap Share in any app and choose “Your computer”.")
 
     Section("Together")
+    ConversationButton(v.connected)
     var mem by remember { mutableStateOf(prefs.shareMemory) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Share what I ask Jester to remember", Modifier.weight(1f), fontSize = 14.sp)

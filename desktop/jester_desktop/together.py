@@ -242,6 +242,7 @@ class Together:
         self._shared: dict[str, Any] = {}      # what the phones know of the memory …
         self._sent: dict[str, Any] = {}        # … and what they were told last
         self._mem_at = 0.0
+        self.conversation = None
         self._born = time.monotonic()
         self._locked: tuple[float, bool] = (0.0, False)
         self._lock = threading.RLock()
@@ -265,6 +266,7 @@ class Together:
             self.peers.start()
 
     def close(self) -> None:
+        self.clear_conversation()
         self._stop.set()
         self._wake.set()
         self.peers.stop()
@@ -288,8 +290,25 @@ class Together:
             self._locked = (time.monotonic(), was)
         return was
 
+    def open_conversation(self, who):
+        from .conversation import Conversation
+        with self._lock:
+            if not who or not self.peers.connected(who) or not self.session.free() or self.locked():
+                return None
+            self.conversation = Conversation(who, self.peers.send)
+            self.conversation.begin()
+            return self.conversation
+
+    def clear_conversation(self, current=None, *, tell=True):
+        with self._lock:
+            if self.conversation and (current is None or current is self.conversation):
+                self.conversation.close(tell)
+                self.conversation = None
+
     def _changed(self) -> None:
         with self._lock:
+            if self.conversation and not self.peers.connected(self.conversation.who):
+                self.clear_conversation(tell=False)
             for key in [k for k in self._files if not self.peers.connected(k[0])]:
                 self._drop(self._files.pop(key))
             self._sending = {f: v for f, v in self._sending.items() if self.peers.connected(v[2])}
@@ -664,13 +683,19 @@ class Together:
 
     def _connected(self, who: str) -> None:
         with self._lock:
+            if self.conversation and self.conversation.who == who:
+                self.clear_conversation(tell=False)
             self._shared.pop(who, None)
             self._sent.pop(who, None)
         self._wake.set()
 
     def _message(self, who: str, msg: dict[str, Any]) -> None:
         t = msg["t"]
-        if t == "web_check":
+        if t == "conversation":
+            conversation = self.conversation
+            if conversation:
+                conversation.receive(who, msg)
+        elif t == "web_check":
             bg = self.session.background
             why = "" if self.session.resident else "Enable Stay ready after a task on the computer."
             self.peers.send(who, {"t": "web_status", "single": why or bg.web_problem(False),

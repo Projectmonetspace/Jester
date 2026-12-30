@@ -92,6 +92,23 @@ object Together {
     val view: StateFlow<View> = _view
 
     @Volatile private var peer: Peer? = null
+    private var conversation: SharedConversation? = null
+    internal val reviewing: Boolean get() = conversation?.open == true
+
+    internal fun openConversation(): SharedConversation? {
+        if (!_view.value.connected || !open() || TaskRunner.isRunning) return null
+        TaskRunner.forgetEarly()
+        clearConversation()
+        return SharedConversation { send(it) }.also { conversation = it; it.begin() }
+    }
+
+    internal fun clearConversation(current: SharedConversation? = conversation, tell: Boolean = true) {
+        if (conversation === current) {
+            current?.close(tell)
+            conversation = null
+        }
+    }
+
     private var watching = false
     private val waiting = mutableListOf<Here>()
     private var active: Pair<Here, Remote>? = null
@@ -120,7 +137,10 @@ object Together {
                 if (!connected) Files.lost()
                 mine {
                     voice.clear()
-                    if (!connected) revokeExternal()
+                    if (!connected) {
+                        clearConversation(tell = false)
+                        revokeExternal()
+                    }
                     _view.value = _view.value.copy(connected = connected, web = null)
                     if (connected) { shared = null; sent = null; share(); Files.send(); checkWeb() }
                 }
@@ -145,6 +165,7 @@ object Together {
     fun forget() { peer?.close(goodbye = true); drop() }
 
     private fun drop() {
+        clearConversation(tell = false)
         revokeExternal()
         peer?.close()
         peer = null
@@ -159,6 +180,7 @@ object Together {
 
     /** As after a restart of the app. For the tests. */
     internal fun restart() {
+        clearConversation(tell = false)
         revokeExternal()
         peer?.close(); peer = null
         main.removeCallbacks(step)
@@ -276,6 +298,10 @@ object Together {
 
     internal fun message(msg: Map<String, Any?>) {
         when (msg.str("t")) {
+            "conversation" -> conversation?.let {
+                if (_view.value.connected && open() && !TaskRunner.isRunning) it.receive(msg)
+                else clearConversation()
+            }
             "web_status" -> if (_view.value.connected && msg["single"] is String && msg["pair"] is String)
                 _view.value = _view.value.copy(web = Web(msg.str("single"), msg.str("pair"),
                     msg["research"] as? String ?: "Update Jester on the computer."))
