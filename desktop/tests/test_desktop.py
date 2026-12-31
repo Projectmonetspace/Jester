@@ -842,10 +842,19 @@ def test_the_gate_knows_every_name_the_keys_have():
     """A name that only the key driver knew would be pressed without the question that belongs to the key."""
     from jester_core.safety.gate import _key
     from jester_desktop.input import _NAMED
-    for name in [*_NAMED, "mod", "primary", "cmdorctrl"]:
+    from pynput.keyboard import Key
+    there = [name for name, key in _NAMED.items() if hasattr(Key, key)]          # a Mac has no Insert
+    for name in [*there, "mod", "primary", "cmdorctrl"]:
         for by in (name, name.upper(), f" {name} "):
             for rule in ("ctrl", "cmd", "alt", "shift", "enter", "delete", "backspace"):
                 assert (key_for(by) == key_for(rule)) == (_key(by) == rule), (by, rule)
+
+
+def test_a_key_this_computer_does_not_have(monkeypatch):
+    from jester_desktop import input as driver
+    monkeypatch.setitem(driver._NAMED, "insert", "not_on_this_one")
+    with pytest.raises(ValueError, match="no insert key"):
+        key_for("Insert")
 
 
 @pytest.mark.parametrize("name, times", [("volumeup", 3), ("volumedown", 3), ("nexttrack", 1), ("previoustrack", 1)])

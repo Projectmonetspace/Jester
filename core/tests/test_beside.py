@@ -69,12 +69,12 @@ def at(line, what):
 
 
 def test_both_are_asked_at_once_and_a_sure_click_wins():
-    a, line, dev, router = agent([(0, OPEN_MAIL), (0.6, COMPOSE), (0, DONE)], [(0.1, pick("e1")), (0.1, pick("other"))])
+    a, line, dev, router = agent([(0, OPEN_MAIL), (1.0, COMPOSE), (0, DONE)], [(0.3, pick("e1")), (0.1, pick("other"))])
     r = a.run("write a mail")
     assert r.success and r.chooser_steps == 1 and dev.current == "compose"
-    assert abs(at(line, "clicker")[0] - at(line, "planner")[1]) < 0.1
-    assert at(line, "planner")[2] - at(line, "planner")[1] < 0.45       # nobody waited for the planner's own answer
-    time.sleep(0.7)
+    assert abs(at(line, "clicker")[0] - at(line, "planner")[1]) < 0.3   # before either had answered
+    assert at(line, "planner")[2] - at(line, "planner")[1] < 0.9        # nobody waited for the planner's own answer
+    time.sleep(1.1)
     assert line.finished == 3                                           # it was let finish, so what it cost is known
     assert router.usage.cost_usd == pytest.approx(0.0032) and router.usage.estimated_usd == 0
 

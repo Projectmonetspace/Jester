@@ -37,7 +37,9 @@ def key_for(name: str) -> Any:
     if n in ("mod", "primary", "cmdorctrl"):
         n = "cmd" if MAC else "ctrl"
     if n in _NAMED:
-        return getattr(Key, _NAMED[n])
+        if (key := getattr(Key, _NAMED[n], None)) is None:
+            raise ValueError(f"this computer has no {n} key")       # Insert on a Mac
+        return key
     if n.startswith("f") and n[1:].isdigit() and 1 <= int(n[1:]) <= 20:
         return getattr(Key, n)
     if len(name) == 1:
