@@ -15,7 +15,7 @@ from jester_core.providers.fake import FakeProvider
 from jester_core.providers.router import Router
 from jester_core.stats import Moments, Said
 from jester_core.taskstore import TaskStore
-from jester_desktop import runner
+from jester_desktop import launcher, runner
 from jester_desktop.early import EarlyListener
 from jester_desktop.input import InjectionLog
 from test_background import Hud, until
@@ -40,7 +40,7 @@ class Computer:
         time.sleep(self.takes)
         if self.works:
             self.app = name
-        return ActionResult(self.works, "" if self.works else "no", data={"window": True})
+        return ActionResult(self.works, "" if self.works else "no", data={"window": True, "undo": "its window"})
 
     def observe(self):
         return Observation("desktop", 800, 600, [Element(1, "text_field", (0, 0, 100, 20), name="Search", editable=True)], app=self.app,
@@ -142,10 +142,95 @@ def test_it_was_another_sentence_after_all(pc):
     pc.submit(said("Open Firefox"))
     ended(pc)
     assert pc.dev.did == [("early", "Google Chrome"), ("open_app", "Firefox")]
-    assert any("isn't what you said" in n for n in pc.notes())
+    assert any("Google Chrome stays open" in n for n in pc.notes())
 
 
-def test_an_app_that_did_not_open_is_opened_the_usual_way(pc):
+@pytest.mark.parametrize("sentence,then", [("Open Chrome and, no wait, open Firefox", True), ("Open Firefox", True), ("Open Chrome and, never mind", False)])
+def test_what_opened_too_soon_goes_away_again_before_the_next_step(pc, sentence, then):
+    pc.dev.undo_early = lambda undo: pc.dev.did.append(("undo", undo)) or "closed"
+    pc.begin_early(early(), APPS)
+    pc.submit(said(sentence))
+    r = ended(pc)
+    assert pc.dev.did == [("early", "Google Chrome"), ("undo", "its window"), *([("open_app", "Firefox")] if then else [])]
+    assert any("closed it again" in n for n in pc.notes()) and pc.asked == []
+    assert then or "Google Chrome is closed again" in r.summary
+
+
+@pytest.mark.parametrize("how", ["left alone", "broken"])
+def test_what_cant_be_undone_is_said(pc, how):
+    def undo(what):
+        if how == "broken":
+            raise OSError("no")
+        return ""
+    pc.dev.undo_early = undo
+    pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and, never mind"))
+    assert "stays open" in ended(pc).summary and any("stays open" in n for n in pc.notes())
+
+
+def test_what_you_did_want_is_never_undone(pc):
+    pc.dev.undo_early = lambda undo: 1 / 0
+    pc.begin_early(early(), APPS)
+    pc.submit(said("Open Chrome and scroll down"))
+    ended(pc)
+    assert pc.dev.did == [("early", "Google Chrome"), ("scroll", None)]
+
+
+W = launcher.Window
+MINE, CHROME = W(1, "Letter - Writer", "soffice"), W(9, "New Tab - Google Chrome", "chrome")
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    """A desktop whose windows are a list, front first."""
+    d = SimpleNamespace(now=[MINE], opens=lambda: d.now.insert(0, CHROME), asked=[], stubborn=False)
+
+    def open_app(name):
+        d.opens()
+        return True, "started"
+
+    def close(w):
+        d.asked.append(w.id)
+        if not d.stubborn:
+            d.now = [x for x in d.now if x.id != w.id]
+    monkeypatch.setattr(launcher.sys, "platform", "linux")
+    monkeypatch.setattr(launcher, "_list", lambda: list(d.now))
+    monkeypatch.setattr(launcher, "open_app", open_app)
+    monkeypatch.setattr(launcher, "_ask_to_close", close)
+    monkeypatch.setattr(launcher, "_to_front", lambda w: (d.now.remove(w), d.now.insert(0, w)))
+    return d
+
+
+def test_a_new_window_is_closed_and_an_old_one_only_goes_back(desk):
+    undo = launcher.open_for_now("chrome")[2]
+    assert launcher.put_back(undo) == "closed" and desk.now == [MINE] and desk.asked == [9]
+    desk.now = [MINE, CHROME]                                  # it was open before: your pages are in it
+    desk.opens = lambda: launcher._to_front(CHROME)
+    undo = launcher.open_for_now("chrome")[2]
+    assert desk.now[0] == CHROME and launcher.put_back(undo) == "back" and desk.now == [MINE, CHROME] and desk.asked == [9]
+
+
+@pytest.mark.parametrize("what", ["you went on elsewhere", "too late", "it asks to save", "two came", "another program has its number"])
+def test_when_a_window_is_left_alone(desk, monkeypatch, what):
+    if what == "two came":
+        desk.opens = lambda: desk.now.__setitem__(slice(0, 0), [CHROME, W(10, "Restore pages?", "chrome")])
+    undo = launcher.open_for_now("chrome")[2]
+    if what == "two came":
+        assert undo is None
+        return
+    if what == "you went on elsewhere":
+        desk.now = [MINE, CHROME]
+    elif what == "too late":
+        undo = undo._replace(at=time.monotonic() - 60)
+    elif what == "it asks to save":
+        desk.stubborn = True
+    else:
+        desk.now = [W(9, "Bank", "wallet"), MINE]
+    assert launcher.put_back(undo) == "" and len(desk.now) == 2
+    assert desk.asked == ([9] if what == "it asks to save" else [])
+
+
+def test_an_app_that_did_not_open_is_is_opened_the_usual_way(pc):
     pc.dev.works = False
     pc.begin_early(early(), APPS)
     pc.submit(said("Open Chrome and search about cats"))
@@ -359,6 +444,45 @@ def test_or_when_it_ends_there():
     e.end()
     time.sleep(0.2)
     assert [a.id for a in got] == [1]
+
+
+def test_your_words_are_shown_while_you_speak_and_correct_themselves():
+    shown, got = [], []
+    guesses = iter(["open", "open the", "open the note", "open the notes", "open the notes", "open the notes and right"])
+    first, second = Ears("open the notes")._stream(True), SimpleNamespace(feed=lambda pcm: next(guesses, "open the notes and write"), close=lambda: None)
+    ears = SimpleNamespace(streams=lambda commands: (first, second))
+    e = EarlyListener(lambda: APPS, got.append, shown.append)
+    e.begin(ears, 1, b"\1\0" * int(16000 * 8))              # also when an order to open an app would be long over
+    until(lambda: "open the notes and write" in shown)
+    assert shown == ["open", "open the", "open the note", "open the notes", "open the notes and right", "open the notes and write"] and got == []
+    e.end()
+    until(lambda: not e.listening)
+
+
+def test_words_and_opening_are_two_choices(mic, monkeypatch):
+    from jester_desktop.listen import HandsFree
+    for early_on, words_on in ((True, False), (False, True), (False, False), (True, True)):
+        cfg = load(None)
+        cfg.voice = {**cfg.voice, "early": early_on, "live_words": words_on}
+        hf = HandsFree(cfg, on_command=print, on_early=print, on_words=print, apps=lambda: APPS, ears=Ears())
+        assert (hf.early is not None) == (early_on or words_on)
+        assert hf.early is None or ((hf.early.on_app is not None), (hf.early.on_words is not None)) == (early_on, words_on)
+    shown = []
+    e = EarlyListener(lambda: APPS, None, shown.append)
+    e.begin(Ears("open chrome and search"), 1, b"\1\0" * int(16000 * 1.2))
+    until(lambda: shown and shown[-1] == "open chrome and search")          # shown, and nothing opened
+    e.end()
+
+
+def test_words_of_a_sentence_that_was_dropped_are_not_shown():
+    shown, go = [], threading.Event()
+    stream = SimpleNamespace(feed=lambda pcm: go.wait(5) and "secret", close=lambda: None)
+    e = EarlyListener(lambda: APPS, lambda a: None, shown.append)
+    e.begin(SimpleNamespace(streams=lambda commands: (stream, stream)), 1, b"\1\0" * 16000)
+    e.drop()
+    go.set()
+    time.sleep(0.1)
+    assert shown == []
 
 
 class Talk:

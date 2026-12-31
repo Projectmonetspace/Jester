@@ -75,6 +75,7 @@ class Bridge(QObject):
     hfError = Signal(str)
     hfSending = Signal()
     hfCalled = Signal()
+    hfWords = Signal(str)
     notice = Signal(str, str)
     update = Signal(str, str)
 
@@ -177,12 +178,13 @@ class DesktopApp:
         b.voiceStatus.connect(self._voice_status)
         self.ptt = PushToTalk(cfg, on_level=b.voiceLevel.emit, on_partial=b.voicePartial.emit,
                               on_final=b.voiceFinal.emit, on_error=b.voiceError.emit, on_status=b.voiceStatus.emit,
-                              early=EarlyListener(_app_names, self._hf_early), ears=self._talk_ears)
+                              early=EarlyListener(_app_names, self._hf_early, self._talk_words), ears=self._talk_ears)
         self._own_ears: LocalEars | None = None      # for the talk key, while hands-free is off
         self._voice_to = "hud"        # "hud" (hotkey: run what you said) or "bar" (dictate into the field)
         self._paused_for_voice = False
         self._level = 0.0
         self._partial = ""
+        self._hf_said = ""          # hands-free: your words so far, as this computer hears them
         self.tray: QSystemTrayIcon | None = None
         self._hf_action: QAction | None = None
         self._hf_shown = False      # the pill is showing hands-free "Listening…" (or "Transcribing…")
@@ -203,6 +205,7 @@ class DesktopApp:
         b.hfError.connect(self._hf_error)
         b.hfSending.connect(self._hf_sending)
         b.hfCalled.connect(self._hf_called)
+        b.hfWords.connect(self._hf_words)
         self._spoken_to = False     # you spoke to Jester, and that conversation is still going
         self._dictated = False      # the command bar is sending words you said, not typed
         self._mic_to = ""           # who gets what you say, as the pill and the tray show it
@@ -333,6 +336,8 @@ class DesktopApp:
             self._post_listening()
 
     def _voice_partial(self, text: str) -> None:
+        if not self.ptt.active:
+            return                    # you let go already: the whole sentence is on its way
         self._partial = text
         if self._voice_to == "bar":
             self.bar.set_text(text)
@@ -391,7 +396,8 @@ class DesktopApp:
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
                          on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
                          on_sending=b.hfSending.emit, on_called=b.hfCalled.emit,
-                         on_early=None if self._early_problem or cfg.mode != "act" else self._hf_early, apps=_app_names,
+                         on_early=None if self._early_problem or cfg.mode != "act" else self._hf_early,
+                         on_words=None if self._early_problem else b.hfWords.emit, apps=_app_names,
                          on_barge=self.speaker.stop, said=self.speaker.said, speaking=lambda: self.speaker.speaking,
                          engaged=self._hf_engaged, busy=lambda: self.session.running)
 
@@ -404,7 +410,12 @@ class DesktopApp:
 
     def _talk_ears(self) -> LocalEars | None:
         """What listens ahead while you hold the talk key: hands-free's own detector, or one like it. Not the window's thread."""
-        if self._early_problem or self._voice_to != "hud" or self.cfg.mode != "act" or not _on((self.cfg.voice or {}).get("early", False)):
+        if self._early_problem or self._voice_to != "hud":
+            return None
+        v = self.cfg.voice or {}
+        self.ptt.early.on_app = self._hf_early if self.cfg.mode == "act" and _on(v.get("early", False)) else None      # type: ignore[union-attr]
+        self.ptt.early.on_words = self._talk_words if _on(v.get("live_words", True)) and not self.ptt.local else None  # type: ignore[union-attr]
+        if self.ptt.early.on_app is None and self.ptt.early.on_words is None:                                          # type: ignore[union-attr]
             return None
         ears = self.handsfree.ears
         if ears is not None and getattr(ears, "early", False):
@@ -412,6 +423,10 @@ class DesktopApp:
         if self._own_ears is None and wake.lib_path() is not None and wake.model_dir("early") is not None:
             self._own_ears = LocalEars(early=True)
         return self._own_ears
+
+    def _talk_words(self, text: str) -> None:
+        """Your words while you hold the talk key. A speech model on this computer writes its own. Any thread."""
+        self.bridge.voicePartial.emit(text)
 
     def _hf_early(self, app: Said) -> None:
         """You are still speaking, and it began with "open <app> and …". Any thread; not the window's, which may be busy."""
@@ -496,7 +511,7 @@ class DesktopApp:
             later = (f"When the pill asks for it, or it's tucked away, start with “{word.capitalize()}, …”. "
                      if word else "")
             self.session.show_ready()
-            sooner = (f"Apps can open while you are still speaking: Settings, Voice ({wake.megabytes('early')} MB, once). "
+            sooner = (f"Jester can show your words and open apps while you are still speaking: Settings, Voice ({wake.megabytes('early')} MB, once). "
                       if self.handsfree.clouds and self.handsfree.early is not None and wake.model_dir("early") is None else "")
             if self.handsfree.clouds:
                 hello = (f"Say “{word.capitalize()}, …” and what you want. I listen for that word on this computer; until I "
@@ -592,7 +607,7 @@ class DesktopApp:
                 return  # during a task, or before the wake word: listen quietly
             self._hf_listening()
         elif self._hf_shown and not self.session.running:
-            self.hud.post({"state": "thinking", "text": "Got it…"})
+            self.hud.post({"state": "thinking", "text": "Got it…", "transcript": self._hf_said})
 
     def _hf_called(self) -> None:
         """You are still speaking, and it began with "Jester": show at once that you are heard."""
@@ -607,14 +622,23 @@ class DesktopApp:
             self._hf_reminder = self.hud.view.model.text.startswith("Reminder")
         self._hf_shown = True
         self._level = 0.0
-        self.hud.post({"state": "listening", "text": "Listening…", "level": 0.0, "buttons": ["stop"]})
+        self._hf_said = ""
+        self.hud.post({"state": "listening", "text": "Listening…", "transcript": "", "level": 0.0, "buttons": ["stop"]})
+
+    def _hf_words(self, text: str) -> None:
+        """What this computer has heard so far. Only while the pill shows that it listens to you: never during a task."""
+        if not self._hf_shown or self.session.running or self.speaker.speaking or self.hud.view.model.state != "listening":
+            return
+        self._hf_said = text
+        self.hud.post({"state": "listening", "text": listening_text(text), "transcript": text, "level": self._level, "buttons": ["stop"]})
 
     def _hf_level(self, level: float) -> None:
         now = time.monotonic()
         if not self._hf_shown or now - self._hf_level_at < 0.06 or self.hud.view.model.state != "listening":
             return
-        self._hf_level_at = now
-        self.hud.post({"state": "listening", "text": "Listening…", "level": level, "buttons": ["stop"]})
+        self._hf_level_at, self._level = now, level
+        self.hud.post({"state": "listening", "text": listening_text(self._hf_said), "transcript": self._hf_said, "level": level,
+                       "buttons": ["stop"]})
 
     def _hf_restore(self) -> None:
         if not self._hf_shown:

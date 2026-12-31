@@ -199,6 +199,21 @@ def test_it_returns_when_the_window_is_there(tmp_path, monkeypatch):
         assert "Slow Program" in launcher.windows() and 1.5 < took < launcher.WINDOW_S, took
         assert launcher.open_app("quick") == (True, "switched") and launcher.windows()[0] == "Quick"
         print(f"\nquick {quick * 1000:.0f} ms, slow {took * 1000:.0f} ms")
+        # Opened too soon: what was open before only goes back, and a new window is asked to close, as by its own X.
+        launcher.open_app("slowly")
+        undo = launcher.open_for_now("quick")[2]
+        assert launcher.windows()[0] == "Quick" and undo.came is None and launcher.put_back(undo) == "back"
+        until = time.monotonic() + 5
+        while launcher.windows()[0] != "Slow Program" and time.monotonic() < until:
+            time.sleep(0.02)
+        assert launcher.windows()[0] == "Slow Program" and "Quick" in launcher.windows()
+        started[0].terminate()
+        started[0].wait(5)
+        while "Quick" in launcher.windows() and time.monotonic() < until:
+            time.sleep(0.02)
+        undo = launcher.open_for_now("quick")[2]
+        assert undo.came.title == "Quick" and launcher.put_back(undo) == "closed" and "Quick" not in launcher.windows()
+        assert started[-1].wait(5) is not None and started[1].poll() is None
     finally:
         for p in (*started, wm):
             p.terminate()

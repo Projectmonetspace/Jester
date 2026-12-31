@@ -225,4 +225,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [One request, several tasks](PHASE-2.md#one-request-several-tasks) (2A, 3A). Local Linux checks with it: core 3,007 passed, 3 skipped; desktop 976 passed, 39 skipped. The Windows run of f2407b0 failed one live check: with Edge already open, the page of a search had no title after 10 s. The next run shows whether it comes back.
 
-**Next** — 2B business lists checked on their own websites, then 1A, 1B, 4, 5, 6 and 7 as listed in the roadmap.
+[Lists of businesses checked on their own websites](PHASE-2.md#lists-of-businesses-checked-on-their-own-websites) (2B) and [your words while you speak, with early opening taken back](PHASE-1.md#your-words-while-you-speak-and-opening-too-soon) (1A). Local Linux checks with both, before the words got a setting of their own: core 3,044 passed, 3 skipped; desktop 991 passed, 39 skipped. With the setting, the 1,479 tests of voice, listening and settings passed.
+
+**Next** — 1B, then 4, 5, 6 and 7 as listed in the roadmap.

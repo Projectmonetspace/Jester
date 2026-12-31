@@ -132,8 +132,12 @@ class DesktopDevice:
 
     def open_early(self, name: str) -> ActionResult:
         """Open an installed app. No keys are pressed for it: you may be typing."""
-        ok, msg = launcher.open_app(name)
-        return ActionResult(ok, "" if ok else msg, data={"window": "isn't there yet" not in msg})
+        ok, msg, undo = launcher.open_for_now(name)
+        return ActionResult(ok, "" if ok else msg, data={"window": "isn't there yet" not in msg, "undo": undo})
+
+    def undo_early(self, undo: Any) -> str:
+        """It was opened too soon: close it again, or go back to where you were (launcher.put_back)."""
+        return launcher.put_back(undo)
 
     def search(self, app: str, query: str, inside: str = "") -> ActionResult | None:
         """The results for these words, in this browser. No keys and no mouse are used for it. None: not possible here."""

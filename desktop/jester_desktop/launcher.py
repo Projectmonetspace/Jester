@@ -586,6 +586,74 @@ def open_app(name: str, driver: Any = None, limit: float = WINDOW_S) -> tuple[bo
         return False, str(e)[:200]
 
 
+# ------------------------------------------------------------------ opened too soon
+
+UNDO_S = 30.0        # later than this it is yours
+
+
+class Opening(NamedTuple):
+    """What an early open_app changed, to put it back."""
+
+    front: Window | None     # what you were in
+    came: Window | None      # the app's new window; None: it had one, which came to the front
+    at: float
+
+
+def open_for_now(name: str) -> tuple[bool, str, Opening | None]:
+    """open_app, and how to undo it. None: that can't be told, so it stays."""
+    before = _list() if sys.platform != "darwin" else None
+    ok, msg = open_app(name)
+    if not ok or before is None:
+        return ok, msg, None
+    now, had = _list() or [], {w.id for w in before}
+    new = [w for w in now if w.id not in had]
+    if len(new) > 1 or (new and now[0].id != new[0].id):
+        return ok, msg, None                 # which of them is it? Better leave them all
+    return ok, msg, Opening(before[0] if before else None, new[0] if new else None, time.monotonic())
+
+
+def put_back(o: Opening) -> str:
+    """"closed": its new window is gone again. "back": you are in the window you were in. "": it was left alone, because you
+    went on in another window, or it wants to ask you something first."""
+    now = _list() or []
+    if not now or time.monotonic() - o.at > UNDO_S:
+        return ""
+    if o.came is None:
+        if o.front is None or not any(w.id == o.front.id and w.app == o.front.app for w in now):
+            return ""
+        if now[0].id != o.front.id:
+            _to_front(o.front)
+        return "back"
+    if now[0].id != o.came.id or now[0].app != o.came.app:
+        return ""
+    _ask_to_close(o.came)
+    end = time.monotonic() + 2.0
+    while time.monotonic() < end:
+        if not any(w.id == o.came.id for w in _list() or []):
+            return "closed"
+        time.sleep(0.05)
+    return ""
+
+
+def _ask_to_close(w: Window) -> None:
+    """As its own X button would: the program may still ask you to save."""
+    if sys.platform == "win32":
+        from . import native
+        native._win()[0].PostMessageW(w.id, 0x0010, 0, 0)         # WM_CLOSE
+        return
+    from Xlib import X
+    from Xlib.display import Display
+    from Xlib.protocol.event import ClientMessage
+    d = Display()
+    try:
+        msg = ClientMessage(window=d.create_resource_object("window", w.id), client_type=d.intern_atom("_NET_CLOSE_WINDOW"),
+                            data=(32, [X.CurrentTime, 2, 0, 0, 0]))
+        d.screen().root.send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.sync()
+    finally:
+        d.close()
+
+
 # ------------------------------------------------------------------ a search, handed to the browser
 
 # What a browser is called -> its program on Windows. There all but Firefox take "? words" as a search with your own search engine.

@@ -337,7 +337,8 @@ class HandsFree:
                  on_hold: Callable[[bool], None] = lambda on: None,
                  on_barge: Callable[[], None] = lambda: None,
                  on_sending: Callable[[], None] = lambda: None, on_called: Callable[[], None] = lambda: None,
-                 on_early: Callable[[Said], None] | None = None, apps: Callable[[], Sequence[str]] = list,
+                 on_early: Callable[[Said], None] | None = None, on_words: Callable[[str], None] | None = None,
+                 apps: Callable[[], Sequence[str]] = list,
                  said: Callable[[], str] = lambda: "", speaking: Callable[[], bool] = lambda: False,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
                  mic: Any = None, transcriber: Transcriber | None = None, ears: Any = None,
@@ -352,7 +353,9 @@ class HandsFree:
         self._own_ears = ears is None
         self.shortcuts, self.orders = tuple(shortcuts), tuple(orders)     # understood here: window commands, everyday orders
         self.hindi = _yes(v.get("hindi") or False)
-        self.early = EarlyListener(apps, on_early) if on_early is not None and _yes(v.get("early") or False) else None
+        opens = on_early if _yes(v.get("early") or False) else None
+        words = on_words if _yes(v.get("live_words", True)) else None
+        self.early = EarlyListener(apps, opens, words) if opens is not None or words is not None else None
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
         self.spellings = [str(w) for w in v.get("wake_spellings") or []]
         self.stop_words = [str(w) for w in v.get("stop_words") or []]

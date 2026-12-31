@@ -319,3 +319,24 @@ Listening for the orders costs 0.5 to 0.8 MB of memory, and nothing while you do
 Run `python bench/orders_voice.py --compare`; `--piper` adds the neural voices and `--live 8` the times.
 
 Open: a real person, a real microphone, a noisy room, accents and a slow Windows PC; other languages; Android.
+
+### Your words while you speak, and opening too soon
+
+On the 1.0 branch, not in 0.11.1.
+
+**Your words.** After "Jester", or while you hold the talk key, the pill shows what this computer has heard so far. The text corrects itself as you go
+on, and the finished sentence from your speech model replaces it. Only that finished sentence decides what is done. No sound is sent for it.
+Setting: **Show your words while you speak** (Voice, Talking). It needs the 41 MB of files from Setup, Voice, and stays off where early opening
+is off to spare the processor (Pentium, Celeron, under 1 GiB free).
+
+Tried on 31 December 2026 with three sentences in synthetic voices, fed at the speed of speech into the real recogniser: 7 to 12 updates in
+2.2 to 3.9 seconds. The small model mishears: "find three dentists in Pune" was shown as "sign three dentists and pool and". It is a
+sign that you are being heard, not a transcript to check. No real voice was used, and only English works.
+
+**Opened too soon.** "Jester, open Chrome and, no wait, open Firefox": Chrome is already opening when you change your mind. Jester now takes that back before
+it goes on. A window that came up new is asked to close, as its own X would; if Chrome was open before, you only go back to the window you were
+in. It leaves everything alone, and says so, when you went on in another window, when more than one window came up, when the program wants to
+ask you something first, or after 30 seconds.
+
+Checked with stand-ins and with real windows on X11 (openbox, xterm). On Windows the same steps are written and were not run on a real screen.
+On a Mac Jester can't tell windows apart this way, so the app stays open and you are told.

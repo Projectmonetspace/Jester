@@ -382,7 +382,8 @@ class Begun:
 
     app: str
     rest: str
-    changed: bool = False     # you thought better of it: the app stays open, and that is said
+    changed: bool = False     # you thought better of it
+    undone: bool = False      # ... and the app is gone again. If not, it stays open, and that is said
 
 
 @dataclass
@@ -625,11 +626,13 @@ class Agent:
 
         if begun is not None:
             st.step = 1
-            st.history.append(prompts.Step({"action": "open_app", "name": begun.app}, "ok, done while the user was still speaking"))
+            st.history.append(prompts.Step({"action": "open_app", "name": begun.app}, "ok, done while the user was still speaking" + (
+                ", and undone again because they changed their mind" if begun.undone else "")))
             self._hud_step(f"Opening {begun.app}", "running")
             logger.write(1, "action", action={"action": "open_app", "name": begun.app}, result={"ok": True}, message="begun while you were speaking")
             if not task.strip():
-                return finish(_Finish("done", f"You changed your mind, so I stopped there. {begun.app} stays open" if begun.changed
+                return finish(_Finish("done", "You changed your mind, so I stopped there. " + (
+                    f"{begun.app} is closed again" if begun.undone else f"{begun.app} stays open") if begun.changed
                                       else f"Opened {begun.app}", True))
 
         # A recognized request is terminal, even when a target is missing or already minimized.
@@ -679,7 +682,7 @@ class Agent:
         if (mode == "act" and self.platform == "desktop" and not self.gate.blocked_apps
                 and not (mark or self._skill or self.given or self.earlier or self.control.disturbed)
                 and getattr(self.device, "direct_browser_search", False)):
-            opened = begun.app if begun is not None else ""
+            opened = begun.app if begun is not None and not begun.undone else ""
             quick = search.match(task, opened)
             if quick and not quick.inside and search.is_browser(quick.app or opened):
                 if stop := self._between_steps(st):
@@ -697,7 +700,7 @@ class Agent:
         local = mode == "act" and self.platform in ("desktop", "android")
         # A browser or a previously opened app can be identified from the
         # command alone. Only ambiguous app names need the OS inventory.
-        opened = begun.app if begun is not None else ""
+        opened = begun.app if begun is not None and not begun.undone else ""
         web = search.match(task, opened) if local and queued is None else None
         have = self._app_names() if local and queued is None and web is None and page is None else []
         if have:
@@ -751,7 +754,7 @@ class Agent:
                     continue
                 if direct and web is not None:
                     direct = False
-                    if not notes and (out := self._search_directly(st, web, begun.app if begun is not None else "", obs)) is not None:
+                    if not notes and (out := self._search_directly(st, web, opened, obs)) is not None:
                         return finish(out)
                 if page is not None:
                     keys, page = page, None

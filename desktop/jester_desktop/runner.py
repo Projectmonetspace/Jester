@@ -162,6 +162,7 @@ class _Early:
     have: Sequence[str]             # the apps there were to choose from
     thread: threading.Thread | None = None
     ok: bool | None = None          # None: still opening
+    undo: Any = None                # how to put things back, if that can be done
     over: threading.Event = field(default_factory=threading.Event)     # nobody waits for its sentence any more
 
 
@@ -464,7 +465,7 @@ class Session:
             if got.ok and got.data.get("window"):
                 app.moments.mark("window")
             with self._lock:
-                early.ok = got.ok
+                early.ok, early.undo = got.ok, got.data.get("undo")
                 if early is self._early and self.store is not None and got.ok:
                     self.store.checkpoint(1, f"Opening {app}")
 
@@ -516,8 +517,8 @@ class Session:
             if self.store is not None and not self.running:
                 self.store.end()
 
-    def _take_early(self, task: str) -> tuple[_Early, Begun] | None:
-        """The app that was opened for the first part of this sentence, and the rest of it."""
+    def _take_early(self, task: str) -> tuple[_Early, Begun | None] | None:
+        """The app that was opened for the first part of this sentence, and the rest of it. No rest: that isn't what you said."""
         early, self._early = self._early, None
         if early is None:
             return None
@@ -525,12 +526,23 @@ class Session:
         if not isinstance(task, Said) or task.id != early.app.id:
             return None
         left = clauses.rest(task, str(early.app), early.have)
-        if left is None:
-            self._toast(f"I opened {early.app}, but that isn't what you said. It stays open")
-            return None
-        if left.changed:
-            self._toast(f"{early.app} stays open")
-        return early, Begun(str(early.app), left.text, left.changed)
+        return early, None if left is None else Begun(str(early.app), left.text, left.changed)
+
+    def _put_back(self, early: _Early) -> bool:
+        """An app that opened too soon goes away again, if that can be done without touching anything of yours."""
+        early.thread.join()  # type: ignore[union-attr]
+        if not early.ok:
+            return False
+        done, undo = "", getattr(self.device, "undo_early", None)
+        if undo is not None and early.undo is not None:
+            try:
+                done = undo(early.undo)
+            except Exception:  # noqa: BLE001 - then it stays
+                log.warning("couldn't put an early app back", exc_info=True)
+        log.info("early: %s %s", early.app, done or "stays open")
+        if done != "back":
+            self._toast(f"I had opened {early.app} too soon and closed it again" if done else f"{early.app} stays open")
+        return bool(done)
 
     def aside(self, text: str) -> str | None:
         """What a task from the phone may ask for that needs no screen: "remind me at 6 …", "what is scheduled"."""
@@ -841,7 +853,8 @@ class Session:
         with self._lock:
             if self._review_open():
                 return False
-            begun = self._take_early(task)
+            taken = self._take_early(task)
+        begun = taken if taken is not None and taken[1] is not None else None
         self.ready_open = False
         if on_end is not None:
             self.conversation_over()     # a schedule or your phone started this one
@@ -912,10 +925,12 @@ class Session:
         def work() -> None:
             res = None
             try:
+                if taken is not None and begun is None:
+                    self._put_back(taken[0])
                 if begun is not None:
                     begun[0].thread.join()                  # until its window is there; at most launcher.WINDOW_S
                     if begun[0].ok:
-                        agent.begun = begun[1]
+                        agent.begun = replace(begun[1], undone=self._put_back(begun[0])) if begun[1].changed else begun[1]
                         for k in ("act", "window"):
                             if k in begun[0].app.moments.at and agent.moments is not None:
                                 agent.moments.mark(k, begun[0].app.moments.at[k])

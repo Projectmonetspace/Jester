@@ -384,6 +384,30 @@ def test_the_app_shows_listening_when_it_hears_its_name():
     assert app.hud.view.model.state != "listening" and not app._hf_shown
 
 
+def test_the_app_shows_your_words_while_you_speak():
+    from jester_desktop.app import DesktopApp, ensure_qapp
+    qapp = ensure_qapp()
+    app = DesktopApp(load(None))
+    shown = lambda: (qapp.processEvents(), app.hud.view.model.transcript)[1]                    # noqa: E731
+    app.bridge.hfWords.emit("a talk that wasn't for Jester")
+    assert shown() == ""                                   # nothing while it doesn't say that it listens
+    app.bridge.hfCalled.emit()
+    for text in ("open the note", "open the notes"):       # a guess that corrects itself
+        app.bridge.hfWords.emit(text)
+        assert shown() == text
+    app._hf_level_at = 0.0
+    app.bridge.hfLevel.emit(0.4)
+    assert shown() == "open the notes"                     # the moving bars don't wipe it away
+    app.bridge.hfSpeech.emit(False)
+    app.bridge.hfWords.emit("late")
+    assert shown() == "open the notes" and app.hud.view.model.state == "thinking"
+    app.bridge.hfCalled.emit()
+    assert shown() == ""                                   # the next sentence begins empty
+    app.session.thread = SimpleNamespace(is_alive=lambda: True)
+    app.bridge.hfWords.emit("during a task")
+    assert shown() == ""
+
+
 @pytest.mark.parametrize("target", ["chrome", "file explorer"])
 def test_named_windows_shortcut_skips_online_transcription(run, target):
     cmd = "minimize " + target
