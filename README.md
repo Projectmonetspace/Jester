@@ -6,7 +6,7 @@ AI model you choose.
 It runs on Windows, macOS, Linux (X11) and Android 11 or later. It works with OpenRouter, OpenAI, Anthropic, Gemini, Ollama,
 LM Studio and any OpenAI-compatible server, including uncensored models. It asks before it sends, buys or deletes.
 
-**Testing the 1.0 development branch?** [Find External agents, MCP, parallel tasks and other new controls](docs/TRY-1.0.md). The v0.10.0 download has a different menu.
+**Using Jester 0.11.0?** [Find External agents, MCP, parallel tasks and other new controls](docs/TRY-1.0.md). The v0.10.0 download has a different menu.
 
 ![Jester is asked to look up the height of the Eiffel Tower and write it down. It searches Wikipedia, opens the article, switches to a text editor and types the answer: 330 metres.](docs/images/jester-demo.gif)
 
@@ -55,6 +55,18 @@ in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web 
 In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
+
+### Jester 0.11.0 · External agents and parallel tasks
+
+Open **Tools → External agents** to let a local MCP client request tasks. Start a session and use **Copy configuration**. The preview hides a temporary key. Keep the copied configuration private. Each task requires approval. **Tools → Connections** still lets Jester call other MCP servers.
+
+**Tools → Parallel tasks** shows hardware limits, research model choices and estimates. With automatic research enabled, supported public comparisons can use two readers without a special command. The pill shows active tasks. Maps results require review before Excel export and may be incomplete. Android adds camera question review and paired conversation sharing.
+
+**Measurements** — For 1,000 labels the warm median for four simulated speech updates on a Linux JVM fell from 15.150 to 9.777 ms. The local desktop router matched 34/34 prepared cases, up from 19/34. These measure components. Phone and Pentium end-to-end latency remain unverified.
+
+[Feature guide](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/TRY-1.0.md) · [Raw matcher measurements](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/android-match-candidate.csv) · [Routing before](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-before.csv) · [Routing after](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-after.csv) · [Open work](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/ROADMAP-1.0.md)
+
+**Validation limits** — The full local regression run did not pass cleanly. The final session authentication changes have no completed local test run. Check the [release workflows](https://github.com/Projectmonetspace/Jester/actions) for platform results.
 
 ### Jester [0.10.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.10.0) · Faster browser actions and local commands
 

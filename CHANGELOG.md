@@ -3,6 +3,18 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## [0.11.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.11.0) (2026-12-31)
+
+Open **Tools → External agents** to let a local MCP client request tasks. Start a session and use **Copy configuration**. The preview hides a temporary key. Keep the copied configuration private. Each task requires approval. **Tools → Connections** still lets Jester call other MCP servers.
+
+**Tools → Parallel tasks** shows hardware limits, research model choices and estimates. With automatic research enabled, supported public comparisons can use two readers without a special command. The pill shows active tasks. Maps results require review before Excel export and may be incomplete. Android adds camera question review and paired conversation sharing.
+
+**Measurements** — For 1,000 labels the warm median for four simulated speech updates on a Linux JVM fell from 15.150 to 9.777 ms. The local desktop router matched 34/34 prepared cases, up from 19/34. These measure components. Phone and Pentium end-to-end latency remain unverified.
+
+[Feature guide](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/TRY-1.0.md) · [Raw matcher measurements](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/android-match-candidate.csv) · [Routing before](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-before.csv) · [Routing after](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-after.csv) · [Open work](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/ROADMAP-1.0.md)
+
+**Validation limits** — The full local regression run did not pass cleanly. The final session authentication changes have no completed local test run. Check the [release workflows](https://github.com/Projectmonetspace/Jester/actions) for platform results.
+
 ## [0.10.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.10.0) (2026-12-29)
 
 Jester can split more public comparisons without a special command. Enable Swarm and automatic research in **Tools → Parallel tasks** on a supported computer. Try “Compare Jester and OpenUltron”. Workers share browser sign-ins and extra calls can cost more. Economy mode limits new background work. Pentium and Celeron PCs keep single-task operation.

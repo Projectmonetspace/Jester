@@ -1,6 +1,6 @@
-# Where to find Jester 1.0 development features
+# Find the 0.11.0 controls and follow 1.0 development
 
-The **v0.10.0** installer has **Tools → Connections**. It lets Jester call another MCP server. The **External agents** setup for letting a local MCP client call the running Jester is on the **feature/jester-1.0** development branch. The separate v0.10.0 command-line server has [limited controls](PHASE-6.md#standalone-server).
+The **v0.10.0** installer has **Tools → Connections**. It lets Jester call another MCP server. The **External agents** setup for letting a local MCP client call the running Jester is in **0.11.0**. The separate v0.10.0 command-line server has [limited controls](PHASE-6.md#standalone-server).
 
 ## Run this checkout
 
@@ -29,7 +29,7 @@ To check hardware eligibility and research controls, run
 uv run --locked --all-packages jester app --open-tools parallel
 ```
 
-If Jester needs initial setup or voice preferences, close that window to continue to Tools. Neither command starts an external session or enables parallel work. These are development source commands. The shared package version is still 0.10.0 until release preparation. The installed v0.10.0 build does not offer these flags.
+If Jester needs initial setup or voice preferences, close that window to continue to Tools. Neither command starts an external session or enables parallel work. These are development source commands. Use version 0.11.0 or later. The installed v0.10.0 build does not offer these flags.
 
 ## Let an MCP client use the running app
 
@@ -59,7 +59,9 @@ Use **Settings → Search** in the running app. Try “MCP” for both connectio
 
 See [raw measurements](data/) and [test history](BUILD-STATUS.md). Results from simulated workflows and Linux hosts do not establish Windows, macOS or phone performance.
 
-## Try the Android preview alongside your usual app
+## Optional separate Android development preview
+
+The regular 0.11.0 APK updates the release app. The following applies only to a separately built preview.
 
 Choose **Jester Preview** in the launcher. This development APK for Android 11+ has a local development signature and its own app ID, preferences, pairings and grants. It does not update the store or GitHub release. Use one Jester accessibility service and one listener at a time. Keep the release's services off during preview tests. Grant only the capabilities needed for your test. Removing the preview deletes its app data. Forget the preview pairing on the computer too.
 

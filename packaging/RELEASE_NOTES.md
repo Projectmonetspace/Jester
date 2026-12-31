@@ -1,16 +1,18 @@
-Jester 0.10.0 improves local commands, browser actions and parallel work.
+Jester 0.11.0 adds external agent sessions and expanded parallel task controls.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/SETUP.md) · [Voice commands and hardware checks](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/BACKGROUND.md#parallel-tasks)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/SETUP.md)
 
-## What’s new in 0.10.0
+## What’s new in 0.11.0
 
-Jester can split more public comparisons without a special command. Enable Swarm and automatic research in **Tools → Parallel tasks** on a supported computer. Try “Compare Jester and OpenUltron”. Workers share browser sign-ins and extra calls can cost more. Economy mode limits new background work. Pentium and Celeron PCs keep single-task operation.
+Open **Tools → External agents** to let a local MCP client request tasks. Start a session and use **Copy configuration**. The preview hides a temporary key. Keep the copied configuration private. Each task requires approval. **Tools → Connections** still lets Jester call other MCP servers.
 
-This release also adds opt-in Windows app queues, a private local MCP interface for approved minimize requests, contextual reminders and checksum-verified model downloads. Android can prepare a speech connection without blocking transcription. The Linux browser extension now waits for native mouse release before returning the pointer.
+**Tools → Parallel tasks** shows hardware limits, research model choices and estimates. With automatic research enabled, supported public comparisons can use two readers without a special command. The pill shows active tasks. Maps results require review before Excel export and may be incomplete. Android adds camera question review and paired conversation sharing.
 
-In six alternating Linux source comparisons, median simulated dispatch with a 200 ms tool discovery delay fell from **220 to 16 ms**. With tools ready it changed from 16.64 to 16.31 ms. Startup was 975 versus 980 ms. Parallel reads of two already loaded museum pages fell from **117 to 59 ms** and **110 to 57 ms** in reverse order. Those reads exclude navigation, speech and model time. Windows laptop performance remains unmeasured. Maps returned no usable listings in four trials.
+**Measurements** — For 1,000 labels the warm median for four simulated speech updates on a Linux JVM fell from 15.150 to 9.777 ms. The local desktop router matched 34/34 prepared cases, up from 19/34. These measure components. Phone and Pentium end-to-end latency remain unverified.
 
-[Methods and limitations](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/PHASE-CHECKS.md) · [Raw local trials](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/integration-responsiveness.csv) · [Browser reads](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/phase3-browser-reads.csv) · [Reverse order](https://github.com/Projectmonetspace/Jester/blob/v0.10.0/docs/data/phase3-browser-reads-reverse.csv) · [All measurements](https://github.com/Projectmonetspace/Jester/tree/v0.10.0/docs/data)
+[Feature guide](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/TRY-1.0.md) · [Raw matcher measurements](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/android-match-candidate.csv) · [Routing before](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-before.csv) · [Routing after](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-after.csv) · [Open work](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/ROADMAP-1.0.md)
+
+**Validation limits** — The full local regression run did not pass cleanly. The final session authentication changes have no completed local test run. Check the [release workflows](https://github.com/Projectmonetspace/Jester/actions) for platform results.
 
 ### Also available since 0.8.0
 
