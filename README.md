@@ -56,6 +56,14 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
 
+### Jester 0.12.0 · A model on the phone, several tasks from one request, and updates inside Jester
+
+This version adds a lot at once, most of it off until you turn it on. On the phone: a small model that works without internet, and schedules that wait for a place or a notification. On the computer: several tasks from one request side by side, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start. On both: a history that you can share and delete.
+
+Jester now also asks before another company gets your work when your model's company can't answer. Nobody has tried this version by hand on a real Windows PC, Mac or phone yet; it was tested on Linux and on GitHub's machines.
+
+[Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/CHANGELOG.md)
+
 ### Jester 0.11.1 · Safety fix, faster start and more commands without a model
 
 This version closes a gap in the question Jester asks before it sends or deletes: an AI model that named a key differently could get past it in every earlier version, so please update. It has Android and Mac downloads again, starts without waiting for the network, and ends an external agent's session after an hour even if the computer slept.

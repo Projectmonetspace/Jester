@@ -268,6 +268,19 @@ def test_every_system_says_what_has_the_keyboard_or_that_it_cannot():
     assert now is None or isinstance(now, Window)
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="X11")
+def test_a_screen_that_doesnt_answer_says_nothing_about_the_keyboard(monkeypatch):
+    """The virtual screen starts again when its last program leaves; who connects in that moment is turned away."""
+    import Xlib.display
+    from Xlib.error import ConnectionClosedError, DisplayConnectionError
+    monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
+    for error in (ConnectionClosedError("server"), DisplayConnectionError(":9", "refused")):
+        def refuse(error=error):
+            raise error
+        monkeypatch.setattr(Xlib.display, "Display", refuse)
+        assert launcher.with_keyboard() is None
+
+
 @pytest.mark.parametrize("seen, app", [(["", "", "Chrome"], "Chrome"), (["Files"], "Files"), ([None], None), ([""], "")])
 def test_it_waits_a_moment_for_the_command_bar_to_close(monkeypatch, seen, app):
     from jester_desktop import device

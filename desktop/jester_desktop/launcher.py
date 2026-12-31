@@ -486,8 +486,11 @@ def with_keyboard() -> Window | None:
         return None
     from Xlib import X
     from Xlib.display import Display
-    from Xlib.error import XError
-    d = Display()
+    from Xlib.error import ConnectionClosedError, DisplayError, XError
+    try:
+        d = Display()
+    except (DisplayError, ConnectionClosedError):
+        return None                       # the screen's server is starting again or gone
     try:
         got = d.screen().root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType)
         if got is None:

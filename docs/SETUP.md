@@ -51,7 +51,7 @@ Linux, the Android Keystore on the phone) and never writes them to logs.
 **Apps running as administrator** (some installers, Task Manager, admin terminals) ignore clicks from
 normal apps; that's a Windows rule. Run Jester as administrator only if you need to control those.
 
-**Update** (from the version after 0.11.1): tray icon → **Check for updates…** opens *Settings → About*. **Get** downloads the new version,
+**Update** (from 0.12.0): tray icon → **Check for updates…** opens *Settings → About*. **Get** downloads the new version,
 checks that it was built from Jester's source, and tries it. **Restart** puts it in place; if it doesn't start, the old one comes back.
 **Go back** returns to the version before. *Settings → Behaviour → Get updates ready* does the download by itself, never the restart.
 From 0.11.1 or older, download the
@@ -464,13 +464,13 @@ uv run jester setup
 **With pip, from the release files:**
 
 ```bash
-pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.11.1/jester_core-0.11.1-py3-none-any.whl https://github.com/Projectmonetspace/Jester/releases/download/v0.11.1/jester-0.11.1-py3-none-any.whl
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.12.0/jester_core-0.12.0-py3-none-any.whl https://github.com/Projectmonetspace/Jester/releases/download/v0.12.0/jester-0.12.0-py3-none-any.whl
 ```
 
 **The same, with speech-to-text on your computer:**
 
 ```bash
-pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.11.1/jester_core-0.11.1-py3-none-any.whl "jester[voice] @ https://github.com/Projectmonetspace/Jester/releases/download/v0.11.1/jester-0.11.1-py3-none-any.whl"
+pip install https://github.com/Projectmonetspace/Jester/releases/download/v0.12.0/jester_core-0.12.0-py3-none-any.whl "jester[voice] @ https://github.com/Projectmonetspace/Jester/releases/download/v0.12.0/jester-0.12.0-py3-none-any.whl"
 ```
 
 Always give both files in one command. On Linux, voice also needs `sudo apt install libportaudio2`. These commands were tested on Linux
@@ -481,7 +481,7 @@ with Python 3.12.
 Every file since 0.6.0 comes with a signed proof of where it was built. With the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify jester-0.11.1-windows-x64-setup.exe --repo Projectmonetspace/Jester
+gh attestation verify jester-0.12.0-windows-x64-setup.exe --repo Projectmonetspace/Jester
 ```
 
 The checksums are in `SHA256SUMS-desktop.txt` (Windows and Linux), `SHA256SUMS-macos.txt` and `SHA256SUMS.txt` (Android) on the release.

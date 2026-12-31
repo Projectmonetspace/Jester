@@ -241,4 +241,8 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [A model on the phone itself](PHASE-7.md#a-model-on-the-phone-itself) (7D). Local Linux checks with it: core 3,160 passed, 4 skipped; desktop 1,126 passed, 39 skipped; the Kotlin agent's tests passed, with the real Gemma 4 E2B among them; all 78 tests of the Android app passed; the release build is 4.5 MB without engine or models. The Android build of the commit before failed in CI on a test that looked for the end of a service too early; fixed here.
 
-**Next** — every phase has a working first version. [Where each item stands](ROADMAP-1.0.md#where-it-stands-2026-12-31). Tuning comes next, and the checks that need real devices and accounts. No release was made.
+**Next** — every phase has a working first version. [Where each item stands](ROADMAP-1.0.md#where-it-stands-2026-12-31). Tuning comes next, and the checks that need real devices and accounts.
+
+7bd45d9 passed everything in CI: Windows, Linux and Mac tests, all downloads, and both Android emulator jobs. There both phone models were downloaded, answered without internet and were deleted. Its test sorted "Turn on dark theme" wrongly, with a shorter instruction than the app has. With the app's own, Gemma sorts 17 of 18 requests right and Qwen 16 (Linux); the emulator now uses that one and checks the answer.
+
+**0.12.0 is prepared, not published.** Version numbers, changelog and release notes are in. The tag is a decision of its own, and this session can't push one.

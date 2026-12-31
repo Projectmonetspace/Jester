@@ -1,30 +1,39 @@
-Jester 0.11.1 fixes a safety gap, starts without waiting for the network, and has Android and Mac downloads again.
+Jester 0.12.0 can run a small model on your phone without internet, does several tasks of one request at once, and asks before another company gets your work.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/SETUP.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/SETUP.md)
 
-## What’s new in 0.11.1
+## What’s new in 0.12.0
 
-**Please update, whichever version you have.** This one closes a gap in the question Jester asks before it sends or deletes. The gap is in every earlier version. It also has the downloads that were missing: the Android app, which 0.11.0 lacks, and the Mac app, last seen in 0.8.0.
+**Nobody has tried this version by hand on a real Windows PC, Mac or phone yet.** It adds a lot at once, tested on Linux and on GitHub's machines. Most of it is off until you turn it on.
 
-- **Safety: a key by another name.** An AI model that answered `mod+enter` instead of `ctrl+enter` could send an email in Outlook without the question that belongs to it. Jester now knows every name its key driver takes, on the computer and on Android. We found it in a test with a simulated Outlook. We know of no case where it happened to someone.
-- **The start waits for no network.** Before the pill came, Jester asked the network for the computer's own name. Where nothing answers, that waits: 36 seconds on GitHub's Mac test machine, now 0.9 to 1.5.
-- **External agents.** A session ends after its hour even if the computer slept. The copied key leaves the clipboard when the session ends, unless you copied something else since. A refused program is told why. Claude Code, Codex, OpenCode and the official Python MCP SDK connected on Linux.
-- **Two tasks at once.** When memory is short, the second task now also waits if the first is only just starting. It could take one step before.
-- **More orders without an AI model**, on the computer: "new tab", "next tab", "previous tab", "reopen the closed tab", "reload the page", "volume up", "volume down", "next song" and "previous song", also in Hindi and Hinglish. The browser ones work while a browser is in front. [The list](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/USING.md#quick-commands-that-need-no-ai-model).
+**What changes by itself**
 
-**Measurements** — [24 browser orders in Chromium](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/data/phase1-shortcuts.csv) on Linux: all 24 right, no model calls, a median of 116 ms from the words to the key press. Speech recognition is not in that number, and our goal is 50 ms. [How it was measured](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/PHASE-1.md#everyday-orders-that-are-one-key-press).
+- **Jester asks before another company gets your work.** When your model's company can't answer, a card names the next one and what it would get. Until now Jester went on to the next one in your list without a word. *Settings → Privacy* has the rule, on the phone too.
+- **Your words on the pill** while you speak, from a small recogniser on your computer, if you got its files. An app that opened too soon goes away again when you change your mind. On a Mac it stays open.
+- **Browser orders are faster.** "New tab" and the like took a median of 4 ms from the words to the key press, before it 116, in Chromium on Linux (24 trials before, 30 after, all right). Speech recognition is not in that number. "Go back" now presses the key that Mac browsers use; not tried on a Mac.
+- **Twelve everyday orders by voice** ("Jester, new tab", "Jester, volume up") send no sound when hands-free is on and your computer is sure it understood. English only. In synthetic voices of 40 people it understood 336 of 480, and carried out one that wasn't said in 5 of 1,920 recordings, which is why only harmless orders are in.
+- **OpenClaw** can use the configuration that External agents copies. The one from 0.11.0 and 0.11.1 didn't work there.
 
-**Not checked** — Nobody has tried this version by hand on a real Mac, Windows PC or phone; the tests ran on GitHub's machines. Whether the volume and song keys reach your player is untested. "Go back" on a Mac still presses Option+Left, which Mac browsers don't take for back. Cursor and OpenClaw are untested with External agents, and so are the packaged Windows and Mac apps with a real client.
+**On the computer, when you want it**
 
-## What’s new in 0.11.0
+- **Updates inside Jester.** *Settings → About* gets a new version, proves that it was built from this repository, tries it, and puts the old one back if it doesn't start. This works from 0.12.0 on; install this version by hand.
+- **One request, several tasks.** "Find three flights to Goa, check the weather there and put both into trip.xlsx." The parts run side by side, share what they found, and never write the same file. [How to turn it on](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/BACKGROUND.md#several-tasks-in-one-request).
+- **Lists of businesses in Excel**, checked on their own websites. Asked for 100 dental clinics in Pune, it found 88 and could confirm 8 of them. What is missing stays empty and is counted.
+- **Sign in** with OpenRouter, or use your ChatGPT plan. A Claude plan can't be offered: Anthropic doesn't allow it.
+- **Prefer my voice.** Hands-free leaves out sentences that are clearly someone else's. On recordings it kept all 66 sentences of the owner and left out 206 of 300 from others. It is not a lock.
+- **A morning briefing** by itself, with your appointments and reminders. No AI model reads them.
+- **Larger local models** that see the screen, offered by the memory your computer has free.
 
-Open **Tools → External agents** to let a local MCP client request tasks. Start a session and use **Copy configuration**. The preview hides a temporary key. Keep the copied configuration private. Each task requires approval. **Tools → Connections** still lets Jester call other MCP servers.
+**On the phone, when you want it**
 
-**Tools → Parallel tasks** shows hardware limits, research model choices and estimates. With automatic research enabled, supported public comparisons can use two readers without a special command. The pill shows active tasks. Maps results require review before Excel export and may be incomplete. Android adds camera question review and paired conversation sharing.
+- **A model on the phone itself.** After a download of 0.5 or 2.5 GB, Jester answers questions without internet. With the larger one, for phones with about 6 GB of memory, it also takes simple steps. It makes many more mistakes than the models online. [What it can do](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/PHASE-7.md#a-model-on-the-phone-itself).
+- **"When I get home, …" and "when I get a notification from …"** Each needs an Android permission of its own, which Jester asks for only when you make such a schedule.
 
-**Measurements** — For 1,000 labels the warm median for four simulated speech updates on a Linux JVM fell from 15.150 to 9.777 ms. The local desktop router matched 34/34 prepared cases, up from 19/34. These measure components. Phone and Pentium end-to-end latency remain unverified.
+**On both:** a **history** of what you asked and what Jester answered, off until you choose how long to keep it. Shared between paired devices only if you want, and deleted on both.
 
-[Feature guide](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/TRY-1.0.md) · [Raw matcher measurements](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/android-match-candidate.csv) · [Routing before](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-before.csv) · [Routing after](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-after.csv) · [Open work](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/ROADMAP-1.0.md)
+**Not checked** — Beside the devices above: a real microphone, signing in with a real account, a ChatGPT plan in use, the larger local models, how well a real model splits a request, an update from one published version to the next, a private calendar link, and battery use of the phone features. [What is built and what is still to be shown](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/ROADMAP-1.0.md#where-it-stands-2026-12-31).
+
+**Coming from 0.11.0 or older?** 0.11.1 closed a gap in the question Jester asks before it sends or deletes, so please update. [Changes in 0.11.1 and 0.11.0](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/CHANGELOG.md).
 
 ### Also available since 0.8.0
 

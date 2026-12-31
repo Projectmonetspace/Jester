@@ -304,4 +304,19 @@ class PhoneModelTest {
             assertTrue("Paris" in e.reply("Answer briefly.", "Capital of France?", null, 50) { false }.text, "it still answers after a stop")
         }
     }
+
+    /** The same variables, for either model: is a request something to say or something to do? One mistaken for a question would only be talked about. */
+    @Test fun theRealModelsTellQuestionsFromTasks() {
+        val lib = System.getenv("JESTER_TEST_LITERTLM"); val file = System.getenv("JESTER_TEST_PHONE_MODEL"); assumeTrue(lib != null && file != null)
+        LiteRtLm(listOf(File(lib!!)), File(file!!), tmp, 4096).use { e ->
+            val sys = real.map("prompts").str("sort"); val sch = Json.write(real.map("schemas")["sort"])
+            val wrong = listOf("Turn on dark theme" to "phone", "What is the capital of France?" to "question", "Set a timer for 5 minutes" to "phone", "Open YouTube" to "phone",
+                "Send Mum a message that I am late" to "phone", "How many metres are in a mile?" to "question", "Translate good morning into Hindi" to "question", "Call Rahul" to "phone",
+                "Write a short birthday wish for my sister" to "question", "Turn off Wi-Fi" to "phone", "Why is the sky blue?" to "question", "Delete my last photo" to "phone",
+                "फ्लैशलाइट चालू करो" to "phone", "भारत की राजधानी क्या है?" to "question", "Order a pizza" to "phone", "What is on my screen?" to "phone", "Lock the phone" to "phone", "Make the text bigger" to "phone").filter { (t, w) ->
+                Parse.firstObject(e.reply(sys, t, sch, 30) { false }.text) { true }?.get("kind") != w }
+            println("wrong: $wrong")
+            assertTrue(wrong.size <= 3 && wrong.count { it.second == "phone" } <= 1, "$wrong")
+        }
+    }
 }

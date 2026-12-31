@@ -6,17 +6,18 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import dev.jester.agent.PhoneEngine;
 import dev.jester.agent.PhoneModels;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import org.json.JSONObject;
 
 /**
  * On a real Android: the release build downloads both models for the phone and Google's engine, switches the internet off, gets an
  * answer and a step from them, and deletes everything. Run by android-emulator.yml with `-e what model`.
  */
 final class ModelOnDevice {
-    private static final String KIND = "{\"type\":\"object\",\"properties\":{\"kind\":{\"enum\":[\"question\",\"phone\"]}},\"required\":[\"kind\"],\"additionalProperties\":false}";
     private final Instrumentation i;
     private final StringBuilder out;
 
@@ -50,6 +51,15 @@ final class ModelOnDevice {
 
     boolean run() throws Exception {
         PhoneModels files = ((JesterApp) i.getTargetContext().getApplicationContext()).getPhoneModels();
+        JSONObject spec;                              // what the app itself asks, from the installed app
+        try (InputStream in = i.getTargetContext().getClassLoader().getResourceAsStream("jester-spec/phone_models.json")) {
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            for (int n; (n = in.read(b)) > 0; ) all.write(b, 0, n);
+            spec = new JSONObject(all.toString("UTF-8"));
+        }
+        String sort = spec.getJSONObject("prompts").getString("sort"), answer = spec.getJSONObject("prompts").getString("answer");
+        String form = spec.getJSONObject("schemas").getJSONObject("sort").toString();
         boolean ok = true;
         for (String id : new String[]{"qwen3.5-0.8b", "gemma-4-e2b"}) {
             if (!online()) internet(true);
@@ -67,8 +77,9 @@ final class ModelOnDevice {
             long t = SystemClock.elapsedRealtime();
             PhoneEngine e = files.open(id);
             out.append("  started in ").append(SystemClock.elapsedRealtime() - t).append(" ms\n");
-            ok &= ask(e, "Answer in one short sentence.", "What is the capital of France?", null).contains("Paris");
-            ok &= ask(e, "Is this a question you can answer in words, or something to do on the phone? Reply with JSON.", "Turn on dark theme", KIND).startsWith("{\"kind\":");
+            ok &= ask(e, answer, "What is the capital of France?", null).contains("Paris");
+            ok &= new JSONObject(ask(e, sort, "What is the capital of France?", form)).getString("kind").equals("question");
+            ok &= new JSONObject(ask(e, sort, "Turn on dark theme", form)).getString("kind").equals("phone");
             memory();
             e.close();
             ok &= files.delete(id);

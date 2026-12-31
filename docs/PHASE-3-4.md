@@ -170,7 +170,7 @@ The active check now also accepts a discharging internal battery from macOS IOKi
 
 ## Graphics cards on Windows and Mac, and the network by itself
 
-On the 1.0 branch, not in 0.11.1. Read only while several tasks run, by a worker, every 5 seconds at most. Nothing runs in the background for it.
+New in 0.12.0. Read only while several tasks run, by a worker, every 5 seconds at most. Nothing runs in the background for it.
 
 | System | Where it comes from |
 |---|---|

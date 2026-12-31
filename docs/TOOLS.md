@@ -52,7 +52,7 @@ those folders and nowhere else: "summarise the newest contract in Documents", "s
 
 ### A list of businesses, checked, in Excel
 
-**On the development branch, not in 0.11.1.** With at least one folder allowed: “Put 100 dental clinics in Pune with phone and website into
+**New in 0.12.0.** With at least one folder allowed: “Put 100 dental clinics in Pune with phone and website into
 clinics.xlsx.” Jester asks once, then:
 
 1. finds the businesses in OpenStreetMap, which gets the kind of business and the city, nothing else;

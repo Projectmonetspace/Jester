@@ -133,7 +133,7 @@ says which. This is checked again before each of its answers. The memory is give
 
 **Check.** `PhoneModelTest.kt` (downloads, stop, changed files, steps, approvals, Show Me) and `PhoneModelScreenTest.kt` use a pretend model. The real Gemma ran through the same Kotlin code
 on Linux: it answered a question, turned on a switch on a simulated screen, saw that it was done, and stopped when told. By hand on Linux with 4 processor cores: a step took
-1.5 to 2.5 s and 1.65 GB of memory at most; it told 14 of 14 requests apart as question or task, and answered 5 of 5 questions, one in Hindi. A small set, not a benchmark.
+1.5 to 2.5 s and 1.65 GB of memory at most; of 18 requests, two in Hindi, Gemma told 17 apart as question or task and Qwen 16. Gemma answered 5 of 5 questions, one in Hindi. A small set, not a benchmark.
 `android-emulator.yml` downloads both models on an Android emulator with the release build, switches the internet off, asks them and deletes them.
 
 **Not tried:** a real phone. So speed, heat and battery use there are unknown.

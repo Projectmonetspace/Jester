@@ -119,7 +119,7 @@ tasks and rechecks its hardware before starting a pair. Update both devices firs
 
 ### Several tasks in one request
 
-**On the development branch, not in 0.11.1.** Say one request with several tasks in it, in any language, without a special word:
+**New in 0.12.0.** Say one request with several tasks in it, in any language, without a special word:
 “Find three flights to Goa, check the weather there and put both into trip.xlsx.” Jester opens two browser tabs at once, then writes
 the workbook with what they found. Turn on **Allow Swarm on request** and **Do the parts of one request at the same time** in
 **Tools → Parallel tasks**. Both are off by default.

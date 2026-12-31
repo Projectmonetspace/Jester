@@ -322,7 +322,7 @@ Open: a real person, a real microphone, a noisy room, accents and a slow Windows
 
 ### Your words while you speak, and opening too soon
 
-On the 1.0 branch, not in 0.11.1.
+New in 0.12.0.
 
 **Your words.** After "Jester", or while you hold the talk key, the pill shows what this computer has heard so far. The text corrects itself as you go
 on, and the finished sentence from your speech model replaces it. Only that finished sentence decides what is done. No sound is sent for it.
@@ -343,7 +343,7 @@ On a Mac Jester can't tell windows apart this way, so the app stays open and you
 
 ### A screen that hasn't changed is read once
 
-On the 1.0 branch, not in 0.11.1. Each look at the screen takes a picture and asks the program in front for its buttons and texts. The picture
+New in 0.12.0. Each look at the screen takes a picture and asks the program in front for its buttons and texts. The picture
 is still taken every time. The list of buttons is used again only if all of this holds: the picture is the same to the last pixel, the same
 window has the keyboard, neither you nor Jester used the mouse or keyboard, and the list is under 8 seconds old. A list also has to be
 complete first: it was read twice with the same result, or after the picture stood still for 1.5 seconds. Any action, a new task or
