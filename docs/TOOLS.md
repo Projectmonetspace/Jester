@@ -50,6 +50,23 @@ those folders and nowhere else: "summarise the newest contract in Documents", "s
   the `bin` folder of Jester's data folder.
 - Hidden files, key files and program data are refused, also through links.
 
+### A list of businesses, checked, in Excel
+
+**On the development branch, not in 0.11.1.** With at least one folder allowed: “Put 100 dental clinics in Pune with phone and website into
+clinics.xlsx.” Jester asks once, then:
+
+1. finds the businesses in OpenStreetMap, which gets the kind of business and the city, nothing else;
+2. reads each one's own website, at most three pages, and takes the phone and e-mail that the business publishes there;
+3. joins double entries and writes the workbook. Every row says whether its website confirmed it, and where the entry and the contacts come from.
+
+What wasn't found stays empty, and a second sheet says how many are missing. Jester never writes over a file for this. It follows a site's
+robots.txt, and an address in the map can't lead it into your own network. The contacts go into the file; the model is only told how many there are.
+
+A try on 31 December 2026 for 100 dental clinics in Pune gave 88 rows in 30 seconds. The map knew a website for only 14 of them; 8 confirmed the
+clinic, 30 rows have a phone number and 9 an e-mail address. For more, Jester can look on other pages in the browser and add what it finds
+there, with the page as the source. That second step was tested only with played pages. The free map servers are sometimes busy; then
+Jester waits up to a minute and otherwise says so.
+
 ## Connections (MCP)
 
 **Tools… → Connections**, or `jester tools add …`. Connects apps that offer a

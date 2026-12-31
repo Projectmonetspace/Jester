@@ -136,3 +136,25 @@ CSV file with the real scheduler and agent loop. The model and the browser are p
 
 Not tested: planning by a real model, how good its plans are, real Windows programs side by side, time and cost against doing it one by one.
 Android does not split requests; a paired phone's requests to the computer are not split either.
+
+### Lists of businesses checked on their own websites
+
+2B on the 1.0 branch. [What it does and how to use it](TOOLS.md#a-list-of-businesses-checked-in-excel). Code: `core/jester_core/tools/places.py`,
+tests with a played internet: `core/tests/test_places.py`. No model takes part in finding, checking or writing.
+
+One live run, 31 December 2026, “100 dental clinics in Pune” (`amenity=dentist`, `healthcare=dentist`):
+
+| | |
+|---|---:|
+| Rows / asked for | 88 / 100 |
+| With a website in the map | 14 |
+| Confirmed on that website | 8 |
+| Website refused, unreachable or closed to programs | 5 |
+| Website that doesn't name the business | 1 |
+| With a phone number / an e-mail address | 30 / 9 |
+| Double entries joined | 2 |
+| Time | 29.9 s |
+
+The first try failed: all map servers answered “busy” (504). Since then it asks again after 5, 15 and 30 seconds. So the target of 100 is not
+reached for this city, because the map has no more. Google Maps rows can be added through the browser, which needs a model and was not
+tried live. The row check is by name or phone number, so a website of another business with the same name would pass.

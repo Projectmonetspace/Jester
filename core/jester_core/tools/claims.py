@@ -18,7 +18,7 @@ from . import Tool, ToolError
 
 READS = {"files.read": ("path",)}
 WRITES = {"files.write": ("path",), "docs.write": ("path",), "docs.edit": ("save_as", "path"), "files.move": ("from", "to"),
-          "files.delete": ("path",)}
+          "files.delete": ("path",), "places.list": ("path",)}
 OFFICE = {".docx", ".xlsx", ".pptx"}
 
 

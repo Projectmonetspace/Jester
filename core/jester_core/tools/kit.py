@@ -10,6 +10,7 @@ from . import Tool, ToolBox, browser
 from .claims import Claims, View
 from .files import BIN_DAYS, Files
 from .mcp import CALL_S, Connections, Server
+from .places import Lists
 
 
 class Kit:
@@ -23,6 +24,7 @@ class Kit:
         self.files = Files(list(cfg.files.get("folders") or []) if self.on else [],
                            keep_days=int(cfg.files.get("keep_deleted_days") or BIN_DAYS))
         self.claims = Claims()
+        self.lists = Lists(self.files)
         self._own_files(self.box, self.files.tools())
         Server.call_s = float(cfg.tools.get("timeout_s") or CALL_S)
         self.mcp = connections if connections is not None else Connections(None if self.on else {})
@@ -38,8 +40,8 @@ class Kit:
         self.box.add_source(lambda: browser.tools(self.browser, self._never) if self.browser else [])
 
     def _own_files(self, box: ToolBox, tools: Iterable[Tool]) -> None:
-        view = View(self.claims, self.files)
-        box.add(*view.tools(tools))
+        view, tools = View(self.claims, self.files), list(tools)
+        box.add(*view.tools([*tools, *(self.lists.tools() if tools else [])]))
         box.release = view.release
 
     def background_box(self, ask: Any) -> ToolBox:
