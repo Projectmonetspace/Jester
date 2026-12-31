@@ -395,6 +395,21 @@ def test_the_hour_is_up_though_the_timer_stood_still(link, monkeypatch, by):
     assert not link.runner.actions and ticket["state"] == "pending"
 
 
+def test_the_link_can_go_right_after_it_let_go_of_a_client():
+    """In a process of its own: this used to crash it once Qt's loop ran again."""
+    import subprocess
+    from pathlib import Path
+    code = (f"import sys; sys.path[:0] = [{str(Path(__file__).parent)!r}]\n"
+            "from test_agent_link import *\n"
+            "from PySide6.QtCore import QTimer\n"
+            "app = ensure_qapp(); link = AgentLink(Runner()); link.enable()\n"
+            "pipe, challenge = raw(link); prove(link, pipe, challenge); until(lambda: link.peers)\n"
+            "def go():\n    global link\n    link.disable(); link = None\n"
+            "QTimer.singleShot(0, go); QTimer.singleShot(300, app.quit); app.exec(); print('fine')\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and done.stdout.split() == ["fine"], done.stderr
+
+
 def test_a_corrected_clock_does_not_end_the_session(link, monkeypatch):
     from jester_desktop import agent_link
     now = time.time()

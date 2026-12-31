@@ -323,6 +323,7 @@ class AgentLink(QObject):
     def _accept(self):
         while self.server.hasPendingConnections():
             pipe = self.server.nextPendingConnection()
+            pipe.setParent(None)        # ours: the server going away before a dropped one is deleted would delete it twice
             if len(self.pending) >= MAX_UNPROVEN or self._over():
                 pipe.abort()
                 pipe.deleteLater()
