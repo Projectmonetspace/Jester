@@ -3,6 +3,19 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## [0.11.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.11.1) (2026-12-31)
+
+**Please update, whichever version you have.** This one closes a gap in the question Jester asks before it sends or deletes. The gap is in every earlier version. It also has the downloads that were missing: the Android app, which 0.11.0 lacks, and the Mac app, last seen in 0.8.0.
+
+- **Safety: a key by another name.** An AI model that answered `mod+enter` instead of `ctrl+enter` could send an email in Outlook without the question that belongs to it. Jester now knows every name its key driver takes, on the computer and on Android. We found it in a test with a simulated Outlook. We know of no case where it happened to someone.
+- **The start waits for no network.** Before the pill came, Jester asked the network for the computer's own name. Where nothing answers, that waits: 36 seconds on GitHub's Mac test machine, now 0.9 to 1.5.
+- **External agents.** A session ends after its hour even if the computer slept. The copied key leaves the clipboard when the session ends, unless you copied something else since. A refused program is told why. Claude Code, Codex, OpenCode and the official Python MCP SDK connected on Linux.
+- **More orders without an AI model**, on the computer: "new tab", "next tab", "previous tab", "reopen the closed tab", "reload the page", "volume up", "volume down", "next song" and "previous song", also in Hindi and Hinglish. The browser ones work while a browser is in front. [The list](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/USING.md#quick-commands-that-need-no-ai-model).
+
+**Measurements** — [24 browser orders in Chromium](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/data/phase1-shortcuts.csv) on Linux: all 24 right, no model calls, a median of 116 ms from the words to the key press. Speech recognition is not in that number, and our goal is 50 ms. [How it was measured](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/PHASE-1.md#everyday-orders-that-are-one-key-press).
+
+**Not checked** — Nobody has tried this version by hand on a real Mac, Windows PC or phone; the tests ran on GitHub's machines. Whether the volume and song keys reach your player is untested. "Go back" on a Mac still presses Option+Left, which Mac browsers don't take for back. Cursor and OpenClaw are untested with External agents, and so are the packaged Windows and Mac apps with a real client.
+
 ## [0.11.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.11.0) (2026-12-31)
 
 Open **Tools → External agents** to let a local MCP client request tasks. Start a session and use **Copy configuration**. The preview hides a temporary key. Keep the copied configuration private. Each task requires approval. **Tools → Connections** still lets Jester call other MCP servers.

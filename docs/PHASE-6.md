@@ -1,6 +1,6 @@
 # External agents on the development branch
 
-**v0.10.0** has the separate [command-line server](#standalone-server) below. Tools → Connections lets Jester call other MCP servers. The following desktop page is included in 0.11.0.
+**v0.10.0** has the separate [command-line server](#standalone-server) below. Tools → Connections lets Jester call other MCP servers. The following desktop page is included in 0.11.0 and later.
 
 1. Open **Tools → External agents**, or use Settings → External agents or the tray shortcut. Start a session in Act mode. Leave preview sharing unchecked unless you need it.
 2. Select the local client. Use **Copy configuration** to include the temporary key hidden in the preview. Paste the generated entry into its private configuration and reconnect. Keep the address private. Never paste it into a project, commit or forward it over the network. Test connection checks the local relay when no client is connected.
@@ -128,4 +128,4 @@ Still open: Cursor, OpenClaw, the packaged Windows and Mac apps with a real clie
 
 ## Other names for a key
 
-The key driver takes `mod`, `primary` and `cmdorctrl` for Ctrl (Cmd on a Mac) and `windows` for Cmd. The safety gate knew none of them. In a simulated Outlook a model's `ctrl+enter` got the question before sending and `mod+enter` was pressed without it. This is in v0.10.0 and v0.11.0. 5d7a0e7 makes the gate read every name as the driver does, in both cores, and a test compares the two for every name the driver knows.
+The key driver takes `mod`, `primary` and `cmdorctrl` for Ctrl (Cmd on a Mac) and `windows` for Cmd. The safety gate knew none of them. In a simulated Outlook a model's `ctrl+enter` got the question before sending and `mod+enter` was pressed without it. The gates of v0.1.0, v0.5.0, v0.8.0, v0.9.0, v0.10.0 and v0.11.0, run again on 2026-12-31, all let `mod+enter` through in a mail app where `ctrl+enter` asks. 5d7a0e7 makes the gate read every name as the driver does, in both cores, and a test compares the two for every name the driver knows.

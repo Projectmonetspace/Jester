@@ -6,7 +6,7 @@ AI model you choose.
 It runs on Windows, macOS, Linux (X11) and Android 11 or later. It works with OpenRouter, OpenAI, Anthropic, Gemini, Ollama,
 LM Studio and any OpenAI-compatible server, including uncensored models. It asks before it sends, buys or deletes.
 
-**Using Jester 0.11.0?** [Find External agents, MCP, parallel tasks and other new controls](docs/TRY-1.0.md). The v0.10.0 download has a different menu.
+**Using Jester 0.11?** [Find External agents, MCP, parallel tasks and other new controls](docs/TRY-1.0.md). The v0.10.0 download has a different menu.
 
 ![Jester is asked to look up the height of the Eiffel Tower and write it down. It searches Wikipedia, opens the article, switches to a text editor and types the answer: 330 metres.](docs/images/jester-demo.gif)
 
@@ -55,6 +55,14 @@ in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web 
 In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
+
+### Jester 0.11.1 · Safety fix, faster start and more commands without a model
+
+This version closes a gap in the question Jester asks before it sends or deletes: an AI model that named a key differently could get past it in every earlier version, so please update. It has Android and Mac downloads again, starts without waiting for the network, and ends an external agent's session after an hour even if the computer slept.
+
+"New tab", "next tab", "reload the page", "volume up" and "next song" now need no AI model, also in Hindi and Hinglish. In [24 trials in Chromium on Linux](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/data/phase1-shortcuts.csv) the browser ones were all right, a median of 116 ms from the words to the key press, without speech recognition. The volume and song keys are untested with a real player.
+
+[Everything in 0.11.1, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/CHANGELOG.md)
 
 ### Jester 0.11.0 · External agents and parallel tasks
 

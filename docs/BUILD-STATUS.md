@@ -182,9 +182,9 @@ The user restated all seven phases after reviewing the shipped UI. The new [deli
 
 ## 2026-12-31 UTC — After v0.11.0
 
-Branch `claude/trusting-rubin-a5kfqg` from ea8cea0 (v0.11.0). No release, tag or merge.
+Branch `claude/trusting-rubin-a5kfqg` from ea8cea0 (v0.11.0). No release, tag or merge yet. The version on the branch is 0.11.1, prepared but not published.
 
-**v0.11.0 has no Android APK and no Mac download.** Its Android and Mac builds failed, so their files were never attached. Windows, Linux and the wheels are there. A published tag is not moved, so this needs a follow-up version. The six files that are there match SHA256SUMS-desktop.txt by GitHub's own digests, and each has an attestation (its signature was not checked).
+**v0.11.0 has no Android APK and no Mac download.** Its Android and Mac builds failed, so their files were never attached. Windows, Linux and the wheels are there. The Mac download has been missing since v0.8.0, the last one that had it. A published tag is not moved, so this needs a follow-up version. The six files that are there match SHA256SUMS-desktop.txt by GitHub's own digests, and each has an attestation (its signature was not checked).
 
 | Failure in the v0.11.0 builds | Cause | Fixed in |
 |---|---|---|
@@ -200,5 +200,9 @@ Branch `claude/trusting-rubin-a5kfqg` from ea8cea0 (v0.11.0). No release, tag or
 Local Linux checks on the tree of c0a5562: core 2,929 passed, 3 skipped, and Kotlin agent 1,958, 0 failed, 8 skipped, both before the lookup fix, whose own 27 tests then passed. Desktop in parts, no failures. One of those parts hung once in `test_extension.py` on an X11 reply that never came, while other parts ran beside it. The file then passed 3/3 and the part passed again. Cause unknown; look here first if it comes back. Android app tests ran only in CI. No paid model calls.
 
 CI at c0a5562: Android, Windows, Linux with Python 3.11 and the Mac app build passed. Two jobs had one failure each, both fixed after it: the Mac tests (the new key test asked for Insert, which a Mac doesn't have; the driver now says so clearly too) and Linux with 3.13 (`test_beside.py` allowed 100 ms where a busy runner took 117; its simulated models are now slower, so the same proof has room).
+
+The Android app built at 040ef43 or before has the signing certificate of the v0.10.0 APK (compared by hash), and 0.11.1 has a higher version code, so it should update in place. Not tried on a phone.
+
+**To publish 0.11.1** — fast-forward `main` to the release commit once its CI is green, then push the tag `v0.11.1` on it. The tag starts the Windows, Linux, Mac and Android builds, and each adds its files to the release. Afterwards check that all nine downloads and three checksum files are there. If a job fails, run that job again; don't move the tag.
 
 **Next** — 1A: read less of the screen for a browser order (goal 50 ms, now 116 ms), `go back` on a Mac, partial speech for these orders. 6: Cursor and OpenClaw, and the packaged apps with a real client.

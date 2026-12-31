@@ -1,6 +1,19 @@
-Jester 0.11.0 adds external agent sessions and expanded parallel task controls.
+Jester 0.11.1 fixes a safety gap, starts without waiting for the network, and has Android and Mac downloads again.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/SETUP.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/SETUP.md)
+
+## What’s new in 0.11.1
+
+**Please update, whichever version you have.** This one closes a gap in the question Jester asks before it sends or deletes. The gap is in every earlier version. It also has the downloads that were missing: the Android app, which 0.11.0 lacks, and the Mac app, last seen in 0.8.0.
+
+- **Safety: a key by another name.** An AI model that answered `mod+enter` instead of `ctrl+enter` could send an email in Outlook without the question that belongs to it. Jester now knows every name its key driver takes, on the computer and on Android. We found it in a test with a simulated Outlook. We know of no case where it happened to someone.
+- **The start waits for no network.** Before the pill came, Jester asked the network for the computer's own name. Where nothing answers, that waits: 36 seconds on GitHub's Mac test machine, now 0.9 to 1.5.
+- **External agents.** A session ends after its hour even if the computer slept. The copied key leaves the clipboard when the session ends, unless you copied something else since. A refused program is told why. Claude Code, Codex, OpenCode and the official Python MCP SDK connected on Linux.
+- **More orders without an AI model**, on the computer: "new tab", "next tab", "previous tab", "reopen the closed tab", "reload the page", "volume up", "volume down", "next song" and "previous song", also in Hindi and Hinglish. The browser ones work while a browser is in front. [The list](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/USING.md#quick-commands-that-need-no-ai-model).
+
+**Measurements** — [24 browser orders in Chromium](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/data/phase1-shortcuts.csv) on Linux: all 24 right, no model calls, a median of 116 ms from the words to the key press. Speech recognition is not in that number, and our goal is 50 ms. [How it was measured](https://github.com/Projectmonetspace/Jester/blob/v0.11.1/docs/PHASE-1.md#everyday-orders-that-are-one-key-press).
+
+**Not checked** — Nobody has tried this version by hand on a real Mac, Windows PC or phone; the tests ran on GitHub's machines. Whether the volume and song keys reach your player is untested. "Go back" on a Mac still presses Option+Left, which Mac browsers don't take for back. Cursor and OpenClaw are untested with External agents, and so are the packaged Windows and Mac apps with a real client.
 
 ## What’s new in 0.11.0
 
@@ -11,8 +24,6 @@ Open **Tools → External agents** to let a local MCP client request tasks. Star
 **Measurements** — For 1,000 labels the warm median for four simulated speech updates on a Linux JVM fell from 15.150 to 9.777 ms. The local desktop router matched 34/34 prepared cases, up from 19/34. These measure components. Phone and Pentium end-to-end latency remain unverified.
 
 [Feature guide](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/TRY-1.0.md) · [Raw matcher measurements](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/android-match-candidate.csv) · [Routing before](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-before.csv) · [Routing after](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/data/routes-pairs-after.csv) · [Open work](https://github.com/Projectmonetspace/Jester/blob/v0.11.0/docs/ROADMAP-1.0.md)
-
-**Validation limits** — The full local regression run did not pass cleanly. The final session authentication changes have no completed local test run. Check the [release workflows](https://github.com/Projectmonetspace/Jester/actions) for platform results.
 
 ### Also available since 0.8.0
 
