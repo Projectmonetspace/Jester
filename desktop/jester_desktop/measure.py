@@ -159,9 +159,16 @@ def run(cfg: Any, idle_s: float = 15.0, say: Any = print) -> dict[str, float]:
         except Exception as e:  # noqa: BLE001 - no screen here
             say(f"one look     not possible here ({type(e).__name__})")
         cpu: dict[str, float] = {}
-        app.later(3000, lambda: cpu.update(t=time.process_time(), at=time.monotonic()))
-        app.later(int(3000 + idle_s * 1000), lambda: (cpu.update(used=(time.process_time() - cpu["t"]) / (time.monotonic() - cpu["at"]) * 100),
-                                                     app.qapp.quit()))
+
+        def idle_ends() -> None:
+            cpu["used"] = (time.process_time() - cpu["t"]) / max(time.monotonic() - cpu["at"], 1e-6) * 100
+            app.qapp.quit()
+
+        def idle_begins() -> None:                       # one after the other: two timers this close can change places
+            cpu.update(t=time.process_time(), at=time.monotonic())
+            app.later(int(idle_s * 1000), idle_ends)
+        app.later(3000, idle_begins)
+        app.later(int((idle_s + 20) * 1000), app.qapp.quit)      # whatever happens, not for ever
         end = time.monotonic() + idle_s + 20
         while "used" not in cpu and time.monotonic() < end:
             app.qapp.exec()                      # again, if something else ended it early

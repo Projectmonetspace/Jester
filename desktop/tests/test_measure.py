@@ -58,6 +58,16 @@ def test_the_start_is_told_by_part(monkeypatch):
     assert any("of that" in line and "pill" in line for line in said)
 
 
+def test_a_late_timer_does_not_hold_it_for_ever(monkeypatch):
+    """Qt may fire a timer of 3 s after one of 3.1 s: the measuring of the idle time began after it had ended, and it never came back."""
+    from jester_core.config import load
+    from jester_desktop.app import DesktopApp
+    later = DesktopApp.later
+    monkeypatch.setattr(DesktopApp, "later", lambda self, ms, fn: later(self, ms + 300 if ms == 3000 else ms, fn))
+    cfg = load(overrides={"browser": {"enabled": False}, "log": {"enabled": False}})
+    assert "idle_cpu" in measure.run(cfg, 0.1, lambda line: None)
+
+
 def test_no_console_no_alarm(monkeypatch):
     monkeypatch.setattr(measure, "sys", SimpleNamespace(stderr=None))
     measure._where_if_slow()()
