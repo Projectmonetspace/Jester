@@ -148,8 +148,9 @@ private fun Root() {
             }
             screen == "settings" -> { BackHandler { screen = "home" }; SettingsScreen { screen = "home" } }
             screen == "computer" -> { BackHandler { screen = "home" }; ComputerScreen { screen = "home" } }
+            screen == "history" -> { BackHandler { screen = "home" }; HistoryScreen { screen = "home" } }
             screen == "camera" -> { BackHandler { screen = "home" }; CameraScreen { screen = "home" } }
-            else -> Home(onSettings = { screen = "settings" }, onComputer = { screen = "computer" }, onCamera = { screen = "camera" })
+            else -> Home(onSettings = { screen = "settings" }, onComputer = { screen = "computer" }, onCamera = { screen = "camera" }, onHistory = { screen = "history" })
         }
     }
 }
@@ -243,7 +244,7 @@ private fun Safety() {
 // ---------------------------------------------------------------------------------------------- home
 
 @Composable
-private fun Home(onSettings: () -> Unit, onComputer: () -> Unit, onCamera: () -> Unit) {
+private fun Home(onSettings: () -> Unit, onComputer: () -> Unit, onCamera: () -> Unit, onHistory: () -> Unit) {
     val context = LocalContext.current
     val activity = context as MainActivity
     val prefs = JesterApp.instance.prefs
@@ -279,7 +280,10 @@ private fun Home(onSettings: () -> Unit, onComputer: () -> Unit, onCamera: () ->
         HandsFreeCard()
         Spacer(Modifier.height(12.dp))
         ComputerCard(onComputer)
-        OutlinedButton(onClick = onCamera) { Text("Ask about a photo") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onCamera) { Text("Ask about a photo") }
+            OutlinedButton(onClick = onHistory) { Text("History") }
+        }
 
         // A task running on the pretend phone (or seen from here) shows its HUD inline; the buttons work here too.
         if (TaskRunner.isRunning || hud.str("state") !in setOf("hidden", "")) {

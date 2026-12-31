@@ -142,7 +142,7 @@ object Together {
                         revokeExternal()
                     }
                     _view.value = _view.value.copy(connected = connected, web = null)
-                    if (connected) { shared = null; sent = null; share(); Files.send(); checkWeb() }
+                    if (connected) { shared = null; sent = null; sentHistory = null; share(); shareHistory(); Files.send(); checkWeb() }
                 }
             }
             override fun onComputer(computer: Computer) = mine { save(computer); _view.value = _view.value.copy(computer = computer.name) }
@@ -184,7 +184,7 @@ object Together {
         revokeExternal()
         peer?.close(); peer = null
         main.removeCallbacks(step)
-        waiting.clear(); active = null; known.clear(); shared = null; sent = null
+        waiting.clear(); active = null; known.clear(); shared = null; sent = null; sentHistory = null
         voice.clear()
         _view.value = View()
     }
@@ -199,7 +199,7 @@ object Together {
             d.list("away").map { it.toString() })
     }
 
-    private fun myName(): String = Devices.cleanName(
+    internal fun myName(): String = Devices.cleanName(
         Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: "", Build.MODEL ?: "Phone")
 
     /** Connect again as soon as it can work: the screen came on, or there is a (new) network. */
@@ -316,6 +316,7 @@ object Together {
             "asked" -> if (_view.value.ask?.q == msg.str("q")) close()
             "note" -> tell(msg.str("title").ifEmpty { "From $name" }, msg.str("text"))
             "memory" -> merge(msg)
+            "history" -> if (Asked.merge(msg)) shareHistory()
             "file_got" -> Files.got(msg)
         }
     }
@@ -603,6 +604,22 @@ object Together {
         TaskRunner.memory.merge(msg)
         shared = mapOf("facts" to msg.list("facts"), "gone" to (msg["gone"].asMap() ?: emptyMap<String, Any?>()))
         share()
+    }
+
+    // ------------------------------------------------------------------ history
+
+    private var sentHistory: Any? = null                    // the history the computer was told last
+
+    /** Any thread. */
+    fun historyChanged() { main.post { shareHistory() } }
+
+    /** What you asked, if you share it. What you deleted, always: the computer may still have it from before. */
+    private fun shareHistory() {
+        if (!_view.value.connected) return
+        val now = Asked.history().share(goneOnly = !app.prefs.on("devices.share_history"))
+        if (now == sentHistory) return
+        sentHistory = now
+        if (now.list("entries").isNotEmpty() || now["gone"].asMap().orEmpty().isNotEmpty() || now.num("cleared") != 0.0) send(mapOf("t" to "history") + now)
     }
 
     // ------------------------------------------------------------------ files

@@ -352,6 +352,10 @@
           "minimum": 0,
           "maximum": 200
         },
+        "conversation_days": {
+          "enum": [0, 1, 7, 30, 90, 365],
+          "description": "How long what you asked and the answers are kept. 0 keeps nothing."
+        },
         "encrypt": {
           "type": "boolean",
           "description": "Encrypt memory, tasks, schedules, skills, logs and the command history on this computer, with a key in the system's keychain."
@@ -736,6 +740,10 @@
           "type": "integer",
           "minimum": 1024,
           "maximum": 65535
+        },
+        "share_history": {
+          "type": "boolean",
+          "description": "What you asked and the answers show on both devices, if it is on there too."
         },
         "share_memory": {
           "type": "boolean",

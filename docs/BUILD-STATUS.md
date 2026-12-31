@@ -237,4 +237,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [The briefing by itself, places and notifications](PHASE-7.md#the-briefing-by-itself-and-what-the-phone-notices) (7B). Local Linux checks with it: core 3,140 passed, 4 skipped; desktop 1,118 passed, 39 skipped, 1 failed beside the others and passed three times alone (`test_launcher.py`, which waits for a window). The Android app's own tests now run here too.
 
-**Next** — 7C (history on both devices), 7D (a model on the phone).
+[History on your devices](PHASE-7.md#history-on-your-devices) (7C). Local Linux checks with it: core 3,160 passed, 4 skipped; desktop 1,126 passed, 39 skipped; the Kotlin agent's tests and all 77 of the Android app's own passed, 24 of them against the Python side of the link. Earlier local Android runs, 7B's too, had skipped those 24 for want of that side; CI runs them. The first Android build failed on a name used twice; fixed. CI for the commit before failed in one timing-dependent test of the voice page on Linux; fixed here.
+
+**Next** — 7D (a model on the phone).

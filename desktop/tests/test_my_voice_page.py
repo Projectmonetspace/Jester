@@ -7,6 +7,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt
+
 from jester_core import my_voice, paths, wake
 from jester_core.config import load
 from jester_core.wake import Heard
@@ -147,7 +149,7 @@ def test_teaching_counts_good_sentences_and_sends_nothing(net):  # noqa: F811
     w = LearnVoice(mic=_mic(7), make=lambda: v)
     w.show()
     notes = []
-    w._said.connect(notes.append)
+    w._said.connect(notes.append, Qt.ConnectionType.DirectConnection)     # the window may close before it has shown them all
     w.begin()
     wait(qapp, lambda: w.result() == w.DialogCode.Accepted)
     assert [n[:10] for n in notes] == ["Listening.", "", "That was t", "That sound", "", "", "", ""]

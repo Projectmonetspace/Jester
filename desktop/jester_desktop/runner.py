@@ -20,6 +20,7 @@ from typing import Any
 from jester_core import clauses, conductor, memory
 from jester_core.config import Config
 from jester_core.datatypes import ActionResult, Observation
+from jester_core.history import History
 from jester_core.loop import Agent, AgentControl, Begun, TaskResult, warm
 from jester_core.memory import Memory
 from jester_core.safety.gate import RiskGate
@@ -971,6 +972,8 @@ class Session:
                                TaskResult("", "error", "it crashed", False, 0, UsageTracker()), bool(approved))
                     except Exception:
                         log.exception("after a scheduled task")
+                if not external:
+                    self.keep_history(words, res)
                 self._after(res, gen)
 
         self._reviewable = False
@@ -986,6 +989,23 @@ class Session:
                 return ""
             from jester_core.secrets import redact
             return redact(f"Request — {self._last[0]}\nReply — {self.result.summary}")
+
+    def keep_history(self, words: str, res: TaskResult | None) -> None:
+        """If you chose to keep what you ask: this task and its answer (Tools, History). Never a reason to fail."""
+        days = int((self.cfg.log or {}).get("conversation_days") or 0)
+        if res is None or days <= 0:
+            return
+        try:
+            History(days).add(words, res.summary, ok=res.success, where=self.together.peers.name if self.together is not None else "")
+        except Exception:
+            log.debug("couldn't keep the history", exc_info=True)
+
+    def prune_history(self) -> None:
+        """What you no longer want kept goes, also when no new task comes."""
+        try:
+            History(int((self.cfg.log or {}).get("conversation_days") or 0)).prune()
+        except Exception:
+            log.debug("couldn't tidy the history", exc_info=True)
 
     def _after(self, res: TaskResult | None, gen: int) -> None:
         """A task ended: start the next one, or wait for you."""

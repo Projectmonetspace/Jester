@@ -102,7 +102,7 @@ class ToolsWindow(QDialog):
                            "something still asks you first.", look.balls_pixmap(36))
         for name, icon, build in (("Browser", "globe", self._browser_tab), ("Folders", "folder", self._folders_tab),
                                   ("Connections", "plug", self._mcp_tab), ("Skills", "wand-sparkles", self._skills_tab),
-                                  ("Schedule", "calendar-clock", self._schedule_tab), ("Phone", "smartphone", self._phone_tab),
+                                  ("Schedule", "calendar-clock", self._schedule_tab), ("History", "history", self._history_tab), ("Phone", "smartphone", self._phone_tab),
                                   ("Parallel tasks", "sliders-horizontal", self._parallel_tab),
                                   ("External agents", "plug", self._agents_tab)):
             page = QWidget()
@@ -131,6 +131,8 @@ class ToolsWindow(QDialog):
     def _page_changed(self, index: int) -> None:
         if index == self.parallel_index:
             self.check_pc()
+        if index == self.history_index:
+            self.history.refresh()
 
     def _show_tasks(self):
         if self.runner is not None:
@@ -902,6 +904,12 @@ class ToolsWindow(QDialog):
         except OSError as e:
             self.schedule_note.setText(f"Couldn't change that: {e}")
 
+    def _history_tab(self, lay: QVBoxLayout) -> None:
+        from .history_page import HistoryPage
+        self.history = HistoryPage(self.cfg, self.reload, lambda: self.together is not None and bool(self.together.peers.phones))
+        self.history_index = self.shell.pages.count()
+        lay.addWidget(self.history, 1)
+
     def _schedule_rows(self) -> list[tuple[str, str, bool]]:
         self.plan.reload()
         rows = []
@@ -1082,6 +1090,8 @@ class ToolsWindow(QDialog):
         self.discard.setVisible(bool(tracker and tracker.draft))
         if self.shell.pages.currentIndex() == self.parallel_index:
             self._parallel_state()
+        if self.shell.pages.currentIndex() == self.history_index:
+            self.history.refresh()
         link = kit.browser
         if link is None:
             state = "Off: [browser] or [tools] is disabled in config.toml."

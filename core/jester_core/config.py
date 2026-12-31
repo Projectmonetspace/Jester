@@ -37,7 +37,7 @@ DEFAULTS: dict[str, Any] = {
               "wake_spellings": [], "stop_words": [], "microphone": "", "speaker": "", "sensitivity": "normal",
               "max_talk_s": 30, "max_sentence_s": 15},
     # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
-    "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7, "history": 50, "encrypt": True},
+    "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7, "history": 50, "conversation_days": 0, "encrypt": True},
     # Things you ask Jester to remember ("remember that …"), on this device only. Off: nothing is read or saved.
     "memory": {"enabled": True, "context_reminders": False},
     # What Jester can use besides the screen (desktop). Files: only inside the folders you list. MCP servers are in
@@ -52,7 +52,7 @@ DEFAULTS: dict[str, Any] = {
     "schedules": {"enabled": True, "countdown_s": 10, "morning": "09:00", "afternoon": "14:00", "evening": "18:00",
                   "night": "21:00"},
     # Your phone, once you have paired it (Tools → Phone). Nothing listens before that. It is a direct, encrypted link.
-    "devices": {"enabled": True, "port": 47832, "share_memory": True, "approve_from_phone": True, "notify_phone": True,
+    "devices": {"enabled": True, "port": 47832, "share_memory": True, "share_history": False, "approve_from_phone": True, "notify_phone": True,
                 "away": False, "away_address": ""},
     # The model picker. frontier_top: closed models this high in the intelligence ranking are on the Frontier tab.
     # uncensored: models you added to the Uncensored tab yourself.
@@ -469,6 +469,7 @@ stay_open = true       # after a task the pill waits for the next one (Hide or E
 [log]
 screenshots = false    # true saves each step's screenshot next to its log (password fields blacked out)
 keep_days = 7          # task logs older than this are deleted; 0 keeps them
+# conversation_days = 30  # keep what you asked and the answers this long (Tools, History): 1, 7, 30, 90 or 365; 0 keeps nothing
 
 [memory]
 enabled = true         # "remember that …" saves a fact on this device; `jester memory` lists and forgets

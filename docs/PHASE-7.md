@@ -81,6 +81,28 @@ Four Robolectric checks passed using a generated bitmap and scripted providers. 
 
 [Raw Android app test durations](data/android-photo-suite.csv) from the Gradle debug unit suite, 64 passed in 14 test classes with Robolectric, including paired tests with the Python peer. 7 min 13 s elapsed with offline dependencies. Times include fixture and JVM setup and are not phone latency.
 
+## History on your devices
+
+Computer: Tools → **History**. Phone: Home → **History**. Off until you choose how long to keep it: 1, 7, 30 or 90 days, or a year.
+
+| | |
+|---|---|
+| What is kept | What you asked, the answer, the time, the device and whether it finished. At most 500 entries of 2,000 characters each |
+| What is left out | Screens, sound, files and steps. Also anything that looks like a password, a code or a card number |
+| Where | `history.json` in Jester's data folder, encrypted when Jester's other files are. No model reads it |
+| Sharing | *Share it with* the other device, off until you turn it on at both ends. It uses the existing encrypted link between paired devices, no server |
+| Deleting | One entry or all of it. A paired device deletes it too, as soon as it is connected, even when sharing is off |
+| Export | A plain text file where you want it. That file isn't encrypted, and deleting the history doesn't change it |
+
+To make a deletion work on a device that was away, Jester keeps the random number of the deleted entry (not its words) for up to 400 days.
+Tasks started by another program or from the phone aren't kept a second time on the computer.
+
+**Check.** Ten cases in [`history.json`](../spec/fixtures/history.json) (two devices that share, delete and miss each other) pass in both cores, with
+[`test_history.py`](../core/tests/test_history.py), [`test_history_page.py`](../desktop/tests/test_history_page.py), `HistoryTest.kt`, `HistoryScreenTest.kt` and
+`TogetherTest.kt`, which runs the phone against the Python side of the link. **Not tried:** two real devices.
+
+**Limits.** Leaving out secrets works by pattern and can miss one. A device that is never connected again keeps its copy. Backups you made of the folder aren't touched.
+
 ## Shared conversation
 
 [How to try it](TRY-1.0.md#review-an-exchange-with-a-paired-device). Both peers must open a live view. Each can send up to five entries of 4,000 UTF-8 bytes each within 15 minutes. Only an explicit send transmits text. Loading the last eligible local exchange makes an editable draft with best-effort secret redaction. Always inspect it. You can select and copy individual passages for follow-up. No automatic history sync, tool calls or background replay. New screen tasks are blocked during review.

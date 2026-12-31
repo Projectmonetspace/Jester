@@ -941,6 +941,8 @@ class Background:
                     self.current, self.control, self.ui, self.active_usage = None, None, None, None
                     self.doing = ""
                 self.session.tasks_changed()
+            if not (job.external or job.phone or self.transient):         # the phone keeps its own
+                self.session.keep_history(job.text, res)
             try:
                 if job.on_end is not None:
                     job.on_end(res, bool(approved))

@@ -79,6 +79,11 @@ is deleted and never loaded.
 | "Prefer my voice" on a computer | – | a model that tells voices apart: 14 MB |
 | Android | nothing | the engine and the English model: 55 MB; Hindi: 44 MB |
 
+## Your history
+
+Off until you choose how long to keep it. Then Jester keeps what you asked and what it answered, encrypted on that device. It goes nowhere unless you
+turn on sharing with a paired device. Deleting works on both. [What is kept, and the limits](PHASE-7.md#history-on-your-devices).
+
 ## Text in a terminal (Linux)
 
 Jester can read the last lines of a terminal window on Linux. Before they go to a model, likely passwords and keys

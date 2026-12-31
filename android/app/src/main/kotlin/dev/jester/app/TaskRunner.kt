@@ -255,6 +255,7 @@ object TaskRunner {
                 cancelNotification(context)
                 val r = res
                 if (r != null) ListenService.event(r.whereTheTimeWent())
+                if (r != null && !demo && external == null) Asked.keep(words, r)
                 val me = Thread.currentThread()
                 main.post {
                     val more = if (demo || thread !== me) null else next.ended(r?.status)      // another one that has begun already: after that

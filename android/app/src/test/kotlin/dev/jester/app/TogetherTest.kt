@@ -519,6 +519,29 @@ class TogetherTest {
         assertEquals(2, TaskRunner.memory.facts.size)
     }
 
+    @Test fun historyIsSharedOnlyIfYouSayAndDeletionsAlways() {
+        File(app.filesDir, "history.json").delete()
+        app.prefs.put("log.conversation_days", 30); app.prefs.put("devices.share_history", false)
+        val now = System.currentTimeMillis() / 1000.0
+        fun one(id: String, you: String) = mapOf("id" to id, "at" to now, "you" to you, "reply" to "Done.", "ok" to true, "where" to "Test PC")
+        fun from(vararg e: Map<String, Any?>, gone: Map<String, Any?> = emptyMap()) = tell("t" to "history", "entries" to e.toList(), "gone" to gone, "cleared" to 0)
+        from(one("a1", "find a dentist"))
+        repeat(20) { Thread.sleep(20); pass() }
+        assertEquals(0, Asked.history().entries.size)
+        app.prefs.put("devices.share_history", true)
+        from(one("a1", "find a dentist"), one("a2", "my password is hunter2"))
+        until("it came") { Asked.history().entries.size == 1 }
+        Asked.history().add("open Spotify", "It is open.", id = "p1"); Together.historyChanged()
+        assertEquals(2, hears("history") { it.list("entries").size == 2 }.list("entries").size)
+        app.prefs.put("devices.share_history", false)
+        Asked.delete("a1")
+        val m = hears("history") { it["gone"].asMap().orEmpty().isNotEmpty() }
+        assertEquals(setOf("a1"), m["gone"].asMap()!!.keys); assertEquals(0, m.list("entries").size)
+        from(gone = mapOf("p1" to now))
+        until("deleted there, gone here") { Asked.history().entries.isEmpty() }
+        app.prefs.put("log.conversation_days", 0)
+    }
+
     @Test fun files() {
         org.robolectric.shadows.ShadowStatFs.registerStats(android.os.Environment.getDataDirectory(), 1_000_000, 900_000, 900_000)
         val u = Uri.parse("content://photos/1/holiday.jpg")

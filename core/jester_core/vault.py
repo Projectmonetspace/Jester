@@ -24,7 +24,7 @@ NAME = "JESTER_DATA_KEY"
 MAGIC = b"JESTER1\0"
 LINE = "J1:"
 FILES = ("memory.json", "context-reminders.json", "tasks.json", "background.json", "swarm-2.json", "schedules.json", "skills.json",
-         "my-voice.json")
+         "my-voice.json", "history.json")
 
 WAIT_S = 120.0                   # macOS may ask you whether Jester may use the keychain; a question nobody sees must not hang it
 

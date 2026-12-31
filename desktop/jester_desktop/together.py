@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from jester_core import devices, kept, vault
+from jester_core.history import History
 from jester_core.loop import AgentControl, TaskResult
 from jester_core.memory import Memory
 from jester_core.paths import data_dir
@@ -242,6 +243,8 @@ class Together:
         self._shared: dict[str, Any] = {}      # what the phones know of the memory …
         self._sent: dict[str, Any] = {}        # … and what they were told last
         self._mem_at = 0.0
+        self._history: dict[str, dict[str, Any]] = {}     # what each phone was told last
+        self._history_at: tuple[float, bool] = (0.0, False)
         self.conversation = None
         self._born = time.monotonic()
         self._locked: tuple[float, bool] = (0.0, False)
@@ -328,6 +331,7 @@ class Together:
         self._start_next()
         if self.peers.phones:
             self._share_memory()
+            self._share_history()
             self._send_files()
 
     # ---------------------------------------------------------------- what you say here
@@ -685,6 +689,7 @@ class Together:
                 self.clear_conversation(tell=False)
             self._shared.pop(who, None)
             self._sent.pop(who, None)
+            self._history.pop(who, None)
         self._wake.set()
 
     def _message(self, who: str, msg: dict[str, Any]) -> None:
@@ -747,6 +752,8 @@ class Together:
             self.session.tell(str(msg.get("title") or "From your phone")[:120], str(msg.get("text") or "")[:600], False)
         elif t == "memory":
             self._merge_memory(who, msg)
+        elif t == "history":
+            self._merge_history(who, msg)
         elif t == "file":
             self._file(who, msg)
         elif t == "file_end":
@@ -785,6 +792,34 @@ class Together:
         self._shared[who] = {"facts": msg.get("facts") or [], "gone": msg.get("gone") or {}}
         self._mem_at = -1.0           # compare again: this phone, and any other, may lack something
         self._wake.set()
+
+    # ---------------------------------------------------------------- history
+
+    def _share_history(self) -> None:
+        """What you asked, if you share it. What you deleted, always: the phone may still have it from before."""
+        live = [w for w in self.peers.phones if self.peers.connected(w)]
+        if not live:
+            return
+        on = bool(self.session.cfg.devices.get("share_history", False))
+        try:
+            at = vault.where(data_dir() / "history.json").stat().st_mtime
+        except OSError:
+            at = 0.0
+        if (at, on) == self._history_at and all(w in self._history for w in live):
+            return
+        self._history_at = (at, on)
+        now = History(int((self.session.cfg.log or {}).get("conversation_days") or 0)).share(gone_only=not on)
+        for who in live:
+            if self._history.get(who) != now:
+                self._history[who] = now
+                if any(now.values()):
+                    self.peers.send(who, {"t": "history", **now})
+
+    def _merge_history(self, who: str, msg: dict[str, Any]) -> None:
+        on = bool(self.session.cfg.devices.get("share_history", False))
+        if History(int((self.session.cfg.log or {}).get("conversation_days") or 0)).merge(msg, gone_only=not on):
+            self._history_at = (-1.0, on)         # another phone may lack it
+            self._wake.set()
 
     # ---------------------------------------------------------------- files, out
 

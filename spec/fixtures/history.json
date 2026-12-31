@@ -1,0 +1,42 @@
+{
+ "$comment": "Two devices, a and b, that share their history. Steps run in order; t is in days. add/delete/clear happen on `on`; `sync` gives one device what the other has, `both` goes back and forth until nothing changes. `keep` is how long each keeps, in days. want: the ids each has at the end, newest first.",
+ "cases": [
+  {"name": "both ways", "keep": {"a": 30, "b": 30}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "add", "on": "b", "id": "b1", "t": 2}, {"do": "both", "t": 3}],
+   "want": {"a": ["b1", "a1"], "b": ["b1", "a1"]}},
+  {"name": "a deletion reaches the other device", "keep": {"a": 30, "b": 30}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "add", "on": "a", "id": "a2", "t": 1.5}, {"do": "both", "t": 2},
+    {"do": "delete", "on": "b", "id": "a1", "t": 3}, {"do": "both", "t": 4}],
+   "want": {"a": ["a2"], "b": ["a2"]}},
+  {"name": "deleted while apart, and the other still sends it", "keep": {"a": 30, "b": 30}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "both", "t": 2}, {"do": "delete", "on": "a", "id": "a1", "t": 3},
+    {"do": "sync", "from": "b", "to": "a", "t": 20}],
+   "want": {"a": [], "b": ["a1"]}},
+  {"name": "delete all takes what was there, not what came after", "keep": {"a": 30, "b": 30}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "add", "on": "b", "id": "b1", "t": 2}, {"do": "clear", "on": "a", "t": 3},
+    {"do": "add", "on": "b", "id": "b2", "t": 4}, {"do": "both", "t": 5}],
+   "want": {"a": ["b2"], "b": ["b2"]}},
+  {"name": "each keeps for its own time", "keep": {"a": 7, "b": 90}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "add", "on": "b", "id": "b1", "t": 9}, {"do": "both", "t": 10}, {"do": "both", "t": 11}],
+   "want": {"a": ["b1"], "b": ["b1"]}},
+  {"name": "expiry on one side doesn't delete on the other", "keep": {"a": 7, "b": 90}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "both", "t": 2}, {"do": "both", "t": 20}],
+   "want": {"a": [], "b": ["a1"]}},
+  {"name": "off keeps nothing, not even what the other sends", "keep": {"a": 0, "b": 30}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "add", "on": "b", "id": "b1", "t": 1}, {"do": "both", "t": 2}],
+   "want": {"a": [], "b": ["b1"]}},
+  {"name": "a device that only sends deletions", "keep": {"a": 30, "b": 30}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1}, {"do": "add", "on": "a", "id": "a2", "t": 1}, {"do": "both", "t": 2},
+    {"do": "add", "on": "a", "id": "a3", "t": 3}, {"do": "delete", "on": "a", "id": "a1", "t": 3},
+    {"do": "sync", "from": "a", "to": "b", "t": 4, "gone_only": true}],
+   "want": {"a": ["a3", "a2"], "b": ["a2"]}},
+  {"name": "what must not be kept isn't", "keep": {"a": 30, "b": 30}, "steps": [
+    {"do": "add", "on": "a", "id": "a1", "t": 1, "you": "my password is hunter2"}, {"do": "add", "on": "a", "id": "a2", "t": 1, "reply": "The PIN is 4711"},
+    {"do": "add", "on": "a", "id": "a3", "t": 1, "you": "  "}],
+   "want": {"a": [], "b": []}},
+  {"name": "a clock that is ahead", "keep": {"a": 30, "b": 30}, "steps": [
+    {"do": "add", "on": "b", "id": "b1", "t": 50}, {"do": "clear", "on": "b", "t": 60}, {"do": "sync", "from": "b", "to": "a", "t": 2},
+    {"do": "add", "on": "a", "id": "a1", "t": 3}],
+   "want": {"a": ["a1"], "b": []}}
+ ]
+}

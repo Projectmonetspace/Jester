@@ -211,7 +211,7 @@ internal fun IconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 /** Choices side by side: the chosen one brighter, with a white border and a tick. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chips(options: Any?, on: (Any?) -> Boolean, many: Boolean = false, name: String = "", pick: (Any?) -> Unit) =
+internal fun Chips(options: Any?, on: (Any?) -> Boolean, many: Boolean = false, name: String = "", pick: (Any?) -> Unit) =
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.asList().orEmpty().mapNotNull { it.asList() }.forEach { (x, label) ->
             val yes = on(x)
@@ -384,6 +384,7 @@ private fun RemoveSettings() {
     var told by remember { mutableStateOf("") }
     for ((label, go) in listOf<Pair<String, () -> String>>(
         "Tasks in the list" to { app.prefs.forgetHistory(); "The list is empty now." },
+        "History and answers" to { if (Asked.clear()) "What you asked and the answers are deleted, here and on a paired computer." else "Couldn't delete it." },
         "Logs" to { File(app.filesDir, "logs").deleteRecursively(); "The logs are removed." },
         "Everything it remembers" to { val n = TaskRunner.memory.facts.size; TaskRunner.memory.clear(); "Jester forgot $n ${if (n == 1) "thing" else "things"}." })) {
         var asked by remember { mutableStateOf(false) }

@@ -237,6 +237,8 @@ class Prefs(context: Context) {
         }
         if (key == "log.history") p.edit().putString("history", Json.write(history.take(num(key).toInt()))).apply()
         if (key.startsWith("schedules.")) useTimes()
+        if (key == "log.conversation_days") Asked.prune()
+        if (key == "devices.share_history") Together.historyChanged()
     }
 
     fun reset(key: String) = put(key, JesterSettings.default(key))

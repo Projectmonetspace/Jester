@@ -752,6 +752,7 @@ class PrivacyTop(QFrame):
 def remove_box(get_cfg: Callable[[], jconfig.Config], say: Callable[[str, str], None], forget_history: Callable[[], None]) -> QWidget:
     """Remove what Jester keeps on this computer."""
     from jester_core import log
+    from jester_core.history import History
     from jester_core.memory import Memory
 
     def logs() -> str:
@@ -766,6 +767,9 @@ def remove_box(get_cfg: Callable[[], jconfig.Config], say: Callable[[str, str], 
         forget_history()
         return "The command bar's list is empty now."
 
+    def said() -> str:
+        return "What you asked and the answers are deleted, here and on a paired phone." if History(0).clear() else "Couldn't delete it."
+
     box = QWidget()
     lay = QVBoxLayout(box)
     lay.setContentsMargins(0, 0, 0, 0)
@@ -775,7 +779,7 @@ def remove_box(get_cfg: Callable[[], jconfig.Config], say: Callable[[str, str], 
     lay.addSpacing(8)
     row = QWidget()
     flow = FlowLayout(row, 8)
-    for text, fn in (("Tasks in the command bar", history), ("Logs", logs), ("Everything it remembers", facts)):
+    for text, fn in (("Tasks in the command bar", history), ("History and answers", said), ("Logs", logs), ("Everything it remembers", facts)):
         flow.addWidget(SureButton(text, fn, say))
     lay.addWidget(row)
     return box

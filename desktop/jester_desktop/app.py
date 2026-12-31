@@ -279,6 +279,7 @@ class DesktopApp:
             self.scheduler = self.session.scheduler = Scheduler(
                 self.session, self.session.schedules, countdown_s=float(self.cfg.schedules.get("countdown_s", 10)))
             self.scheduler.start()
+            threading.Thread(target=self.session.prune_history, name="jester-history", daemon=True).start()   # it may wait for the keychain
 
     def _notice(self, title: str, text: str) -> None:
         """A system notification: reminders, approvals and results you may not be looking for."""
@@ -955,6 +956,7 @@ class DesktopApp:
     def _apply(self, cfg: Config) -> None:
         """What can change while Jester runs: the look, the shortcuts, what "morning" means."""
         vault.use(bool(cfg.log.get("encrypt", True)))
+        self.session.prune_history()
         self._away(cfg)
         self.hud.style(cfg.appearance)
         rm = _motion_choice(cfg, None)
