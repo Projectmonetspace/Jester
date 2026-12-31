@@ -245,4 +245,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 7bd45d9 passed everything in CI: Windows, Linux and Mac tests, all downloads, and both Android emulator jobs. There both phone models were downloaded, answered without internet and were deleted. Its test sorted "Turn on dark theme" wrongly, with a shorter instruction than the app has. With the app's own, Gemma sorts 17 of 18 requests right and Qwen 16 (Linux); the emulator now uses that one and checks the answer.
 
+Two tests that failed now and then had real causes. `test_launcher.py`: the virtual screen starts again when its last program leaves, and Jester raised an error if it asked for the window with the keyboard in that moment; now it says it can't tell. `TogetherTest`: the stand-in computer printed from several threads without a lock, so two messages could share a line and both were lost; only the test was wrong. Local Linux checks for 0.12.0: core 3,160 passed, 4 skipped; desktop 1,127 passed, 39 skipped.
+
 **0.12.0 is prepared, not published.** Version numbers, changelog and release notes are in. The tag is a decision of its own, and this session can't push one.

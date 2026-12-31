@@ -2,13 +2,18 @@
 import json
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from jester_desktop.peer import Peers
 
 
+lock = threading.Lock()
+
+
 def say(**doc):
-    print(json.dumps(doc), flush=True)
+    with lock:              # the link's threads talk too; two messages on one line would both be lost
+        print(json.dumps(doc), flush=True)
 
 
 def main():
