@@ -104,6 +104,13 @@ def test_fastpath(case):
     assert got[-1]["action"] == "done"
 
 
+@pytest.mark.parametrize("case", spec.load_json("fixtures/fastpath.json")["page"], ids=lambda c: f"{c['platform']}:{c['command']}")
+def test_page_keys(case):
+    got = fastpath.page_keys(case["command"], case["platform"])
+    assert (got and got[0]["keys"]) == case["keys"]
+    assert got is None or got[-1]["action"] == "done"
+
+
 @pytest.mark.parametrize("case", spec.load_json("fixtures/orders.json")["cases"], ids=lambda c: c["task"] or "nothing")
 def test_what_you_told_it_to_do(case):
     gate = RiskGate()

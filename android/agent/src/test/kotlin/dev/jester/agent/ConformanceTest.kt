@@ -110,6 +110,15 @@ class ConformanceTest {
     }
 
     @TestFactory
+    fun pageKeys(): List<DynamicTest> = Spec.loadJson("fixtures/fastpath.json").list("page").map { it.asMap()!! }.map { c ->
+        dynamicTest("${c["platform"]}:${c["command"]}") {
+            val got = Fastpath.pageKeys(c.str("command"), c.str("platform"))
+            assertEquals(c["keys"], got?.first()?.get("keys"))
+            if (got != null) assertEquals("done", got.last()["action"])
+        }
+    }
+
+    @TestFactory
     fun whileATaskRuns(): List<DynamicTest> = Spec.loadJson("fixtures/fastpath.json").list("busy").map { it.asMap()!! }.map { c ->
         dynamicTest("${c["platform"]}:${c["command"]}") { assertEquals(c["means"], Fastpath.whileBusy(c.str("command"), c.str("platform"))) }
     }

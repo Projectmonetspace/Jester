@@ -24,7 +24,9 @@ _NAMED = {
     "page_up": "page_up", "pgup": "page_up", "pagedown": "page_down", "page_down": "page_down",
     "pgdn": "page_down", "capslock": "caps_lock", "caps_lock": "caps_lock", "insert": "insert",
     "menu": "menu", "printscreen": "print_screen", "print_screen": "print_screen",
+    "volumeup": "media_volume_up", "volumedown": "media_volume_down", "nexttrack": "media_next", "previoustrack": "media_previous",
 }
+_VOLUME, VOLUME_PRESSES = {"volumeup", "volumedown"}, 3      # one press is 2% on Windows: you would hardly hear it
 _MODIFIERS = {"ctrl", "alt", "alt_gr", "shift", "cmd"}
 
 
@@ -199,6 +201,7 @@ class InputDriver:
     def hotkey(self, keys: list[str]) -> None:
         if not keys:
             return
+        times = VOLUME_PRESSES if keys[-1].strip().lower() in _VOLUME else 1
         mods = [key_for(k) for k in keys[:-1]]
         last = key_for(keys[-1])
         if getattr(last, "char", None):  # a real key press here too (see _type)
@@ -208,15 +211,16 @@ class InputDriver:
                 last = KeyCode.from_vk(keysym)
         self.log.mark(hold_s=0.4)
         if sys.platform.startswith("linux"):  # elsewhere the system says which keys were sent
-            self.log.expect(*map(key_code, (*mods, last)))
+            self.log.expect(*map(key_code, (*mods, *[last] * times)))
         pressed: list[Any] = []
         try:
             for k in mods:
                 self.kb.press(k)
                 pressed.append(k)
                 self.log.keys_down.add(k)
-            self.kb.press(last)
-            self.kb.release(last)
+            for _ in range(times):
+                self.kb.press(last)
+                self.kb.release(last)
         finally:
             for k in reversed(pressed):
                 self.kb.release(k)

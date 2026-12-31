@@ -838,6 +838,26 @@ def test_command_bar_submit_mode_and_history(qapp, monkeypatch):
     assert img.width() >= commandbar.W
 
 
+def test_the_gate_knows_every_name_the_keys_have():
+    """A name that only the key driver knew would be pressed without the question that belongs to the key."""
+    from jester_core.safety.gate import _key
+    from jester_desktop.input import _NAMED
+    for name in [*_NAMED, "mod", "primary", "cmdorctrl"]:
+        for by in (name, name.upper(), f" {name} "):
+            for rule in ("ctrl", "cmd", "alt", "shift", "enter", "delete", "backspace"):
+                assert (key_for(by) == key_for(rule)) == (_key(by) == rule), (by, rule)
+
+
+@pytest.mark.parametrize("name, times", [("volumeup", 3), ("volumedown", 3), ("nexttrack", 1), ("previoustrack", 1)])
+def test_music_keys(name, times):
+    from jester_desktop.input import InputDriver
+    driver = InputDriver()
+    pressed = []
+    driver.kb = SimpleNamespace(press=lambda k: pressed.append(k), release=lambda k: None)
+    driver.hotkey([name])
+    assert pressed == [key_for(name)] * times
+
+
 def test_hotkey_label():
     from jester_desktop.commandbar import hotkey_label
     assert hotkey_label("<ctrl>+<alt>+v") == "Ctrl+Alt+V"

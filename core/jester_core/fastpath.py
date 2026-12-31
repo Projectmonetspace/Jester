@@ -1,7 +1,7 @@
 """Local fast path: obvious one-step commands run without calling a model.
 
 "scroll down", "go back", "go home", "open Firefox", "click 12" / "tap 12" (after "show numbers"),
-"press ctrl+c", and the same in Hindi or Hinglish ("YouTube kholo", "यूट्यूब खोलो", "peeche jao", "होम पर
+"press ctrl+c", "volume up", "next song", "new tab" (spec/shortcuts.json), and the same in Hindi or Hinglish ("YouTube kholo", "यूट्यूब खोलो", "peeche jao", "होम पर
 जाओ", "neeche scroll karo"). Anything else returns None and goes to the model. Ideas from Opensky's local fast
 path and Jiwa's Hindi commands, reimplemented here.
 """
@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from typing import Any
+
+from . import spec
 
 _SCROLL = re.compile(r"^(?:please\s+)?scroll\s+(up|down|left|right)(?:\s+(\d{1,2}))?(?:\s+times)?\.?$", re.I)
 _OPEN = re.compile(r"^(?:please\s+)?(?:open|launch|start)\s+(?:the\s+)?([\w .+-]{1,40}?)(?:\s+app)?\.?$", re.I)
@@ -49,6 +51,31 @@ HI_APPS = {unicodedata.normalize("NFC", k): v for k, v in {
 _HI_DIR = {"neeche": "down", "niche": "down", "नीचे": "down", "upar": "up", "oopar": "up", "ऊपर": "up"}
 
 
+def _nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
+_S = spec.load_json("shortcuts.json")
+_NO_APP = re.compile(_S["never_an_app"], re.I)
+_SHORTCUTS = [(re.compile(_nfc(f"{_S['before']}(?:{'|'.join(row['say'])}){_S['after']}"), re.I), row) for row in _S["keys"]]
+
+
+def _shortcut(c: str) -> dict[str, Any] | None:
+    return next((row for said, row in _SHORTCUTS if said.fullmatch(c)), None)
+
+
+def _press(row: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"action": "hotkey", "keys": list(row["keys"]), "reason": row["reason"]},
+            {"action": "done", "summary": row["summary"], "success": True}]
+
+
+def page_keys(command: str, platform: str) -> list[dict[str, Any]] | None:
+    """The actions for an order to the browser in front ("new tab", "reload the page"), else None. Only for when one is in front."""
+    c = _line(command)
+    row = _shortcut(c) if platform == "desktop" and len(c) <= 60 else None
+    return _press(row) if row and row.get("browser") else None
+
+
 def match(command: str, platform: str) -> list[dict[str, Any]] | None:
     """Return the actions for a trivial command (ending with done), or None when the model is needed."""
     if platform in ("browser", "window"):
@@ -75,10 +102,16 @@ def while_busy(command: str, platform: str) -> str | None:
     return "now" if first in _NOW else "replace" if first in _INSTEAD else None
 
 
+def _line(command: str) -> str:
+    return " ".join(_nfc(command).split())
+
+
 def _match(command: str, platform: str) -> list[dict[str, Any]] | None:
-    c = " ".join(unicodedata.normalize("NFC", command).strip().split())
+    c = _line(command)
     if not c or len(c) > 60:
         return None
+    if row := _shortcut(c):         # before "... kholo" and "open ...": a new tab is not an app
+        return _press(row) if platform == "desktop" and not row.get("browser") else None
     hindi = _match_hindi(c, platform)
     if hindi is not None:
         return hindi
@@ -107,7 +140,7 @@ def _match(command: str, platform: str) -> list[dict[str, Any]] | None:
         return [{"action": "hotkey", "keys": keys, "reason": "Pressing " + "+".join(keys)}]
     if m := _OPEN.match(c):
         name = m.group(1).strip()
-        if len(name.split()) > 4 or _JOINER.search(name):
+        if len(name.split()) > 4 or _JOINER.search(name) or _NO_APP.fullmatch(name):
             return None  # "open mail and send...", "start the game by clicking Play" need the model
         return _open(name)
     return None

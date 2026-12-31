@@ -43,6 +43,32 @@ object Fastpath {
     private val PAST = mapOf("Scrolling" to "Scrolled", "Going" to "Went", "Pressing" to "Pressed", "Click" to "Clicked",
         "Tap" to "Tapped", "Recent" to "Showed recent")
 
+    private class Shortcut(val said: Regex, val browser: Boolean, val keys: List<String>, val reason: String, val summary: String)
+
+    private val spec by lazy { Spec.loadJson("shortcuts.json") }
+    private val noApp by lazy { Regex(spec.str("never_an_app"), RegexOption.IGNORE_CASE) }
+    private val shortcuts by lazy {
+        spec.list("keys").map { it.asMap()!! }.map {
+            Shortcut(Regex(nfc("${spec.str("before")}(?:${it.strings("say").joinToString("|")})${spec.str("after")}"), RegexOption.IGNORE_CASE),
+                it["browser"] == true, it.strings("keys"), it.str("reason"), it.str("summary"))
+        }
+    }
+
+    private fun shortcut(c: String) = shortcuts.firstOrNull { it.said.matches(c) }
+
+    private fun press(s: Shortcut) = listOf(act("action" to "hotkey", "keys" to s.keys, "reason" to s.reason),
+        act("action" to "done", "summary" to s.summary, "success" to true))
+
+    /** The actions for an order to the browser in front ("new tab", "reload the page"), else null. Only for when one is in front. */
+    fun pageKeys(command: String, platform: String): List<Map<String, Any?>>? {
+        val c = line(command)
+        if (platform != "desktop" || c.codePointCount(0, c.length) > 60) return null
+        return shortcut(c)?.takeIf { it.browser }?.let { press(it) }
+    }
+
+    // Python's str.split() with no argument splits on Unicode whitespace.
+    private fun line(command: String) = nfc(command).trim().split(Rx.u("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+
     /** The actions for a trivial command (ending with done), or null when the model is needed. */
     fun match(command: String, platform: String): List<Map<String, Any?>>? {
         val actions = matchRaw(command, platform)?.toMutableList() ?: return null
@@ -69,9 +95,9 @@ object Fastpath {
     private fun act(vararg pairs: Pair<String, Any?>): Map<String, Any?> = linkedMapOf(*pairs)
 
     private fun matchRaw(command: String, platform: String): List<Map<String, Any?>>? {
-        // Python's str.split() with no argument splits on Unicode whitespace.
-        val c = nfc(command).trim().split(Rx.u("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        val c = line(command)
         if (c.isEmpty() || c.codePointCount(0, c.length) > 60) return null
+        shortcut(c)?.let { return if (platform == "desktop" && !it.browser) press(it) else null }  // before "... kholo": a new tab is not an app
         matchHindi(c, platform)?.let { return it }
         SCROLL.matchEntire(c)?.let { m ->
             val direction = m.groupValues[1].lowercase()
@@ -101,7 +127,7 @@ object Fastpath {
         }
         OPEN.matchEntire(c)?.let { m ->
             val name = m.groupValues[1].trim()
-            if (name.split(Regex("\\s+")).size > 4 || JOINER.containsMatchIn(name)) return null
+            if (name.split(Regex("\\s+")).size > 4 || JOINER.containsMatchIn(name) || noApp.matches(name)) return null
             return open(name)
         }
         return null

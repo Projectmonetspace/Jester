@@ -690,12 +690,14 @@ class Agent:
         toolbox = self.tools if mode == "act" and self.platform in spec.actions()["tool"]["platforms"] else None
         source, self.research_url = self.research_url, ""
         queued = fastpath.match(task, self.platform) if mode == "act" else None
+        # "New tab": keys that mean this only in a browser, so the screen is read first.
+        page = fastpath.page_keys(task, self.platform) if mode == "act" and not mark and not self._skill else None
         local = mode == "act" and self.platform in ("desktop", "android")
         # A browser or a previously opened app can be identified from the
         # command alone. Only ambiguous app names need the OS inventory.
         opened = begun.app if begun is not None else ""
         web = search.match(task, opened) if local and queued is None else None
-        have = self._app_names() if local and queued is None and web is None else []
+        have = self._app_names() if local and queued is None and web is None and page is None else []
         if have:
             web = search.match(task, opened, have)
         first = web.app if web is not None else ""
@@ -711,7 +713,7 @@ class Agent:
                 # A complete local command needs no tool catalogue. Discovery may
                 # wait for MCP servers. Pick once if a failure or interruption
                 # sends us back here for a planner turn, before taking its screen.
-                if toolbox is not None and not queued and web is None and not self.control.stopped:
+                if toolbox is not None and not queued and web is None and page is None and not self.control.stopped:
                     self._tools = toolbox.pick(said)
                     toolbox = None
                 gate = self._between_steps(st)
@@ -741,6 +743,10 @@ class Agent:
                     direct = False
                     if not notes and (out := self._search_directly(st, web, begun.app if begun is not None else "", obs)) is not None:
                         return finish(out)
+                if page is not None:
+                    keys, page = page, None
+                    if not notes and not queued and search.is_browser(obs.app):
+                        queued = keys
                 find = None
                 if web is not None and not queued:
                     if notes or st.history and st.history[-1].outcome.startswith(DIDNT):

@@ -1,0 +1,123 @@
+{
+ "$comment": "Everyday orders that are one key press, so no model is asked: \"new tab\", \"volume up\", \"next song\". Only on a desktop. \"browser\": true presses the keys only while a browser is in front (elsewhere they mean something else, and the model is asked). The patterns are matched on the whole line with single spaces, small and capital letters alike, between before and after. \"mod\" is Cmd on a Mac and Ctrl elsewhere. Not here: mute, play and pause, which may do the opposite when they already are so, and closing a tab, which can lose what you wrote. never_an_app: what \"open ...\" can't mean an app by. Shared by the Python and Kotlin cores (fixtures/fastpath.json).",
+ "before": "(?:(?:please|plz|zara|kripya|ज़रा|जरा|कृपया) )?",
+ "after": "(?: (?:please|plz|na|ji|ना|जी))?[.!।]?",
+ "never_an_app": "(?:an? .+|(?:my |the )?new (?:browser )?(?:tab|window|document|file|folder|email|mail|message|note)s?)",
+ "keys": [
+  {
+   "say": [
+    "(?:open |start )?(?:a |the )?new (?:browser )?tab",
+    "(?:ek )?(?:naya|nayi|new|नया|नई|न्यू) (?:tab|टैब) (?:kholo|khol do|खोलो|खोल दो)"
+   ],
+   "browser": true,
+   "keys": [
+    "mod",
+    "t"
+   ],
+   "reason": "Opening a new tab",
+   "summary": "Opened a new tab"
+  },
+  {
+   "say": [
+    "(?:go to |switch to )?(?:the )?next tab",
+    "(?:agla|agle|अगला|अगले) (?:tab|टैब)(?: (?:pe|par|पे|पर) (?:jao|chalo|जाओ|चलो))?"
+   ],
+   "browser": true,
+   "keys": [
+    "ctrl",
+    "tab"
+   ],
+   "reason": "Switching to the next tab",
+   "summary": "Switched to the next tab"
+  },
+  {
+   "say": [
+    "(?:go to |go back to |switch to )?(?:the )?previous tab",
+    "(?:pichla|pichhla|pichle|पिछला|पिछले) (?:tab|टैब)(?: (?:pe|par|पे|पर) (?:jao|chalo|जाओ|चलो))?"
+   ],
+   "browser": true,
+   "keys": [
+    "ctrl",
+    "shift",
+    "tab"
+   ],
+   "reason": "Switching to the previous tab",
+   "summary": "Switched to the previous tab"
+  },
+  {
+   "say": [
+    "(?:reopen|restore|bring back) (?:the |my )?(?:last )?(?:closed )?tab"
+   ],
+   "browser": true,
+   "keys": [
+    "mod",
+    "shift",
+    "t"
+   ],
+   "reason": "Reopening the closed tab",
+   "summary": "Reopened the closed tab"
+  },
+  {
+   "say": [
+    "(?:refresh|reload)(?: (?:the |this )?(?:web ?)?(?:page|site|tab))?",
+    "(?:page|पेज) (?:refresh|reload|रिफ्रेश|रीलोड) (?:karo|kar do|करो|कर दो)"
+   ],
+   "browser": true,
+   "keys": [
+    "mod",
+    "r"
+   ],
+   "reason": "Reloading the page",
+   "summary": "Reloaded the page"
+  },
+  {
+   "say": [
+    "(?:turn )?(?:the )?volume up",
+    "turn up the volume",
+    "(?:raise|increase) (?:the )?volume",
+    "(?:volume|awaaz|awaz|aawaz|वॉल्यूम|आवाज़|आवाज) (?:badhao|badha do|बढ़ाओ|बढ़ा दो)"
+   ],
+   "keys": [
+    "volumeup"
+   ],
+   "reason": "Pressing volume up",
+   "summary": "Pressed volume up"
+  },
+  {
+   "say": [
+    "(?:turn )?(?:the )?volume down",
+    "turn down the volume",
+    "(?:lower|decrease|reduce) (?:the )?volume",
+    "(?:volume|awaaz|awaz|aawaz|वॉल्यूम|आवाज़|आवाज) (?:kam karo|kam kar do|कम करो|कम कर दो)"
+   ],
+   "keys": [
+    "volumedown"
+   ],
+   "reason": "Pressing volume down",
+   "summary": "Pressed volume down"
+  },
+  {
+   "say": [
+    "(?:play |skip to )?(?:the )?next (?:song|track)",
+    "skip (?:this |the )?(?:song|track)",
+    "(?:agla|अगला) (?:gaana|gana|song|गाना)(?: (?:chalao|bajao|lagao|चलाओ|बजाओ|लगाओ))?"
+   ],
+   "keys": [
+    "nexttrack"
+   ],
+   "reason": "Pressing next track",
+   "summary": "Pressed next track"
+  },
+  {
+   "say": [
+    "(?:play |go back to )?(?:the )?previous (?:song|track)",
+    "(?:pichla|pichhla|पिछला) (?:gaana|gana|song|गाना)(?: (?:chalao|bajao|lagao|चलाओ|बजाओ|लगाओ))?"
+   ],
+   "keys": [
+    "previoustrack"
+   ],
+   "reason": "Pressing previous track",
+   "summary": "Pressed previous track"
+  }
+ ]
+}
