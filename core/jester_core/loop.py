@@ -365,6 +365,7 @@ class _State:
     results: tools.Results = field(default_factory=tools.Results)  # what tools returned
     verify_retries: int = 0                  # times "done" was sent back because the screen didn't show it
     done_ok: list[tuple[str, str, bool]] = field(default_factory=list)  # approved and done: (category, card, sure it worked)
+    ok_step: int = -1        # the step the last of them was
     start_text: str | None = None            # the words that were on the screen before anything was done
     before: tuple[str, str] | None = None        # what the screen said before the last step that does something (see _said_there)
     before_weighty: tuple[str, str] | None = None  # the same, before the last one you approved
@@ -418,6 +419,10 @@ def _new_since(evidence: str, before: tuple[str, str] | None, now: tuple[str, st
 
 DIDNT = ("failed", "blocked", "invalid", "not ")      # how the outcome of a step that didn't happen begins
 UNSURE = ". It may still have gone through: look before you try again"
+NOTHING = "no visible change"
+ONCE = (". It was approved and done, so it may have worked: don't do it again unless the screen shows that it failed. "
+        "If you can't tell, finish and say so")
+AGAIN = ". Don't repeat a step that was approved and done, unless the screen shows that it failed"
 _END = "end"        # stop the batch, plan again
 _NEXT = "next"      # carry on with the batch
 _PLAN = "plan"      # the chooser passes: let the planner take this turn
@@ -1015,7 +1020,7 @@ class Agent:
                 return self._send_back(st, action, skills.rules()["check_missing"])
             if not weighty:
                 return None  # unconfirmed; the step-by-step screen-change check already ran on every action
-            if last is not None and last.outcome == "no visible change" and st.verify_retries < 1 and self._still_nothing(st):
+            if last is not None and last.outcome.startswith(NOTHING) and st.verify_retries < 1 and self._still_nothing(st):
                 return self._send_back(st, action, "not finished: nothing on the screen changed after your last step")
             return False         # it is said that nobody could confirm it
         if all(s.action.get("action") == "tool" for s in acts):
@@ -1091,7 +1096,7 @@ class Agent:
     def _send_back(self, st: _State, action: dict[str, Any], why: str) -> str:
         st.verify_retries += 1
         st.history.append(prompts.Step(action, why + ". Check what is missing and do it, or finish again with "
-                                               "evidence that is visible"))
+                                               "evidence that is visible" + (AGAIN if st.done_ok else "")))
         st.force_image = True
         return "retry"
 
@@ -1144,7 +1149,7 @@ class Agent:
                 st.failures = 0  # a step that visibly worked ends the failure streak
             else:
                 st.no_change = (vstep, st.history[-1], st.prev_obs)
-                st.history[-1].outcome = "no visible change"
+                st.history[-1].outcome = NOTHING + (ONCE if vstep == st.ok_step else "")
                 st.failures += 1
                 # Let the planner see the screen, unless it already has exactly this frame.
                 st.force_image = st.force_image or obs.changed or st.last_sent_sig is None
@@ -1814,6 +1819,13 @@ class Agent:
         ways = {"typed_in": typed_in, "breaks": how(action) if how is not None and name == "type" else "enter"}
         whole = judged or action
         decision = GateDecision("allow") if approved else self.gate.evaluate(whole, obs, *last, **ways)
+        if decision.decision == "allow" and not approved:
+            # What you had to approve once is asked about again, even if the model now calls it harmless.
+            for category in dict.fromkeys(c for c, _, _ in st.done_ok):
+                as_before = self.gate.evaluate({**whole, "risk": category}, obs, *last, **ways)
+                if as_before.decision == "approve" and any(d[:2] == (category, as_before.prompt) for d in st.done_ok):
+                    decision = as_before
+                    break
         risky = decision.decision != "allow" or action.get("risk", "none") not in ("none", None)
         details = decision.prompt if len(decision.prompt) > PILL_CHARS else ""  # the pill is short, its card isn't
         if decision.decision == "approve" and self.gate.orders:
@@ -1914,6 +1926,7 @@ class Agent:
                 log.debug("cursor display unavailable", exc_info=True)
         if approved_as:
             st.done_ok.append((approved_as, decision.prompt, True))
+            st.ok_step = step
         el = target_element(obs, action.get("target")) if name != "drag" else None
         st.history.append(prompts.Step(action, "ok", el.label()[:60] if el is not None and not el.password else ""))
         if self.on_checkpoint is not None:

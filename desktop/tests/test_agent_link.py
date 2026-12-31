@@ -1,5 +1,7 @@
 """Resident agent bridge with real piped subprocesses and disposable task targets."""
 import json
+import os
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +13,7 @@ from PySide6.QtWidgets import QMessageBox
 from jester_core.loop import AgentControl, TaskResult
 from jester_core.tools.mcp import Server
 from jester_core.usage import UsageTracker
+from jester_desktop import agent_link
 from jester_desktop.agent_link import (MAX_CLIENTS, MAX_UNPROVEN, SESSION_ENV, AgentLink, DesktopSession, _proof, command,
                                        private_text, snippet)
 from jester_desktop.app import ensure_qapp
@@ -126,7 +129,67 @@ def test_late_decision_busy_stopped_denied_and_revoke(link):
     assert link.enable() != old
 
 
-def test_stdio_to_resident_and_disconnect(link):
+def test_status_waits_for_the_end_while_other_messages_go_on(link, monkeypatch):
+    """No sleeping by guess: the answer comes when the task is over. A client that goes takes its task with it, also while it waits."""
+    import queue
+    import threading
+    monkeypatch.setattr(agent_link, "STATUS_S", 0.6)
+    got = queue.Queue()
+    p = subprocess.Popen(command(link.address), stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, SESSION_ENV: link.token})
+    threading.Thread(target=lambda: [got.put(json.loads(line)) for line in p.stdout], daemon=True).start()
+
+    def say(method, n=None, **params):
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method, "params": params, **({} if n is None else {"id": n})}).encode() + b"\n")
+        p.stdin.flush()
+
+    def ask(n, name, **args):
+        say("tools/call", n, name=name, arguments=args)
+
+    def answer():
+        until(lambda: not got.empty())
+        reply = got.get()
+        return reply["id"], reply["result"].get("structuredContent", {}).get("state")
+
+    try:
+        say("initialize", 1, protocolVersion="2025-11-25", capabilities={}, clientInfo={})
+        say("notifications/initialized")
+        assert answer() == (1, None)
+        ask(2, "jester_task", task="Open Firefox")
+        assert answer() == (2, "pending")
+        ticket = link.session.task_id
+        t0 = time.monotonic()
+        ask(3, "jester_status", task_id=ticket)
+        say("ping", 4)
+        assert answer() == (4, None) and link.waiter.isActive()             # others don't wait for it
+        assert answer() == (3, "pending") and time.monotonic() - t0 >= 0.6  # long enough: still not over
+        assert not link.waiter.isActive()
+        monkeypatch.setattr(agent_link, "STATUS_S", 30)
+        ask(5, "jester_status", task_id=ticket)
+        say("ping", 6)
+        assert answer() == (6, None)
+        say("notifications/cancelled", requestId=5)                         # asked for no longer: no answer
+        until(lambda: not link.waiting)
+        ask(7, "jester_status", task_id=ticket)
+        ask(8, "jester_cancel", task_id=ticket)
+        assert sorted([answer(), answer()]) == [(7, "cancelled"), (8, "cancelled")]
+        ask(9, "jester_task", task="Open Firefox")
+        assert answer() == (9, "pending")
+        decide(link, True)
+        ask(10, "jester_status", task_id=link.session.task_id)
+        until(lambda: link.waiting)
+        p.stdin.close()
+        t0 = time.monotonic()
+        until(lambda: link.pipe is None)
+        assert time.monotonic() - t0 < 4 and link.runner.control.stopped and not link.waiting
+        assert p.wait(5) == 0 and got.empty()
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+
+
+def test_stdio_to_resident_and_disconnect(link, monkeypatch):
+    monkeypatch.setattr(agent_link, "STATUS_S", 0.1)
     spec = json.loads(snippet("Custom MCP client", link.address, link.token))
     server = Server("jester", spec)
     with ThreadPoolExecutor(1) as pool:

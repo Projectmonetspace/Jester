@@ -250,3 +250,25 @@ Two tests that failed now and then had real causes. `test_launcher.py`: the virt
 **0.12.0 is published** (2026-12-31, tag at ebe790b), with files for Windows, Linux and Android. The Mac files were missing at first: GitHub had no Mac free for 15 minutes and cancelled that build. It was started again; it adds the files and the lines about them to the release by itself.
 
 Checked on the published files, on Linux: all seven match their SHA-256 lists, and GitHub's proof names commit ebe790b or our workflow at the tag v0.12.0. The Android app has the certificate of 0.11.1 and says 0.12.0. All 20 links in the notes open. Both Python packages install into an empty environment. The programs from the `.deb` and the `.tar.gz` pass their self-test. Jester's updater, told that it is 0.11.1, found 0.12.0, proved, downloaded, unpacked and tried it in 8.9 s; it refuses the same files as 0.12.1. The published Linux app also came through a swap, the way back and a broken version ([try_update.py](../packaging/try_update.py)). Not checked: the Windows files on Windows beyond what the build itself does, an update on a phone, and a click-through from one published version to the next.
+
+The Mac files of 0.12.0 were added to the release later that day by the build that was started again. Checked on Linux: the disk image and the archive carry GitHub's proof for the tag v0.12.0 and are refused as any other version. Nobody has opened them on a Mac here.
+
+## Tuning, first round
+
+Asked for on 2026-12-31: test all phases one by one and fix what is wrong. Commits dca0ba1 (phases 1 to 3) and the one after it. Everything on Linux, with a real model where it says so.
+
+| Phase | Found | Now | More |
+|---|---|---|---|
+| 1 | Voice orders waited for the full pause; the first speech model lost short commands | 807 → 420 ms; the newer model first | [1](PHASE-1.md#everyday-orders-by-voice-without-sending-the-sound) |
+| 2 | Nearly every plan was refused; a short trouble of the map service lost the list | 1 → 17 to 19 of 20 requests split; asked again | [2](PHASE-2.md#one-request-several-tasks) |
+| 3 | Lists and dates on old-style pages could not be clicked | Fixed; the task takes 5 to 7 s | [3](PHASE-3-4.md#tuning-after-0120) |
+| 4 | Nothing wrong | Limits hold under real load | [4](PHASE-3-4.md#tuning-after-0120) |
+| 5 | Ollama cut long questions silently; two offered models could never work | Never cut; models that work | [5](PHASE-5.md#local-models-tuned-after-0120) |
+| 6 | Agents had to guess when a task was over | The question waits for the end. Also: a save that shows nothing was repeated, once without asking; now always asked | [6](PHASE-6.md#a-task-from-an-agents-own-model) |
+| 7 | One sentence in three from others passed the voice check | One in seven | [7](PHASE-7.md#prefer-my-voice) |
+
+Splitting a request is not faster on small look-ups, which was the hope; it costs about half.
+
+Local Linux checks: Python 4,312 passed, 43 skipped, none failed; the Kotlin agent's tests passed, with the real Gemma 4 E2B among them; all 78 tests of the Android app passed, the 24 for the link between the devices three times more. The first Android run had 10 failures. Jester gave up on a server that answers Ollama's address in another way; it now asks it the usual way, and the tests' own server says at that address that it isn't there.
+
+Not tested, still: a real phone, Windows PC, Mac or Pentium; a real microphone and person; real sign-ins; local models of 8B and 30B; an update clicked through between two versions; battery and graphics cards. No signing identities were bought.

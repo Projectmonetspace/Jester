@@ -24,6 +24,7 @@ from .base import (AuthError, BadRequest, Decision, Image, Message, Provider, Pr
                    Response, warm)
 from .fake import FakeProvider
 from .gemini import GeminiProvider
+from .ollama import OllamaProvider
 from .openai_compat import OpenAICompatProvider
 from .responses import ResponsesProvider
 
@@ -40,6 +41,7 @@ KINDS: dict[str, type[Provider]] = {
 
 TEMPERATURE = 0.2        # unless [slots.<slot>] temperature says otherwise
 
+LOCAL_WAIT = 5              # a model on this computer may first have to be loaded, and reads slowly without a graphics card
 THINKING_ROOM = 2000        # tokens a model may think, on top of its reply
 
 
@@ -76,14 +78,15 @@ def build_provider(cfg: Config, provider_id: str) -> Provider:
     p = cfg.providers.get(provider_id)
     if p is None:
         raise ProviderError(f"unknown provider {provider_id!r}", provider_id)
-    cls = KINDS.get(p.get("kind", "openai"))
+    kind = p.get("kind", "openai")
+    cls = OllamaProvider if provider_id == "ollama" and kind == "openai" else KINDS.get(kind)
     if cls is None:
         raise ProviderError(f"unknown provider kind {p.get('kind')!r}", provider_id)
     key = get_secret(p.get("key_env"))
     if p.get("key_env") and not key:
         raise AuthError(f"{provider_id}: no key (set {p['key_env']})", provider_id)
     return cls(provider_id, base_url=expand_url(p.get("base_url", "")), api_key=key,
-               headers=p.get("headers"), timeout_s=float(p.get("timeout_s") or cfg.limits.get("model_timeout_s") or 60))
+               headers=p.get("headers"), timeout_s=float(p.get("timeout_s") or cfg.limits.get("model_timeout_s") or 60) * (LOCAL_WAIT if p.get("local") else 1))
 
 
 def warm_models(cfg: Config) -> None:
@@ -317,11 +320,10 @@ class Router:
     def _extra(self, info: ModelInfo, role: str = "planner") -> dict[str, Any] | None:
         """Catalogue extras, plus OpenRouter's `reasoning` field so models don't think at length by default."""
         extra = dict(info.extra_body or {})
-        # These Ollama models think by default. The OpenAI-compatible chat
-        # endpoint uses reasoning_effort, unlike Ollama's native generate API.
-        if (info.provider == "ollama" and info.model in ("qwen3:1.7b", "qwen3:4b")
-                and self.thinking(role) == "off" and not {"think", "reasoning"} & extra.keys()):
-            extra.setdefault("reasoning_effort", "none")
+        # Models that can think do so by default in Ollama. The others ignore this.
+        if (info.provider == "ollama" and self.thinking(role) != "default"
+                and not {"think", "reasoning", "reasoning_effort"} & extra.keys()):
+            extra["think"] = self.thinking(role) != "off"
         if info.provider == "openrouter" and "reasoning" not in extra:
             setting = self.thinking(role)
             want = reasoning.param(reasoning.model_meta(info.model), setting)

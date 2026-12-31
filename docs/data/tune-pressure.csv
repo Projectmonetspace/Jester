@@ -1,0 +1,333 @@
+phase,second,held_back,why
+calm,0.0,0,
+calm,0.25,0,
+calm,0.5,0,
+calm,0.75,0,
+calm,1.0,0,
+calm,1.25,0,
+calm,1.5,0,
+calm,1.75,0,
+calm,2.0,0,
+calm,2.25,0,
+calm,2.5,0,
+calm,2.75,0,
+calm,3.0,0,
+calm,3.25,0,
+calm,3.5,0,
+calm,3.75,0,
+calm,4.0,0,
+calm,4.25,0,
+calm,4.5,0,
+calm,4.75,0,
+calm,5.01,0,
+calm,5.26,0,
+calm,5.51,0,
+calm,5.76,0,
+calm,6.01,0,
+calm,6.26,0,
+calm,6.51,0,
+calm,6.76,0,
+calm,7.01,0,
+calm,7.26,0,
+calm,7.51,0,
+calm,7.76,0,
+calm,8.01,0,
+calm,8.26,0,
+calm,8.51,0,
+calm,8.76,0,
+calm,9.01,0,
+calm,9.26,0,
+calm,9.51,0,
+calm,9.76,0,
+calm,10.01,0,
+calm,10.26,0,
+calm,10.51,0,
+calm,10.76,0,
+calm,11.01,0,
+calm,11.26,0,
+calm,11.51,0,
+calm,11.76,0,
+one core busy,0.0,0,
+one core busy,0.25,0,
+one core busy,0.5,0,
+one core busy,0.75,0,
+one core busy,1.0,0,
+one core busy,1.25,0,
+one core busy,1.5,0,
+one core busy,1.75,0,
+one core busy,2.0,0,
+one core busy,2.25,0,
+one core busy,2.5,0,
+one core busy,2.75,0,
+one core busy,3.0,0,
+one core busy,3.25,0,
+one core busy,3.5,0,
+one core busy,3.75,0,
+one core busy,4.0,0,
+one core busy,4.26,0,
+one core busy,4.51,0,
+one core busy,4.76,0,
+one core busy,5.01,0,
+one core busy,5.26,0,
+one core busy,5.51,0,
+one core busy,5.76,0,
+one core busy,6.01,0,
+one core busy,6.26,0,
+one core busy,6.51,0,
+one core busy,6.76,0,
+one core busy,7.01,0,
+one core busy,7.26,0,
+one core busy,7.51,0,
+one core busy,7.76,0,
+one core busy,8.01,0,
+one core busy,8.26,0,
+one core busy,8.51,0,
+one core busy,8.76,0,
+one core busy,9.01,0,
+one core busy,9.26,0,
+one core busy,9.51,0,
+one core busy,9.76,0,
+one core busy,10.01,0,
+one core busy,10.26,0,
+one core busy,10.51,0,
+one core busy,10.76,0,
+one core busy,11.01,0,
+one core busy,11.26,0,
+one core busy,11.51,0,
+one core busy,11.76,0,
+after one core busy,0.0,0,
+after one core busy,0.25,0,
+after one core busy,0.5,0,
+after one core busy,0.75,0,
+after one core busy,1.0,0,
+after one core busy,1.25,0,
+after one core busy,1.5,0,
+after one core busy,1.75,0,
+after one core busy,2.0,0,
+after one core busy,2.25,0,
+after one core busy,2.5,0,
+after one core busy,2.75,0,
+after one core busy,3.0,0,
+after one core busy,3.25,0,
+after one core busy,3.5,0,
+after one core busy,3.75,0,
+after one core busy,4.0,0,
+after one core busy,4.25,0,
+after one core busy,4.5,0,
+after one core busy,4.75,0,
+after one core busy,5.0,0,
+after one core busy,5.25,0,
+after one core busy,5.51,0,
+after one core busy,5.76,0,
+after one core busy,6.01,0,
+after one core busy,6.26,0,
+after one core busy,6.51,0,
+after one core busy,6.76,0,
+after one core busy,7.01,0,
+after one core busy,7.26,0,
+after one core busy,7.51,0,
+after one core busy,7.76,0,
+after one core busy,8.01,0,
+after one core busy,8.26,0,
+after one core busy,8.51,0,
+after one core busy,8.76,0,
+after one core busy,9.01,0,
+after one core busy,9.26,0,
+after one core busy,9.51,0,
+after one core busy,9.76,0,
+after one core busy,10.01,0,
+after one core busy,10.26,0,
+after one core busy,10.51,0,
+after one core busy,10.76,0,
+after one core busy,11.01,0,
+after one core busy,11.26,0,
+after one core busy,11.51,0,
+after one core busy,11.76,0,
+after one core busy,12.01,0,
+after one core busy,12.26,0,
+after one core busy,12.51,0,
+after one core busy,12.76,0,
+all cores busy,0.0,0,
+all cores busy,0.25,0,
+all cores busy,0.5,0,
+all cores busy,0.75,0,
+all cores busy,1.0,0,
+all cores busy,1.25,0,
+all cores busy,1.5,0,
+all cores busy,1.75,0,
+all cores busy,2.0,0,
+all cores busy,2.25,0,
+all cores busy,2.5,0,
+all cores busy,2.75,0,
+all cores busy,3.0,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,3.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,3.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,3.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,4.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,4.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,4.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,4.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,5.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,5.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,5.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,5.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,6.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,6.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,6.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,6.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,7.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,7.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,7.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,7.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,8.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,8.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,8.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,8.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,9.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,9.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,9.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,9.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,10.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,10.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,10.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,10.76,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,11.01,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,11.26,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,11.51,1,Processor busy. Wait a few seconds or use one background task.
+all cores busy,11.76,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,0.0,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,0.25,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,0.5,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,0.75,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,1.0,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,1.25,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,1.5,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,1.75,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,2.0,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,2.25,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,2.5,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,2.75,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,3.0,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,3.25,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,3.5,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,3.75,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,4.0,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,4.25,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,4.5,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,4.75,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,5.0,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,5.26,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,5.51,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,5.76,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,6.01,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,6.26,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,6.51,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,6.76,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,7.01,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,7.26,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,7.51,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,7.76,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,8.01,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,8.26,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,8.51,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,8.76,1,Processor busy. Wait a few seconds or use one background task.
+after all cores busy,9.01,0,
+after all cores busy,9.26,0,
+after all cores busy,9.51,0,
+after all cores busy,9.76,0,
+after all cores busy,10.01,0,
+after all cores busy,10.26,0,
+after all cores busy,10.51,0,
+after all cores busy,10.76,0,
+after all cores busy,11.01,0,
+after all cores busy,11.26,0,
+after all cores busy,11.51,0,
+after all cores busy,11.76,0,
+after all cores busy,12.01,0,
+after all cores busy,12.26,0,
+after all cores busy,12.51,0,
+after all cores busy,12.76,0,
+memory low,0.0,0,
+memory low,0.25,0,
+memory low,0.5,0,
+memory low,0.75,0,
+memory low,1.0,0,
+memory low,1.25,0,
+memory low,1.5,0,
+memory low,1.75,0,
+memory low,2.0,0,
+memory low,2.25,0,
+memory low,2.5,0,
+memory low,2.75,0,
+memory low,3.01,0,
+memory low,3.26,0,
+memory low,3.51,0,
+memory low,3.76,0,
+memory low,4.01,1,Low available memory. Waiting before adding background work.
+memory low,4.26,1,Low available memory. Waiting before adding background work.
+memory low,4.51,1,Low available memory. Waiting before adding background work.
+memory low,4.76,1,Low available memory. Waiting before adding background work.
+memory low,5.01,1,Low available memory. Waiting before adding background work.
+memory low,5.26,1,Low available memory. Waiting before adding background work.
+memory low,5.51,1,Low available memory. Waiting before adding background work.
+memory low,5.76,1,Low available memory. Waiting before adding background work.
+memory low,6.01,1,Low available memory. Waiting before adding background work.
+memory low,6.26,1,Low available memory. Waiting before adding background work.
+memory low,6.51,1,Low available memory. Waiting before adding background work.
+memory low,6.76,1,Low available memory. Waiting before adding background work.
+memory low,7.01,1,Low available memory. Waiting before adding background work.
+memory low,7.26,1,Low available memory. Waiting before adding background work.
+memory low,7.51,1,Low available memory. Waiting before adding background work.
+memory low,7.76,1,Low available memory. Waiting before adding background work.
+after memory low,0.0,1,Low available memory. Waiting before adding background work.
+after memory low,0.25,1,Low available memory. Waiting before adding background work.
+after memory low,0.5,1,Low available memory. Waiting before adding background work.
+after memory low,0.75,1,Low available memory. Waiting before adding background work.
+after memory low,1.0,1,Low available memory. Waiting before adding background work.
+after memory low,1.25,1,Low available memory. Waiting before adding background work.
+after memory low,1.5,1,Low available memory. Waiting before adding background work.
+after memory low,1.75,1,Low available memory. Waiting before adding background work.
+after memory low,2.0,1,Low available memory. Waiting before adding background work.
+after memory low,2.25,1,Low available memory. Waiting before adding background work.
+after memory low,2.5,1,Low available memory. Waiting before adding background work.
+after memory low,2.75,1,Low available memory. Waiting before adding background work.
+after memory low,3.0,1,Low available memory. Waiting before adding background work.
+after memory low,3.25,1,Low available memory. Waiting before adding background work.
+after memory low,3.5,1,Low available memory. Waiting before adding background work.
+after memory low,3.75,1,Low available memory. Waiting before adding background work.
+after memory low,4.01,1,Low available memory. Waiting before adding background work.
+after memory low,4.26,1,Low available memory. Waiting before adding background work.
+after memory low,4.51,1,Low available memory. Waiting before adding background work.
+after memory low,4.76,1,Low available memory. Waiting before adding background work.
+after memory low,5.01,0,
+after memory low,5.26,0,
+after memory low,5.51,0,
+after memory low,5.76,0,
+after memory low,6.01,0,
+after memory low,6.26,0,
+after memory low,6.51,0,
+after memory low,6.76,0,
+after memory low,7.01,0,
+after memory low,7.26,0,
+after memory low,7.51,0,
+after memory low,7.76,0,
+after memory low,8.01,0,
+after memory low,8.26,0,
+after memory low,8.51,0,
+after memory low,8.76,0,
+after memory low,9.01,0,
+after memory low,9.26,0,
+after memory low,9.51,0,
+after memory low,9.76,0,
+after memory low,10.01,0,
+after memory low,10.26,0,
+after memory low,10.52,0,
+after memory low,10.77,0,
+after memory low,11.02,0,
+after memory low,11.27,0,
+after memory low,11.52,0,
+after memory low,11.77,0,
+after memory low,12.02,0,
+after memory low,12.27,0,
+after memory low,12.52,0,
+after memory low,12.77,0,

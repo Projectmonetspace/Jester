@@ -1,0 +1,63 @@
+page,jester,run,round,seconds,saves,entries_right,ended
+fresh,before,1,1,6.2,1,1,done
+fresh,before,1,2,6.1,1,1,done
+fresh,before,1,3,5.3,1,1,done
+fresh,before,1,4,5.0,1,1,done
+fresh,before,1,5,6.8,1,1,done
+fresh,before,1,6,5.4,1,1,done
+fresh,before,1,7,4.8,1,1,done
+fresh,before,1,8,4.9,1,1,done
+fresh,before,1,9,6.2,1,1,done
+fresh,before,1,10,5.2,1,1,done
+fresh,before,1,11,8.4,1,1,done
+fresh,before,1,12,8.4,1,1,done
+fresh,before,2,1,6.1,1,1,done
+fresh,before,2,2,6.6,1,1,done
+fresh,before,2,3,6.6,1,1,done
+fresh,before,2,4,5.3,1,1,done
+fresh,before,2,5,5.4,1,1,done
+fresh,before,2,6,5.0,1,1,done
+fresh,before,2,7,5.1,1,1,done
+fresh,before,2,8,5.6,1,1,done
+fresh,before,2,9,4.9,1,1,done
+fresh,before,2,10,6.1,1,1,done
+fresh,before,2,11,7.2,1,1,done
+fresh,before,2,12,7.6,1,1,done
+already saved,before,1,1,24.0,3,1,done
+already saved,before,1,2,2.8,0,1,done
+already saved,before,1,3,4.4,1,1,done
+already saved,before,1,4,12.6,2,1,done
+already saved,before,1,5,2.8,0,1,done
+already saved,before,1,6,16.4,2,1,done
+already saved,before,1,7,5.6,0,1,done
+already saved,before,1,8,8.9,1,1,done
+already saved,before,1,9,14.3,2,1,done
+already saved,now,1,1,5.9,0,1,done
+already saved,now,1,2,13.0,2,1,failed
+already saved,now,1,3,8.8,1,1,done
+already saved,now,1,4,8.9,1,1,done
+already saved,now,1,5,7.4,1,1,done
+already saved,now,1,6,5.0,1,1,done
+already saved,now,1,7,4.6,0,1,done
+already saved,now,1,8,8.6,1,1,done
+already saved,now,1,9,8.0,1,1,done
+already saved,now,1,10,8.2,1,1,done
+already saved,now,2,1,17.6,2,1,done
+already saved,now,2,2,7.6,1,1,done
+already saved,now,2,3,7.9,1,1,done
+already saved,now,2,4,8.3,1,1,done
+already saved,now,2,5,4.4,1,1,done
+already saved,now,2,6,12.2,1,1,done
+already saved,now,2,7,9.2,1,1,failed
+already saved,now,2,8,8.0,1,1,done
+already saved,now,3,1,10.8,1,1,done
+already saved,now,3,2,7.6,1,1,done
+already saved,now,3,3,8.8,2,1,done
+already saved,now,3,4,7.4,1,1,done
+already saved,now,3,5,8.6,1,1,done
+already saved,now,3,6,2.4,0,1,done
+already saved,now,3,7,9.4,1,1,done
+already saved,now,3,8,2.6,0,1,done
+already saved,now,3,9,8.9,1,1,done
+already saved,now,3,10,9.1,1,1,done
+already saved,now,3,11,5.4,1,1,done

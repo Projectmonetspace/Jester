@@ -212,7 +212,8 @@ object Parse {
                 }
                 throw ParseError("cannot read target ${pyRepr(v)}")
             }
-            is List<*> -> return fraction(v, convention, size)
+            is List<*> -> return if (v.size == 1 && (v[0] is Long || v[0] is Int)) target(v[0], convention, size)   // "[12]", the way the list of elements writes it
+                                 else fraction(v, convention, size)
             is Double -> return target(listOf(v), convention, size) // fails with a clear message
             else -> throw ParseError("cannot read target ${pyRepr(v)}")
         }

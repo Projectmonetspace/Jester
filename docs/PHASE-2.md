@@ -134,8 +134,11 @@ task. Results go to later parts as information, never as orders.
 Tests: `core/tests/test_split.py`, `core/tests/test_claims.py`, `desktop/tests/test_crew.py`. One test goes from the sentence to the finished
 CSV file with the real scheduler and agent loop. The model and the browser are played.
 
-Not tested: planning by a real model, how good its plans are, real Windows programs side by side, time and cost against doing it one by one.
-Android does not split requests; a paired phone's requests to the computer are not split either.
+**Tuned after 0.12.0, with the default model.** Its first plans were nearly all refused by Jester's own check (1 of 20 requests split); with a clearer question, room for the model to think, and three rules that were too strict corrected, 17 to 19 of 20 are split, and 20 of 20 single tasks stay single ([raw](data/tune-split-plans.csv)).
+
+**It isn't faster on small tasks.** [Real runs](data/tune-split-live.csv) with a real model, Chromium, Wikipedia and files, every fact right both ways: three requests with two or three look-ups took a median of 13.9 s split and 8.0 s as one task; four look-ups 19 to 27 s against 12 to 16 s. Splitting cost about half ($0.0006 against $0.0012). It stays off until you turn it on. It should pay off when each part takes minutes; that wasn't measured.
+
+Not tested: real Windows programs side by side. Android does not split requests; a paired phone's requests to the computer are not split either.
 
 ### Lists of businesses checked on their own websites
 
@@ -156,5 +159,9 @@ One live run, 31 December 2026, “100 dental clinics in Pune” (`amenity=denti
 | Time | 29.9 s |
 
 The first try failed: all map servers answered “busy” (504). Since then it asks again after 5, 15 and 30 seconds. So the target of 100 is not
-reached for this city, because the map has no more. Google Maps rows can be added through the browser, which needs a model and was not
+reached for this city, because the map has no more.
+
+**Tuned after 0.12.0.** One try with London showed that a short trouble of the map service lost the whole list, because only one kind of refusal was tried again. Now every passing one is. After that: 60 dentists in London, all 60 confirmed on their own websites, 60 phone numbers, 45 e-mail addresses, 8 doubles joined, 56 s; and 40 of 40 in Lyon (40 phone numbers, 13 e-mail addresses, 50 s). How much a list holds depends on what volunteers wrote into the map for that city; Pune was not run again.
+
+ Google Maps rows can be added through the browser, which needs a model and was not
 tried live. The row check is by name or phone number, so a website of another business with the same name would pass.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import io
 import json
 import os
 import threading
@@ -12,22 +13,24 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QMimeData, QObject, QTimer, Signal, Qt
+from PySide6.QtCore import QCoreApplication, QMimeData, QObject, QTimer, Signal, Slot, Qt
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QMessageBox
 
 from jester_core.secrets import hide_secrets
 
-from .mcp_stdio import MAX_LINE, Session, TOOLS, tool
+from .mcp_stdio import MAX_LINE, TASK_ID, Session, TOOLS, tool
 
 REQUEST = tool("jester_task", "Ask the person at this desktop to run one task in Jester. "
-               "Poll jester_status with the returned task_id. Never retry a pending action.",
+               "Then call jester_status with the returned task_id until it is over. Never retry a pending action.",
                task={"type": "string", "minLength": 1, "maxLength": 1000})
 ANDROID = tool("jester_android_task", "Ask to run one task on the paired Android phone. Requires separate "
-               "approval on both devices. Poll jester_status with the task_id. Do not retry.",
+               "approval on both devices. Then call jester_status with the task_id until it is over. Do not retry.",
                task={"type": "string", "minLength": 1, "maxLength": 1000})
-INSPECT = tool("jester_inspect", "Ask to read locally reviewed app and control labels. Poll jester_status.")
-PICTURE = tool("jester_screenshot", "Ask to share one reviewed monitor preview. Poll jester_status for the image.")
+INSPECT = tool("jester_inspect", "Ask to read locally reviewed app and control labels. Then call jester_status.")
+PICTURE = tool("jester_screenshot", "Ask to share one reviewed monitor preview. Then call jester_status for the image.")
+STATUS = tool("jester_status", "Get the state of this session's latest request. Waits for the end by itself, up to 20 seconds a call, "
+              "so don't sleep between calls: call it again while the state is pending, running or review.", task_id=TASK_ID)
 CLIENTS = ("Claude Code", "Codex", "Cursor", "OpenCode", "OpenClaw", "Custom MCP client")
 
 
@@ -44,6 +47,9 @@ def command(address):
 SESSION_ENV = "JESTER_MCP_SESSION"
 SESSION_S = 60 * 60
 PROVE_MS = 5000
+ACTIVE = ("pending", "running", "review")
+STATUS_S = 20           # how long jester_status waits for the end. Clients give up on a tool after 30 to 60 seconds
+MAX_WAITING = 4         # of a client's questions; one more is answered at once
 MAX_CLIENTS = 4         # that proved they hold the key
 MAX_UNPROVEN = 4        # still to prove it: these never take a client's place
 FRESH = "Open Tools → External agents in Jester, start a session and use Copy configuration."
@@ -92,6 +98,86 @@ def _authenticate(pipe, token):
     return hmac.compare_digest(_read_auth(pipe), _proof(token, b"desktop", both) + b"\n")
 
 
+class _Relay(QObject):
+    """Both directions at once: a question about a running task can wait while the client cancels it."""
+    line = Signal(bytes)
+
+    def __init__(self, app, pipe, source, sink):
+        super().__init__()
+        self.app, self.pipe, self.source, self.sink = app, pipe, source, sink
+        self.open = set()               # questions without an answer yet
+        self.room = threading.Semaphore(16)
+        self.watch = QTimer(self)
+        self.watch.setSingleShot(True)
+        self.watch.timeout.connect(lambda: self.end(0 if self.gone else 1))
+        self.over = self.gone = False
+        self.line.connect(self.send, Qt.ConnectionType.QueuedConnection)
+        pipe.readyRead.connect(self.receive)
+        pipe.disconnected.connect(lambda: self.end(1))
+
+    def read(self):
+        while True:
+            self.room.acquire()
+            try:
+                line = self.source.readline(MAX_LINE + 1)
+            except (OSError, ValueError):
+                line = b""
+            try:
+                self.line.emit(line)
+            except RuntimeError:        # the program is ending
+                return
+            if not line:
+                return
+
+    def end(self, code):
+        if not self.over:
+            self.over = True
+            self.app.exit(code)
+
+    @Slot(bytes)
+    def send(self, line):
+        self.room.release()
+        if self.over:
+            return
+        if not line:                    # the client has gone; what is on its way is still handed over, but nothing is waited for
+            self.gone = True
+            self.watch.start(1000)
+            return self.beat()
+        try:
+            if len(line) > MAX_LINE or not line.endswith(b"\n"):
+                return self.end(1)
+            request = json.loads(line)
+            if not isinstance(request, dict) or request.get("jsonrpc") != "2.0" or self.pipe.write(line) != len(line):
+                return self.end(1)
+            if "id" in request:
+                self.open.add(json.dumps(request["id"]))
+            elif request.get("method") == "notifications/cancelled" and isinstance(request.get("params"), dict):
+                self.open.discard(json.dumps(request["params"].get("requestId")))
+        except (ValueError, OSError, RecursionError):
+            return self.end(1)
+        self.beat()
+
+    def beat(self):
+        if self.gone:
+            if not self.open:
+                self.end(0)
+        elif self.open:
+            self.watch.start((STATUS_S + 5) * 1000)
+        else:
+            self.watch.stop()
+
+    def receive(self):
+        while not self.over and self.pipe.canReadLine():
+            line = bytes(self.pipe.readLine())
+            try:
+                self.open.discard(json.dumps(json.loads(line).get("id")))
+                self.sink.write(line)
+                self.sink.flush()
+            except (ValueError, OSError, AttributeError, RecursionError):
+                return self.end(1)
+            self.beat()
+
+
 def relay(address):
     """Forward bounded JSON lines. MCP notifications have no reply."""
     if not re.fullmatch(r"jester-[a-f0-9]{32}", address):
@@ -100,7 +186,7 @@ def relay(address):
     if not re.fullmatch(r"[a-f0-9]{64}", token):
         print("Jester: the session key is missing or incomplete. " + FRESH, file=sys.stderr)
         return 2
-    _app = QCoreApplication.instance() or QCoreApplication(["jester-mcp"])
+    app = QCoreApplication.instance() or QCoreApplication(["jester-mcp"])
     pipe = QLocalSocket()
     pipe.setReadBufferSize(256)
     pipe.connectToServer(address)
@@ -113,27 +199,14 @@ def relay(address):
             return 1
         del token
         pipe.setReadBufferSize(0)
-        while line := sys.stdin.buffer.readline(MAX_LINE + 1):
-            if len(line) > MAX_LINE or not line.endswith(b"\n"):
-                return 1
-            request = json.loads(line)
-            if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
-                return 1
-            if pipe.write(line) != len(line) or (pipe.bytesToWrite() and not pipe.waitForBytesWritten(2000)):
-                return 1
-            if "id" not in request:
-                continue
-            end = time.monotonic() + 5
-            while not pipe.canReadLine():
-                left = int((end - time.monotonic()) * 1000)
-                if left <= 0 or not pipe.waitForReadyRead(left):
-                    return 1
-            sys.stdout.buffer.write(bytes(pipe.readLine()))
-            sys.stdout.buffer.flush()
-        return 0
-    except (ValueError, OSError, RecursionError):
+        # A reader of its own: the thread may still be waiting in it when the program ends, and Python has to close sys.stdin itself.
+        link = _Relay(app, pipe, io.open(os.dup(sys.stdin.fileno()), "rb"), sys.stdout.buffer)
+        threading.Thread(target=link.read, name="jester-relay", daemon=True).start()
+        return app.exec()
+    except (ValueError, OSError):
         return 1
     finally:
+        pipe.blockSignals(True)
         pipe.abort()
 
 
@@ -161,8 +234,16 @@ class DesktopSession(Session):
         self.image = None
 
     def tools(self):
-        return [TOOLS[0], REQUEST, *TOOLS[2:], *([ANDROID] if self.host.phone else []),
+        return [TOOLS[0], REQUEST, STATUS, *(t for t in TOOLS[2:] if t["name"] != "jester_status"), *([ANDROID] if self.host.phone else []),
                 *(t for t in (INSPECT, PICTURE) if self.host.allows(t["name"]))]
+
+    def waits(self, msg):
+        """Is this a question about a request that isn't over yet?"""
+        if not (self.ready and isinstance(msg, dict) and msg.get("method") == "tools/call" and type(msg.get("id")) in (int, str)):
+            return False
+        params = msg.get("params")
+        return (isinstance(params, dict) and params.get("name") == "jester_status"
+                and params.get("arguments") == {"task_id": self.task_id} and self.state in ACTIVE)
 
     def rpc(self, msg):
         reply = super().rpc(msg)
@@ -254,6 +335,10 @@ class AgentLink(QObject):
         self.completed.connect(self._finish, Qt.ConnectionType.QueuedConnection)
         self.peers = {}
         self.pending = {}
+        self.waiting = []       # (client, its question, until when)
+        self.waiter = QTimer(self)
+        self.waiter.setInterval(100)
+        self.waiter.timeout.connect(self._answer)
         self.session = self.box = None
         self.address = ""
         self.token = ""
@@ -314,6 +399,7 @@ class AgentLink(QObject):
         session = self.peers.pop(pipe, None)
         if session is None:
             return
+        self.waiting = [w for w in self.waiting if w[0] is not pipe]
         session.close()
         if session is self.session:
             self.session = None
@@ -374,13 +460,34 @@ class AgentLink(QObject):
             try:
                 if len(line) > MAX_LINE or pipe.bytesToWrite() > 65536:
                     raise ValueError
-                reply = self.peers[pipe].rpc(json.loads(line))
-                if reply:
-                    pipe.write(json.dumps(reply).encode() + b"\n")
+                msg = json.loads(line)
+                if self.peers[pipe].waits(msg) and sum(w[0] is pipe for w in self.waiting) < MAX_WAITING:
+                    self.waiting.append((pipe, msg, time.monotonic() + STATUS_S))
+                    self.waiter.start()
+                    continue
+                if isinstance(msg, dict) and msg.get("method") == "notifications/cancelled" and isinstance(msg.get("params"), dict):
+                    self.waiting = [w for w in self.waiting if w[0] is not pipe or w[1]["id"] != msg["params"].get("requestId")]
+                self._reply(pipe, msg)
             except (ValueError, RecursionError, TypeError):
                 self._drop(pipe)
                 return
         QTimer.singleShot(0, self, lambda: self._read(pipe))
+
+    def _reply(self, pipe, msg):
+        reply = self.peers[pipe].rpc(msg)
+        if reply:
+            pipe.write(json.dumps(reply).encode() + b"\n")
+
+    def _answer(self):
+        """The questions whose request is over, or that have waited long enough. Only runs while there are any."""
+        now = time.monotonic()
+        ready = [w for w in self.waiting if now >= w[2] or not self.peers[w[0]].waits(w[1])]
+        self.waiting = [w for w in self.waiting if w not in ready]
+        for pipe, msg, _ in ready:
+            if pipe in self.peers:
+                self._reply(pipe, msg)
+        if not self.waiting:
+            self.waiter.stop()
 
     def available(self):
         r = self.runner

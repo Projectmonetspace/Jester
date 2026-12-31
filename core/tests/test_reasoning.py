@@ -215,12 +215,14 @@ def test_ollama_setup_models_honour_off_and_explicit_requests():
     try:
         for model in ("qwen3:1.7b", "qwen3:4b"):
             info = r.cfg.model_info("ollama", model)
-            assert r._extra(info) == {"reasoning_effort": "none"}
+            assert r._extra(info) == {"think": False}
             r.think = "high"
+            assert r._extra(info) == {"think": True}
+            r.think = "default"
             assert r._extra(info) is None
             r.think = None
             info.extra_body = {"reasoning_effort": "medium"}
             assert r._extra(info) == info.extra_body
-        assert r._extra(r.cfg.model_info("ollama", "other")) is None
+        assert r._extra(r.cfg.model_info("ollama", "other")) == {"think": False}
     finally:
         r.close()

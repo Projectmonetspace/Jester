@@ -54,11 +54,12 @@ profile = "local-free"
 
 [roles]
 planner  = ["ollama:your-model"]
-grounder = ["ollama:qwen3-vl:8b"]
+grounder = ["ollama:qwen3-vl:8b-instruct"]
 ```
 
-Without `[roles]`, the `local-free` profile uses `qwen4:35b-a3b` for both (a 37 GB download). Ollama starts with a short context on
-smaller graphics cards; raise it in Ollama's settings.
+Without `[roles]`, the `local-free` profile uses `qwen4:35b-a3b` for both (a 37 GB download). Jester tells Ollama how
+much room each question needs, so you don't have to raise the context in Ollama's settings. Take the `-instruct` versions of Qwen3: the
+others think at length before every answer.
 
 ### LM Studio
 

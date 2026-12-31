@@ -12,6 +12,11 @@ from jester_core.paths import data_dir
 ME, OTHER = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]
 
 
+@pytest.fixture(autouse=True)
+def small_crowd(monkeypatch):
+    monkeypatch.setattr(my_voice, "_crowd", lambda: [[0.1, 0.9, 0.4], [0.2, 0.1, 1.0], [0.0, 0.5, 0.8], [0.3, 0.8, 0.5]])
+
+
 class Voices:
     """The engine, told whose voice each sound is."""
 
@@ -44,6 +49,17 @@ def test_yours_someone_elses_and_not_to_tell():
     assert [me.is_mine(b"") for _ in range(5)] == [True, False, None, None, None]
     me.close()
     assert me.voices.closed
+
+
+def test_the_crowd_is_whole_and_tells_its_own_voices_apart(monkeypatch):
+    monkeypatch.undo()
+    crowd = my_voice._crowd()
+    assert len(crowd) == 80 and all(len(v) == 128 and my_voice._length(v) == pytest.approx(1) for v in crowd)
+    pairs = [(a, b) for i, a in enumerate(crowd[:12]) for b in crowd[i + 1:12]]
+    assert all(my_voice.closer(a, a) > my_voice.limit(900) for a in crowd[:12])
+    passed = sum(my_voice.closer(a, b) >= my_voice.limit(900) for a, b in pairs)
+    assert passed <= sum(my_voice.alike(a, b) >= my_voice.ALIKE for a, b in pairs) / 2      # half of what one fixed limit lets through
+    assert my_voice.limit(100) == 1.0 < my_voice.limit(200) < my_voice.limit(900) == 1.6
 
 
 def test_without_a_learned_voice_it_says_so():

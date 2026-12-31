@@ -312,7 +312,11 @@ How well it works depends on the voice: 3 to 12 of the 12 orders in the last 40 
 | Understood here | 60 | 832 ms | 897 ms |
 | Sent, with a stand-in for the speech service that answers at once | 36 | 824 ms | 911 ms |
 
-**The goal of 500 ms from the end of speech to the action is not met.** 700 ms of this is the pause that tells Jester you have finished. What is gained is the whole time the speech service takes, which the second row leaves out, and that nothing leaves the computer. The next step is to end the sentence sooner once it can only be one of these orders.
+700 ms of this is the pause that tells Jester you have finished. What is gained is the whole time the speech service takes, which the second row leaves out, and that nothing leaves the computer.
+
+**Tuned after 0.12.0:** once the sentence can only be one of these orders, Jester waits for a shorter pause. [Before and after](data/tune-orders-voice.csv) with the same synthetic voices, end of speech to the action: median 807 → 420 ms, p95 868 → 421, longest 875 → 796; understood here 32 → 35 of 48; wrong 5 → 3 of 64. So on this Linux computer the goal of 500 ms is met for these twelve orders, though not every single time. It says nothing about other sentences, a real microphone or a slow PC.
+
+**Which speech model.** 40 short commands per model, synthetic voices ([raw](data/tune-speech-commands.csv), [other people](data/tune-speech-people.csv)): gemini-2.5-flash-lite wrote down only the name and lost the command in 14 of 40 (median 1,111 ms), gemini-3.1-flash-lite in none (846 ms). The newer one now comes first. inworld-stt-1.5 also lost none and took 436 ms, but it is another company, so it stays your choice.
 
 Listening for the orders costs 0.5 to 0.8 MB of memory, and nothing while you don't say Jester's name. The last look at a sentence for Jester takes about twice as long, median 69 → 132 ms with four of them at once on four cores. Waking and stopping were the same with and without the orders in all 1,920 clips of the last row, and different in 1 of 1,449 with the robotic voices; the detector without the orders also disagreed with itself, in 8 of 2,144.
 

@@ -156,9 +156,9 @@ class AgentConfig(
         if (keyEnv != null && key == null) throw AuthError("$providerId: no key (add $keyEnv in Settings)", providerId)
         val url = expandUrl(p.str("base_url"))
         val headers = p.map("headers").mapValues { it.value.toString() }
-        val timeout = p.num("timeout_s") ?: limits.num("model_timeout_s") ?: 60.0
+        val timeout = (p.num("timeout_s") ?: limits.num("model_timeout_s") ?: 60.0) * if (p["local"] == true) LOCAL_WAIT else 1
         return when (val kind = p.str("kind", "openai")) {
-            "openai" -> OpenAICompatProvider(providerId, url, key, headers, timeout, client)
+            "openai" -> if (providerId == "ollama") OllamaProvider(providerId, url, key, headers, timeout, client) else OpenAICompatProvider(providerId, url, key, headers, timeout, client)
             "gemini" -> GeminiProvider(providerId, url, key, headers, timeout, client)
             "anthropic" -> AnthropicProvider(providerId, url, key, headers, timeout, client)
             "fake" -> FakeProvider(providerId)
@@ -170,6 +170,7 @@ class AgentConfig(
 
     companion object {
         const val DEFAULT_PROFILE = "instant"
+        const val LOCAL_WAIT = 5              // a model on your own computer may first have to be loaded, and reads slowly without a graphics card
         const val FREE_FLASH = "@free-flash"
         private val OFF_OK = setOf("chooser", "chooser_vision", "grounder")       // an empty list turns these jobs off
         private val DECIDERS = Regex("liquid/d1|/jev-\\d|decider|decision")

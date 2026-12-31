@@ -189,3 +189,18 @@ isn't measured. The limits for the card and the network are first guesses, not m
 **Slow models** now also slow down the tasks of one request, not only research.
 
 Checked with made-up counters in `desktop/tests/test_gpu.py`. Its last test asks the real computer; this Linux machine has no card. No card under load was tried.
+
+## Tuning after 0.12.0
+
+**A page on the screen and a tab in the background at once,** with a real model, real Chromium and real mouse input. This never worked on pages in the old style (without a document type): Jester's check of what lies under the mouse only counted links there, so it wouldn't click a list or a date field. Fixed, and in the front tab a list, date or slider is now set in one step, as it was in background tabs. The same two tasks then succeeded in every run: 14 to 14.5 s with the first fix (2 runs), 5.4 to 7.2 s with both (3 runs). It asks before it saves, as before. `desktop/tests/old_page_test.html` keeps this from coming back.
+
+**The limits under real load,** on a Linux computer with 4 processors and 15.7 GiB ([raw](data/tune-pressure.csv), `python bench/pressure_live.py --out new.csv`, one run):
+
+| | Held back after | Let go again after |
+|---|---:|---:|
+| Nothing going on | never (0 of 48 checks) | |
+| One processor busy | never | |
+| All processors busy | 3.0 s | 9.0 s |
+| Memory nearly full | 4.0 s | 5.0 s |
+
+A check takes 15 µs (longest 2.04 ms), 0.03% of one processor while a task waits, and nothing otherwise. Not measured: a graphics card, a battery, a Pentium, Windows or a Mac.

@@ -69,7 +69,7 @@ No background account access, model prompt, speech, calendar modifications, impo
 
 A task that starts this way follows the same rules as one that starts by the clock: a countdown with Skip when the phone is unlocked, a notification that waits for your tap when it is locked, and an approval before it sends, buys or deletes. What a notification says never reaches a model, so it can't give Jester orders. The task is the one you wrote.
 
-Checked on Linux: the parsing in both cores, the window, a briefing at its time and on request, redirects and errors that don't name the link, and on a simulated Android phone the permissions, arriving, leaving, matching and deleting. A CI job repeats a real notification of another app and a pretend GPS on an Android emulator. Not checked: a real calendar account's link, a real phone in a pocket, how late Android notices a place there, and battery use.
+Checked on Linux: the parsing in both cores, the window, a briefing at its time and on request, redirects and errors that don't name the link, and on a simulated Android phone the permissions, arriving, leaving, matching and deleting. A CI job repeats a real notification of another app and a pretend GPS on an Android emulator. After 0.12.0 the briefing also read two public calendars from Google's own address (0.4 s each) and said it when one didn't exist. Not checked: the private link of a real account, a real phone in a pocket, how late Android notices a place there, and battery use.
 
 ## Ask about a photo on Android
 
@@ -167,10 +167,21 @@ with less than a second of speech is taken as yours, and so is one spoken over J
 files are missing or broken, Jester says so and listens to everybody. While it is on, apps don't open before the end of the sentence.
 
 **Check.** [`test_my_voice.py`](../core/tests/test_my_voice.py), [`test_my_voice_page.py`](../desktop/tests/test_my_voice_page.py). With the real model and
-the real window, on recordings of people reading ([LibriSpeech dev-clean-2](https://www.openslr.org/31/), 26 people): six times one person was taught with
-five sentences, then 11 more of theirs and 50 of the others' (two each, 3 s of sound) were judged. **66 of 66 of their own were kept, and 206 of 300 of the others' left out
-(69%)**. So about one sentence in three from another person still gets through. A stricter limit loses the owner's sentences first. A check took
-150 to 170 ms on this container and about 100 MB of memory while hands-free listens; nothing of either when it is off.
+the real window, on recordings of people reading ([LibriSpeech dev-clean-2](https://www.openslr.org/31/), 26 people), the first version kept 66 of 66 sentences of
+the owner and left out 206 of 300 of the others' (69%). A check took 150 to 170 ms on this container and about 100 MB of memory while hands-free listens; nothing of
+either when it is off.
+
+**Tuned after 0.12.0.** One fixed limit is too low for a voice that resembles many others. Jester now also asks how much closer the sentence is to you than to a crowd of
+80 others. The crowd is synthetic ([voice_crowd.json](../spec/voice_crowd.json), 14 KB), so no real person's voice is in the program, and what you taught it stays valid.
+Everybody in the recordings was the owner once ([raw](data/tune-my-voice.csv), `python bench/my_voice.py`):
+
+| Length of the sentence | Yours kept, before → now | Others left out, before → now |
+|---|---:|---:|
+| 3 s | 221 → 221 of 221 | 69.1% → 86.7% |
+| 1.6 s | 147 → 150 of 151 | 82.2% → 83.6% |
+
+So about one longer sentence in seven from another person still gets through, and one short one in six. The limits were chosen on these same people, so expect a little less with
+others. The comparison itself adds 1.5 ms.
 
 **Not tried.** A real microphone in a room, the same person on another day or with a cold, children, languages other than English, a recording of the owner
 played back (expect it to pass), and Windows or a Mac by hand. The phone has no such setting.

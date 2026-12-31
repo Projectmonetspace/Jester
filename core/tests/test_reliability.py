@@ -104,6 +104,20 @@ def test_the_same_approval_again_says_so_on_the_card():
     assert len(cards) == 2 and "already" not in cards[0] and "You already approved this once in this task, and it was done" in cards[1]
 
 
+SAVE = {"action": "click", "target": {"element": 3}, "reason": "Saving", "risk": "submit"}
+
+
+def test_what_was_approved_once_is_asked_again_even_if_the_model_calls_it_harmless():
+    docs, ui = [], UI(approve=True)
+    ui.hud = docs.append
+    dev = Mail()
+    dev.perform = lambda action, points: ActionResult(ok=True)            # nothing on the screen shows that it worked
+    _, fake, _, _ = run([SAVE, {**SAVE, "risk": "none"}, {**SAVE, "risk": "none", "target": {"element": 2}}, DONE, DONE], dev, ui, task="save it")
+    cards = [d.get("reply", "") for d in docs if d["state"] == "approval"]
+    assert len(cards) == 2 and "You already approved this once" in cards[1]        # the other box was never asked about
+    assert "It was approved and done, so it may have worked" in str(fake.requests[1].messages)
+
+
 def test_a_failed_send_may_have_worked():
     dev = Mail(sends=lambda: ActionResult(ok=False, error="timed out"))
     _, fake, _, _ = run([SEND, {"action": "done", "summary": "no", "success": False}], dev)

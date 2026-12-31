@@ -9,7 +9,10 @@ questions still need your click. "Stop" is not checked at all.
 """
 from __future__ import annotations
 
+import array
+import base64
 import ctypes
+import functools
 import json
 import logging
 import math
@@ -20,7 +23,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import vault, wake
+from . import spec, vault, wake
 from .paths import data_dir
 
 log = logging.getLogger("jester.my_voice")
@@ -31,8 +34,11 @@ SENTENCES = ("Jester, open my email and show me what is new today.",
              "Jester, write a short note about the meeting this morning.",
              "Look for the photos from last summer and put them in one folder.",
              "Jester, what is the weather going to be like tomorrow afternoon?")
-# How alike two sets of numbers are: 1 is the same. docs/PHASE-7.md has the measurement.
+# How alike two sets of numbers are: 1 is the same.
 ALIKE = 0.35
+# How much closer a sentence has to be to you than to the crowd (spec/voice_crowd.json), and the hundredths of a second of speech these
+# are for: a short sentence says less about who it is. docs/PHASE-7.md has the measurement.
+CLOSER, CLOSER_FRAMES = (1.0, 1.6), (120, 250)
 JUDGE_FRAMES, LEARN_FRAMES = 100, 180      # hundredths of a second of speech: less than this says too little about who it is
 
 
@@ -42,6 +48,33 @@ def _length(v: Sequence[float]) -> float:
 
 def alike(a: Sequence[float], b: Sequence[float]) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True)) / (_length(a) * _length(b))
+
+
+@functools.cache
+def _crowd() -> list[list[float]]:
+    out = []
+    for text in spec.load_json("voice_crowd.json")["voices"]:
+        v = array.array("b", base64.b64decode(text))
+        size = _length(v)
+        out.append([x / size for x in v])
+    return out
+
+
+def _above(score: float, others: list[float]) -> float:
+    mean = sum(others) / len(others)
+    return (score - mean) / (math.sqrt(sum((x - mean) ** 2 for x in others) / len(others)) or 1.0)
+
+
+def closer(mine: Sequence[float], v: Sequence[float]) -> float:
+    """By how much these two are more alike than each of them is to 80 other voices. Some voices are a little like everybody's, so one
+    fixed limit is too low for them and too high for others."""
+    score = alike(mine, v)
+    return (_above(score, [alike(mine, c) for c in _crowd()]) + _above(score, [alike(v, c) for c in _crowd()])) / 2
+
+
+def limit(frames: int) -> float:
+    (low, high), (short, long) = CLOSER, CLOSER_FRAMES
+    return low + (high - low) * min(1.0, max(0.0, (frames - short) / (long - short)))
 
 
 def average(vectors: Sequence[Sequence[float]]) -> list[float]:
@@ -157,9 +190,9 @@ class MyVoice:
         v, frames = self.voices.of(pcm16)
         if v is None or frames < JUDGE_FRAMES or len(v) != len(self.mine or ()):
             return None
-        score = alike(v, self.mine or ())
+        score = closer(self.mine or (), v)
         log.debug("voice check: %.2f from %d ms", score, frames * 10)
-        return score >= ALIKE
+        return score >= limit(frames)
 
     def close(self) -> None:
         self.voices.close()

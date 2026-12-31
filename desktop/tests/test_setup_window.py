@@ -679,8 +679,8 @@ def test_a_larger_model_that_sees_is_yours_to_pick(net, monkeypatch):
     g.download.click()
     assert pump(lambda: g.use_model.isVisible()) and seen == [local_install.SEES_8B]
     g.use_model.click()
-    assert w.cfg.roles["planner"] == w.cfg.roles["grounder"] == ["ollama:qwen3-vl:8b"]
-    assert w.cfg.model_info("ollama", "qwen3-vl:8b").vision and w.cfg.model_info("ollama", "qwen3-vl:8b").coords == "norm1000"
+    assert w.cfg.roles["planner"] == w.cfg.roles["grounder"] == ["ollama:qwen3-vl:8b-instruct"]
+    assert w.cfg.model_info("ollama", "qwen3-vl:8b-instruct").vision and w.cfg.model_info("ollama", "qwen3-vl:8b-instruct").coords == "norm1000"
     w.close()
 
 

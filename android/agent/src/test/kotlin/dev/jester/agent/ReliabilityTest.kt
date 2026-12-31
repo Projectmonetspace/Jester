@@ -12,7 +12,7 @@ import java.io.File
 class ReliabilityTest {
     @TempDir lateinit var tmp: File
 
-    private class Mail(val types: (String) -> String = { it }, val sends: () -> ActionResult = { ActionResult(true) }) : Device by SimDevice() {
+    private class Mail(val types: (String) -> String = { it }, val sends: () -> ActionResult = { ActionResult(true) }, val shows: Boolean = true) : Device by SimDevice() {
         var box = ""; var note = "Drafts"; var sent = 0; var entered = 0
         override fun observe() = Observation("android", 1000, 1000, listOf(
             Element(1, "button", listOf(0.0, 0.0, 80.0, 30.0), "Send", clickable = true),
@@ -25,7 +25,7 @@ class ReliabilityTest {
                 return ActionResult(true)
             }
             val r = sends(); sent++
-            if (r.ok) note = "Message sent $sent"
+            if (r.ok && shows) note = "Message sent $sent"
             return r
         }
     }
@@ -93,6 +93,15 @@ class ReliabilityTest {
         val ui = Asked()
         run(listOf(send, send, done("Message sent 2")), Mail(), ui)
         assertTrue(ui.cards.size == 2 && "already" !in ui.cards[0] && "You already approved this once in this task, and it was done" in ui.cards[1])
+    }
+
+    @Test fun `what was approved once is asked again, even if the model calls it harmless`() {
+        val ui = Asked()
+        val save = send + mapOf("risk" to "submit", "target" to mapOf("element" to 3L))
+        val (_, fake) = run(listOf(save, save + ("risk" to "none"), save + mapOf("risk" to "none", "target" to mapOf("element" to 2L)), done(), done()),
+            Mail(shows = false), ui, task = "save it")
+        assertTrue(ui.cards.size == 2 && "You already approved this once" in ui.cards[1], ui.cards.toString())
+        assertTrue("It was approved and done, so it may have worked: don't do it again" in fake.said(1))
     }
 
     @Test fun `a failed send may have worked`() {

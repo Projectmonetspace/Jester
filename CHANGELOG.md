@@ -3,6 +3,18 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Not released yet
+
+- **Local models with Ollama** lost the beginning of long questions without a word, your request included. Jester now says how much room it needs, on the phone too, and never lets a question be cut. The setup guide offers versions of the 4B, 8B and 30B models that answer at once; the 4B ones it offered before could never pass its own check.
+- **Everyday orders by voice** act sooner: a median of 420 ms after you stop speaking, before it 807 (synthetic voices, Linux).
+- **Short commands** are no longer lost by the first speech model in the list; a newer one comes first.
+- **Prefer my voice** leaves out 87% of other people's 3-second sentences, before it 69%, and kept all of the owner's in the recordings. You don't have to teach it again.
+- **Lists, dates and sliders on older web pages** can be clicked, and are set in one step.
+- **One request, several tasks** works with the default model: 17 to 19 of 20 test requests are split, before it 1. On small look-ups it costs less but takes longer than one task.
+- **Lists of businesses** survive a short trouble of the map service.
+- **What you approved once is asked about again** if Jester wants to do it a second time in the same task. Until now its model could call the same button harmless, and it was pressed without a question. Jester also repeats a save less often when a page shows no sign that it worked.
+- **External agents** get the answer when a task ends, without asking again and again.
+
 ## [0.12.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.0) (2026-12-31)
 
 **Nobody has tried this version by hand on a real Windows PC, Mac or phone yet.** It adds a lot at once, tested on Linux and on GitHub's machines. Most of it is off until you turn it on.

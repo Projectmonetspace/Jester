@@ -156,6 +156,19 @@ fresh desktop sessions and command-bar opens. The [voice check](windows_voice.py
 "Jester, new tab": how many are, and whether anything else sets one off. `--live 8` times the whole listener at the speed of
 speech. [near_words.py](near_words.py) makes the list of words they must be told from. [Results](../docs/PHASE-1.md#everyday-orders-by-voice-without-sending-the-sound).
 
+## Real models, pages and voices
+
+Each says at its top what it needs, how long it takes and what it costs. The results are in the pages about the phases.
+
+| | |
+|---|---|
+| [split_plans.py](split_plans.py), [split_live.py](split_live.py) | [One request, several tasks](../docs/PHASE-2.md#one-request-several-tasks): the plans, and whole runs against one task |
+| [speech_services.py](speech_services.py) | How often a speech model loses a short command |
+| [pressure_live.py](pressure_live.py) | [The limits under real load](../docs/PHASE-3-4.md#tuning-after-0120). Uses all processors for a moment |
+| [local_models.py](local_models.py) | [Simulated tasks with a model on this computer](../docs/PHASE-5.md#local-models-tuned-after-0120) |
+| [agent_task.py](agent_task.py) | [A task from an external agent's own model](../docs/PHASE-6.md#a-task-from-an-agents-own-model) |
+| [my_voice.py](my_voice.py) | [Prefer my voice](../docs/PHASE-7.md#prefer-my-voice) on recordings, and the crowd it compares with |
+
 ## The dry run
 
 `--dry-run` replaces the model with each task's `dry_script`, a hand-written sequence of model answers,

@@ -162,6 +162,11 @@ class Router(
             val setting = cfg.planner["reasoning_effort"] as? String ?: "off"
             Reasoning.param(Reasoning.modelMeta(info.model), setting)?.let { extra["reasoning"] = it }
         }
+        // Models that can think do so by default in Ollama. The others ignore this.
+        if (info.provider == "ollama" && extra.keys.none { it in setOf("think", "reasoning", "reasoning_effort") }) {
+            val setting = cfg.planner["reasoning_effort"] as? String ?: "off"
+            if (setting != "default") extra["think"] = setting != "off"
+        }
         return extra.ifEmpty { null }
     }
 

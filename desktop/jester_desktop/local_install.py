@@ -37,11 +37,12 @@ class Model:
 
 
 # SHA-256 of the exact registry manifest, also returned by Ollama's /api/tags.
+# The "instruct" ones: "4b", "8b" and "30b" by themselves think at length before every answer, and that can't be turned off.
 SMALL = Model("1.7b", "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7", 1_360_000_000, 4)
-LARGE = Model("4b", "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7", 2_500_000_000, 8)
-SEES_4B = Model("4b", "a1b29c246319cdcb1f3842f36d29f198f737c0cf516ba1bcba34b1b974e87980", 3_340_000_000, 8, "qwen3-vl", True)
-SEES_8B = Model("8b", "9cf69da2b16d097f7def535917c4b55a95d6c7ee5700eb69ab86b01b3cfca487", 6_200_000_000, 12, "qwen3-vl", True)
-SEES_30B = Model("30b", "eda0be1008774ea4e575187712b9a3b1201f3e66e7ecff899cc295db1cf00248", 19_600_000_000, 26, "qwen3-vl", True)
+LARGE = Model("4b-instruct", "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", 2_500_000_000, 8)
+SEES_4B = Model("4b-instruct", "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", 3_340_000_000, 8, "qwen3-vl", True)
+SEES_8B = Model("8b-instruct", "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb", 6_200_000_000, 12, "qwen3-vl", True)
+SEES_30B = Model("30b-a3b-instruct", "9b053ed92b6a3f0b906f4808f1e37bf8bda3708b9ebf55744711772890357c0d", 19_650_000_000, 26, "qwen3-vl", True)
 RED = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsAtx/ZMZxgi+hcEKLNO+FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywKqxUDxqh7TUQAAAABJRU5ErkJggg=="   # a red square: can it see?
 
 
@@ -197,7 +198,7 @@ def install(cfg: Config, model: Model, cancel: threading.Event, report: Callable
             with client.stream("POST", _BASE + "/api/generate", json={
                 "model": model.name, **ask, "stream": False, "think": False,
                 "keep_alive": 0, "options": {"temperature": 0, "num_predict": 8, "num_ctx": 2048},
-            }, timeout=httpx.Timeout(45 if model.size < 5e9 else 180, connect=5)) as response:
+            }, timeout=httpx.Timeout(120 if model.size < 5e9 else 300, connect=5)) as response:
                 reply = _read(response, 65536)
             elapsed = time.monotonic() - started
             check()

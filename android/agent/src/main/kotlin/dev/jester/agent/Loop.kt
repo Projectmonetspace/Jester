@@ -130,6 +130,10 @@ class TaskResult(
 private class Finish(val status: String, val summary: String, val success: Boolean, val verified: Boolean? = null, val evidence: String = "")
 
 /** How the outcome of a step that didn't happen begins. */
+private const val NOTHING = "no visible change"
+private const val ONCE = ". It was approved and done, so it may have worked: don't do it again unless the screen shows that it failed. " +
+    "If you can't tell, finish and say so"
+private const val AGAIN = ". Don't repeat a step that was approved and done, unless the screen shows that it failed"
 private val DIDNT = listOf("failed", "blocked", "invalid", "not ")
 
 private object End   // stop the batch, plan again
@@ -172,6 +176,7 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var chooserSteps = 0
     /** Approved and done: (category, card, sure it worked). */
     val doneOk = mutableListOf<Triple<String, String, Boolean>>()
+    var okStep = -1                                    // the step the last of them was
     /** The words that were on the screen before anything was done. */
     var startText: String? = null
     var low = ""                                       // what is almost used up: steps, money or time (Limits.nearly)
@@ -493,7 +498,8 @@ class Agent(
         val evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
         fun sendBack(why: String): Boolean {
             if (st.verifyRetries++ < 1) {
-                st.history += Step(action, "$why. Check what is missing and do it, or finish again with evidence that is visible")
+                st.history += Step(action, "$why. Check what is missing and do it, or finish again with evidence that is visible" +
+                    if (st.doneOk.isEmpty()) "" else AGAIN)
                 st.forceImage = true
                 retry()
             }
@@ -515,7 +521,7 @@ class Agent(
             if (st.verifyRetries < 1 && !skill?.str("check").isNullOrEmpty()) return sendBack(Skills.rules().str("check_missing"))
             if (!weighty) return null
             val still = try { st.noChange?.let { !changed(it.third, device.observe(), frames.threshold) } ?: true } catch (e: Exception) { true }
-            return if (last?.outcome == "no visible change" && still) sendBack("not finished: nothing on the screen changed after your last step")
+            return if (last?.outcome?.startsWith(NOTHING) == true && still) sendBack("not finished: nothing on the screen changed after your last step")
             else false                              // it is said that nobody could confirm it
         }
         val obs = try {      // as the model saw it: its evidence may quote “[hidden code]”
@@ -628,7 +634,7 @@ class Agent(
             if (moved) st.failures = 0
             else {
                 st.noChange = Triple(vstep, st.history.last(), prev)
-                st.history.last().outcome = "no visible change"
+                st.history.last().outcome = NOTHING + if (vstep == st.okStep) ONCE else ""
                 st.failures++
                 st.forceImage = st.forceImage || obs.changed || st.lastSentSig == null
             }
@@ -1295,8 +1301,15 @@ class Agent(
         val name = action["action"] as String
         val spec = Spec.actions().map(name)
         val last = st.history.lastOrNull { it.action["action"] !in setOf("look", "note", "wait", "tool") && !it.outcome.startsWith("blocked") }
-        fun judge(what: Map<String, Any?>, on: Observation) = gate.evaluate(what, on, last?.action, last?.label ?: "", typedIn,
+        fun rule(what: Map<String, Any?>, on: Observation) = gate.evaluate(what, on, last?.action, last?.label ?: "", typedIn,
             if (name == "type") device.lineBreaks(action) else "enter")
+        fun judge(what: Map<String, Any?>, on: Observation): GateDecision {
+            val first = rule(what, on)
+            if (first.decision != "allow") return first
+            // What you had to approve once is asked about again, even if the model now calls it harmless.
+            return st.doneOk.map { it.first }.distinct().map { rule(what + ("risk" to it), on) }
+                .firstOrNull { d -> d.decision == "approve" && st.doneOk.any { it.first == d.category && it.second == d.prompt } } ?: first
+        }
         val ruled = if (approved) GateDecision("allow") else judge(judged ?: action, obs)
         var decision = ruled
         if (decision.decision == "allow" && !approved) nameless(st, action, obs)?.let { decision = it as? GateDecision ?: return it }
@@ -1399,7 +1412,10 @@ class Agent(
             st.forceImage = true
             return End
         }
-        if (approvedAs.isNotEmpty()) st.doneOk += Triple(approvedAs, decision.prompt, true)
+        if (approvedAs.isNotEmpty()) {
+            st.doneOk += Triple(approvedAs, decision.prompt, true)
+            st.okStep = step
+        }
         val el = if (name != "drag") RiskGate.targetElement(obs, action["target"].asMap()) else null
         st.history += Step(action, "ok", el?.takeIf { !it.password }?.label()?.take(60) ?: "")
         try { onCheckpoint?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }

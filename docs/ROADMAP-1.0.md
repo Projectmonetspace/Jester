@@ -53,20 +53,21 @@ Every item now has a working first version on the branch. None is ticked: each s
 
 | | Built | Still to be shown |
 |---|---|---|
-| 6A–6D | External agents: setup, sessions, approvals, desktop checks, paired phone. Claude Code, Codex, OpenCode, Cursor, OpenClaw and the Python SDK connect on Linux | The packaged Windows and Mac apps, tasks from the models inside Cursor and OpenClaw, a physical phone |
+| 6A–6D | External agents: setup, sessions, approvals, desktop checks, paired phone. Claude Code, Codex, OpenCode, Cursor, OpenClaw and the Python SDK connect on Linux | The packaged Windows and Mac apps, tasks from the models inside Cursor and OpenClaw (OpenCode's own did one), a physical phone |
 | 1A–1C | Local orders, words while you speak, early opening that is taken back, one read per unchanged screen, `jester measure` | Windows, Mac and Pentium timings, a real microphone, a phone; whether the goals are met there |
-| 2A–2B | Any request split into tasks with dependencies; business lists checked on their own websites | Plans by a real model. The Pune list ended at 88 of 100, 8 of them confirmed on their own website |
+| 2A–2B | Any request split into tasks with dependencies; business lists checked on their own websites | Whether splitting saves time: on small look-ups it doesn't. 60 of 60 in London confirmed; Pune ended at 88 of 100, 8 confirmed |
 | 3A–3B | Several tasks side by side with one owner of the screen, markers, task list | Real Windows programs side by side |
-| 4A–4B | Hardware profiles, load of processor, memory, graphics and network | The limits on real hardware |
-| 5A–5B | Sign-in with OpenRouter and a ChatGPT plan, consent before another company, local models | A real sign-in, a run of the larger local models |
+| 4A–4B | Hardware profiles, load of processor, memory, graphics and network | The limits on other hardware than one Linux computer, and with a graphics card |
+| 5A–5B | Sign-in with OpenRouter and a ChatGPT plan, consent before another company, local models | A real sign-in, local models of 8B and 30B, any with a graphics card |
 | 5C | Updates that are proven, tried, installed and taken back | Signing identities (not bought), an update between two published versions |
 | 7A | Prefer my voice (computer), photo questions (phone) | A real microphone, another day, other languages |
-| 7B | Briefing by itself, places, notifications | A real phone, its battery, a real calendar link |
+| 7B | Briefing by itself, places, notifications | A real phone, its battery, the private calendar link of a real account |
 | 7C | History on both devices, suggested workflows | Two real devices |
 | 7D | A model on the phone, for questions and simple steps | A real phone: speed, heat, battery |
 
 ## Progress and next action
 
+- Tuning, first round through all phases, 2026-12-31: what was measured, found and fixed is in [BUILD-STATUS.md](BUILD-STATUS.md#tuning-first-round) with the raw data. Next: the checks that need real devices and accounts.
 - 7D: [built](PHASE-7.md#a-model-on-the-phone-itself), nothing used until chosen. Real Gemma 4 E2B through the Kotlin code on Linux. Open: a physical phone.
 - 5C: [updates that are proven, tried, swapped in and taken back](PHASE-5.md#updates-that-are-checked-installed-and-taken-back) are built. Open: signing identities, and a click-through between two published versions.
 - 6D: [Cursor and OpenClaw](PHASE-6.md#cursor-and-openclaw) connect as real clients. Open: tasks from their models, and a physical phone.

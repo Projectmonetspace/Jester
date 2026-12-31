@@ -20,12 +20,20 @@
           "notes": "local-free planner + grounder. 37 GB download (q4_K_M); needs ~40 GB of RAM or VRAM."
         },
         {
-          "id": "qwen3-vl:8b",
+          "id": "qwen3-vl:8b-instruct",
           "vision": true,
           "coords": "norm1000",
           "price_in": 0,
           "price_out": 0,
           "notes": "Good local default with vision and grounding"
+        },
+        {
+          "id": "qwen3-vl:8b",
+          "vision": true,
+          "coords": "norm1000",
+          "price_in": 0,
+          "price_out": 0,
+          "notes": "Always thinks first, which takes long. qwen3-vl:8b-instruct answers at once"
         },
         {
           "id": "qwen2.5vl:7b",

@@ -252,7 +252,7 @@ abstract class HttpProvider(id: String, baseUrl: String, apiKey: String?, header
 }
 
 /** OpenAI Chat Completions wire format: OpenRouter, Groq, Ollama, LM Studio, Cerebras, Mistral, OpenAI, … */
-class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, headers: Map<String, String> = emptyMap(),
+open class OpenAICompatProvider(id: String, baseUrl: String, apiKey: String? = null, headers: Map<String, String> = emptyMap(),
                            timeoutS: Double = 60.0, client: OkHttpClient? = null) :
     HttpProvider(id, baseUrl, apiKey, headers, timeoutS, client) {
 

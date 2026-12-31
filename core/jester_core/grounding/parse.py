@@ -208,6 +208,14 @@ def _parse_autoglm(raw: str) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- normalisation
 
+def _fraction(pt: list[Any], convention: str, image_size: tuple[int, int] | None) -> dict[str, Any]:
+    try:
+        fx, fy = to_fraction(pt, convention, image_size)
+    except (TypeError, ValueError) as e:
+        raise ParseError(f"bad coordinates {pt!r}: {e}"[:200]) from None
+    return {"x": round(fx, 4), "y": round(fy, 4)}
+
+
 def _target(v: Any, convention: str, image_size: tuple[int, int] | None) -> dict[str, Any]:
     if isinstance(v, bool):
         raise ParseError("bad target")
@@ -231,15 +239,15 @@ def _target(v: Any, convention: str, image_size: tuple[int, int] | None) -> dict
             pt = [middle(v["x"]), middle(v["y"])]
             if convention == "norm1000_yx":
                 pt = pt[::-1]  # keyed fields are unambiguous
-            fx, fy = to_fraction(pt, convention, image_size)
-            return {"x": round(fx, 4), "y": round(fy, 4)}
+            return _fraction(pt, convention, image_size)
         for k in ("coordinate", "coords", "point", "box", "bbox", "box_2d"):
             if k in v:
                 return _target(v[k], convention, image_size)
         raise ParseError(f"cannot read target {v!r}")
     if isinstance(v, (list, tuple)):
-        fx, fy = to_fraction(list(v), convention, image_size)
-        return {"x": round(fx, 4), "y": round(fy, 4)}
+        if len(v) == 1 and isinstance(v[0], int):
+            return _target(v[0], convention, image_size)       # "[12]", the way the list of elements writes it
+        return _fraction(list(v), convention, image_size)
     raise ParseError(f"cannot read target {v!r}")
 
 
