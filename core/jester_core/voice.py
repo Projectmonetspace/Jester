@@ -392,8 +392,8 @@ class GeminiAudioTranscriber:
         return Transcript(text, self.name, "", len(pcm16) / 2 / SAMPLE_RATE)
 
 
-# 2.5 Flash-Lite first: no hidden reasoning (answers sooner) and ~40% cheaper audio than 3.1 Flash-Lite.
-OPENROUTER_VOICE = ["google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "mistralai/voxtral-small-24b-2507"]
+# 3.1 Flash-Lite first: 2.5 writes only "Jester" for about a third of short commands and drops the rest (bench/speech_services.py).
+OPENROUTER_VOICE = ["google/gemini-3.1-flash-lite", "google/gemini-2.5-flash-lite", "mistralai/voxtral-small-24b-2507"]
 DEFAULT_MODELS = {"openrouter": OPENROUTER_VOICE, "gemini": ["@free-flash"], "groq": ["whisper-large-v3-turbo"]}
 NO_VOICE = ("Voice needs a model key: open Models and keys and paste an OpenRouter, Gemini or Groq key "
             f"(or install local speech-to-text: {LOCAL_VOICE}).")

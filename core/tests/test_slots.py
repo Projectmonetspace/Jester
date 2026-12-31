@@ -349,7 +349,7 @@ def test_the_0_5_0_preset_is_what_0_5_0_used_with_nothing_of_yours_over_it(key):
     onboard.save_values("limits", {"max_cost_usd": 0.07})
     cfg = config.load(slots.use_preset(config.load(), "jester-0.5"))
     assert {r: cfg.roles[r] for r in slots.PRESET_ROLES} == V050 and slots.current_preset(cfg) == "jester-0.5"
-    assert slots.now(cfg, "stt").ref == "openrouter:google/gemini-2.5-flash-lite" and voice.engine_for(cfg) == "openrouter"
+    assert slots.now(cfg, "stt").ref == "openrouter:google/gemini-3.1-flash-lite" and voice.engine_for(cfg) == "openrouter"
     assert not any(cfg.slots.get(s) for s in slots.CLEAN_SLOTS) and cfg.planner.get("reasoning_effort", "off") == "off"
     assert cfg.slots["tts"] == {"voice": "Mine"} and cfg.planner["max_batch"] == 3 and cfg.limits["max_cost_usd"] == 0.07
     assert slots.preset_label("jester-0.5").startswith(config.profiles()["jester-0.5"]["title"])

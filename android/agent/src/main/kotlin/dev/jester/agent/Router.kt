@@ -20,6 +20,9 @@ class RoutedDecision(val decision: Decision, val info: ModelInfo, val costUsd: D
 class RoutedResponse(val response: ModelResponse, val info: ModelInfo, val costUsd: Double?,
                      val attempts: List<Attempt>, val sentImages: Boolean)
 
+/** Tokens a model may think, on top of its reply. */
+private const val THINKING_ROOM = 2000
+
 /** Fallback router: walks a role's chain, handles 429 cooldowns, missing keys and cancellation. */
 class Router(
     val cfg: AgentConfig,
@@ -162,6 +165,13 @@ class Router(
         return extra.ifEmpty { null }
     }
 
+    /** The longest reply. Thinking counts towards it, also where a model can't leave it out. Only what is used is paid. */
+    internal fun room(info: ModelInfo, maxTokens: Int, role: String): Int {
+        if (role == "speed test") return maxTokens       // you were told what it costs at most
+        val asked = extra(info)?.get("reasoning") as? Map<*, *> ?: return maxTokens
+        return if (asked["enabled"] != false && asked["effort"] != "none") maxTokens + THINKING_ROOM else maxTokens
+    }
+
     private fun failed(ref: String, pid: String, e: ProviderError, attempts: MutableList<Attempt>) = synchronized(this) {
         when (e) {
             is RateLimited -> {
@@ -226,8 +236,9 @@ class Router(
         val home = home(chain ?: cfg.chain(role))
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             if (!maySend(home, ref, attempts)) continue
-            val hold = reserve(role, ref, info, messages, maxTokens)
-            val req = request(info, provider, messages, maxTokens, jsonMode, temperature, schema)
+            val room = room(info, maxTokens, role)
+            val hold = reserve(role, ref, info, messages, room)
+            val req = request(info, provider, messages, room, jsonMode, temperature, schema)
             val resp = try { waiting { wait(provider, cancel, { late(it, info, hold, role) }) { provider.complete(req) } } }
                 catch (e: ProviderError) { lost(e, info, hold); failed(ref, info.provider, e, attempts); continue }
             val c = cost(resp, info, hold.usd, role = role, attempts = attempts, hold = hold)
@@ -246,8 +257,9 @@ class Router(
         val home = home(chain ?: cfg.chain(role))
         fun begin(c: Triple<String, ModelInfo, Provider>): RoutedStream {
             val (ref, info, provider) = c
-            val hold = reserve(role, ref, info, messages, maxTokens)
-            val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
+            val room = room(info, maxTokens, role)
+            val hold = reserve(role, ref, info, messages, room)
+            val req = request(info, provider, messages, room, jsonMode, temperature)
             return RoutedStream(this, provider, req, info, attempts, cancel, info.vision && messages.any { it.images.isNotEmpty() }, hold, role,
                 patience(provider, info, role, chain), bell).also { it.begin() }
         }

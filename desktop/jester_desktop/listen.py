@@ -51,7 +51,7 @@ from jester_core.voice import (
     strip_wake,
     suspicious,
 )
-from jester_core.wake import Heard, LocalEars, WakeUnavailable, model_dir
+from jester_core.wake import ORDER_S, Heard, LocalEars, WakeUnavailable, model_dir
 
 from .early import EarlyListener
 from .ptt import INSTALL_HINT, VoiceUnavailable, find_device, rms_level
@@ -152,6 +152,15 @@ class Segmenter:
         """The sound of the sentence that is going on."""
         return b"".join(self._buf)
 
+    @property
+    def quiet(self) -> float:
+        """How long it has been quiet inside the sentence that is going on, in seconds."""
+        return self._quiet if self.speaking else 0.0
+
+    def cut(self) -> bytes | None:
+        """End the sentence now, without waiting for the whole pause."""
+        return self._end() if self.speaking else None
+
     def _end(self) -> bytes | None:
         pcm, loud, levels, self.tail = b"".join(self._buf), self._loud, sorted(self._levels), self._quiet
         self.reset()
@@ -250,6 +259,7 @@ class _Sentence:
     id: int = 0
     over: bool = False             # its wake word was heard under Jester's own voice, whose last words may still be in front of it
     moments: Moments = field(default_factory=Moments)
+    heard: Heard | None = None     # what this computer already made of it
 
 
 class _Spotter:
@@ -288,6 +298,36 @@ class _Spotter:
         if at is not None or self._next >= len(self.LOOKS):
             self._ears = None
         return at
+
+
+class _Sooner:
+    """“Jester, new tab” needs no whole pause to be understood: after a short one this computer already listens to what you said
+    so far. If that is exactly one of the everyday orders and you stay quiet, the sentence ends there. Anything else, or one more
+    word, and it goes on as if nobody had looked."""
+
+    LOOK_S, ENOUGH_S = 0.21, 0.42
+
+    def __init__(self) -> None:
+        self._found: list[Heard] | None = None     # None: not looked in this pause; empty: still looking
+
+    def understood(self, ears: Any, seg: Segmenter) -> Heard | None:
+        """One more block of a sentence that began with the wake word."""
+        if seg.quiet < self.LOOK_S:
+            self._found = None
+            return None
+        if self._found is None:
+            self._found = []
+            if seg.size <= ORDER_S * SAMPLE_RATE * 2:
+                threading.Thread(target=self._look, args=(ears, seg.so_far(), self._found), daemon=True, name="jester-sooner").start()
+        found = self._found[0] if self._found and seg.quiet >= self.ENOUGH_S else None
+        return found if found is not None and found.shortcut else None
+
+    @staticmethod
+    def _look(ears: Any, pcm: bytes, found: list[Heard]) -> None:
+        try:
+            found.append(ears.hear(pcm))
+        except Exception:  # noqa: BLE001 - the whole sentence is still heard at its end
+            log.debug("the early look for an order failed", exc_info=True)
 
 
 class _Caller:
@@ -542,6 +582,7 @@ class HandsFree:
         ahead: EarlyListener | None = None       # for commands that begin while you speak
         call, began = 0, 0.0          # the call that let this sentence go without the wake word, if one did
         spot = _Spotter()             # listens for the wake word while you are still speaking
+        sooner, by_name = _Sooner(), False
         caller = _Caller()            # the same while Jester speaks too
         while self.active and gen == self._gen:
             block = self.mic.read(0.2)
@@ -554,12 +595,16 @@ class HandsFree:
                     self.on_speech(False)
                 continue
             was_before = was
-            sentence = self.segmenter.feed(block)
+            sentence, known = self.segmenter.feed(block), None
+            if sentence is None and self.orders and self.clouds and (by_name or free) and not over and not self.busy():
+                known = sooner.understood(self.ears, self.segmenter)
+                if known is not None:
+                    sentence = self.segmenter.cut()
             speaking = self.segmenter.speaking
             if speaking != was:
                 was = speaking
                 if speaking:
-                    self._id, over = new_sentence(), False
+                    self._id, over, by_name = new_sentence(), False, False
                     free = not self.clouds or self.listening_freely()   # as you were told when you began to speak
                     began = self.clock()
                     call = self._calls if self._called and not self.engaged() else 0
@@ -589,6 +634,7 @@ class HandsFree:
                     self.early.feed(block)
                 looks = spot.looks
                 named = spot.heard(self.segmenter)
+                by_name = by_name or named is not None
                 if named is not None and self.speaking() and not self._names_itself():
                     self.on_barge()
                 if named is not None and not free:
@@ -604,7 +650,7 @@ class HandsFree:
             if sentence:
                 now = self.clock()
                 self._sentences.put(_Sentence(gen, sentence, free, call, began, self._id, over,
-                                              Moments(spoken=now - self.segmenter.tail, heard=now)))
+                                              Moments(spoken=now - self.segmenter.tail, heard=now), known))
             elif speaking != was_before and not speaking and self.clouds and self.segmenter.short and self.busy():
                 self._sentences.put(_Sentence(gen, self.segmenter.short, None, id=self._id))    # a quick "Stop!"? Only this computer listens to it
             elif speaking != was_before and not speaking:
@@ -639,7 +685,7 @@ class HandsFree:
                 free = True      # it came right after "Jester", before that was understood
             if self.clouds:
                 try:
-                    local = self.ears.hear(pcm)
+                    local = this.heard or self.ears.hear(pcm)
                     self._crashes = 0
                 except Exception:  # noqa: BLE001 - this sentence is not sent, also not in the follow-up time
                     log.exception("the on-device wake word failed")

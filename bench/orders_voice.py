@@ -215,13 +215,14 @@ def live_voice(job: tuple[str, tuple[str, str, float], float, bool]) -> list[dic
     hf = listen.HandsFree(load(None), shortcuts=SPOKEN, orders=ORDERS, mic=room, ears=ears, transcriber=Service(),
                           on_command=lambda said: got.put((said, time.monotonic())), on_ignored=lambda t: got.put(("", 0.0)))
     assert hf.start()
-    for i, text in enumerate(ORDERS):
+    said_too = [t for t in SECOND_OTHER if t not in ORDERS][sum(map(ord, voice[1])) % 6::6]      # another sixth in each voice
+    for i, text in enumerate([*ORDERS, *said_too]):
         before = len(sent)
         room.say(at_the_microphone(sound(voice, "Jester, " + text), snr, i))
         said, at = got.get(timeout=20)
         hf.close_window()                             # each one stands alone: no follow-up time
         rows.append({"set": which, "engine": ENGINES[voice[0]], "voice": spoken_by(voice), "speed": voice[2], "snr_db": snr, "clip": i + 1,
-                     "outcome": "ignored" if not said else "sent" if len(sent) > before else "local" if said == text else "wrong",
+                     "order": int(i < len(ORDERS)), "outcome": "ignored" if not said else "sent" if len(sent) > before else "local" if said == text else "wrong",
                      "end_to_command_ms": round((at - said.moments.at["spoken"]) * 1000, 1) if said else ""})
     hf.stop()
     ears.close()

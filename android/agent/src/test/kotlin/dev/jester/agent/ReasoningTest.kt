@@ -47,6 +47,17 @@ class ReasoningTest {
         assertNull(Router(asIs).extra(asIs.modelInfo("openrouter", "deepseek/x")))
     }
 
+    @Test fun aModelThatMustThinkHasRoomForIt() {
+        Reasoning.loader = { listOf(mapOf("id" to "can/stop", "reasoning" to deepseek),
+            mapOf("id" to "must/think", "reasoning" to mapOf("mandatory" to true, "supported_efforts" to listOf("high", "low")))) }
+        val cfg = AgentConfig.load(emptyMap())
+        val r = Router(cfg)
+        assertEquals(200, r.room(cfg.modelInfo("openrouter", "can/stop"), 200, "planner"))
+        assertEquals(2200, r.room(cfg.modelInfo("openrouter", "must/think"), 200, "planner"))
+        assertEquals(16, r.room(cfg.modelInfo("openrouter", "must/think"), 16, "speed test"))
+        assertEquals(200, r.room(cfg.modelInfo("fake", "m"), 200, "planner"))
+    }
+
     @Test fun offlineDoesNotRetryEveryStep() {
         var loads = 0
         Reasoning.loader = { loads++; throw java.io.IOException("offline") }

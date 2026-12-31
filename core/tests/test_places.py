@@ -20,15 +20,15 @@ def node(i, name, lat=18.5, lon=73.8, **tags):
 class Net:
     """A played internet: {address: HTML, or (status, headers, body)}. Remembers what was asked."""
 
-    def __init__(self, elements=(), pages=None, city=CITY, hosts=None, map_status=None):
+    def __init__(self, elements=(), pages=None, city=CITY, hosts=None, map_status=None, city_status=None):
         self.elements, self.pages, self.city, self.seen = list(elements), dict(pages or {}), city, []
-        self.hosts, self.map_status = hosts or {}, list(map_status or [])
+        self.hosts, self.map_status, self.city_status = hosts or {}, list(map_status or []), list(city_status or [])
 
     def __call__(self, request):
         url = str(request.url)
         self.seen.append((request.method, url))
         if url.startswith(places.CITY_URL):
-            return httpx.Response(200, json=self.city)
+            return httpx.Response(self.city_status.pop(0) if self.city_status else 200, json=self.city)
         if url in places.MAP_URLS:
             self.query = dict(httpx.QueryParams(request.content.decode()))["data"]
             status = self.map_status.pop(0) if self.map_status else 200
@@ -53,6 +53,7 @@ class Net:
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch):
     monkeypatch.setattr(places, "MAP_WAITS_S", (0, 0))
+    monkeypatch.setattr(places, "CITY_WAITS_S", (0, 0, 0))
 
 
 def make(net, tmp_path, **args):
@@ -247,3 +248,14 @@ def test_the_tool_is_there_only_with_a_folder(tmp_path):
     cfg.files["folders"] = []
     assert "places.list" not in Kit(cfg).box.all()
     json.dumps(kit.box.all()["places.list"].params)
+
+
+def test_a_moment_of_trouble_while_finding_the_city_is_no_reason_to_give_up(tmp_path):
+    asked = lambda net: sum(u.startswith(places.CITY_URL) for _, u in net.seen)  # noqa: E731
+    net = Net([node(1, "Varad")], city_status=[629, 503])
+    assert "1 of 10" in make(net, tmp_path)[0] and asked(net) == 3
+    for status, times in ((429, 3), (403, 1)):                  # it stays busy; it says no
+        net = Net([node(1, "Varad")], city_status=[status] * 5)
+        with pytest.raises(places.ToolError, match=str(status)):
+            make(net, tmp_path, path="b.xlsx")
+        assert asked(net) == times and not (tmp_path / "b.xlsx").exists()

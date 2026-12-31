@@ -240,6 +240,26 @@ def test_a_whole_task_through_the_agent(rig):
     assert dev.input.position() == (5.0, 5.0)
 
 
+def test_a_list_and_a_date_on_a_page_from_the_old_days(rig):
+    """No doctype: there ":hover" alone only counts for links, so a list could never be clicked."""
+    b, link, dev, url = rig
+    b.do("goto", url=url.replace("page_test", "old_page_test"))
+    dev.input.move(5, 5)
+    obs = look(dev)
+    assert b.js("document.compatMode") == "BackCompat" and el(obs, "City").options == ["Berlin", "Pune", "Lyon"]
+    assert act(dev, obs, "City", "type", text="pune").ok and act(dev, obs, "Day", "type", text="2026-12-25").ok
+    assert b.js("[city.value, day.value, changed.join()]") == ["Pune", "2026-12-25", "city,day"]
+    assert dev.input.position() == (5.0, 5.0)                        # without opening anything
+    r = act(dev, obs, "City", "type", text="Rome")
+    assert not r.ok and "Berlin, Pune, Lyon" in r.error
+    assert act(dev, obs, "City").ok                                   # with the real mouse, if that is asked for
+    end = time.monotonic() + 2
+    while b.js("window.pressed") != "city" and time.monotonic() < end:
+        time.sleep(0.03)
+    assert b.js("window.pressed") == "city"
+    dev.input.hotkey(["esc"])
+
+
 def test_moving_your_mouse_meanwhile_does_not_pause_it(rig):
     from jester_desktop.guard import Guard, GuardCallbacks
     from jester_desktop.runner import QtInteraction

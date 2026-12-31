@@ -40,6 +40,9 @@ KINDS: dict[str, type[Provider]] = {
 
 TEMPERATURE = 0.2        # unless [slots.<slot>] temperature says otherwise
 
+THINKING_ROOM = 2000        # tokens a model may think, on top of its reply
+
+
 class Cancelled(Exception):
     """The user stopped the task while a model call was in flight."""
 
@@ -260,26 +263,39 @@ class Router:
         msgs = messages if info.vision else _strip_images(messages)
         s = self.slot(role)
         temperature = float(s.get("temperature", temperature))
-        max_tokens = self._room(role, max_tokens)
+        extra = self._extra(info, role)
+        max_tokens = self._room(role, max_tokens, extra)
         pcfg = self.cfg.providers.get(info.provider, {})
         cache_control = info.cache == "explicit" or (pcfg.get("kind") == "anthropic")
         if not pcfg.get("prompt_cache", pcfg.get("kind") == "anthropic"):
             cache_control = False
         return Request(messages=msgs, model=info.model, max_tokens=max_tokens, temperature=temperature,
                        json_mode=json_mode and info.json_mode, timeout_s=provider.timeout_s,
-                       routing=self._routing(info, s), cache_control=cache_control, extra_body=self._extra(info, role))
+                       routing=self._routing(info, s), cache_control=cache_control, extra_body=extra)
 
     def slot(self, role: str) -> dict[str, Any]:
         """Your settings for the job a role does ([slots.planner] …)."""
         name = {"chooser": "clicker", "chooser_vision": "clicker", "actor": "planner"}.get(role, role)
         return dict((self.cfg.slots or {}).get(name) or {})
 
-    def _room(self, role: str, max_tokens: int) -> int:
+    def _room(self, role: str, max_tokens: int, extra: dict[str, Any] | None = None) -> int:
         """The longest reply: your setting for the slot, else what the caller needs (more when it may think)."""
-        max_tokens = int(self.slot(role).get("max_tokens", max_tokens))
+        mine = self.slot(role).get("max_tokens")
+        max_tokens = int(max_tokens if mine is None else mine)
+        if role == "speed test":
+            return max_tokens                  # you were told what it costs at most
+        asked = (extra or {}).get("reasoning")
+        # The thinking counts towards the reply's length, also where a model can't leave it out. Only what is used is paid.
+        if mine is None and isinstance(asked, dict) and asked.get("enabled") is not False and asked.get("effort") != "none":
+            return max_tokens + THINKING_ROOM
         if role not in ("planner", "actor") and self.thinking(role) != "off":
-            return max(max_tokens, 2000)   # the thinking counts towards the reply's length
+            return max(max_tokens, THINKING_ROOM)
         return max_tokens
+
+    def request(self, info: ModelInfo, provider: Provider, messages: list[Message], role: str, max_tokens: int,
+                json_mode: bool = False) -> Request:
+        """What complete() would send for this job, for `jester doctor`: a check that asks in another way proves nothing."""
+        return self._request(info, provider, messages, max_tokens, json_mode, 0.0, role)
 
     @staticmethod
     def _routing(info: ModelInfo, slot: dict[str, Any]) -> dict[str, Any] | None:

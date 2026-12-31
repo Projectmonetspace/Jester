@@ -98,3 +98,31 @@ def test_model_info_priority_and_heuristics():
     assert cfg.model_info("openrouter", "z/model:free").free is True
     assert cfg.model_info("ollama", "anything").price_in == 0.0
     assert cfg.model_info("groq", "llama-3.3-70b").vision is False
+
+
+def test_a_model_that_must_think_has_room_for_it_and_the_check_asks_as_the_work_does(monkeypatch):
+    """Some models think unless told not to, others can't leave it out. With ten tokens the check got empty answers from both."""
+    import json
+    from jester_core import reasoning
+    from jester_core.providers.router import THINKING_ROOM
+    meta = {"can/stop": {"default_enabled": True, "supported_efforts": ["high", "none"]}, "must/think": {"mandatory": True, "supported_efforts": ["high", "low"]}}
+    monkeypatch.setattr(reasoning, "model_meta", meta.get)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-1234567890")
+    seen = []
+    answers = smart_handler([])
+    cfg = config.load(overrides={"roles": {"planner": ["openrouter:can/stop"], "grounder": ["openrouter:must/think"]}})
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: (seen.append(json.loads(r.content)), answers(r))[1]))
+    router = Router(cfg, providers={"openrouter": OpenAICompatProvider("openrouter", base_url="http://srv/v1", api_key="k", client=client)})
+    res = {c.ref: c for c in doctor.run(cfg, profile="instant", router=router) if c.ref in ("openrouter:can/stop", "openrouter:must/think")}
+    assert [c.status for c in res.values()] == ["ok", "ok"], res
+    for b in (b for b in seen if b["model"] in meta):
+        if b["model"] == "can/stop":
+            assert b["reasoning"] == {"effort": "none"} and b["max_tokens"] <= 200
+        else:
+            assert b["reasoning"]["effort"] == "low" and b["max_tokens"] > THINKING_ROOM
+    # Your own limit for a job stays what you set.
+    mine = config.load(overrides={"slots": {"planner": {"max_tokens": 500}}})
+    info = mine.model_info("openrouter", "must/think")
+    provider = OpenAICompatProvider("openrouter", base_url="http://srv/v1", api_key="k")
+    assert Router(mine).request(info, provider, [], "planner", 900).max_tokens == 500
+    assert Router(mine).request(info, provider, [], "grounder", 200).max_tokens == 200 + THINKING_ROOM

@@ -38,6 +38,7 @@ class Node:
     selected: bool = False
     native_id: str = ""
     shown: str | None = None                    # a terminal: the text for a model, without passwords and keys
+    options: tuple[str, ...] = ()               # of a drop-down on a web page: type picks one without opening it
 
 
 @dataclass
@@ -108,7 +109,7 @@ def to_elements(snap: Snapshot, smap: ScreenMap, limit: int = 150) -> list[Eleme
             value="" if n.password else n.value[:400], description=n.description[:120], enabled=n.enabled,
             focused=n.focused, editable=n.editable, clickable=n.role in ACTIONABLE, checked=n.checked,
             password=n.password, filled=n.password and n.filled, selected=n.selected, native_id=n.native_id[:80],
-            shown=n.shown))
+            shown=n.shown, options=list(n.options)))
     return out
 
 

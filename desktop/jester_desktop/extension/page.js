@@ -320,7 +320,7 @@
   const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   const valueOf = (el) => (el.value !== undefined ? el.value : el.innerText || "");
 
-  /** Drop-downs, dates and sliders, where a background tab has no mouse to open them with. */
+  /** Drop-downs, dates and sliders, without opening them. */
   function choose(el, text) {
     if (tag(el) === "select") {
       const low = clean(text).toLowerCase(), all = [...el.options].filter((o) => !o.disabled);
@@ -359,7 +359,10 @@
     let el = find(ref);
     same(el, want);
     if (secret(el)) throw new Error("that is a password, card or code field: the user must fill it in");
-    if (bg && !el.disabled && (tag(el) === "select" || (tag(el) === "input" && ["date", "time", "month", "week", "datetime-local", "range", "color"].includes(type(el))))) return choose(el, String(text || ""));
+    if (!el.disabled && !el.readOnly && (tag(el) === "select" || (tag(el) === "input" && ["date", "time", "month", "week", "datetime-local", "range", "color"].includes(type(el))))) {
+      if (!bg) el.focus({ preventScroll: true });
+      return choose(el, String(text || ""));
+    }
     if (bg && (!editable(el) || el.readOnly || el.disabled)) throw new Error("that can't be typed into");
     if (!editable(el) || el.readOnly || el.disabled) return { native: true };
     const fresh = deepActive() !== el;
@@ -425,7 +428,9 @@
     if (waitRelease) return release?.ref === ref ? release.promise : false;
     const el = find(ref);
     same(el, want);
-    const on = el.matches(":hover") || !!(el.labels && [...el.labels].some((l) => l.matches(":hover")));
+    // Not ":hover" by itself: on a page without a doctype that only ever counts for links.
+    const over = (e) => e.matches(":is(:hover)");
+    const on = over(el) || !!(el.labels && [...el.labels].some(over));
     if (on && watchRelease) {
       release?.finish?.(false);
       const view = el.ownerDocument.defaultView;

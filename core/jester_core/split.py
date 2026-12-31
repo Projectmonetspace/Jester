@@ -95,6 +95,11 @@ def wider(text: str, request: str) -> str:
     return next((c for c in its.task_words if its.in_scope(c) and not yours.in_scope(c)), "")
 
 
+def _plain(place: str) -> str:
+    """Models copy "a browser tab" as "browser tab", or with the dash of the list in front."""
+    return re.sub(r"^(?:a|an|the) ", "", place.casefold().strip(" -\"'`.:"))
+
+
 def check(reply: str, request: str, places: Sequence[str]) -> list[Part]:
     """The plan in a model's reply. NotSplit: do it as one task."""
     r = rules()
@@ -105,28 +110,31 @@ def check(reply: str, request: str, places: Sequence[str]) -> list[Part]:
         raise NotSplit("no plan in the reply") from None
     if not isinstance(rows, list) or not 2 <= len(rows) <= r["max_tasks"]:
         raise NotSplit("one task")
-    known = {p.casefold(): p for p in places}
+    known = {_plain(p): p for p in places}
     said = " ".join(request.casefold().split())
     out: list[Part] = []
+    # Asked to count from 1, some models count from 0. A 0 anywhere says so; then every number must fit that way.
+    from_0 = any(isinstance(row, dict) and isinstance(row.get("after"), list) and any(type(i) is int and i == 0 for i in row["after"]) for row in rows)
     for n, row in enumerate(rows):
         if not isinstance(row, dict) or not isinstance(row.get("do"), str):
             raise NotSplit("a task without words")
         text = " ".join(row["do"].split())
-        place = known.get(str(row.get("in") or "").strip().casefold())
+        place = known.get(_plain(str(row.get("in") or "")))
         after, files = row.get("after") or [], row.get("files") or []
         if not 3 <= len(text) <= r["max_task_chars"] or place is None:
             raise NotSplit("a task with no place to do it")
-        if not isinstance(after, list) or any(type(i) is not int or not 1 <= i <= n for i in after):
+        if not isinstance(after, list) or any(type(i) is not int or not 1 <= i + from_0 <= n for i in after):
             raise NotSplit("a task that waits for one that comes later")
         if not isinstance(files, list) or not all(isinstance(f, str) and 0 < len(f) <= 200 for f in files):
             raise NotSplit("unclear files")
         for found in _ADDRESS.findall(text):
             if found.rstrip(".,;:!?)").casefold() not in said:
                 raise NotSplit("an address or a file you didn't name")
-        if more := wider(text, request):
+        more = wider(text, request)
+        if more and not (more == "submit" and place == FILES):       # "create a chart": in files there is no form to submit
             raise NotSplit(f"more than you asked for ({more})")
         # A file you named in other words ("an Excel file") may get a name. It is only used to keep two tasks off one file.
-        out.append(Part(text, place, tuple(sorted({i - 1 for i in after})), row.get("only_reads") is True and place == WEB,
+        out.append(Part(text, place, tuple(sorted({i - 1 + from_0 for i in after})), row.get("only_reads") is True and place == WEB,
                         tuple(f.strip().casefold() for f in files if f.strip())))
     if len({p.text.casefold() for p in out}) != len(out):
         raise NotSplit("the same task twice")

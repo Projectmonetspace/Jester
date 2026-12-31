@@ -4,7 +4,7 @@ const [, , ext, profile] = process.argv;
 (async () => {
   const ctx = await chromium.launchPersistentContext(profile, {
     headless: false, viewport: null,
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-position=40,30",
+    args: [...(process.env.BROWSER_ARGS || "").split(" ").filter(Boolean), `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-position=40,30",
       "--window-size=1100,760", "--no-first-run"],
   });
   const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 20000 });

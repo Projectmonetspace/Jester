@@ -38,6 +38,7 @@ MAP_URLS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.sy
 KEYS = ("amenity", "shop", "healthcare", "office", "craft", "tourism", "leisure")
 KIND = re.compile(rf"(?:{'|'.join(KEYS)})=[a-z][a-z0-9_]{{1,40}}")
 MAP_WAITS_S = (0, 5, 15, 30)  # the public servers are often busy for a moment
+CITY_WAITS_S = (0, 2, 6)      # the same for finding the city
 MAX_ROWS = 200
 MAX_FOUND = 1500             # of the map, before the choice
 MAX_DEGREES = 1.2            # how wide a "city" may be
@@ -345,22 +346,42 @@ def check_site(web: Web, place: Place, stop: Callable[[], bool] = lambda: False)
 
 # ------------------------------------------------------------------------------ the map
 
+class Busy(ToolError):
+    """The map service can't answer at this moment; asking again may help."""
+
+
+def _wait(seconds: float, stop: Callable[[], bool]) -> None:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not stop():
+        time.sleep(0.1)
+
+
 def _json(web: Web, method: str, url: str, **kw: Any) -> Any:
     import httpx
     try:
         r = web.client.request(method, url, **{"timeout": 60, **kw})
     except httpx.HTTPError as e:
-        raise ToolError(f"the map service didn't answer ({type(e).__name__})") from None
+        raise Busy(f"the map service didn't answer ({type(e).__name__})") from None
     if r.status_code != 200:
-        raise ToolError(f"the map service answered {r.status_code}")
+        raise (Busy if r.status_code >= 429 else ToolError)(f"the map service answered {r.status_code}")
     try:
         return r.json()
     except ValueError:
         raise ToolError("the map service sent something unreadable") from None
 
 
-def city_box(web: Web, city: str) -> tuple[float, float, float, float, str]:
-    found = _json(web, "GET", CITY_URL, params={"q": city, "format": "jsonv2", "limit": 5})
+def city_box(web: Web, city: str, stop: Callable[[], bool] = lambda: False) -> tuple[float, float, float, float, str]:
+    found = None
+    for n, wait in enumerate(CITY_WAITS_S, 1):
+        _wait(wait, stop)
+        if stop():
+            raise ToolError("stopped; no file was made")
+        try:
+            found = _json(web, "GET", CITY_URL, params={"q": city, "format": "jsonv2", "limit": 5})
+            break
+        except Busy:
+            if n == len(CITY_WAITS_S):
+                raise
     for hit in found if isinstance(found, list) else []:
         try:
             south, north, west, east = (float(x) for x in hit["boundingbox"])
@@ -377,9 +398,7 @@ def find(web: Web, kinds: list[str], box: tuple[float, float, float, float], sto
     query = f"[out:json][timeout:50];({parts});out center tags {MAX_FOUND};"
     last: ToolError | None = None
     for wait in MAP_WAITS_S:
-        end = time.monotonic() + wait
-        while time.monotonic() < end and not stop():
-            time.sleep(0.1)
+        _wait(wait, stop)
         for url in MAP_URLS:
             if stop():
                 raise ToolError("stopped; no file was made")
@@ -572,7 +591,7 @@ class Lists:
             return cancel is not None and cancel.is_set()
 
         try:
-            box = city_box(web, city)
+            box = city_box(web, city, stop)
             found = find(web, kinds, box[:4], stop)
             places, twice = join([*found, *more])
             # Those that can be checked come first; the rest fills the list up.

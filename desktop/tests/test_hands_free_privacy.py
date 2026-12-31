@@ -453,3 +453,64 @@ def test_orders_leave_waking_and_stopping_as_they_were():
         assert more.hear(pcm) == plain.hear(pcm)
     plain.close()
     more.close()
+
+
+class _Paced(Ears):
+    """Looks at a sentence take their time here, and the sound goes on meanwhile."""
+
+    def __init__(self, *heard: Heard) -> None:
+        super().__init__(*heard)
+        self.looked = 0
+
+    def spot(self, pcm: bytes) -> bool:
+        return True
+
+    def hear(self, pcm: bytes) -> Heard:
+        self.looked += 1
+        return super().hear(pcm)
+
+
+def _play(blocks: list[bytes], ears: _Paced, *, busy: bool = False):
+    """The blocks as the microphone would give them, one after the other, to the loop that listens."""
+    from jester_desktop import listen
+    seg, sooner, cut = listen.Segmenter(), listen._Sooner(), None
+    for b in blocks:
+        whole = seg.feed(b)
+        if whole is not None:
+            return "whole", None
+        known = sooner.understood(ears, seg)
+        if sooner._found is not None:
+            for _ in range(200):                          # as fast as a quick computer: the answer is there before the next block
+                if sooner._found or seg.size > 4 * 32000:
+                    break
+                time.sleep(0.001)
+        if known is not None:
+            cut = seg.cut()
+            return "sooner", (known, len(cut) / 32000)
+    return "", None
+
+
+def test_an_order_ends_its_sentence_sooner_but_only_an_order_and_only_when_nothing_follows():
+    from test_listen import _speech
+    order, name = Heard("wake", 0, True, shortcut="jester new tab"), Heard("wake", 0, True)
+    said = _blocks(0.3, 0) + _speech(1.0)
+    how, got = _play(said + _blocks(1.0, 0), _Paced(order))
+    assert how == "sooner" and got[0] is order and 1.4 < got[1] < 1.95             # 0.42 s of quiet, not 0.7
+    assert _play(said + _blocks(1.0, 0), _Paced(name))[0] == "whole"                # not an order: the whole pause, as always
+    on = _Paced(order, name)                                                        # "new tab … and search for cats"
+    assert _play(said + _blocks(0.33, 0) + _speech(1.0) + _blocks(1.0, 0), on)[0] == "whole" and on.looked == 2
+    long = _Paced(order)
+    assert _play(_blocks(0.3, 0) + _speech(5.0) + _blocks(1.0, 0), long)[0] == "whole" and long.looked == 0
+    assert _play(said + _blocks(1.0, 0), _Paced(RuntimeError("broken")))[0] == "whole"
+
+
+def test_the_whole_listener_acts_on_an_order_after_a_short_pause(run):
+    ears, cloud = _Paced(Heard("wake", 0, True, shortcut="jester new tab")), Cloud()
+
+    class Mic(_FakeMic):
+        def read(self, timeout=0.2):
+            time.sleep(0.004)
+            return super().read(timeout)
+    hf = run(ears, cloud, orders=wake.ORDERS, mic=Mic(_blocks(0.3, 0) + _sentence_blocks(1.2)))
+    assert hf.events.get(timeout=5) == ("command", "new tab")
+    assert ears.looked == 1 and cloud.sent == []                                    # heard once, not again at the end

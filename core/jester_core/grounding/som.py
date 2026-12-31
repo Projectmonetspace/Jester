@@ -64,7 +64,7 @@ def render(obs: Observation, max_elements: int = 150) -> str:
         if e.editable and (value := e.for_model()) and value != label and not e.password:
             parts.append(f'value="{_q(value, FIELD_TEXT if e.focused else 40)}"')
         if e.options:
-            parts.append(f'value="{_q(e.value, 40)}" options="{_q(" | ".join(e.options), 240)}"')
+            parts.append(f'value="{_q(e.value, 40)}" options="{_q(" | ".join(e.options), 240)}" (type picks one)')
         flags = []
         if not e.enabled:
             flags.append("disabled")

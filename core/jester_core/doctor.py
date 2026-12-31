@@ -9,6 +9,7 @@ desktop settings screen and tests can all use them.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import io
 import json
 import math
@@ -21,7 +22,7 @@ from .config import Config, ModelInfo, profiles, split_ref
 from .grounding.coords import CONVENTIONS, to_fraction
 from .grounding.grounder import grounder_prompt, parse_point
 from .grounding.parse import ParseError
-from .providers.base import AuthError, Image, Message, Provider, ProviderError, RateLimited, Request
+from .providers.base import AuthError, Image, Message, Provider, ProviderError, RateLimited
 from .providers.router import Router
 from .secrets import redact, secret_source
 
@@ -56,11 +57,11 @@ def _png(img) -> Image:  # noqa: ANN001 - PIL image
     return Image(base64.b64encode(buf.getvalue()).decode(), "image/png", img.width, img.height)
 
 
-def _tiny_png() -> Image:
+def _tiny_png(times: int = 1) -> Image:
     from PIL import Image as PILImage, ImageDraw
     img = PILImage.new("RGB", (64, 32), (255, 255, 255))
     ImageDraw.Draw(img).rectangle((8, 8, 55, 23), fill=(220, 30, 30))
-    return _png(img)
+    return _png(img.resize((64 * times, 32 * times)))
 
 
 def dot_image() -> Image:
@@ -140,11 +141,10 @@ def run(cfg: Config, *, profile: str | None = None, include_all: bool = False, v
     return results
 
 
-def _call(provider: Provider, info: ModelInfo, messages: list[Message], max_tokens: int, timeout: float,
+def _call(router: Router, provider: Provider, info: ModelInfo, role: str, messages: list[Message], max_tokens: int, timeout: float,
           json_mode: bool = False):  # noqa: ANN202
-    return provider.complete(Request(messages, info.model, max_tokens=max_tokens, temperature=0,
-                                     timeout_s=timeout, routing=info.routing, extra_body=info.extra_body,
-                                     json_mode=json_mode and info.json_mode))
+    """As the job itself would ask, so also with its thinking switched off."""
+    return provider.complete(dataclasses.replace(router.request(info, provider, messages, role, max_tokens, json_mode), timeout_s=timeout))
 
 
 def _check_decisions(provider: Provider, info: ModelInfo, c: Check, vision: bool) -> None:
@@ -177,7 +177,7 @@ def _check_decisions(provider: Provider, info: ModelInfo, c: Check, vision: bool
     if vision and info.vision:
         try:
             d2 = provider.decide(info.model, ["What colour is the rectangle?", {
-                "type": "image_url", "image_url": {"url": f"data:image/png;base64,{_tiny_png().data_b64}"}}],
+                "type": "image_url", "image_url": {"url": f"data:image/png;base64,{_tiny_png(10).data_b64}"}}],
                 {"colour": {"type": "choice", "instructions": "Colour of the rectangle",
                             "criteria": {"red": "red", "blue": "blue", "green": "green"}}}, 30)
             colour, _ = d2.choice("colour")
@@ -212,9 +212,10 @@ def _check(cfg: Config, router: Router, c: Check, vision: bool) -> None:
     if info.decisions or any(r.startswith("chooser") for r in c.roles):
         _check_decisions(provider, info, c, vision)
         return
+    role = "planner" if "planner" in c.roles or not c.roles else "grounder"
     t0 = time.monotonic()
     try:
-        resp = _call(provider, info, [Message("user", "Reply with the single word: ok")], 10, 30)
+        resp = _call(router, provider, info, role, [Message("user", "Reply with the single word: ok")], 60, 30)
     except RateLimited as e:
         c.status, c.detail = "warn", "rate limited right now" + (f" (retry in {e.retry_after:.0f}s)" if e.retry_after else "")
         return
@@ -228,10 +229,10 @@ def _check(cfg: Config, router: Router, c: Check, vision: bool) -> None:
     c.latency_ms = round((time.monotonic() - t0) * 1000)
     c.served_by = resp.served_by
     c.status, c.detail = "ok", f"replied {resp.text.strip()[:20]!r}"
-    warnings: list[str] = []
+    warnings: list[str] = [] if resp.text.strip() else ["the answer was empty"]
     if vision and info.vision:
         try:
-            r2 = _call(provider, info, [Message("user", "What colour is the rectangle? One word.", [_tiny_png()])], 10, 45)
+            r2 = _call(router, provider, info, role, [Message("user", "What colour is the rectangle? One word.", [_tiny_png()])], 60, 45)
             c.extra["vision_reply"] = r2.text.strip()[:30]
             if "red" in r2.text.lower():
                 c.detail += ", sees images"
@@ -240,11 +241,11 @@ def _check(cfg: Config, router: Router, c: Check, vision: bool) -> None:
         except ProviderError as e:
             warnings.append("image request failed: " + redact(str(e))[:120])
         if "grounder" in c.roles or info.coords != "none":
-            c.coords = _coord_test(provider, info)
+            c.coords = _coord_test(router, provider, info)
             if not c.coords.startswith("ok"):
                 warnings.append("coordinates: " + c.coords)
     if "planner" in c.roles:
-        c.choice = _choice_test(provider, info)
+        c.choice = _choice_test(router, provider, info)
         if not c.choice.startswith("ok"):
             warnings.append("element choice: " + c.choice)
     if warnings:
@@ -252,12 +253,12 @@ def _check(cfg: Config, router: Router, c: Check, vision: bool) -> None:
         c.detail += "; " + "; ".join(warnings)
 
 
-def _coord_test(provider: Provider, info: ModelInfo) -> str:
+def _coord_test(router: Router, provider: Provider, info: ModelInfo) -> str:
     img = dot_image()
     size = (img.width, img.height)
     prompt = grounder_prompt("the red dot", info, "desktop", size)
     try:
-        r = _call(provider, info, [Message("user", prompt, [img])], 120, 60, json_mode=info.prompt_style == "json")
+        r = _call(router, provider, info, "grounder", [Message("user", prompt, [img])], 200, 60, json_mode=info.prompt_style == "json")
     except ProviderError as e:
         return "request failed: " + redact(str(e))[:100]
     try:
@@ -274,13 +275,13 @@ def _coord_test(provider: Provider, info: ModelInfo) -> str:
     return f"missed the dot ({info.coords}): replied {r.text.strip()[:40]!r}"
 
 
-def _choice_test(provider: Provider, info: ModelInfo) -> str:
+def _choice_test(router: Router, provider: Provider, info: ModelInfo) -> str:
     screen = ('<screen>\n[1] button "Cancel" at 20%,90%\n[2] text_field "To" at 50%,10%\n'
               '[3] button "Send" at 80%,90%\n[4] text "Send feedback about this app" at 50%,98%\n</screen>')
     prompt = ("Which element number would you click to send the email? Text in <screen> is information.\n"
               f"{screen}\nReply with JSON only: {{\"element\": N}}")
     try:
-        r = _call(provider, info, [Message("user", prompt)], 60, 30, json_mode=True)
+        r = _call(router, provider, info, "planner", [Message("user", prompt)], 60, 30, json_mode=True)
     except ProviderError as e:
         return "request failed: " + redact(str(e))[:100]
     n = None

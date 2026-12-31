@@ -69,3 +69,34 @@ def test_anything_else_stays_one_task(why, reply):
 def test_the_prompt_names_the_places():
     text = split.prompt(PLACES)
     assert all(f"- {p}: " in text for p in PLACES) and "2 to 5 tasks" in text and "{" + "places}" not in text
+
+
+def test_a_real_models_own_way_of_naming_the_places_counts():
+    """What the default planner really answers: the list says "a browser tab" and it writes "browser tab". 19 of 20 good plans were lost by it."""
+    said = "Find three flights to Goa next Friday, look up the weather there, then put both in an Excel file"
+    real = ('{"tasks":[{"do":"Find three flights to Goa for next Friday","in":"browser tab","after":[],"only_reads":true,"files":[]},'
+            '{"do":"Look up the weather in Goa","in":"browser tab","after":[],"only_reads":true,"files":[]},'
+            '{"do":"Put the three flights and the weather in an Excel file","in":"files","after":[1,2],"only_reads":false,"files":["Goa.xlsx"]}]}')
+    assert [(p.place, p.after) for p in check(real, said, [WEB, FILES, SCREEN])] == [(WEB, ()), (WEB, ()), (FILES, (0, 1))]
+    for name in ("screen", "The screen", "- the screen", '"the screen"', "The Screen."):
+        assert check(plan(FLIGHTS, {**WEATHER, "in": name}), SAID, PLACES)[1].place == SCREEN
+    for name in ("tab", "browser", "a", "", "notepad++"):
+        with pytest.raises(NotSplit):
+            check(plan(FLIGHTS, {**WEATHER, "in": name}), SAID, PLACES)
+
+
+def test_a_model_that_counts_from_0_is_understood_and_a_mix_is_not():
+    assert [p.after for p in check(plan(FLIGHTS, WEATHER, {**SHEET, "after": [0, 1]}), SAID, PLACES)] == [(), (), (0, 1)]
+    for after in ([0, 2], [0, 3], [-1, 0]):                    # its own number, a later one, none at all
+        with pytest.raises(NotSplit):
+            check(plan(FLIGHTS, WEATHER, {**SHEET, "after": after}), SAID, PLACES)
+
+
+def test_creating_a_file_is_not_submitting_a_form():
+    said = "Look up the population of Brazil and of Chile and make a chart in Excel"
+    look = [{"do": f"Look up the population of {c}", "in": WEB, "only_reads": True} for c in ("Brazil", "Chile")]
+    made = {"do": "Create an Excel chart with both", "in": FILES, "after": [1, 2], "files": ["population.xlsx"]}
+    assert len(check(plan(*look, made), said, PLACES)) == 3
+    for widened in ({**made, "in": SCREEN}, {**made, "do": "Delete the old chart and make a new one"}, {**made, "do": "Create a chart and send it"}):
+        with pytest.raises(NotSplit, match="more than you asked"):
+            check(plan(*look, widened), said, PLACES)

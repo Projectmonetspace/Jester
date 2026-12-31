@@ -1,0 +1,11 @@
+<title>Guest book</title>
+<h1>Guest book</h1>
+<p><label>City <select id=city><option>Berlin<option>Pune<option>Lyon</select></label>
+<p><label>Day <input id=day type=date></label>
+<script>
+window.changed = [];
+for (const e of [city, day]) {
+  e.onchange = () => changed.push(e.id);
+  e.onmousedown = (x) => { if (x.isTrusted) window.pressed = e.id; };
+}
+</script>

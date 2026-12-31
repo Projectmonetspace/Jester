@@ -540,8 +540,8 @@ class CloudSpeech(private val cfg: AgentConfig, private val given: OkHttpClient?
 
         /** Worst case per second of audio on a paid speech model (Gemini Flash-Lite is about a third of this). */
         private const val USD_PER_S = 0.00003
-        /** 2.5 Flash-Lite first: no hidden reasoning (answers sooner) and cheaper audio than 3.1 Flash-Lite. */
-        val OPENROUTER = listOf("google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "mistralai/voxtral-small-24b-2507")
+        /** 3.1 Flash-Lite first: 2.5 writes only "Jester" for about a third of short commands and drops the rest. */
+        val OPENROUTER = listOf("google/gemini-3.1-flash-lite", "google/gemini-2.5-flash-lite", "mistralai/voxtral-small-24b-2507")
         val ENGINES = listOf("openrouter", "gemini", "groq")
         val DEFAULTS = OPENROUTER.map { "openrouter:$it" } + ("gemini:" + AgentConfig.FREE_FLASH) + "groq:$GROQ"
         private val JSON = "application/json".toMediaType()

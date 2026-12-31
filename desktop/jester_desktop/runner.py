@@ -669,7 +669,7 @@ class Session:
 
     def news(self, title: str, text: str, elsewhere: bool = True) -> None:
         """A notification here and, if you aren't at the computer, on your phone."""
-        self.notify(title, text[:240])
+        self.notify(title, text if len(text) <= 240 else text[:239].rstrip() + "…")
         if elsewhere and self.together is not None:
             self.together.news(title, text)
 

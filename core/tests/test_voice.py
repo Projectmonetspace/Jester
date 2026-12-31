@@ -120,7 +120,7 @@ def test_trim_silence_keeps_speech_and_a_little_padding():
 
 def test_openrouter_voice_starts_with_the_cheaper_non_reasoning_model():
     from jester_core.voice import OPENROUTER_VOICE
-    assert OPENROUTER_VOICE[0] == "google/gemini-2.5-flash-lite"
+    assert OPENROUTER_VOICE[0] == "google/gemini-3.1-flash-lite"
 
 
 def test_trim_silence_keeps_a_quiet_voice_and_drops_true_silence():
