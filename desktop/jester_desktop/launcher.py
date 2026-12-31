@@ -464,6 +464,49 @@ def in_front() -> Window | None:
     return None if now is None else now[0] if now else Window(0, "", "")
 
 
+def with_keyboard() -> Window | None:
+    """The window that gets what is typed now. in_front() is not that: it leaves out Jester's own and can be a minimised one.
+    One without a name where Jester itself or nothing has the keyboard, None where that can't be told."""
+    nobody = Window(0, "", "")
+    if sys.platform == "win32":
+        from . import native
+        from .a11y.uia import _window_info
+        hwnd = native._win()[0].GetForegroundWindow()
+        if not hwnd or native._pid(hwnd) == os.getpid():
+            return nobody
+        app, title = _window_info(hwnd)
+        return Window(hwnd, title, app)
+    if sys.platform == "darwin":
+        from AppKit import NSWorkspace
+        front = NSWorkspace.sharedWorkspace().frontmostApplication()
+        if front is None or front.processIdentifier() == os.getpid():
+            return nobody
+        return Window(0, "", str(front.localizedName() or ""))
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" and not os.environ.get("JESTER_VIRTUAL"):
+        return None
+    from Xlib import X
+    from Xlib.display import Display
+    from Xlib.error import XError
+    d = Display()
+    try:
+        got = d.screen().root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType)
+        if got is None:
+            return None                   # no window manager that says
+        if not got.value or not got.value[0]:
+            return nobody
+        w = d.create_resource_object("window", int(got.value[0]))
+        pid = w.get_full_property(d.intern_atom("_NET_WM_PID"), X.AnyPropertyType)
+        if pid is not None and pid.value[0] == os.getpid():
+            return nobody
+        name = w.get_full_property(d.intern_atom("_NET_WM_NAME"), X.AnyPropertyType)
+        title = name.value.decode("utf-8", "replace") if name is not None else str(w.get_wm_name() or "")
+        return Window(int(got.value[0]), title, " ".join(w.get_wm_class() or ()))
+    except XError:
+        return nobody                     # it just closed
+    finally:
+        d.close()
+
+
 def windows(go_to: str | None = None) -> list[str]:
     """Titles of the open windows, front first, minimised ones too. With `go_to` (a title or an app, or part of one) the
     first that fits comes to the front, and only its title is returned."""

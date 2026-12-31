@@ -9,6 +9,7 @@ path and Jiwa's Hindi commands, reimplemented here.
 from __future__ import annotations
 
 import re
+import sys
 import unicodedata
 from typing import Any
 
@@ -60,8 +61,16 @@ _NO_APP = re.compile(_S["never_an_app"], re.I)
 _SHORTCUTS = [(re.compile(_nfc(f"{_S['before']}(?:{'|'.join(row['say'])}){_S['after']}"), re.I), row) for row in _S["keys"]]
 
 
+MAC = sys.platform == "darwin"      # "desktop" is the computer this runs on
+
+
 def _shortcut(c: str) -> dict[str, Any] | None:
     return next((row for said, row in _SHORTCUTS if said.fullmatch(c)), None)
+
+
+def _mac_back(c: str, platform: str) -> bool:
+    """"Go back" where no key means that in every program."""
+    return MAC and platform == "desktop" and bool(_BACK.match(c) or _HI_BACK.match(c))
 
 
 def _press(row: dict[str, Any]) -> list[dict[str, Any]]:
@@ -72,7 +81,7 @@ def _press(row: dict[str, Any]) -> list[dict[str, Any]]:
 def page_keys(command: str, platform: str) -> list[dict[str, Any]] | None:
     """The actions for an order to the browser in front ("new tab", "reload the page"), else None. Only for when one is in front."""
     c = _line(command)
-    row = _shortcut(c) if platform == "desktop" and len(c) <= 60 else None
+    row = (_S["back_on_a_mac"] if _mac_back(c, platform) else _shortcut(c)) if platform == "desktop" and len(c) <= 60 else None
     return _press(row) if row and row.get("browser") else None
 
 
@@ -98,6 +107,8 @@ _NOW, _INSTEAD = {"back", "swipe", "scroll", "hotkey"}, {"home", "recents"}
 def while_busy(command: str, platform: str) -> str | None:
     """What a plain order means while a task runs: "now" (go back, scroll down: do it at once, then go on with the task), "replace"
     (go to the home screen: that is the end of the task) or None (it needs thinking about)."""
+    if _mac_back(_line(command), platform):
+        return "now"            # the task gets it, as words: see Agent._run
     first = (_match(command, platform) or [{}])[0].get("action")
     return "now" if first in _NOW else "replace" if first in _INSTEAD else None
 
@@ -112,6 +123,8 @@ def _match(command: str, platform: str) -> list[dict[str, Any]] | None:
         return None
     if row := _shortcut(c):         # before "... kholo" and "open ...": a new tab is not an app
         return _press(row) if platform == "desktop" and not row.get("browser") else None
+    if _mac_back(c, platform):
+        return None
     hindi = _match_hindi(c, platform)
     if hindi is not None:
         return hindi

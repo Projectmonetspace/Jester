@@ -690,8 +690,9 @@ class Agent:
         toolbox = self.tools if mode == "act" and self.platform in spec.actions()["tool"]["platforms"] else None
         source, self.research_url = self.research_url, ""
         queued = fastpath.match(task, self.platform) if mode == "act" else None
-        # "New tab": keys that mean this only in a browser, so the screen is read first.
-        page = fastpath.page_keys(task, self.platform) if mode == "act" and not mark and not self._skill else None
+        # "New tab": keys that mean this only in a browser, so it is looked first what has the keyboard. A task that was cut off
+        # may have pressed them already: the planner, which is told what was done, goes on with it.
+        page = fastpath.page_keys(task, self.platform) if mode == "act" and not (mark or self._skill or self.earlier) else None
         local = mode == "act" and self.platform in ("desktop", "android")
         # A browser or a previously opened app can be identified from the
         # command alone. Only ambiguous app names need the OS inventory.
@@ -719,12 +720,20 @@ class Agent:
                 gate = self._between_steps(st)
                 if isinstance(gate, _Finish):
                     return finish(gate)
+                if page is not None and st.turn == 0 and not self.control.disturbed:
+                    if isinstance(out := self._press_in_browser(st, page), _Finish):
+                        return finish(out)
+                    if out == _END:                     # it was tried: never a second time by itself
+                        page = None
+                        continue
                 st.turn += 1
                 notes = self.control.take_steering()
                 for n in notes:
                     self.gate.widen(n)  # your remarks are your words: they can ask for more
                     if mode == "act" and fastpath.while_busy(n, self.platform) == "now":      # "go back": no model needed
                         now = [dict(a, reason=f"{a['reason']}, as you said") for a in fastpath.match(n, self.platform) or [] if a["action"] != "done"]
+                        if not now:           # on a Mac the keys depend on the program
+                            st.steering.append(n)
                         queued = [a for a in queued or [] if a["action"] != "done"] + now
                     else:
                         st.steering.append(n)
@@ -892,6 +901,59 @@ class Agent:
             except Exception:  # a full disk must not stop the task
                 log.debug("checkpoint failed", exc_info=True)
         return _Finish("done", search.summary(web), True)
+
+    def _press_in_browser(self, st: _State, keys: list[dict[str, Any]]) -> Any:
+        """"New tab": one key press, where the device can say that a browser has the keyboard without a picture of the screen.
+        None: nothing was done, and the screen is read first. With blocked apps it always is: they can be named by a page's address."""
+        press, done = keys
+        look = getattr(self.device, "with_keyboard", None)
+        if look is None or self.gate.blocked_apps or self.gate.orders:
+            return None
+
+        def browser() -> bool:
+            now = look()
+            return now is not None and search.is_browser(now.app) and self.gate.evaluate(press, now).decision == "allow"
+        try:
+            if not browser():
+                return None
+            text = press["reason"]
+            self._hud_step(text, "running")
+            self._hud("acting", text)
+            waited = self.control.held
+            self.control.wait_hold()
+            ready = getattr(self.device, "make_ready", None)
+            waited = bool(ready is not None and ready(press)) or waited
+            if self.control.stopped or self.control.paused or self.control.disturbed or waited and not browser():
+                self._hud_step(text, "failed")
+                return None
+        except Exception:  # noqa: BLE001 - the screen is still there
+            log.warning("couldn't tell what has the keyboard", exc_info=True)
+            return None
+        st.step += 1
+        self._model = "local fast path"
+        self._about_to(st.step, text, "")
+        t0 = time.monotonic()
+        self._moments.mark("act", t0)
+        try:
+            result = self.device.perform(press, {})
+        except Exception as e:
+            log.exception("perform failed")
+            result = ActionResult(False, str(e)[:200])
+        ms = round((time.monotonic() - t0) * 1000, 1)
+        self._time(st.step, "action_ms", ms)
+        st.logger.write(st.step, "action", action=press, result={"ok": result.ok, "error": result.error}, message="fast path", duration_ms=ms)
+        if not result.ok:
+            st.failures += 1
+            self._hud_step(text, "failed")
+            st.history.append(prompts.Step(press, f"failed: {result.error}"))
+            return _END
+        st.history.append(prompts.Step(press, "ok"))
+        if self.on_checkpoint is not None:
+            try:
+                self.on_checkpoint(st.step, text, "")
+            except Exception:  # a full disk must not stop the task
+                log.debug("checkpoint failed", exc_info=True)
+        return _Finish("done", done["summary"], True)
 
     def _find_search(self, st: _State, web: search.Search, tapped: list[str], obs: Observation, capture_ms: float, opened: bool
                      ) -> tuple[list[dict[str, Any]] | None, Observation, float]:

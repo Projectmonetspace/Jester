@@ -202,3 +202,66 @@ def test_it_returns_when_the_window_is_there(tmp_path, monkeypatch):
     finally:
         for p in (*started, wm):
             p.terminate()
+
+
+@real
+def test_the_window_with_the_keyboard_is_not_always_the_one_on_top():
+    """Keys go to the first; a minimised window, or the one behind Jester's own, only looks like it."""
+    from jester_core import search
+    from Xlib import X
+    from Xlib.display import Display
+    from Xlib.protocol.event import ClientMessage
+
+    from jester_desktop.device import DesktopDevice
+    d = Display()
+    for left in ("_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"):                 # by the window manager of an earlier test
+        d.screen().root.delete_property(d.intern_atom(left))
+    d.sync()
+    assert launcher.with_keyboard() is None                               # nobody to say it
+    started = [subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
+
+    def until(what):
+        end = time.monotonic() + 10
+        while time.monotonic() < end and not what():
+            time.sleep(0.02)
+        assert what()
+    try:
+        until(lambda: d.screen().root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType))
+        started.append(subprocess.Popen(["xterm", "-T", "Start", "-class", "Chromium", "-e", "sleep 60"]))
+        until(lambda: (now := launcher.with_keyboard()) is not None and now.title == "Start")
+        assert search.is_browser(launcher.with_keyboard().app)
+        w = launcher.in_front()
+        d.screen().root.send_event(ClientMessage(window=d.create_resource_object("window", w.id), client_type=d.intern_atom("WM_CHANGE_STATE"),
+                                                 data=(32, [3, 0, 0, 0, 0])), event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.sync()
+        until(lambda: launcher.with_keyboard().title != "Start")
+        assert launcher.in_front().title == "Start"                       # still listed first
+        assert not search.is_browser(DesktopDevice.with_keyboard(object()).app)
+        d.screen().root.change_property(d.intern_atom("_NET_ACTIVE_WINDOW"), d.intern_atom("WINDOW"), 32, [w.id + 0xFFFFF])
+        d.sync()
+        assert launcher.with_keyboard() == Window(0, "", "")              # it closed while it was asked about
+    finally:
+        d.close()
+        for p in reversed(started):
+            p.terminate()
+
+
+def test_every_system_says_what_has_the_keyboard_or_that_it_cannot():
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+        pytest.skip("no screen")
+    now = launcher.with_keyboard()
+    assert now is None or isinstance(now, Window)
+
+
+@pytest.mark.parametrize("seen, app", [(["", "", "Chrome"], "Chrome"), (["Files"], "Files"), ([None], None), ([""], "")])
+def test_it_waits_a_moment_for_the_command_bar_to_close(monkeypatch, seen, app):
+    from jester_desktop import device
+    left = list(seen)
+
+    def with_keyboard():
+        now = left.pop(0) if len(left) > 1 else left[0]
+        return None if now is None else Window(1, now, now)
+    monkeypatch.setattr(launcher, "with_keyboard", with_keyboard)
+    t = time.monotonic()
+    got = device.DesktopDevice.with_keyboard(object())
+    assert (got if got is None else got.app) == app and time.monotonic() - t < device.BAR_CLOSES_S + 0.3

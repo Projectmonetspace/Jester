@@ -1,8 +1,17 @@
 {
- "$comment": "Everyday orders that are one key press, so no model is asked: \"new tab\", \"volume up\", \"next song\". Only on a desktop. \"browser\": true presses the keys only while a browser is in front (elsewhere they mean something else, and the model is asked). The patterns are matched on the whole line with single spaces, small and capital letters alike, between before and after. \"mod\" is Cmd on a Mac and Ctrl elsewhere. Not here: mute, play and pause, which may do the opposite when they already are so, and closing a tab, which can lose what you wrote. never_an_app: what \"open ...\" can't mean an app by. Shared by the Python and Kotlin cores (fixtures/fastpath.json).",
+ "$comment": "Everyday orders that are one key press, so no model is asked: \"new tab\", \"volume up\", \"next song\". Only on a desktop. \"browser\": true presses the keys only while a browser is in front (elsewhere they mean something else, and the model is asked). The patterns are matched on the whole line with single spaces, small and capital letters alike, between before and after. \"mod\" is Cmd on a Mac and Ctrl elsewhere. Not here: mute, play and pause, which may do the opposite when they already are so, and closing a tab, which can lose what you wrote. back_on_a_mac: \"go back\" is Alt+Left elsewhere, but on a Mac that only moves the cursor by a word; Cmd+[ is Back in a browser and moves a line of code to the left in an editor, so it is pressed only in a browser. never_an_app: what \"open ...\" can't mean an app by. Shared by the Python and Kotlin cores (fixtures/fastpath.json).",
  "before": "(?:(?:please|plz|zara|kripya|ज़रा|जरा|कृपया) )?",
  "after": "(?: (?:please|plz|na|ji|ना|जी))?[.!।]?",
  "never_an_app": "(?:an? .+|(?:my |the )?new (?:browser )?(?:tab|window|document|file|folder|email|mail|message|note)s?)",
+ "back_on_a_mac": {
+  "keys": [
+   "mod",
+   "["
+  ],
+  "reason": "Going back",
+  "summary": "Went back",
+  "browser": true
+ },
  "keys": [
   {
    "say": [

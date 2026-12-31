@@ -24,6 +24,7 @@ USER_IDLE_S = 0.5        # how long your mouse and keyboard must be still before
 WAIT_FOR_YOU_S = 20.0    # then the step fails and the planner looks again
 POINTER_ACTIONS = {"click", "drag", "scroll", "type"}
 _ADDRESS_BAR = re.compile(r"\b(address (and search )?bar|enter address|location bar)\b", re.I)
+BAR_CLOSES_S = 0.25          # the longest wait for the window you were in to get the keyboard back
 INPUT_ACTIONS = POINTER_ACTIONS | {"hotkey", "open_app"}
 
 
@@ -78,6 +79,14 @@ class DesktopDevice:
     def front(self) -> Observation | None:
         """Which app is in front, without looking at the screen. None: this system doesn't say."""
         now = launcher.in_front()
+        return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
+
+    def with_keyboard(self) -> Observation | None:
+        """Which app gets the keys now, without looking at the screen. Waits a moment while Jester's own command bar closes.
+        None: this system doesn't say."""
+        end = time.monotonic() + BAR_CLOSES_S
+        while (now := launcher.with_keyboard()) is not None and not now.app and time.monotonic() < end:
+            time.sleep(0.005)
         return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
 
     @property

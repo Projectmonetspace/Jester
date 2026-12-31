@@ -1,9 +1,9 @@
 """Everyday browser orders in a real browser: "new tab", "next tab", "reload the page". No model, network or audio.
 
 xvfb-run -a dbus-run-session -- sh -c 'openbox & exec python bench/shortcuts.py --browser /path/to/chromium --out timings.csv'
-Only on a display of its own: it presses real keys. The browser itself says what happened (its debugging port, a temporary
-profile, and a page on this computer that counts how often it is loaded). pressed_ms: from the words to the key press, with
-reading the screen first. elapsed_ms: to the end of the task, which waits to see what the key press did.
+With --bar the same in the whole app, through the command bar. Only on a display of its own: it presses real keys. The browser itself says what happened (its debugging port, a temporary
+profile, and a page on this computer that counts how often it is loaded). pressed_ms: from the words to the key press.
+elapsed_ms: to the end of the task.
 """
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ def main() -> int:
     p.add_argument("--browser", required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--rounds", type=int, default=3)
+    p.add_argument("--bar", action="store_true", help="give each order through Jester's command bar, in the whole app: the bar has the keyboard first")
     args = p.parse_args()
     home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     os.environ["JESTER_HOME"] = home.name
@@ -52,6 +53,7 @@ def main() -> int:
     from jester_core.loop import Agent, NullInteraction
     from jester_core.providers.fake import FakeProvider
     from jester_core.providers.router import Router
+    from jester_desktop import launcher
     from jester_desktop.app import ensure_qapp
     from jester_desktop.device import DesktopDevice
     ensure_qapp()
@@ -80,7 +82,12 @@ def main() -> int:
         cfg = load(overrides={"roles": {"planner": ["fake:m"]}, "log": {"enabled": False}})
         fake = FakeProvider("fake", script=[{"action": "done", "summary": "asked", "success": False}] * 99)
         router = Router(cfg, providers={"fake": fake})
-        device = DesktopDevice(cfg.desktop)
+        app = None
+        if args.bar:
+            from jester_desktop.app import DesktopApp
+            app = DesktopApp(cfg, router=router, resident=True)
+            app.session.show_ready()
+        device = app.session.device if app else DesktopDevice(cfg.desktop)
         for _ in range(60):
             if device.observe().app:
                 break
@@ -93,21 +100,52 @@ def main() -> int:
             return perform(action, points)
         device.perform = noted
         rows = []
+
+        def turn(until, limit: float = 8.0) -> bool:
+            end = time.monotonic() + limit
+            while not until() and time.monotonic() < end:
+                app.qapp.processEvents()
+                time.sleep(0.001)
+            return bool(until())
+
+        def through_the_bar(order: str) -> tuple[float, bool]:
+            """From Enter in the bar. Only where the bar really had the keyboard before."""
+            app.bar.open()
+            had = turn(lambda: (w := launcher.with_keyboard()) is not None and not w.app, 3)
+            turn(lambda: False, 0.1)
+            ended.clear()
+            t = time.perf_counter()
+            app.bar.submit_now(order)
+            return t, turn(ended.is_set) and had and ended_well[-1]
+        ended, ended_well = threading.Event(), []
+        if app:
+            told = app.session.on_finished
+
+            def finished(result):
+                ended_well.append(result.success)
+                ended.set()
+                told(result)
+            app.session.on_finished = finished
         for n in range(args.rounds):
             for order, expected in ORDERS:
                 before, asked, loaded = tabs(), len(fake.requests), len(loads)
                 pressed.clear()
-                t = time.perf_counter()
-                result = Agent(cfg, device, NullInteraction(), router).run(order)
-                ms = (time.perf_counter() - t) * 1000
-                time.sleep(0.4)
+                if app:
+                    t, success = through_the_bar(order)
+                    ms = (time.perf_counter() - t) * 1000
+                    turn(lambda: False, 0.4)
+                else:
+                    t = time.perf_counter()
+                    success = Agent(cfg, device, NullInteraction(), router).run(order).success
+                    ms = (time.perf_counter() - t) * 1000
+                    time.sleep(0.4)
                 after, calls = tabs(), len(fake.requests) - asked
                 right = {"tabs+1": len(after) == len(before) + 1, "other": set(after) == set(before) and after[0] != before[0],
                          "loaded": after == before and len(loads) == loaded + 1}[expected]
                 rows.append(dict(round=n + 1, order=order, pressed_ms=round((pressed[0] - t) * 1000) if pressed else "",
                                  elapsed_ms=round(ms), model_calls=calls, expected=expected,
-                                 ok=int(result.success and right and not calls and len(pressed) == 1)))
-                print(rows[-1], result.summary, flush=True)
+                                 ok=int(success and right and not calls and len(pressed) == 1)))
+                print(rows[-1], flush=True)
         with args.out.open("x", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(rows[0]))
             w.writeheader()
