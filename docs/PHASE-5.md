@@ -90,7 +90,7 @@ What each provider allows, read on 2026-12-31: [OpenRouter](https://openrouter.a
 
 **Tests:** [test_update_proof.py](../desktop/tests/test_update_proof.py) checks the real proof of 0.11.1, changes each part of it that counts, and tries 21 false ones from a play authority. [test_updater.py](../desktop/tests/test_updater.py) covers damaged downloads, a stop, files that can't be replaced, a version that doesn't start or hangs, and going back. [try_update.py](../packaging/try_update.py) does the swap, the way back and a broken version with the real packaged programs; every desktop build runs it on Windows, macOS and Linux.
 
-On Linux here, one run each: the real 0.11.1 was found, proven, downloaded (144 MB), unpacked and self-tested in 9.6 s on a fast line, and the swap of the packaged app took 3.1 s until the new one said it runs.
+On Linux here, one run each: the real 0.11.1 was found, proven, downloaded (144 MB), unpacked and self-tested in 9.6 s on a fast line (the real 0.12.0 in 8.9 s), and the swap of the packaged app took 3.1 s until the new one said it runs.
 
 **Not checked:** a click-through from one published version to the next, which needs two versions with this in them. macOS may refuse to let the copy change the app in Applications; then nothing changes and Jester says so. If GitHub moves its proofs to another log format, Jester refuses the update and the download page remains.
 
