@@ -118,6 +118,7 @@ fetched when you turn on hands-free: `vosk-model-small-en-us-0.15` (Apache-2.0, 
 https://alphacephei.com/vosk/models), used only to hear the wake word and "stop". Changed by Jester: its general language graph
 is left out and its word list is stored as text.
 "I also speak Hindi" fetches a second one, `vosk-model-small-hi-0.22` (Apache-2.0, Alpha Cephei Inc., same page), changed the same way.
+"Prefer my voice" fetches `vosk-model-spk-0.4` (Apache-2.0, same page; made from the Kaldi recipe callhome_diarization/v2 by David Snyder), unchanged.
 Qwen4-35B-A3B is Apache-2.0 (Qwen team, Alibaba). Qwen-UI-Agent (Tongyi-MAI, Apache-2.0) is listed in the
 catalogue's watch list only; it has no public weights yet.
 

@@ -29,6 +29,7 @@ For the computer and for the phone with Jester's own detector. A test counts the
 | **A named minimize shortcut on Windows** | In Act mode with online hands-free transcription, the final wake check can recognize a complete, high-confidence command such as “Jester, minimize Chrome” locally while idle. Ambiguous speech follows the usual rules. | 0 with sound for a local match |
 | **After a false wake** (something sounded like "Jester") | That one sentence is sent, from the name on. The text shows it wasn't for Jester: it is ignored, and what follows stays on your device again. | 1 for that sentence, 0 after it |
 | **During the follow-up time** (20 s after you speak to Jester, 30 s after a task, or while it asks you something) | Each sentence is sent without the wake word. The pill, the tray and the notification say who gets it. A "stop" is heard on the device and not sent. | 1 for each sentence; 0 once the time is over |
+| **With "Prefer my voice" on** ([how](PHASE-7.md#prefer-my-voice)) | A sentence for Jester is first compared with your voice on this computer. One that is clearly someone else's is dropped. "Stop" isn't compared. | 0 for one that is dropped |
 | **While a task runs** | "Stop" is heard on the device. Other talk stays there too, unless you say "Jester, …" or the follow-up time is still open. | 0, or 1 for each "Jester, …" |
 | **When the detector crashes** | The sentence it crashed on is dropped, not sent. The detector starts again once. If it crashes again, hands-free turns off and says so. | 0 |
 
@@ -75,6 +76,7 @@ is deleted and never loaded.
 | Windows, Linux and Mac downloads | the engine (Vosk) and the English model | the Hindi model for "Do you also speak Hindi?": 44 MB |
 | Python ([with `--extra handsfree`](SETUP.md#install-with-python)) | – (pip fetches the engine) | the English model: 41 MB; Hindi: 44 MB |
 | Early commands on a computer (*Voice* page, *Get the files*) | – | a fuller English model: 41 MB |
+| "Prefer my voice" on a computer | – | a model that tells voices apart: 14 MB |
 | Android | nothing | the engine and the English model: 55 MB; Hindi: 44 MB |
 
 ## Text in a terminal (Linux)

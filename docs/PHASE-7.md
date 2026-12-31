@@ -23,7 +23,7 @@ Focused tests cover no matching when disabled, whole words, duplicate topics, on
 
 | Candidate | Decision for this build | Evidence needed before expansion |
 |---|---|---|
-| Speaker identification | No voiceprints. A voice match cannot authorize actions | Separate enrollment and revocation, replay and mistaken speaker trials |
+| Speaker identification | Built since, as a preference: [Prefer my voice](#prefer-my-voice). A voice match still cannot authorize actions | Real microphones, a second day, replay trials |
 | Camera | No sensor permission or capture | Per-use consent, camera indicator, lock and cancellation tests |
 | Android offline inference | Keep existing paired path separate | Measured memory, thermal, language and battery limits on Android |
 | Calendar and notifications | No background reading. Use existing explicit schedules | Per-source grants, redaction and revocation during work |
@@ -65,3 +65,29 @@ Four Robolectric checks passed using a generated bitmap and scripted providers. 
 The review uses the existing paired TLS link. Each view has its own random address and accepts ordered entries from its selected peer. Each side clears the view on close, detected disconnect or expiry. A close reaches the other device only if the message is delivered. Copies, original task data, clipboard history, keyboards and screenshots outside Jester are separate. The app creates no new persistent transcript. Android requests secure display. Desktop capture protection depends on the operating system.
 
 [Raw timings](data/paired-conversation.csv) from `python bench/paired_conversation.py` on the Linux build host during Android compilation. Six fresh views, five exchanges per view, one established loopback TLS connection, generated text, simulated phone and no model calls or cost. Sending and receiving 64 bytes each way took 1.154 ms median and 2.801 ms maximum across 15 runs. At 4,000 bytes each way the median was 2.606 ms and the maximum was 5.321 ms across 15 runs. Timing starts at the local send and ends when the reply is in memory. Pairing, UI refresh (up to 500 ms on desktop), a physical device and Wi-Fi latency are excluded.
+
+## Prefer my voice
+
+Settings → Voice → **Prefer my voice**, on a computer with hands-free. Off until you turn it on.
+
+1. *Get the files* fetches a small model once (14 MB, `vosk-model-spk-0.4`, Apache-2.0, fixed version and SHA-256 in [spec/wake.json](../spec/wake.json)).
+2. *Teach it my voice* shows five sentences to read aloud. One that is too short, or that sounds like another person, is asked again.
+3. From then on a hands-free sentence that is clearly someone else's is left out before anything is sent. The pill says so.
+
+*Delete my voice* turns it off and removes the numbers and the model. *Turn it off* keeps them.
+
+**What is kept.** `my-voice.json` in the data folder: 128 numbers, the date and how many sentences they come from. It is encrypted when Jester's
+other files are. The sound is never written or sent. It isn't copied to the phone.
+
+**What it is not.** A lock. It approves nothing: questions still need a click. “Stop” isn't checked, so anyone can stop Jester. A sentence
+with less than a second of speech is taken as yours, and so is one spoken over Jester's own voice. Holding the talk key isn't checked. If the
+files are missing or broken, Jester says so and listens to everybody. While it is on, apps don't open before the end of the sentence.
+
+**Check.** [`test_my_voice.py`](../core/tests/test_my_voice.py), [`test_my_voice_page.py`](../desktop/tests/test_my_voice_page.py). With the real model and
+the real window, on recordings of people reading ([LibriSpeech dev-clean-2](https://www.openslr.org/31/), 26 people): six times one person was taught with
+five sentences, then 11 more of theirs and 50 of the others' (two each, 3 s of sound) were judged. **66 of 66 of their own were kept, and 206 of 300 of the others' left out
+(69%)**. So about one sentence in three from another person still gets through. A stricter limit loses the owner's sentences first. A check took
+150 to 170 ms on this container and about 100 MB of memory while hands-free listens; nothing of either when it is off.
+
+**Not tried.** A real microphone in a room, the same person on another day or with a cold, children, languages other than English, a recording of the owner
+played back (expect it to pass), and Windows or a Mac by hand. The phone has no such setting.

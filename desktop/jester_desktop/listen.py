@@ -35,6 +35,7 @@ from typing import Any
 from jester_core import conductor, speech
 from jester_core.config import Config
 from jester_core.memory import words
+from jester_core.my_voice import MyVoice
 from jester_core.providers.base import ProviderError
 from jester_core.providers.router import warm_models
 from jester_core.stats import Moments, Said, new_sentence
@@ -324,6 +325,8 @@ class HandsFree:
     what comes from there on is your sentence.
     on_early(app) is called, also while you are still speaking, when your sentence begins with opening one of `apps`: a Said
     with the number of the sentence, whose whole text follows as a command, or not at all.
+    mine() opens what tells your voice from others (jester_core.my_voice), when "Prefer my voice" is on. on_other() is called
+    when a sentence for Jester was left out because it wasn't yours. Stopping is never checked.
     """
 
     def __init__(self, cfg: Config, *, on_command: Callable[[str], None],
@@ -339,6 +342,7 @@ class HandsFree:
                  on_sending: Callable[[], None] = lambda: None, on_called: Callable[[], None] = lambda: None,
                  on_early: Callable[[Said], None] | None = None, on_words: Callable[[str], None] | None = None,
                  apps: Callable[[], Sequence[str]] = list,
+                 mine: Callable[[], Any] = MyVoice, on_other: Callable[[], None] = lambda: None,
                  said: Callable[[], str] = lambda: "", speaking: Callable[[], bool] = lambda: False,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
                  mic: Any = None, transcriber: Transcriber | None = None, ears: Any = None,
@@ -353,7 +357,10 @@ class HandsFree:
         self._own_ears = ears is None
         self.shortcuts, self.orders = tuple(shortcuts), tuple(orders)     # understood here: window commands, everyday orders
         self.hindi = _yes(v.get("hindi") or False)
-        opens = on_early if _yes(v.get("early") or False) else None
+        self.prefers_mine = _yes(v.get("mine") or False)
+        self._open_mine, self.on_other, self._mine = mine, on_other, None
+        # An app must not open before it is known whose voice asks for it.
+        opens = on_early if _yes(v.get("early") or False) and not self.prefers_mine else None
         words = on_words if _yes(v.get("live_words", True)) else None
         self.early = EarlyListener(apps, opens, words) if opens is not None or words is not None else None
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
@@ -467,6 +474,21 @@ class HandsFree:
             self.mic.stop()
         self.segmenter.reset()
         self.on_level(0.0)
+
+    def _of_other(self, pcm: bytes, over: bool = False) -> bool:
+        """This sentence is clearly someone else's. over: Jester's own voice may be in it, so nobody can tell."""
+        if self._mine is None or over:
+            return False
+        try:
+            return self._mine.is_mine(pcm) is False
+        except Exception:  # noqa: BLE001
+            log.exception("“Prefer my voice” failed")
+            return False
+
+    def _left_out(self) -> None:
+        log.info("hands-free: not your voice; left out")
+        self.on_ignored("")
+        self.on_other()
 
     def open_window(self, seconds: float | None = None) -> None:
         """No wake word needed for the next few seconds (after Jester answers, or you spoke to it)."""
@@ -590,6 +612,21 @@ class HandsFree:
                 self.on_ignored("")  # a cough, a click or a hum: not a sentence
 
     def _transcribe_loop(self, gen: int) -> None:
+        mine = None
+        if self.prefers_mine:
+            try:
+                mine = self._open_mine()
+            except Exception as e:  # noqa: BLE001 - it is a preference: without it Jester listens as before, and says so
+                log.warning("“Prefer my voice” didn't start: %s", e)
+                self.on_error(f"“Prefer my voice” is off for now: {e}")
+        self._mine = mine
+        try:
+            self._sentences_to_text(gen)
+        finally:
+            if mine is not None:
+                mine.close()
+
+    def _sentences_to_text(self, gen: int) -> None:
         while self.active and gen == self._gen:
             this = self._now = self._sentences.get()
             g, pcm, free, call, began = this.gen, this.pcm, this.free, this.call, this.began
@@ -626,6 +663,10 @@ class HandsFree:
                     self.on_ignored("")
                     self._release(False)
                     continue
+                if self._of_other(pcm[int(local.start * SAMPLE_RATE) * 2:], this.over):
+                    self._left_out()                      # nothing of it was sent
+                    self._release(False)
+                    continue
                 if not free:
                     self._called, self._called_at = True, self.clock()
                     self._calls += 1
@@ -635,6 +676,7 @@ class HandsFree:
             if self.clouds and not free and not shortcut:
                 self.on_sending()
             seconds = len(pcm) / 2 / SAMPLE_RATE
+            other = not self.clouds and self._of_other(pcm)     # a "stop" still counts, and only the text can tell
             try:
                 text = shortcut or self.transcriber().transcribe(pcm).text.strip()
             except VoiceUnavailable as e:
@@ -648,7 +690,7 @@ class HandsFree:
                 continue
             if g == self._gen and self.active:
                 this.moments.mark("text", self.clock())
-                what = self.hear(text, seconds, called=local.named, free=free if self.clouds else None)
+                what = self.hear(text, seconds, called=local.named, free=free if self.clouds else None, other=other)
                 if not free and self.clouds and what not in ("command", "wake", "stop", "sleep", "dismiss"):
                     self._false_call = self._calls
                     self._called, self.open_until = False, before     # it wasn't you after all: back to waiting for the wake word
@@ -676,10 +718,11 @@ class HandsFree:
     # ---------------------------------------------------------------- what you said
 
     def hear(self, text: str, seconds: float = 0.0, *, called: bool = False,
-             free: bool | None = None) -> str:
+             free: bool | None = None, other: bool = False) -> str:
         """Decide what to do with one transcribed sentence. Returns what happened (for tests and logs).
 
-        called: the wake word was heard in it on this computer. free: no wake word was needed when it began."""
+        called: the wake word was heard in it on this computer. free: no wake word was needed when it began.
+        other: it isn't your voice, so only a stop counts."""
         text = " ".join((text or "").split()).strip()
         if not text or not any(ch.isalnum() for ch in text):
             self.on_ignored(text)
@@ -694,7 +737,7 @@ class HandsFree:
             log.info("hands-free: ignored Jester's own voice: %r", text[:60])
             self.on_ignored("")
             return "echo"
-        what = self._decide(text, called, self.listening_freely() if free is None else free)
+        what = self._decide(text, called, self.listening_freely() if free is None else free, other)
         if what in ("stop", "wake", "sleep", "dismiss", "command"):
             self.on_barge()  # you spoke to Jester: it stops talking
         return what
@@ -703,7 +746,7 @@ class HandsFree:
         """Is the wake word in what Jester is saying? ("Say “Jester, …” for the next task.") Then hearing it means nothing."""
         return words(self.wake_word)[:1] == [] or words(self.wake_word)[0] in words(self.said())
 
-    def _decide(self, text: str, called: bool, free: bool) -> str:
+    def _decide(self, text: str, called: bool, free: bool, other: bool = False) -> str:
         rest = strip_wake(text, self.wake_word, self.spellings) if self.wake_word else None
         if rest is None and called and (said := strip_called(text, self.wake_word)) != text:
             rest = said
@@ -713,6 +756,9 @@ class HandsFree:
             self.close_window()
             self.on_command(spoken)
             return "stop" if scope == "all" else "command"
+        if other and (rest is not None or free) and not (self.busy() and is_halt(spoken, more=self.stop_words)):
+            self._left_out()
+            return "ignored"
         if (rest is not None or free) and re.fullmatch(r"(?:pause|resume) (?:swarm )?task (?:one|two|three|four|five|[1-5])[.!?]?", spoken, re.I):
             self.close_window()
             self.on_command(spoken)

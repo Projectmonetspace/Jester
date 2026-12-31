@@ -50,6 +50,20 @@
     "ivector/online_cmvn.conf": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ivector/splice.conf": "9f0c5f7c82d18eaf25d8bce470efa9f7741f88411fe428774bc0a9bb69a24756"
    }
+  },
+  "voice": {
+   "name": "vosk-model-spk-0.4",
+   "folder": "voice-model",
+   "licence": "Apache-2.0",
+   "url": "https://alphacephei.com/vosk/models/vosk-model-spk-0.4.zip",
+   "bytes": 13869103,
+   "sha256": "a74d8f51144484813e16af689bb0f916b7a111e2347f467c4933c1166097b5a7",
+   "files": {
+    "final.ext.raw": "d30354474ac719b3cfce58186463302b988cf22ce3afee7237a2da862c4a91d1",
+    "mean.vec": "3bc5dfa9479c3aaacf4f45c155e9bd4772785449112566fac23578c09e93bcd7",
+    "mfcc.conf": "86f4df625b950b81b68864fdefabf26aa65079f84ea20f40e7f9e7ccbb9c456c",
+    "transform.mat": "fab14481fb27c41df0f1825afe18530e4f6d128dbb2c239ee86d8d7096e22c33"
+   }
   }
  },
  "early": {

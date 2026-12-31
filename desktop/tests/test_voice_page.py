@@ -113,7 +113,7 @@ def test_a_first_setup_asks_how_you_want_to_talk(window, monkeypatch):
 def test_a_first_setup_asks_whether_you_speak_hindi(window, cloud, monkeypatch):
     need, files, got = [True], {"en": False, "hi": False, "early": False}, []
     monkeypatch.setattr(onboard, "needs_setup", lambda cfg=None: need[0])
-    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files[lang] else None)
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files.get(lang) else None)
     monkeypatch.setattr(wake, "problem", lambda word="jester": "" if files["en"] else "no files yet")
     hold = threading.Event()
 
@@ -145,7 +145,7 @@ def test_a_first_setup_asks_whether_you_speak_hindi(window, cloud, monkeypatch):
 def test_early_commands_are_a_download_you_ask_for(window, monkeypatch):
     monkeypatch.setattr(appmod.capacity, "early_problem", lambda: "")
     files, got = {"en": True, "hi": False, "early": False}, []
-    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files[lang] else None)
+    monkeypatch.setattr(wake, "model_dir", lambda lang="en": "model" if files.get(lang) else None)
 
     def fetch(progress=None, lang="en", **kw):
         got.append(lang)

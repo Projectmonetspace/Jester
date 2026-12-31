@@ -31,7 +31,7 @@ DEFAULTS: dict[str, Any] = {
                "extra_risk_words": {}, "other_company": "ask"},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
-              "hands_free": False, "hindi": None, "early": True, "live_words": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
+              "hands_free": False, "hindi": None, "early": True, "live_words": True, "mine": False, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
               # Replies read aloud with the system's own voices: auto (while hands-free is on), always, never.
               "speak": "auto", "speak_rate": 0, "speak_voice": "", "speak_chars": 300,
               "wake_spellings": [], "stop_words": [], "microphone": "", "speaker": "", "sensitivity": "normal",
@@ -427,6 +427,7 @@ hands_free = false     # true: `jester app` keeps the microphone open and you ju
 # hindi = true         # also listen for Hindi stop words (ruko, band karo) on this computer. Not set: Setup asks
 # early = false        # "Jester, open Chrome and …" opens Chrome at the "and", once its files are here (Settings, Voice)
 # live_words = false   # your words on the pill while you speak, as this computer hears them (needs the same files)
+# mine = true          # hands-free leaves out sentences that are clearly not your voice, once it has learned it (Setup, Voice)
 wake_word = "jester"   # heard on this computer; a follow-up needs none. "" (every sentence counts): local engine only
 pause_s = 0.7          # a pause this long ends a sentence
 speak = "auto"         # read replies aloud with your system's voices: auto (while hands-free is on), always, never

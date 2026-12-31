@@ -44,7 +44,7 @@ SAMPLE_RATE = 16_000
 INSTALL_HINT = "Hands-free needs the on-device wake word, which the downloads include. With Python: github.com/Projectmonetspace/Jester/blob/main/docs/SETUP.md#install-with-python"
 SPEC = spec.load_json("wake.json")
 MODELS: dict[str, dict[str, Any]] = SPEC["models"]
-_FILES = {"en": "on-device wake word", "hi": "Hindi stop word", "early": "early command"}
+_FILES = {"en": "on-device wake word", "hi": "Hindi stop word", "early": "early command", "voice": "voice preference"}
 
 
 def _model(lang: str) -> dict[str, Any]:
@@ -161,7 +161,7 @@ def fetch_model(on_progress: Callable[[float], None] = lambda part: None, dest: 
                       client=client)
         except BadDownload as e:
             raise WakeUnavailable(str(e)) from e
-        ready = (whole if lang == "early" else slim)(z, Path(tmp) / "ready", m["name"])
+        ready = (whole if lang in ("early", "voice") else slim)(z, Path(tmp) / "ready", m["name"])
         if not intact(ready, m["files"]):
             raise WakeUnavailable("The wake word files didn't unpack as expected, so Jester didn't use them. Try again.")
         if dest.exists():
@@ -261,9 +261,10 @@ class _Vosk:
     def knows(self, word: str) -> bool:
         return self.c.vosk_model_find_word(self.model, word.encode()) >= 0
 
-    def recognizer(self, phrases: Iterable[str], guesses: int = 0) -> Any:
+    def recognizer(self, phrases: Iterable[str], guesses: int = 0, other: bool = True) -> Any:
+        """One that hears these phrases. other: anything else may be "something else", which counts as no speech."""
         known = [ph for ph in phrases if all(self.knows(w) for w in ph.split())]
-        rec = self.c.vosk_recognizer_new_grm(self.model, SAMPLE_RATE, json.dumps([*known, "[unk]"], ensure_ascii=False).encode())
+        rec = self.c.vosk_recognizer_new_grm(self.model, SAMPLE_RATE, json.dumps([*known, "[unk]"] if other else known, ensure_ascii=False).encode())
         self.c.vosk_recognizer_set_words(rec, 1)
         if guesses:
             self.c.vosk_recognizer_set_max_alternatives(rec, guesses)

@@ -7,10 +7,10 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QButtonGroup, QFrame, QLabel, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 from jester_core import config as jconfig
-from jester_core import onboard, wake
+from jester_core import my_voice, onboard, wake
 from jester_core.voice import clouds, engine_for
 
 from . import capacity
@@ -28,6 +28,12 @@ HINDI_WHY = ("Jester then hears “ruko”, “ruk jao” and “band karo” be
 EARLY_WHY = ("Say “Jester, open Chrome and …” and Chrome opens while you are still speaking. Only opening an app may begin early, never "
              "a click or typing. It runs on this computer: no extra sound is sent, and none sooner. It takes about 50 MB more memory "
              "while Jester listens. English commands only.")
+
+
+MINE_WHY = ("In hands-free, Jester then leaves out sentences that are clearly someone else's: they aren't sent and nothing happens. You "
+            "say five sentences once. This computer keeps a list of numbers about your voice, never the sound. It is a preference, not a "
+            "lock: a voice like yours can pass, questions still need your click, and “stop” works for everyone. While it is on, apps no "
+            "longer open before you finish the sentence.")
 
 
 def answered(cfg: jconfig.Config, key: str) -> bool:
@@ -144,6 +150,27 @@ class VoicePage(QWidget):
             sooner.addWidget(part)
         sooner.addWidget(self.early_get, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.early)
+        self.mine = QWidget()
+        own = QVBoxLayout(self.mine)
+        own.setContentsMargins(0, 0, 0, 12)
+        own.setSpacing(8)
+        q = QLabel("Prefer my voice")
+        q.setObjectName("title")
+        self.mine_note = QLabel(MINE_WHY)
+        self.mine_note.setObjectName("dim")
+        self.mine_note.setWordWrap(True)
+        own.addWidget(q)
+        own.addWidget(self.mine_note)
+        self.mine_get, self.mine_again, self.mine_del = QPushButton(), QPushButton("Teach it again"), QPushButton("Delete my voice")
+        line = QHBoxLayout()
+        for b, do in ((self.mine_get, self.choose_mine), (self.mine_again, self.learn_voice), (self.mine_del, self.forget_voice)):
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _=False, do=do: do())
+            line.addWidget(b)
+        line.addStretch(1)
+        own.addLayout(line)
+        self.mine_get.setAccessibleDescription(MINE_WHY)
+        lay.addWidget(self.mine)
         self.test = QPushButton("Test my voice")
         self.test.setAutoDefault(False)
         self.test.clicked.connect(self.run_test)
@@ -206,6 +233,13 @@ class VoicePage(QWidget):
             self.early_get.setText("Unavailable on this PC")
         self.early_get.setAccessibleDescription(self.early_note.text())
         self.early_get.setEnabled(not self._busy and not problem)
+        known, missing = my_voice.saved() is not None, my_voice.problem()
+        self.mine.setVisible(known or bool(engine) and wake.lib_path() is not None)
+        self.mine_get.setText(f"Get the files ({my_voice.megabytes()} MB once, from alphacephei.com)" if missing else
+                              "Teach it my voice" if not known else "Turn it off" if is_on(cfg, "mine") else "Turn it on")
+        self.mine_get.setEnabled(not self._busy)
+        self.mine_again.setVisible(known and not missing)
+        self.mine_del.setVisible(known)
         yes = self._want_hindi or is_on(cfg, "hindi")
         self._hindi_group.setExclusive(False)             # until you answer, neither is chosen
         self.hindi_yes.setChecked(yes)
@@ -265,6 +299,41 @@ class VoicePage(QWidget):
         self.saved(onboard.save_values("voice", {"early": on}, self.get_cfg().source or None))
         self.say("Apps now open while you are still speaking." if on else "Jester waits for the end of your sentence again.", "ok")
 
+    def choose_mine(self) -> None:
+        if my_voice.problem():
+            self._download("voice")
+        elif my_voice.saved() is None:
+            self.learn_voice()
+        else:
+            self._save_mine(not is_on(self.get_cfg(), "mine"))
+
+    def _save_mine(self, on: bool) -> None:
+        self.saved(onboard.save_values("voice", {"mine": on}, self.get_cfg().source or None))
+        self.say("Hands-free now prefers your voice." if on else "Hands-free listens to every voice again.", "ok")
+
+    def learn_voice(self) -> None:
+        from .my_voice_window import LearnVoice
+
+        self.on_mic(True)
+        try:
+            w = LearnVoice(device=str((self.get_cfg().voice or {}).get("microphone") or ""), parent=self)
+            w.begin()
+            learned = w.exec() == w.DialogCode.Accepted
+        finally:
+            self.on_mic(False)
+        if learned:
+            self._save_mine(True)
+
+    def forget_voice(self) -> None:
+        self.saved(onboard.save_values("voice", {"mine": False}, self.get_cfg().source or None))
+        try:
+            my_voice.delete()
+        except OSError as e:
+            self.say(f"Not everything could be deleted: {e}", "error")
+        else:
+            self.say("Your voice and its files are deleted from this computer.", "ok")
+        self.reload()
+
     def run_test(self) -> None:
         from .voice_test import VoiceTest
 
@@ -305,12 +374,17 @@ class VoicePage(QWidget):
         self.bar.show()
         self.get.hide()
         self.early_get.setEnabled(False)
-        self.say({"hi": "Getting the Hindi stop word files…", "early": "Getting the files for early commands…"}
+        self.mine_get.setEnabled(False)
+        self.say({"hi": "Getting the Hindi stop word files…", "early": "Getting the files for early commands…",
+                  "voice": "Getting the files that tell voices apart…"}
                  .get(lang, "Getting the wake word files…"), "info")
 
         def work() -> None:
             try:
-                wake.fetch_model(self._progress.emit, lang=lang)
+                if lang == "voice":
+                    my_voice.fetch(self._progress.emit)
+                else:
+                    wake.fetch_model(self._progress.emit, lang=lang)
                 self._fetched.emit(lang, "")
             except Exception as e:  # noqa: BLE001 - offline, disk full…
                 self._fetched.emit(lang, str(e) or type(e).__name__)
@@ -328,6 +402,9 @@ class VoicePage(QWidget):
             self._save_hindi(True) if wanted else self.reload()
         elif lang == "early":
             self._save_early(True)
+        elif lang == "voice":
+            self.reload()
+            self.learn_voice()
         elif self.hands.isChecked():
             self._save(True)
         else:

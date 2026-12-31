@@ -70,6 +70,7 @@ class Bridge(QObject):
     hfLevel = Signal(float)
     hfWake = Signal()
     hfIgnored = Signal(str)
+    hfOther = Signal()
     hfSleep = Signal()
     hfDismiss = Signal()
     hfError = Signal(str)
@@ -199,6 +200,7 @@ class DesktopApp:
         b.hfLevel.connect(self._hf_level)
         b.hfWake.connect(self._hf_wake)
         b.hfIgnored.connect(self._hf_ignored)
+        b.hfOther.connect(self._hf_other)
         b.hfSleep.connect(self._hf_sleep)
         b.hfDismiss.connect(self._hf_dismiss)
         b.hfError.connect(self._hf_error)
@@ -392,7 +394,7 @@ class DesktopApp:
         shortcuts = spoken(sys.platform) if cfg.mode == "act" else ()
         return HandsFree(cfg, shortcuts=shortcuts, orders=wake.ORDERS if cfg.mode == "act" else (), on_command=b.hfCommand.emit, on_speech=b.hfSpeech.emit, on_level=b.hfLevel.emit,
                          on_wake=b.hfWake.emit, on_ignored=b.hfIgnored.emit, on_sleep=b.hfSleep.emit,
-                         on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold,
+                         on_dismiss=b.hfDismiss.emit, on_error=b.hfError.emit, on_hold=self._hf_hold, on_other=b.hfOther.emit,
                          on_sending=b.hfSending.emit, on_called=b.hfCalled.emit,
                          on_early=None if self._early_problem or cfg.mode != "act" else self._hf_early,
                          on_words=None if self._early_problem else b.hfWords.emit, apps=_app_names,
@@ -668,6 +670,10 @@ class DesktopApp:
         if text:
             log.debug("hands-free ignored (no wake word): %r", text[:60])
         self._hf_restore()
+
+    def _hf_other(self) -> None:
+        """A sentence for Jester that wasn't your voice ("Prefer my voice")."""
+        self.session._toast("That didn't sound like you, so I left it. “Stop” works for everyone")
 
     def _hf_wake(self) -> None:
         self._spoken_to = True
