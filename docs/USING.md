@@ -82,6 +82,7 @@ On a computer these are one key press, and need no model either:
 | Say | Presses |
 |---|---|
 | `new tab`, `next tab`, `previous tab`, `reopen the closed tab`, `reload the page`, `naya tab kholo` | the browser's own shortcut, only while a browser is in front. Anywhere else the model is asked |
+| `go back` | Alt+Left. On a Mac Cmd+[, only in a browser; in other programs there the model is asked |
 | `volume up`, `turn down the volume`, `awaaz kam karo` | the volume key, three times |
 | `next song`, `previous song`, `skip this track`, `agla gaana chalao` | the media key. Jester says which key it pressed: it can't tell whether a player answered |
 

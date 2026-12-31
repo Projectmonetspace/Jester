@@ -262,6 +262,20 @@ Before this, `open a new tab` and `naya tab kholo` looked for an app called "a n
 
 [24 orders in a real Chromium](data/phase1-shortcuts.csv) on Linux, Xvfb and Openbox, four rounds of six: 24 right by the browser's own account (tab count, tab in front, page loads), zero model calls. Median 116 ms from the words to the key press, p95 156 ms, with reading the screen. Median 636 ms to the end of the task, which includes the wait to see what the key did. This misses the goal of 50 ms for local dispatch: reading the browser's screen is most of it. No speech recognition is in these numbers.
 
-Run `python bench/shortcuts.py --browser /path/to/chromium --out timings.csv` on a display of its own; it presses real keys.
+**be61f53 doesn't read the screen for a browser order.** It asks the system which window gets the keys, which is not always the one on top: that can be Jester's own command bar, or a minimised window. While the command bar closes it waits up to 0.25 s. The screen is read as before with blocked apps (a page's address can block it), where the system can't say (Wayland), after an error, and when you said something meanwhile. It no longer waits to see what the key did; that never changed what was reported.
 
-Open: Windows and Mac timings; whether the volume and media keys reach a player on real computers (only the key presses themselves are tested); `go back` on a Mac still presses Option+Left, which Mac browsers don't take for back.
+| Same six orders, same browser, Linux | Right | Words to key press, median | p95 | Worst | Whole task, median |
+|---|---|---|---|---|---|
+| Before, reading the screen, c0a5562 | 24/24 | 116 ms | 156 ms | 176 ms | 636 ms |
+| [Straight to the task](data/phase1-shortcuts-keyboard.csv), be61f53 | 30/30 | 4 ms | 5 ms | 16 ms | 7 ms |
+| [Through the command bar of the whole app](data/phase1-shortcuts-bar.csv), be61f53 | 30/30 | 33 ms | 44 ms | 60 ms | 50 ms |
+
+The first two rows compare like with like. The third has the bar closing and the browser getting the keyboard back in it, and was not measured before the change. Zero model calls in all of them. The goal of 50 ms is met here in the median and at p95, not in every single one.
+
+`go back` on a Mac pressed Option+Left, which only moves the cursor by a word. Now it is Cmd+[, and only in a browser: in an editor that moves a line of code to the left. In other Mac programs the model is asked, so there it now costs a call. Said during a task it goes to the task.
+
+A task that was cut off and goes on later doesn't press such a key again by itself.
+
+Run `python bench/shortcuts.py --browser /path/to/chromium --out timings.csv` on a display of its own; it presses real keys. `--bar` gives the orders through the command bar.
+
+Open: Windows and Mac timings, and the new look at the window with the keyboard on a real Windows PC or Mac; `go back` in a real Mac browser, above all with a keyboard that has no `[` key of its own; whether the volume and media keys reach a player on real computers (only the key presses themselves are tested).
