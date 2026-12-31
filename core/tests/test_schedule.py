@@ -24,7 +24,9 @@ def test_parse(case):
     if intent != "add":
         return
     assert (c.kind, c.text) == (case.get("kind", "task"), case["text"]), c
-    if "next" in case:
+    if "when" in case:
+        assert c.when == case["when"] and schedule.describe(c.when, NOW) == case["describe"]
+    elif "next" in case:
         assert schedule.next_run(c.when, NOW).isoformat() == case["next"], c.when
         assert schedule.describe(c.when, NOW) == case["describe"]
     else:

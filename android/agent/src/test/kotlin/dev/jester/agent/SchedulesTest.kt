@@ -35,7 +35,10 @@ class SchedulesTest {
             if (intent == "cancel") assertEquals(c.str("text"), got.text)
             if (intent != "add") return@dynamicTest
             assertEquals(c.str("kind", "task") to c.str("text"), got.kind to got.text)
-            if ("next" in c) {
+            if ("when" in c) {
+                assertEquals(c.map("when"), got.whenAt)
+                assertEquals(c.str("describe"), Schedules.describe(got.whenAt, start))
+            } else if ("next" in c) {
                 assertEquals(c.str("next"), Schedules.iso(Schedules.nextRun(got.whenAt, start)!!))
                 assertEquals(c.str("describe"), Schedules.describe(got.whenAt, start))
             } else assertEquals(c.str("type") to c.str("folder"), got.whenAt.str("type") to got.whenAt.str("folder"))
@@ -53,6 +56,49 @@ class SchedulesTest {
         assertEquals(listOf("call Mum"), texts(s.due()))
         assertEquals(emptyList(), s.due())
         assertEquals(listOf("check my email"), store().items.map { it.str("text") })
+    }
+
+    @Test
+    fun whatThePhoneNotices() {
+        val s = store()
+        assertEquals("I can't notice that here.", s.handle("when I get home, turn on the wifi"))
+        assertEquals("No such place", s.handle("when I get home, turn on the wifi") { "No such place" })
+        assertTrue("the next time you get home" in s.handle("remind me to call Mum when I get home") { it }!!)
+        s.handle("every time I get home, turn on the wifi") { it }
+        s.handle("when I get a notification from Swiggy, open Swiggy") { it + ("package" to "in.swiggy") }
+        assertNull(s.nextAlarm())
+        assertEquals(emptyList(), s.happened("place") { it.str("on") == "leave" })
+        val due = s.happened("place") { it.str("place") == "home" }
+        assertEquals(listOf("call Mum", "turn on the wifi"), texts(due))
+        assertEquals(listOf("turn on the wifi", "open Swiggy"), store().items.map { it.str("text") })     // the reminder was for once
+        s.finished(due[1].item.str("id"), true)
+        assertEquals(emptyList(), s.happened("place") { true })                                           // the edge of the place
+        now = now.plusMinutes(3)
+        assertEquals(listOf("turn on the wifi"), texts(s.happened("place") { true }))
+        val once = s.happened("notice") { it.str("package") == "in.swiggy" }.single().item.str("id")
+        assertTrue("try again" in s.finished(once, false, "no connection"))
+        now = now.plusMinutes(6)
+        assertEquals(listOf("open Swiggy"), texts(s.due()))
+        s.finished(once, true)
+        assertEquals(listOf("turn on the wifi"), s.items.map { it.str("text") })
+        s.setPaused(true)
+        now = now.plusHours(1)
+        assertEquals(emptyList(), s.happened("place") { true })
+    }
+
+    @Test
+    fun placesKeepOnlyWhatYouSaved() {
+        val f = file.resolveSibling("places.json")
+        val p = Places(f)
+        assertNull(p.save("The Office", 28.6139, 77.2090))
+        assertNull(p.save("gym", 28.7, 77.1))
+        assertEquals(listOf("work", "gym"), Places(f).all.map { it.name })
+        assertFalse(p.now("work", true))                       // you saved it there
+        assertTrue(p.now("work", false)); assertFalse(p.now("work", false)); assertTrue(p.now("office", true))
+        assertNotNull(p.save("  ", 0.0, 0.0))
+        p.remove("Gym")
+        assertEquals(listOf("work"), Places(f).all.map { it.name })
+        assertEquals(1112.0, Places.metres(28.61, 77.20, 28.62, 77.20), 1.0)
     }
 
     @Test

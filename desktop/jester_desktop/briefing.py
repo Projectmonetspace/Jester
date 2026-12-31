@@ -1,6 +1,9 @@
-"""On-demand local calendar snapshot. No planner, scheduling, attachment handling or network access."""
+"""Your day from a calendar: a file you chose, or the private https link that Google Calendar, Outlook and others give for one.
+
+Dates, times and titles only, no attachments and no AI model. day_plan() makes the briefing that comes by itself."""
 from __future__ import annotations
 
+import io
 import re
 import stat
 import unicodedata
@@ -12,6 +15,7 @@ from threading import Event as Stop
 
 MAX_FILE = 2 * 1024 * 1024
 MAX_EVENTS = 2000
+MAX_LINK, MAX_LINK_EVENTS = 12 * 1024 * 1024, 20_000      # a whole calendar behind a link has years in it
 _FIELDS = {"UID", "DTSTART", "DTEND", "DURATION", "STATUS", "SUMMARY", "RRULE", "EXDATE",
            "RDATE", "RECURRENCE-ID", "EXRULE"}
 
@@ -135,11 +139,15 @@ def read(path: Path, day: date, cancel: Stop | None = None) -> Agenda:
         data = stream.read(MAX_FILE + 1)
     if len(data) > MAX_FILE:
         raise ValueError("Calendar too large")
+    return agenda(data, day, cancel, MAX_EVENTS)
+
+
+def agenda(data: bytes, day: date, cancel: Stop | None = None, most: int = MAX_LINK_EVENTS) -> Agenda:
     events = []
     for event in _events(data):
         if cancel and cancel.is_set():
             raise InterruptedError
-        if len(events) >= MAX_EVENTS:
+        if len(events) >= most:
             raise ValueError("Too many events")
         events.append(event)
     counts = Counter(str(e.get("UID", "")) for e in events if e)
@@ -176,3 +184,91 @@ def read(path: Path, day: date, cancel: Stop | None = None) -> Agenda:
         except Exception:
             skipped += 1
     return Agenda(day, tuple(entry for _, entry in sorted(entries)), skipped)
+
+
+# --------------------------------------------------------------------------- by itself
+
+def is_link(calendar: str) -> bool:
+    return calendar.lower().startswith(("https://", "webcal://"))
+
+
+def fetch(link: str, client=None) -> bytes:
+    """The calendar behind your private link. Only https, also after a redirect. Errors never name the link: who has it can
+    read the calendar."""
+    import httpx
+
+    from jester_core import secrets
+
+    secrets.register(link)
+    url = "https://" + link.split("://", 1)[1]
+    out = io.BytesIO()
+    try:
+        with client or httpx.Client(timeout=15, headers={"User-Agent": "Mozilla/5.0"}) as c:
+            for _ in range(4):
+                with c.stream("GET", url) as r:
+                    if r.is_redirect:
+                        url = str(r.next_request.url)
+                        if not url.startswith("https://"):
+                            raise ValueError("The calendar link leads to an address without encryption.")
+                        continue
+                    if r.status_code != 200:
+                        raise ValueError(f"The calendar's website answered {r.status_code}. Is the link still valid?")
+                    for part in r.iter_bytes():
+                        out.write(part)
+                        if out.tell() > MAX_LINK:
+                            raise ValueError("That calendar is too large.")
+                    return out.getvalue()
+    except (httpx.HTTPError, httpx.InvalidURL):
+        raise ValueError("The calendar's website didn't answer.") from None
+    raise ValueError("The calendar link leads in circles.")
+
+
+@dataclass(frozen=True)
+class Plan:
+    summary: str                   # no titles in it: it may be read aloud or stand on a locked screen
+    text: str
+
+
+def _some(entries: list[str], most: int) -> list[str]:
+    return entries if len(entries) <= most else [*entries[:most - 1], f"and {len(entries) - most + 1} more"]
+
+
+def day_plan(calendar: str, schedules, now: datetime, cancel: Stop | None = None, client=None) -> Plan:
+    """What today holds: appointments, reminders and scheduled tasks. A calendar that can't be read is said, not hidden."""
+    from jester_core.schedule import clock_text, next_run
+
+    today, parts, summary = now.date(), [], []
+    if calendar:
+        try:
+            got = agenda(fetch(calendar, client), today, cancel) if is_link(calendar) else read(Path(calendar).expanduser(), today, cancel)
+        except InterruptedError:
+            raise
+        except FileNotFoundError:
+            parts.append("Calendar: the file isn't there any more.")
+        except ValueError as e:
+            parts.append(f"Calendar: {e}" if type(e) is ValueError else "Calendar: it can't be read.")
+        except Exception:  # noqa: BLE001 - a damaged calendar; what is wrong could quote it
+            parts.append("Calendar: it can't be read.")
+        else:
+            n = len(got.entries)
+            timed = [e for e in got.entries if e[:1].isdigit()]
+            summary.append(f"{n} appointment{'s' if n != 1 else ''}" + (f", the first at {timed[0][:5]}" if timed else "") if n
+                           else "no appointments")
+            parts += _some(list(got.entries), 8) or ["No appointments today."]
+            if got.skipped:
+                parts.append(f"({got.skipped} entries were left out: they are too complicated for Jester.)")
+        if not summary:
+            summary.append("the calendar couldn't be read")
+    for kind, one, title in (("remind", "reminder", "Reminders"), ("task", "scheduled task", "Scheduled")):
+        due = []
+        for i in schedules.items:
+            if i["kind"] == kind and i["on"] and not schedules.paused:
+                at = datetime.fromisoformat(i["next"]) if i.get("next") else next_run(i["when"], now)
+                if at is not None and at.date() == today and at >= now:
+                    due.append((at, i["text"]))
+        if due:
+            due.sort(key=lambda d: d[0])
+            summary.append(f"{len(due)} {one}{'s' if len(due) != 1 else ''}")
+            parts += ["", title, *_some([f"{clock_text(at)}  {text[:80]}" for at, text in due], 5)]
+    said = ", ".join(summary) if summary else "nothing is planned"
+    return Plan(f"Today: {said}.", "\n".join(parts).strip() or "Nothing is planned today.")

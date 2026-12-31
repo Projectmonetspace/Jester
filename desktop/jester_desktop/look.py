@@ -265,12 +265,12 @@ QPushButton#chip {{ color: {t.NAV}; padding: 0 14px; }}
 QPushButton#chip:checked {{ background: {t.SELECTED}; color: {t.TEXT}; border-color: {t.WHITE}; }}
 QDialogButtonBox QPushButton:focus, QInputDialog QPushButton:focus {{ border-color: {t.WHITE}; }}
 
-QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
+QLineEdit, QDateTimeEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background: {t.SURFACE}; color: {t.TEXT}; border: 1px solid {t.css(t.BORDER)}; border-radius: 10px;
     font-size: 14px; selection-background-color: {t.NAV}; selection-color: {t.BG}; }}
-QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ min-height: 38px; max-height: 38px; padding: 0 12px; }}
+QLineEdit, QDateTimeEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ min-height: 38px; max-height: 38px; padding: 0 12px; }}
 QPlainTextEdit {{ padding: 8px 10px; }}
-QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {t.WHITE}; }}
+QLineEdit:focus, QDateTimeEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {t.WHITE}; }}
 QComboBox::drop-down {{ border: 0; width: 34px; }}
 QComboBox::down-arrow {{ image: url("{_file('_chevron.svg')}"); width: 16px; height: 16px; }}
 QComboBox QAbstractItemView {{ background: {t.SURFACE}; color: {t.TEXT}; border: 1px solid {t.css(t.BORDER)}; outline: 0;

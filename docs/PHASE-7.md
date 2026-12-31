@@ -44,9 +44,32 @@ The suggestion tracker stores up to 12 session-only fingerprints and one draft i
 
 cd7857f. Open **Tools → Schedule → Morning briefing**, select a date and choose a UTF-8 .ics export (2 MiB and 2,000 entries maximum). The file picker grants one read. The briefing lists scheduled events with local times and titles. The **Meeting notes** tab prepares editable agenda, decision and follow-up sections for each. Copy edits before clearing. The app does not save notes or sync them. The source file, clipboard and any external copies are separate. As with any visible text, avoid running screen-reading tasks over private content.
 
-No background account access, model prompt, speech, calendar modifications, imported alarms, or opening links. Only selected event fields are decoded. Calendar titles can still contain personal information. Times with no zone are treated as local. The view supports one-off meetings, all-day events and a subset of daily and weekly rules including exclusions. It flags skipped events. Repeated identifiers, overrides, unsupported time zones and complex recurrences can cause omissions. Review the original before relying on the agenda. Automatic daily delivery and message summaries remain open.
+No background account access, model prompt, speech, calendar modifications, imported alarms, or opening links. Only selected event fields are decoded. Calendar titles can still contain personal information. Times with no zone are treated as local. The view supports one-off meetings, all-day events and a subset of daily and weekly rules including exclusions. It flags skipped events. Repeated identifiers, overrides, unsupported time zones and complex recurrences can cause omissions. Review the original before relying on the agenda. Message summaries remain open. The next section has the briefing that comes by itself.
 
 [Raw synthetic timings](data/briefing.csv) from python bench/briefing.py --out new.csv on Linux. With 100 entries the first read and draft took 139.84 ms including parser import, then 14.37 ms median over five repeats. With 1,000 entries the warm median was 136.01 ms. All 12 trials found exactly the expected events. No GUI or provider in these timings. The calendar parser loads on first read. 28 desktop checks passed with time zones, exclusions, cancellation, filtering, close during read and clearing edits. The first source selftest caught a missing import in the new probe, corrected before this run. Both frozen Linux selftests passed at cd7857f, including the time-zone recurrence and external-agent relay. Same development dependencies as in [Phase 6](PHASE-6.md#linux-packaged-relay-check).
+
+## The briefing by itself, and what the phone notices
+
+**On the computer.** Tools → Schedule → Morning briefing has a second part, “By itself, every day”: a time, every day or weekdays, and a calendar if you want one. You can also say “every morning at 8 brief me”, and “brief me” at any time. At that time Jester lists today's appointments, reminders and scheduled tasks on the pill. No AI model reads them. The notification and the spoken line give only numbers and the first time (“Today: 2 appointments, the first at 09:30, 1 reminder”), so a locked screen or a room hears no titles. A paired phone gets the same line.
+
+- The calendar is a file on this computer, or the private https link that a calendar service gives you. In Google Calendar that is Settings → your calendar → “Secret address in iCal format”. Whoever has that link can read the calendar, so Jester keeps it encrypted with your schedules, shows it nowhere and leaves it out of logs and error messages. It asks only https addresses, also after a redirect, and reads 12 MiB and 20,000 entries at most.
+- **Turn off** removes the schedule and the calendar with it. Pausing schedules pauses the briefing too.
+- It works while Jester is open. A briefing that is more than six hours late is left out.
+- A calendar that can't be read is said on the pill. Repeats beyond simple daily and weekly ones are left out and counted.
+
+**On the phone.** “When I get home, …”, “remind me to buy milk when I leave work” and “when I get a notification from Swiggy that says delivered, …” are now schedules, in English and Hindi. “When” means the next time, “whenever” and “every time” mean each time, and the reply says which. The rules are in `spec/schedule.json`, and both cores pass the same 18 new examples. On a computer the reply is that only the phone can notice that.
+
+| | Places | Notifications |
+|---|---|---|
+| Android permission | Precise location, asked for when you save a place. “All the time” is asked for separately | Notification access, given in Android's settings |
+| Without it | The schedule is kept and the reply says what is missing | The same |
+| What Jester keeps | The points you save, at most 20, encrypted on the phone. Not where you are or were | Nothing. It compares the app, and your words if you gave some |
+| Who watches | Android, within 150 m of the point. Jester asks for nothing while no schedule waits for a place | Android passes on new notifications. Jester lets go of the access when no schedule waits for one |
+| To end it | Delete the place or the schedule, or take the permission away | Delete the schedule, or take the access away |
+
+A task that starts this way follows the same rules as one that starts by the clock: a countdown with Skip when the phone is unlocked, a notification that waits for your tap when it is locked, and an approval before it sends, buys or deletes. What a notification says never reaches a model, so it can't give Jester orders. The task is the one you wrote.
+
+Checked on Linux: the parsing in both cores, the window, a briefing at its time and on request, redirects and errors that don't name the link, and on a simulated Android phone the permissions, arriving, leaving, matching and deleting. A CI job repeats a real notification of another app and a pretend GPS on an Android emulator. Not checked: a real calendar account's link, a real phone in a pocket, how late Android notices a place there, and battery use.
 
 ## Ask about a photo on Android
 

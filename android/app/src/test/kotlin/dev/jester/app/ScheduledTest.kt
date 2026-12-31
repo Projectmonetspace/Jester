@@ -107,6 +107,13 @@ class ScheduledTest {
         File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test fun placesHaveTheirOwnSection() {
+        Noticing.restart()
+        Noticing.places.save("home", 28.6, 77.2)
+        picture("places") { JesterTheme { Surface { Column(Modifier.padding(20.dp)) { PlacesAndNotifications() } } } }
+        Noticing.forget("home")
+    }
+
     @Test fun sayingItSetsTheAlarm() {
         val reply = TaskRunner.handleMemory("remind me in 20 minutes to check the oven")!!
         assertTrue(reply, "check the oven" in reply)

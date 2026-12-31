@@ -23,7 +23,7 @@ from jester_core.datatypes import ActionResult, Observation
 from jester_core.loop import Agent, AgentControl, Begun, TaskResult, warm
 from jester_core.memory import Memory
 from jester_core.safety.gate import RiskGate
-from jester_core.schedule import Schedules, parse
+from jester_core.schedule import Schedules, is_briefing, parse
 from jester_core.secrets import hide_secrets
 from jester_core.skills import Skills
 from jester_core.stats import Said, same
@@ -572,6 +572,8 @@ class Session:
         """ "Every morning at 9 …", "remind me at 6 to …", "what is scheduled"."""
         if self.schedules is None:
             return None
+        if self.scheduler is not None and is_briefing(text):
+            return self.scheduler.brief_now()
         place, job = "", self.background.job(text)
         if job is not None:                 # "in the background, every morning …": the time is in the rest
             got = parse(job.text, self.schedules.now())

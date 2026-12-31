@@ -94,6 +94,24 @@
   {"say": "at midnight open the countdown page", "text": "open the countdown page", "next": "2026-12-23T00:00:00", "describe": "tomorrow at 12:00 am"},
   {"say": "stop", "intent": null},
   {"say": "cancel the meeting", "intent": null},
-  {"say": "what is the weather tomorrow", "intent": null}
+  {"say": "what is the weather tomorrow", "intent": null},
+  {"say": "When I get home, turn on the wifi", "text": "turn on the wifi", "when": {"type": "place", "place": "home", "on": "arrive", "each": false}, "describe": "the next time you get home"},
+  {"say": "when I get home turn on the wifi", "text": "turn on the wifi", "when": {"type": "place", "place": "home", "on": "arrive", "each": false}, "describe": "the next time you get home"},
+  {"say": "Remind me to buy milk when I leave work", "kind": "remind", "text": "buy milk", "when": {"type": "place", "place": "work", "on": "leave", "each": false}, "describe": "the next time you leave work"},
+  {"say": "remind me when I get home to call Mum", "kind": "remind", "text": "call Mum", "when": {"type": "place", "place": "home", "on": "arrive", "each": false}, "describe": "the next time you get home"},
+  {"say": "when I reach the office, remind me to submit the report", "kind": "remind", "text": "submit the report", "when": {"type": "place", "place": "work", "on": "arrive", "each": false}, "describe": "the next time you arrive at work"},
+  {"say": "every time I arrive at the gym, start my workout playlist", "text": "start my workout playlist", "when": {"type": "place", "place": "gym", "on": "arrive", "each": true}, "describe": "every time you arrive at gym"},
+  {"say": "Whenever I'm at the New York office, turn on do not disturb", "text": "turn on do not disturb", "when": {"type": "place", "place": "New York office", "on": "arrive", "each": true}, "describe": "every time you arrive at New York office"},
+  {"say": "jab main ghar pahunchun to wifi on karo", "text": "wifi on karo", "when": {"type": "place", "place": "home", "on": "arrive", "each": false}, "describe": "the next time you get home"},
+  {"say": "जब मैं घर पहुंचूं तो वाईफाई चालू करो", "text": "वाईफाई चालू करो", "when": {"type": "place", "place": "home", "on": "arrive", "each": false}, "describe": "the next time you get home"},
+  {"say": "jab bhi main office se niklun to maa ko call karo", "text": "maa ko call karo", "when": {"type": "place", "place": "work", "on": "leave", "each": true}, "describe": "every time you leave work"},
+  {"say": "When I get a notification from Swiggy, remind me to go downstairs", "kind": "remind", "text": "go downstairs", "when": {"type": "notice", "app": "Swiggy", "words": "", "each": false}, "describe": "the next time Swiggy shows a notification"},
+  {"say": "whenever there's a new notification from my bank app that says \"debited\", open the budget sheet", "text": "open the budget sheet", "when": {"type": "notice", "app": "bank", "words": "debited", "each": true}, "describe": "every time bank shows a notification with “debited”"},
+  {"say": "every time WhatsApp sends me a notification saying urgent, read it to me", "text": "read it to me", "when": {"type": "notice", "app": "WhatsApp", "words": "urgent", "each": true}, "describe": "every time WhatsApp shows a notification with “urgent”"},
+  {"say": "remind me to pay when a notification from PhonePe comes", "kind": "remind", "text": "pay", "when": {"type": "notice", "app": "PhonePe", "words": "", "each": false}, "describe": "the next time PhonePe shows a notification"},
+  {"say": "when I get a minute, call Mum", "intent": null},
+  {"say": "what should I do when I get home", "intent": null},
+  {"say": "tell me when the next train leaves", "intent": null},
+  {"say": "open the page about when I leave work", "intent": null}
  ]
 }

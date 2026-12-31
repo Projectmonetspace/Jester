@@ -16,6 +16,9 @@ Say or type when, then what. The desktop app and the Android app understand the 
 | "roz subah 9 baje mera email check karo" | the same in Hinglish and Hindi |
 | "when a new file appears in Downloads, sort it" | (desktop) runs when a file arrives in a folder you allowed |
 | "when you start, open my notes" | (desktop) runs when Jester starts |
+| "every morning at 8 brief me", "brief me" | (desktop) your appointments, reminders and tasks of the day, [without an AI model](PHASE-7.md#the-briefing-by-itself-and-what-the-phone-notices) |
+| "when I get home, …", "remind me to … when I leave work" | (phone) once you have saved that place in Settings → Behaviour |
+| "whenever I get a notification from Swiggy that says delivered, …" | (phone) with notification access |
 | "what's scheduled?", "cancel the email schedule", "pause my schedules", "resume my schedules" | manages them |
 
 Jester answers with the time as it understood it. Check that line, and say "cancel that schedule" if it is wrong.

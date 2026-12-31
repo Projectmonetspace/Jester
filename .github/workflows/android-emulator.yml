@@ -1,12 +1,14 @@
 # The optional wake word detector on a real Android (an emulator): the shrunk release build downloads libvosk.so and the speech
 # models, loads them, and hears recordings of "Jester", "stop" and other talk. A simulated phone, as in android.yml, can't run that
-# library. Apart from the build, so a slow emulator holds no release up.
+# library. Then what the phone notices for schedules: a real notification of another app, and arriving at a place with a pretend GPS.
+# Apart from the build, so a slow emulator holds no release up.
 name: android-emulator
 
 on:
   push:
     branches: ["**"]
     paths: ["spec/wake.json", "android/agent/src/main/kotlin/dev/jester/agent/LocalEars.kt",
+            "android/agent/src/main/kotlin/dev/jester/agent/Places.kt", "android/app/src/main/kotlin/dev/jester/app/Noticing.kt",
             "android/agent/src/main/kotlin/dev/jester/agent/Vosk.kt", "android/agent/src/main/kotlin/dev/jester/agent/WakeFiles.kt",
             "android/app/build.gradle.kts", "android/app/proguard*.pro", "android/app/src/androidTest/**",
             ".github/workflows/android-emulator.yml"]
@@ -60,3 +62,9 @@ jobs:
           adb install -r android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
           timeout 900 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w dev.jester.app.test/dev.jester.app.WakeOnDevice | tee heard.txt
           grep -q '^PASS' heard.txt || { adb logcat -d | grep -iE "jester|jna|linker|AndroidRuntime" | tail -40; exit 1; }
+      - name: Notice another app and a place
+        if: success() || failure()
+        run: |
+          adb() { "$ANDROID_HOME/platform-tools/adb" "$@"; }
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w -e what notice dev.jester.app.test/dev.jester.app.WakeOnDevice | tee noticed.txt
+          grep -q '^PASS' noticed.txt || { adb logcat -d | grep -iE "jester|geofence|AndroidRuntime" | tail -40; exit 1; }

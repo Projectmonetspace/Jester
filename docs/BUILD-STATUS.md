@@ -235,4 +235,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [Prefer my voice](PHASE-7.md#prefer-my-voice) (7A). Local Linux checks with it: core 3,122 passed, 4 skipped; desktop 1,108 passed, 39 skipped.
 
-**Next** — 7B (briefing by itself, place and notification triggers), 7C (history on both devices), 7D (a model on the phone).
+[The briefing by itself, places and notifications](PHASE-7.md#the-briefing-by-itself-and-what-the-phone-notices) (7B). Local Linux checks with it: core 3,140 passed, 4 skipped; desktop 1,118 passed, 39 skipped, 1 failed beside the others and passed three times alone (`test_launcher.py`, which waits for a window). The Android app's own tests now run here too.
+
+**Next** — 7C (history on both devices), 7D (a model on the phone).

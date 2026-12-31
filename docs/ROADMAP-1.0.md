@@ -71,6 +71,7 @@ Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence onl
 - 1B partial, 543045a. Matching chooser and planner JPEG requests share one encoding within a single observation. No reuse across observations. Recheck supported formats and comparison measurements.
 - 4B partial at fe77324. [UI delays and macOS CPU](PHASE-3-4.md#delayed-task-updates-and-macos-processor-samples) use active events. GPU/VRAM and physical thresholds remain open.
 - 6D and 3A. 18aa2fd [paired stop](PHASE-6.md#paired-stop-during-delivery) passed the deferred receipt tests on desktop and simulated Android.
+- 7B built: [the briefing by itself, places and notifications](PHASE-7.md#the-briefing-by-itself-and-what-the-phone-notices). A physical phone and battery tests remain open.
 - 7B partial at cd7857f. [Local calendar](PHASE-7.md#local-calendar-and-morning-briefing) in Schedule, editable notes and one-read scope. Automatic delivery and other sources remain open.
 - 6A discoverability, 5cf0808 [development guide](TRY-1.0.md) and Connections shortcut tested without opening a session.
 - 7A partial, 86c02c2 [one-shot Android photo review](PHASE-7.md#ask-about-a-photo-on-android) and four Robolectric checks. Physical camera, model quality and owner voice remain open.

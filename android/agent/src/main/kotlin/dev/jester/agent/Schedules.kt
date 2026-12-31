@@ -14,7 +14,7 @@ import java.util.UUID
  * spec/fixtures/schedule.json. Times are local wall-clock times.
  *
  * A run is marked on disk before it starts, so a crash can lose one but never do one twice. Watching folders and
- * "when Jester starts" are for the desktop.
+ * "when Jester starts" are for the desktop; arriving somewhere and other apps' notifications are for the phone.
  */
 class Schedules(private val file: File, private val clock: () -> LocalDateTime = { LocalDateTime.now() }) {
     data class Command(val intent: String, val kind: String = "task", val text: String = "", val whenAt: Map<String, Any?> = emptyMap())
@@ -54,11 +54,12 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
         if (Memory.words(text).isEmpty() || text.length > r.num("max_text_chars")!!.toInt()) return false to "Say what to do in a sentence or two."
         if (Memory.sensitive(text).isNotEmpty() || Redact.apply(text) != text)
             return false to "I don't keep passwords, PINs, codes, keys or card and account numbers in a schedule."
-        val next = nextRun(whenAt, now) ?: return false to "That time has already passed."
+        val next = nextRun(whenAt, now)
+        if (next == null && whenAt.str("type") !in EVENTS) return false to "That time has already passed."
         if (items.size >= r.num("max_items")!!.toInt()) return false to "There are already ${items.size} schedules; cancel some first."
         val before = items
         items = items + linkedMapOf<String, Any?>("id" to UUID.randomUUID().toString().take(8), "kind" to kind, "text" to text,
-            "when" to whenAt, "next" to iso(next), "on" to true, "added" to iso(now))
+            "when" to whenAt, "next" to next?.let(::iso), "on" to true, "added" to iso(now))
         if (!write()) { items = before; return false to "I couldn't save that schedule." }
         val said = describe(whenAt, now)
         return true to if (kind == "remind") "I'll remind you $said: $text." else
@@ -69,7 +70,7 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
 
     @Synchronized fun switch(id: String, on: Boolean) {
         change(id) {
-            it["on"] = on; it["fails"] = 0L; it.remove("retry")
+            it["on"] = on; it["fails"] = 0L; it.remove("retry"); it.remove("fired")
             it["next"] = nextRun(it.map("when"), clock())?.let(::iso)
         }
         write()
@@ -104,12 +105,17 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
     fun line(i: Map<String, Any?>): String = (if (i.str("kind") == "remind") "Reminder " else "") +
         "${describe(i.map("when"), clock())}: ${i.str("text")}" + if (i.bool("on")) "" else " (off)"
 
-    /** Carry out a schedule command. The reply for you, or null if this is something to do now. */
-    fun handle(sentence: String): String? {
+    /** Carry out a schedule command. The reply for you, or null if this is something to do now. [event]: completes "when I get
+     *  home" or "when a notification from … comes" with what this phone knows (a map), or says why it can't (a string). */
+    fun handle(sentence: String, event: ((Map<String, Any?>) -> Any)? = null): String? {
         val c = parse(sentence, clock()) ?: return null
         return when (c.intent) {
             "unclear" -> c.text
             "add" -> if (c.whenAt.str("type") in setOf("file", "start")) "On the phone I can only go by the time, for example “every day at 9 …”."
+                else if (c.whenAt.str("type") in EVENTS) when (val got = event?.invoke(c.whenAt) ?: "I can't notice that here.") {
+                    is Map<*, *> -> add(c.text, got.asMap()!!, c.kind).second
+                    else -> got.toString()
+                }
                 else add(c.text, c.whenAt, c.kind).second
             "list" -> if (items.isEmpty()) "Nothing is scheduled. Say for example “every day at 9 check my email”."
                 else (if (paused) "Schedules are paused. " else "") + items.joinToString("\n", transform = ::line)
@@ -138,6 +144,27 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
     /** When something is due next, for the phone's alarm. */
     @Synchronized fun nextAlarm(): LocalDateTime? = if (paused) null else
         items.filter { it.bool("on") }.flatMap { listOfNotNull(time(it["next"]), time(it["retry"])) }.minOrNull()
+
+    /** Something happened that schedules may wait for: those that do, marked as run on disk before they are returned. The same
+     *  one doesn't run again within two minutes (an app updates its notification, you walk along the edge of a place). */
+    @Synchronized fun happened(type: String, fits: (Map<String, Any?>) -> Boolean): List<Due> {
+        if (paused) return emptyList()
+        val now = clock()
+        val before = items
+        val out = mutableListOf<Due>()
+        items = items.mapNotNull { i ->
+            val w = i.map("when")
+            val last = time(i["fired"])
+            if (!i.bool("on") || w.str("type") != type || "running" in i || (last != null && (!w.bool("each") || last.plusMinutes(2).isAfter(now))) || !fits(w))
+                return@mapNotNull i
+            val task = i.str("kind") == "task"
+            val new = i.toMutableMap().also { it["fired"] = iso(now); it["tries"] = 0L; it.remove("retry"); if (task) it["running"] = iso(now) }
+            out += Due(new)
+            if (!task && over(new)) null else new
+        }
+        if (out.isNotEmpty() && !write()) { items = before; return emptyList() }
+        return out
+    }
 
     /** What should run now. Each is marked as run on disk before it is returned. */
     @Synchronized fun due(): List<Due> {
@@ -213,14 +240,16 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
     }
 
     private fun last(now: LocalDateTime, ok: Boolean?, note: String) = mapOf("at" to iso(now), "ok" to ok, "note" to Redact.apply(note).take(200))
-    private fun over(i: Map<String, Any?>) = i.map("when").str("type") == "once" && i["next"] == null && i["retry"] == null
+    private fun over(i: Map<String, Any?>) = i["next"] == null && i["retry"] == null && i.map("when").let {
+        it.str("type") == "once" || (it.str("type") in EVENTS && !it.bool("each") && i["fired"] != null)
+    }
 
     private fun valid(i: Map<String, Any?>): Boolean = try {
         val w = i.map("when")
-        listOf("next", "retry").forEach { k -> i[k]?.let { LocalDateTime.parse(it as String) } }
+        listOf("next", "retry", "fired").forEach { k -> i[k]?.let { LocalDateTime.parse(it as String) } }
         describe(w, clock()); nextRun(w, clock())
         i.str("id").isNotEmpty() && Memory.words(i.str("text")).isNotEmpty() && i.str("kind") in setOf("task", "remind") &&
-            w.str("type") in setOf("once", "every", "weekly")
+            w.str("type") in setOf("once", "every", "weekly") + EVENTS
     } catch (e: Exception) {
         false
     }
@@ -238,6 +267,8 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
         private val MONTHS = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September",
             "October", "November", "December")
         private val RECURRING = setOf("every", "every_part", "daily", "weekdays", "weekends", "every_day_of_week")
+        /** What the phone notices by itself instead of going by the time. */
+        val EVENTS = setOf("place", "notice")
         const val ASK_WHEN = "When? For example: “remind me at 6 pm to call Mum” or “remind me in 20 minutes to check the oven”."
 
         private fun nfc(v: Any?): Any? = when (v) {
@@ -460,6 +491,7 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
                 val text = strip(m.groupValues[1])
                 if (text.isNotEmpty()) return Command("add", text = text, whenAt = mapOf("type" to "start"))
             }
+            event(s)?.let { return it }
             any("remind", s)?.let { return reminder(it.groupValues.drop(1).filter(String::isNotEmpty).joinToString(" ").trim(), now) }
 
             var (atoms, text) = front(s)
@@ -478,6 +510,48 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
             val least = R.num("min_task_minutes")!!.toInt()
             if (at.str("type") == "every" && at.num("minutes")!! < least) return Command("unclear", text = "I can repeat a task every $least minutes at most.")
             return Command("add", text = text, whenAt = at)
+        }
+
+        private class Event(val re: Regex, val take: List<String>, val phrase: Map<String, Any?>, val remind: Boolean)
+        private val events: List<Event> by lazy {
+            val e = R.map("events")
+            e.list("shapes").flatMap { s0 ->
+                val s = s0.asMap()!!
+                e.list("phrases").map { p0 ->
+                    val p = p0.asMap()!!
+                    Event(Rx.u(s.str("re").replace("{if}", e.str("if")).replace("{phrase}", p.str("re"))
+                        .replace("{name}", e.str(if (s.bool("word")) "word" else "name")), ignoreCase = true),
+                        s.strings("take").flatMap { if (it == "phrase") p.strings("take") else listOf(it) }, p, s.bool("remind"))
+                }
+            }
+        }
+
+        /** "When I get home, …", "whenever a notification from … comes, …". */
+        private fun event(s: String): Command? {
+            val e = R.map("events")
+            if (rx(e.str("gate")).find(s) == null) return null
+            for (v in events) {
+                val m = v.re.find(s) ?: continue
+                val got = v.take.mapIndexed { i, k -> k to m.groupValues[i + 1].trim(' ', ',', '"', '“', '”') }.toMap()
+                var text = strip(got.getValue("text"))
+                var kind = if (v.remind) "remind" else "task"
+                if (!v.remind) any("remind", text)?.let { r ->
+                    text = strip(r.groupValues.drop(1).filter(String::isNotEmpty).joinToString(" ")); kind = "remind"
+                }
+                val name = got.getValue("name")
+                if (Memory.words(text).isEmpty() || name.isEmpty()) continue
+                val each = rx(e.str("each")).find(got.getValue("each")) != null
+                if (v.phrase.str("type") == "notice")
+                    return Command("add", kind, text, mapOf("type" to "notice", "app" to name, "words" to got["words"].orEmpty(), "each" to each))
+                return Command("add", kind, text, mapOf("type" to "place", "place" to placeName(name), "on" to v.phrase.str("on"), "each" to each))
+            }
+            return null
+        }
+
+        /** "the office" and "work" are one place. */
+        fun placeName(said: String): String = said.trim().let { n ->
+            val low = n.lowercase().removePrefix("the ").removePrefix("my ")
+            R.map("events").map("places").entries.firstOrNull { (k, v) -> low == k || n.lowercase() in v.asList().orEmpty() || low in v.asList().orEmpty() }?.key ?: n
         }
 
         private fun reminder(rest: String, now: LocalDateTime): Command? {
@@ -555,6 +629,10 @@ class Schedules(private val file: File, private val clock: () -> LocalDateTime =
                 } + " at ${clockText(h, m)}"
             }
             "file" -> "when a new file appears in ${w.str("folder").substringAfterLast('/')}"
+            "notice" -> "${if (w.bool("each")) "every time" else "the next time"} ${w.str("app")} shows a notification" +
+                if (w.str("words").isEmpty()) "" else " with “${w.str("words")}”"
+            "place" -> (if (w.bool("each")) "every time" else "the next time") + " you " +
+                (if (w.str("on") == "leave") "leave" else if (w.str("place") == "home") "get" else "arrive at") + " " + w.str("place")
             else -> "when Jester starts"
         }
     }

@@ -65,7 +65,7 @@ object Scheduled {
     /** "Every morning at 9 …", "remind me at 6 to …", "what is scheduled": the reply, or null if it's something to do now. */
     fun handle(text: String): String? {
         val before = schedules.items
-        var reply = schedules.handle(text) ?: return null
+        var reply = schedules.handle(text, Noticing::complete) ?: return null
         arm()
         if (schedules.items.size > before.size) problem()?.let { reply += " $it" }
         return reply
@@ -77,13 +77,14 @@ object Scheduled {
         schedules.items.any { it.str("kind") == "task" } && JesterService.instance == null ->
             "Turn on Jester in Accessibility settings, or tasks can't run."
         !exact() -> "Allow “Alarms & reminders” for Jester, or it may be late."
-        else -> null
+        else -> Noticing.problem()
     }
 
     private fun exact() = Build.VERSION.SDK_INT < 31 || app.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     /** Set the phone's alarm for whatever is due next (or none). */
     fun arm() {
+        Noticing.arm()
         val am = app.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(app, 5, Intent(app, ScheduleReceiver::class.java).setAction(ACTION_DUE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -99,8 +100,14 @@ object Scheduled {
     /** Look what is due: called by the alarm, at start-up, when the service connects and when a task ends. */
     fun tick() {
         if (first) { first = false; recover() }
+        take(schedules.due())
+    }
+
+    /** These run now: reminders at once, tasks when the screen is free. */
+    fun take(due: List<Schedules.Due>) {
+        if (first) { first = false; recover(except = due.map { it.item.str("id") }.toSet()) }
         val missed = mutableListOf<String>()
-        for (d in schedules.due()) {
+        for (d in due) {
             val text = d.item.str("text")
             when {
                 d.missed -> missed += text
@@ -122,12 +129,12 @@ object Scheduled {
 
     /** After Jester was closed: a task whose notification is still there still waits for your tap; one that was
      *  running is told, not repeated. */
-    private fun recover() {
+    private fun recover(except: Set<String> = emptySet()) {
         val asked = runCatching { notes.activeNotifications.filter { it.id == NOTE_TASK }.mapNotNull { it.tag } }.getOrDefault(emptyList()).toSet()
         for (i in schedules.items) if (i.str("id") in asked && i["running"] != null)
             waiting += Run(i.str("id"), i.str("text"), LocalDateTime.parse(i.str("running"))).also { it.tapOnly = true }
         val offered = app.tasks.interrupted()?.str("text")
-        val lost = schedules.cutOff(except = waiting.map { it.id }.toSet()).filter { it != offered }
+        val lost = schedules.cutOff(except = waiting.map { it.id }.toSet() + except).filter { it != offered }
         if (lost.isNotEmpty()) tell("Cut off when Jester closed", lost.joinToString("; ") + ". I haven't run it again.")
     }
 
@@ -282,6 +289,9 @@ object Scheduled {
 /** The alarm, Skip on a notification, and everything that clears or shifts alarms: a restart, an update, a new clock or time zone. */
 class ScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Scheduled.ACTION_SKIP) Scheduled.skip(intent.getStringExtra(Scheduled.EXTRA_START) ?: return) else Scheduled.tick()
+        if (intent.action == Scheduled.ACTION_SKIP) Scheduled.skip(intent.getStringExtra(Scheduled.EXTRA_START) ?: return) else {
+            Scheduled.tick()
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED) Noticing.restarted()
+        }
     }
 }

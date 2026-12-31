@@ -103,3 +103,96 @@ def test_pending_read_cannot_repopulate_closed_window(qapp, monkeypatch):
     assert stopped.wait(1)
     QTest.qWait(40)
     assert not w.agenda.toPlainText()
+
+
+# --------------------------------------------------------------------------- by itself
+
+LINK = "https://calendar.example/private-abc123/basic.ics"
+
+
+def day(tmp_path, now=datetime(2026, 12, 30, 8, 0)):
+    from jester_core.schedule import Schedules
+    return Schedules(clock=lambda: now)
+
+
+def web(*answers):
+    import httpx
+    todo, seen = list(answers), []
+
+    def answer(request):
+        seen.append(str(request.url))
+        code, body = todo.pop(0)
+        return httpx.Response(code, headers={"location": body}) if code in (301, 302) else httpx.Response(code, content=body)
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+    client.seen = seen
+    return client
+
+
+def test_the_plan_of_the_day_has_titles_on_the_pill_and_none_in_what_is_said(tmp_path):
+    path = export(tmp_path, event(1, "DTSTART:20261230T093000\nDTEND:20261230T100000\nSUMMARY:Dentist"),
+                  event(2, "DTSTART;VALUE=DATE:20261230\nSUMMARY:Birthday"), event(3, "DTSTART:20261231T090000\nSUMMARY:Later"))
+    plan = day(tmp_path)
+    for said in ("remind me at 6 pm to call Mum", "every day at 9 check my email", "every day at 7 stretch", "remind me tomorrow at 9 to rest"):
+        plan.handle(said)
+    got = briefing.day_plan(str(path), plan, plan.now())
+    assert got.summary == "Today: 2 appointments, the first at 09:30, 1 reminder, 1 scheduled task."
+    assert "Dentist" in got.text and "Birthday" in got.text and "Later" not in got.text
+    assert "6:00 pm  call Mum" in got.text and "9:00 am  check my email" in got.text and "stretch" not in got.text and "rest" not in got.text
+    assert briefing.day_plan("", day(tmp_path / "x"), plan.now()).summary.startswith("Today: 1 reminder")
+    plan.handle("cancel all my schedules")
+    assert briefing.day_plan("", plan, plan.now()).text == "Nothing is planned today."
+
+
+def test_a_calendar_behind_a_link(tmp_path):
+    ics = export(tmp_path, event(1, "DTSTART:20261230T093000\nSUMMARY:Dentist")).read_bytes()
+    plan = day(tmp_path)
+    c = web((302, "https://other.example/x.ics"), (200, ics))
+    assert "Dentist" in briefing.day_plan("webcal" + LINK[5:], plan, plan.now(), client=c).text and c.seen == [LINK, "https://other.example/x.ics"]
+
+
+def test_what_goes_wrong_is_said_without_the_link(tmp_path, monkeypatch):
+    from jester_core import secrets
+    plan = day(tmp_path)
+    monkeypatch.setattr(briefing, "MAX_LINK", 10)
+    for answers, word in (([(404, b"")], "404"), ([(302, "http://plain.example/")], "without encryption"), ([(200, b"x" * 11)], "too large"),
+                          ([(302, LINK)] * 4, "circles"), ([(200, b"<html>")], "iCalendar")):
+        got = briefing.day_plan(LINK, plan, plan.now(), client=web(*answers))
+        assert word in got.text and "abc123" not in got.text + got.summary and "couldn't be read" in got.summary
+    assert LINK in secrets.known()                       # so no log shows it
+    assert "isn't there" in briefing.day_plan(str(tmp_path / "gone.ics"), plan, plan.now()).text
+
+
+def test_the_window_turns_it_on_changes_it_and_forgets_the_calendar(qapp, tmp_path, monkeypatch):
+    from jester_core import schedule
+    plan = day(tmp_path)
+    w = BriefingWindow(None, plan)
+    w.show()
+    assert w.keep.text() == "Turn on" and not w.drop.isVisible()
+    monkeypatch.setattr("jester_desktop.briefing_window.QInputDialog.getText", lambda *a: ("http://no", True))
+    w.use_link.click()
+    assert w.calendar == "" and "https" in w.kept.text()
+    monkeypatch.setattr("jester_desktop.briefing_window.QInputDialog.getText", lambda *a: (LINK, True))
+    w.use_link.click()
+    assert "abc123" not in w.source.text()
+    w.days.setCurrentIndex(1)
+    w.at.setTime(w.at.time().addSecs(1800))
+    w.keep.click()
+    [item] = plan.items
+    assert item["kind"] == "brief" and item["calendar"] == LINK and item["when"] == {"type": "weekly", "days": [0, 1, 2, 3, 4], "time": "08:30"}
+    assert "every weekday at 8:30 am" in w.kept.text() and w.drop.isVisible()
+    assert plan.handle("every day at 7 give me my briefing") == "Your briefing comes every day at 7:00 am, while Jester is open."
+    [item] = plan.items
+    assert item["calendar"] == LINK                      # the time changed, the calendar stayed
+    w2 = BriefingWindow(None, plan)
+    assert w2.at.time().toString("HH:mm") == "07:00" and w2.calendar == LINK
+    w2.drop.click()
+    assert plan.items == [] and LINK not in schedule.Schedules().path.read_text() and "forgotten" in w2.kept.text()
+    w.close()
+    w2.close()
+
+
+@pytest.mark.parametrize("said, yes", [("brief me", True), ("Jester, give me my morning briefing", True), ("show me today's briefing, please", True),
+                                       ("write a briefing about our sales", False), ("open my briefing document", False), ("in brief", False)])
+def test_which_words_mean_the_briefing(said, yes):
+    from jester_core.schedule import is_briefing
+    assert is_briefing(said) is yes

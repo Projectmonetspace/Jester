@@ -332,6 +332,7 @@ private fun SkillsAndSchedules() {
     }
     Section("Your schedules")
     SchedulesList()
+    PlacesAndNotifications()
 }
 
 /** The safety rules nobody can switch off: shown with a lock, without a control. */

@@ -63,7 +63,7 @@ def rules() -> dict[str, Any]:
 @dataclass
 class Command:
     intent: str                                   # add | list | cancel | cancel_last | cancel_all | pause | resume | unclear
-    kind: str = "task"                            # task | remind
+    kind: str = "task"                            # task | remind (a schedule may also be a "brief": see is_briefing)
     text: str = ""                                # what to do; for cancel: which one; for unclear: what to answer
     when: dict[str, Any] = field(default_factory=dict)
 
@@ -299,6 +299,8 @@ def parse(sentence: str, now: datetime | None = None) -> Command | None:
     if m and _strip(m[1]):
         return Command("add", text=_strip(m[1]), when={"type": "start"})
 
+    if (c := _event(s)) is not None:
+        return c
     m = _match(r["remind"], s)
     if m:
         rest = " ".join(g for g in m.groups() if g).strip()
@@ -340,6 +342,51 @@ def parse(sentence: str, now: datetime | None = None) -> Command | None:
     if when["type"] == "every" and when["minutes"] < r["min_task_minutes"]:
         return Command("unclear", "task", f"I can repeat a task every {r['min_task_minutes']} minutes at most.")
     return Command("add", "task", text, when)
+
+
+@lru_cache(maxsize=1)
+def _events() -> list[tuple[re.Pattern[str], list[str], dict[str, Any], bool]]:
+    e, out = rules()["events"], []
+    for shape in e["shapes"]:
+        for p in e["phrases"]:
+            text = shape["re"].replace("{if}", e["if"]).replace("{phrase}", p["re"]).replace("{name}", e["word" if shape.get("word") else "name"])
+            take = [g for t in shape["take"] for g in (p["take"] if t == "phrase" else [t])]
+            out.append((re.compile(text, re.IGNORECASE), take, p, bool(shape.get("remind"))))
+    return out
+
+
+def _event(s: str) -> Command | None:
+    """"When I get home, …", "whenever a notification from … comes, …": for the phone, which can notice it."""
+    e = rules()["events"]
+    if not re.search(e["gate"], s, re.IGNORECASE):
+        return None
+    for rx, take, p, remind in _events():
+        m = rx.match(s)
+        if m is None:
+            continue
+        got = {k: (v or "").strip(" ,\"“”") for k, v in zip(take, m.groups(), strict=True)}
+        text, kind = _strip(got["text"]), "remind" if remind else "task"
+        if not remind and (said := _match(rules()["remind"], text)):
+            text, kind = _strip(" ".join(g for g in said.groups() if g)), "remind"
+        if not words(text) or not got["name"]:
+            continue
+        each = re.match(e["each"], got["each"], re.IGNORECASE) is not None
+        if p["type"] == "notice":
+            return Command("add", kind, text, {"type": "notice", "app": got["name"], "words": got.get("words", ""), "each": each})
+        place = next((k for k, v in e["places"].items() if got["name"].lower() in v), got["name"])
+        return Command("add", kind, text, {"type": "place", "place": place, "on": p["on"], "each": each})
+    return None
+
+
+_BRIEF = re.compile(r"(?:please )?(?:(?:give|show|read|tell|send) me |i want )?(?:my |the |a )?(?:morning |daily |today'?s )?brief(?:ing)?"
+                    r"(?: for today| of the day)?(?:,? please)?|(?:please )?brief me(?: on (?:my|the) day)?(?:,? please)?", re.IGNORECASE)
+
+
+def is_briefing(sentence: str) -> bool:
+    """"Give me my briefing", "brief me": the overview of your day that needs no AI model."""
+    s = tidy(sentence)
+    s = s[re.match(rules()["address"], s, re.IGNORECASE).end():]  # type: ignore[union-attr]
+    return _BRIEF.fullmatch(s.strip(" ,.!?")) is not None
 
 
 # ------------------------------------------------------------------------------ when it runs
@@ -405,6 +452,12 @@ def describe(when: dict[str, Any], now: datetime) -> str:
         return f"{text} at {clock_text(now.replace(hour=h, minute=m))}"
     if kind == "file":
         return f"when a new file appears in {Path(str(when.get('folder'))).name or when.get('folder')}"
+    if kind in ("place", "notice"):
+        often = "every time" if when["each"] else "the next time"
+        if kind == "notice":
+            return f"{often} {when['app']} shows a notification" + (f" with “{when['words']}”" if when["words"] else "")
+        verb = "leave" if when["on"] == "leave" else "get" if when["place"] == "home" else "arrive at"
+        return f"{often} you {verb} {when['place']}"
     return "when Jester starts"
 
 
@@ -476,7 +529,20 @@ class Schedules:
 
     # ---------------------------------------------------------------- changes
 
-    def add(self, text: str, when: dict[str, Any], kind: str = "task") -> tuple[bool, str]:
+    def brief(self, when: dict[str, Any], calendar: str | None = None) -> tuple[bool, str]:
+        """The briefing by itself at this time, in place of the one before. calendar: a file or an https link that you chose for
+        it ("" for none, None to keep what it had)."""
+        with self._lock:
+            self.reload()
+            old = [i for i in self.items if i["kind"] == "brief"]
+            if calendar is None:
+                calendar = next((str(i.get("calendar") or "") for i in old), "")
+            ok, said = self.add("your briefing", when, "brief", calendar=calendar)
+            if ok and old:
+                self.remove({i["id"] for i in old})
+            return ok, said
+
+    def add(self, text: str, when: dict[str, Any], kind: str = "task", **more: Any) -> tuple[bool, str]:
         r, now = rules(), self.now()
         text = " ".join(text.split())
         if not words(text) or len(text) > r["max_text_chars"]:
@@ -487,7 +553,7 @@ class Schedules:
         if nxt is None and when["type"] not in ("file", "start"):
             return False, "That time has already passed."
         item = {"id": secrets.token_hex(4), "kind": kind, "text": text, "when": when, "next": _iso(nxt) if nxt else None,
-                "on": True, "added": _iso(now)}
+                "on": True, "added": _iso(now), **more}
         with self._lock:
             self.reload()
             if len(self.items) >= r["max_items"]:
@@ -497,6 +563,8 @@ class Schedules:
                 self.items.pop()
                 return False, "I couldn't save that schedule to disk."
         said = describe(when, now)
+        if kind == "brief":
+            return True, f"Your briefing comes {said}, while Jester is open."
         if kind == "remind":
             return True, f"I'll remind you {said}: {text}."
         return True, f"Scheduled {said}: {text}." + (" Say “cancel that schedule” if I got it wrong.")
@@ -531,6 +599,9 @@ class Schedules:
                         i["next"] = _iso(nxt) if nxt else None
             self._write()
 
+    def _calendar(self) -> str:
+        return next((str(i.get("calendar") or "") for i in self.items if i["kind"] == "brief"), "")
+
     def find(self, name: str) -> list[dict[str, Any]]:
         """The schedules these words fit best (all with the same score)."""
         want = [w for w in words(name) if len(w) > 1 or w.isdigit()]
@@ -563,6 +634,8 @@ class Schedules:
             return c.text
         if c.intent == "add":
             when = c.when
+            if when["type"] in ("place", "notice"):
+                return "Only your phone can notice that. Say it to Jester on your phone."
             if when["type"] == "file":
                 if not events:
                     return None
@@ -570,6 +643,10 @@ class Schedules:
                 if folder is None:
                     return f"I couldn't find a folder called “{when['folder'][:60]}”."
                 when = {"type": "file", "folder": str(folder)}
+            if c.kind == "task" and when["type"] in ("weekly", "every") and is_briefing(c.text):
+                ok, said = self.brief(when)
+                return said + ("" if not ok or self._calendar() else " For your appointments, choose a calendar in Tools → Schedule → "
+                               "Morning briefing.")
             return self.add((place if c.kind == "task" else "") + c.text, when, c.kind)[1]
         if c.intent == "list":
             if not self.items:
@@ -612,7 +689,7 @@ class Schedules:
                     out.append(Due(i))
                 elif nxt is not None and nxt <= now:
                     late = now - latest(i["when"], nxt, now)
-                    out.append(Due(i, late, missed=i["kind"] == "task" and late > limit))
+                    out.append(Due(i, late, missed=i["kind"] in ("task", "brief") and late > limit))
                     i.pop("retry", None)
                     i["tries"] = 0
                     after = next_run(i["when"], now)
@@ -710,7 +787,8 @@ def _over(i: dict[str, Any]) -> bool:
 def _valid(i: Any) -> bool:
     """Edited by hand or damaged: a broken entry must not stop the others."""
     try:
-        if not (isinstance(i, dict) and i["id"] and words(i["text"]) and i["kind"] in ("task", "remind")):
+        if not (isinstance(i, dict) and i["id"] and words(i["text"]) and i["kind"] in ("task", "remind", "brief")
+                and isinstance(i.get("calendar", ""), str)):
             return False
         for k in ("next", "retry"):
             if i.get(k):

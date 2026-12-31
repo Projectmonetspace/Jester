@@ -64,6 +64,32 @@
  "start": [
   "^(?:when|whenever|every time|each time) (?:jester starts|you start|i (?:start|turn on) (?:my |the )?(?:computer|pc|laptop)|i (?:log|sign) in)(?:,| then)? (?:then )?(.+)$"
  ],
+ "events": {
+  "$comment": "What the phone can notice by itself: you arrive at or leave a place, an app shows a notification. Every phrase is tried in every shape; {if} {name} {phrase} are filled in, `take` names the groups. {name} is lazy and up to a comma, or one word in the shapes with `word`.",
+  "gate": "(?:^| )(?:when|whenever|once|as soon as|next time|every time|each time|any time|jab|जब)(?: |$)",
+  "if": "(whenever|every time|each time|any time|when|once|as soon as|the next time|next time|jab bhi|jab|जब भी|जब)",
+  "each": "^(?:whenever|every time|each time|any time|jab bhi|जब भी)$",
+  "name": "(?!(?:a|an|any|some|me|here|there) )([^,]{1,60}?)",
+  "word": "(?!(?:a|an|any|some|me|here|there) )([^, ]{1,60})",
+  "places": {"home": ["home", "house", "my house", "my home", "ghar", "घर"], "work": ["work", "office", "my office", "daftar", "kaam", "दफ्तर", "दफ़्तर", "ऑफिस", "काम"]},
+  "phrases": [
+   {"type": "notice", "take": ["name", "words"], "re": "(?:i (?:get|receive|have) |there is |there's )?(?:a |an |any |the )?(?:new )?(?:notification|alert)s?(?: comes| arrives| pops up)?(?: in)? (?:from|by|of) (?:the |my )?{name}(?: app)?(?: comes| arrives| pops up)?(?: in)?(?:,? (?:that says|saying|which says|that contains|containing|with the words?) [\"“]?([^,\"“”]{2,60}?)[\"”]?)?"},
+   {"type": "notice", "take": ["name", "words"], "re": "(?:the |my )?{name}(?: app)? (?:sends|gives|shows|posts)(?: me)? (?:a |an |any )?(?:new )?(?:notification|alert)(?:,? (?:that says|saying|which says|that contains|containing|with the words?) [\"“]?([^,\"“”]{2,60}?)[\"”]?)?"},
+   {"type": "notice", "take": ["name"], "re": "{name} (?:ka|ki|का|की) (?:notification|नोटिफिकेशन) (?:aaye|aye|aata hai|आए|आये|आता है)"},
+   {"type": "place", "on": "leave", "take": ["name"], "re": "(?:i|i am|i'm|i’m) (?:leave|leaving|exit|get out of|go out of) (?:the |my )?{name}"},
+   {"type": "place", "on": "leave", "take": ["name"], "re": "(?:main |mai |मैं )?{name} se (?:nikloon|niklun|niklu|nikal jaun|nikal jaoon)"},
+   {"type": "place", "on": "leave", "take": ["name"], "re": "(?:मैं )?{name} से (?:निकलूँ|निकलूं|निकल जाऊँ|निकल जाऊं)"},
+   {"type": "place", "on": "arrive", "take": ["name"], "re": "(?:i|i am|i'm|i’m) (?:get|come|arrive|reach|got|back|get back|come back|am back)(?: at)? (home)"},
+   {"type": "place", "on": "arrive", "take": ["name"], "re": "(?:i|i am|i'm|i’m) (?:(?:get|come|go|got|back|get back|come back|go back)? ?(?:to|at)|arrive (?:at|in)|arrive|reach|return to|enter) (?:the |my )?{name}"},
+   {"type": "place", "on": "arrive", "take": ["name"], "re": "(?:main |mai |मैं )?{name}(?: pe| par| पर)? (?:pahunchun|pahunchu|pahunchoon|pahuchu|pahuchun|pahunch jaun|pahunch jaoon|aa jaun|पहुँचूँ|पहुंचूं|पहुंचूँ|पहुँच जाऊँ|पहुंच जाऊं)"}
+  ],
+  "shapes": [
+   {"take": ["each", "phrase", "text"], "re": "^{if} {phrase}(?:, ?(?:then |to |toh |तो )?| then | to | toh | तो )(.+)$"},
+   {"take": ["each", "phrase", "text"], "remind": true, "re": "^remind me {if} {phrase},? (?:to|that|about) (.+)$"},
+   {"take": ["text", "each", "phrase"], "remind": true, "re": "^remind me (?:to |that |about )?(.+?),? {if} {phrase}$"},
+   {"take": ["each", "phrase", "text"], "word": true, "re": "^{if} {phrase} (.+)$"}
+  ]
+ },
  "list": [
   "^(?:what(?:'s|’s| is| are)|show|list|show me|tell me) (?:on )?(?:my |the |all )?(?:my )?(?:schedule|schedules|scheduled|scheduled tasks|reminders)$",
   "^(?:what|which) (?:schedules|reminders|scheduled tasks) (?:do i have|are there|are set)$",

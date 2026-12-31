@@ -285,3 +285,26 @@ def test_the_command(tmp_path):
     assert jester("schedule", "run", "1")[0] == 1
     assert "Removed: call Mum" in jester("schedule", "remove", "2")[1]
     assert jester("schedule", "remove", "nothing like it")[0] == 1
+
+
+def test_the_briefing_comes_by_itself_and_when_you_ask(plan, tmp_path):
+    s = plan
+    ics = tmp_path / "me.ics"
+    ics.write_text("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTART:20261223T110000\nSUMMARY:Dentist\nEND:VEVENT\nEND:VCALENDAR\n")
+    s.schedules.brief({"type": "weekly", "days": [0, 1, 2, 3, 4, 5, 6], "time": "08:00"}, str(ics))
+    s.cd.tick()
+    assert s.told == []
+    s.clock.now = datetime(2026, 12, 23, 8, 0, 5)
+    s.cd.tick()
+    until(lambda: s.cd._brief is not None)
+    assert s.told == [("Your briefing", "Today: 1 appointment, the first at 11:00.")]          # a locked screen shows no title
+    s.cd.tick()
+    assert s.hud.shown == ("ready", "Your briefing") and "Dentist" in s.hud.last["reply"]
+    s.clock.now = datetime(2026, 12, 23, 20, 0)
+    s.schedules.items[0]["next"] = "2026-12-23T08:00"                                            # Jester was closed all day
+    s.schedules._write()
+    s.cd.tick()
+    assert len(s.told) == 1 and s.schedules.items[0]["next"].startswith("2026-12-24T08:00")
+    assert s.submit("brief me") == "answer"
+    until(lambda: s.cd._brief is not None)
+    assert len(s.told) == 2

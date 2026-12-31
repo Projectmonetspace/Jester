@@ -1,6 +1,7 @@
 """Runs your schedules while Jester is open (jester_core/schedule.py keeps them).
 
 - A reminder is a notification and stays on the pill until you put it away.
+- A briefing ("every morning at 8 brief me") is read here from your calendar and schedules, without an AI model, and stays there too.
 - "Every morning, in the background, …" and "…on box, …" run beside you, like any background task.
 - Any other task needs your screen. It waits until Jester is free, then counts down on the pill: Skip (or Esc twice)
   drops this run, Start now doesn't wait. If you give Jester something else meanwhile, that goes first.
@@ -80,6 +81,8 @@ class Scheduler:
         self.active: dict[str, Run] = {}        # started and not finished, by schedule
         self._pill: list[str] = []              # reminders that stay on the pill
         self._pill_due = False
+        self._brief: Any = None                 # a briefing that waits for the pill
+        self._briefing = False                  # one is being put together
         self._ends = 0.0                        # when the countdown is over (0 = not counting)
         self._seen = False                      # the pill has shown the countdown
         self._said_locked = False
@@ -131,7 +134,10 @@ class Scheduler:
                 self._cut_off()
             late: list[str] = []
             for d in self.schedules.due(started=first):
-                if d.missed:
+                if d.item["kind"] == "brief":
+                    if not d.missed:            # this morning's briefing is no use in the evening
+                        self.brief(str(d.item.get("calendar") or ""))
+                elif d.missed:
                     late.append(d.item["text"])
                 elif d.item["kind"] == "remind":
                     self._remind(d)
@@ -141,8 +147,9 @@ class Scheduler:
                 self.session.tell("Missed while Jester wasn't running", "; ".join(late))
             self._watch()
             self._show_reminders()
+            self._show_brief()
             self._screen()
-            if self.waiting or self._pill_due:
+            if self.waiting or self._pill_due or self._brief is not None:
                 return 0.25
             return self.schedules.wait_s(LOOK_S if self._watched() else 20.0)
 
@@ -192,6 +199,40 @@ class Scheduler:
             self._pill = []                     # you put the earlier ones away
         self._pill.append(text)
         self._pill_due = True
+
+    def brief(self, calendar: str) -> None:
+        """Put the briefing together beside everything else: a calendar behind a link can take a while."""
+        if self._briefing:
+            return
+        self._briefing = True
+
+        def work() -> None:
+            from .briefing import day_plan
+            try:
+                plan = day_plan(calendar, self.schedules, self.schedules.now(), self._stop)
+            except InterruptedError:
+                return
+            except Exception:
+                log.exception("the briefing failed")
+                return
+            finally:
+                self._briefing = False
+            with self._guard:
+                self._brief = plan
+            self.session.news("Your briefing", plan.summary)
+            self.wake()
+        threading.Thread(target=work, name="jester-briefing", daemon=True).start()
+
+    def brief_now(self) -> str:
+        """You asked for it."""
+        self.brief(self.schedules._calendar())
+        return "One moment, here comes your briefing."
+
+    def _show_brief(self) -> None:
+        if self._brief is not None and not self._pill_due and self._ends == 0 and self.session.free():
+            plan, self._brief = self._brief, None
+            self.session.show_card("Your briefing", plan.text, ["hide"])
+            self.session.ui.say(plan.summary)
 
     def _show_reminders(self) -> None:
         if self._pill_due and self._ends == 0 and self.session.free():
