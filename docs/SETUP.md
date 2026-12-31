@@ -17,11 +17,15 @@ Downloads are on the [Releases page](https://github.com/Projectmonetspace/Jester
 
 Jester works with any AI model; the easiest start is one **OpenRouter** key, which reaches hundreds of models.
 
+On a computer, *Settings → Providers → OpenRouter → Sign in* does the first two steps in your browser. By hand:
+
 1. Sign in at [openrouter.ai](https://openrouter.ai) and open [openrouter.ai/keys](https://openrouter.ai/keys).
 2. Create a key and copy it (it starts with `sk-or-`).
 3. Add a few dollars of credit under *Credits*. A typical 20-step task costs well under one US cent with the
    recommended model. Without credits Jester still works, using a free model, but free models are slower
    and limited to a number of requests per day.
+
+**A ChatGPT plan** works too, on a computer: *Continue with ChatGPT* on the same page. [What that means](MODELS.md#your-chatgpt-plan).
 
 **Free alternative:** a Gemini key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 (starts with `AIza`) uses Google's free tier.

@@ -211,6 +211,7 @@ def _cfg(chain):
 
 def test_stream_falls_back_before_first_token():
     cfg = _cfg(["a:m1", "b:m2"])
+    cfg.safety["other_company"] = "always"
     cfg.providers["a"] = cfg.providers["b"] = {"kind": "fake", "base_url": "", "key_env": None, "models": []}
     a = Streamy("a", script=["x"], fail_first=RateLimited("a: 429", "a", 5))
     b = Streamy("b", script=[REPLY])

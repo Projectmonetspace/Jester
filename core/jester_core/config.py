@@ -28,7 +28,7 @@ DEFAULTS: dict[str, Any] = {
                     "max_elements": 150, "send_image": "auto", "zoom": "auto", "hide_sensitive": True},
     "planner": {"max_batch": 5, "stream": True, "second_model": True, "side_by_side": True, "settle_s": 0.35},
     "safety": {"approval_timeout_s": 10, "background_approval_timeout_s": 600, "approval_default": "cancel", "dual_check_coordinates": False,
-               "extra_risk_words": {}},
+               "extra_risk_words": {}, "other_company": "ask"},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
               "hands_free": False, "hindi": None, "early": True, "live_words": True, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
@@ -290,6 +290,8 @@ def _heuristics(provider: str, model: str, kind: str) -> dict[str, Any]:
         return {"vision": True, "coords": "norm1000", "prompt_style": "autoglm"}
     if kind == "anthropic":
         return {"vision": True, "coords": "pixels_sent"}
+    if kind == "responses":
+        return {"vision": True}
     if kind == "gemini" or m.startswith("gemini") or m.startswith("google/gemini"):
         return {"vision": True, "coords": "norm1000_yx"}
     if kind == "fake":
@@ -454,6 +456,7 @@ stay_open = true       # after a task the pill waits for the next one (Hide or E
 # blocked_apps = ["netbanking", "1password"]  # no action while one of these is in front (app or window title)
 # out_of_scope = { send = "block", submit = "ask" }  # an action your request never asked for
 
+# other_company = "ask"                     # your model's company can't answer: "ask" before the next one in the list gets the task, "always", "never"
 # approval_timeout_s = 10                   # seconds an approval waits (3 or more); no answer means no
 
 # [instructions]

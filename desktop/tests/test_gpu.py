@@ -44,6 +44,7 @@ def test_what_a_mac_says(stats, want):
     assert gpu.from_statistics(stats) == want
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux's own folders; their names can't exist here")
 def test_a_sleeping_nvidia_card_is_not_woken(tmp_path, monkeypatch):
     d = tmp_path / "0000:01:00.0" / "power"
     d.mkdir(parents=True)

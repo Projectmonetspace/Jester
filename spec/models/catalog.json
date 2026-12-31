@@ -410,6 +410,19 @@
       "docs": "https://platform.openai.com/docs/models",
       "models": []
     },
+    "chatgpt": {
+      "kind": "responses",
+      "base_url": "https://api.openai.com/v1",
+      "key_env": "CHATGPT_SIGN_IN",
+      "label": "ChatGPT plan",
+      "billing": "free",
+      "free_tier": false,
+      "local": false,
+      "desktop_only": true,
+      "docs": "https://developers.openai.com/siwc",
+      "models": [],
+      "notes": "Your ChatGPT plan, after you sign in (sign_in.py). It costs nothing on top, but counts towards the plan's limits."
+    },
     "anthropic": {
       "kind": "anthropic",
       "base_url": "https://api.anthropic.com",

@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
+from urllib.parse import urlsplit
 
 from .. import budget as jbudget
 from .. import reasoning
@@ -24,6 +25,7 @@ from .base import (AuthError, BadRequest, Decision, Image, Message, Provider, Pr
 from .fake import FakeProvider
 from .gemini import GeminiProvider
 from .openai_compat import OpenAICompatProvider
+from .responses import ResponsesProvider
 
 log = logging.getLogger("jester.router")
 
@@ -31,6 +33,7 @@ KINDS: dict[str, type[Provider]] = {
     "openai": OpenAICompatProvider,
     "anthropic": AnthropicProvider,
     "gemini": GeminiProvider,
+    "responses": ResponsesProvider,
     "fake": FakeProvider,
 }
 
@@ -118,10 +121,67 @@ class Router:
         # router (the conductor) has only the daily cap.
         self.budget = jbudget.Budget(cfg.limits, task_limited=False)
         self._counting = threading.Lock()        # a stream that ends in the background counts too
+        self.may_leave: Callable[[str, str], bool] | None = None      # asks you: may the work go from this company to that one?
+        self._left: dict[tuple[str, str], bool] = {}                  # what you said, for this task and its helpers
+        self._asking = threading.Lock()                               # one question at a time, also for its helpers
 
     def fork(self, cfg: Config) -> Router:
         """Independent usage and routing for a child, retaining injected providers."""
-        return Router(cfg, providers=self._providers, clock=self._clock)
+        r = Router(cfg, providers=self._providers, clock=self._clock)
+        r.may_leave, r._left, r._asking = self.may_leave, self._left, self._asking
+        return r
+
+    # ------------------------------------------------------------------ another company
+
+    def _home(self, chain: list[tuple[str, str]]) -> str:
+        """The company you gave this job: the first in the list that you can use at all."""
+        for pid, _ in chain:
+            try:
+                self.provider(pid)
+                return pid
+            except ProviderError:
+                continue
+        return ""
+
+    def _leaves(self, home: str, pid: str) -> bool:
+        """Would this be sent to a company other than the one you chose first? A model on this computer is no company."""
+        return bool(home) and pid != home and pid != "fake" and not self._mine(self.cfg.providers.get(pid) or {})
+
+    @staticmethod
+    def _mine(p: dict[str, Any]) -> bool:
+        return bool(p.get("local")) or (urlsplit(str(p.get("base_url") or "")).hostname or "") in ("localhost", "127.0.0.1", "::1")
+
+    def _open(self, home: str, pid: str) -> bool | None:
+        """True or False: it is settled whether the work may go there. None: you haven't been asked."""
+        if not self._leaves(home, pid):
+            return True
+        rule = (self.cfg.safety or {}).get("other_company", "ask")
+        if rule in ("always", "never"):
+            return rule == "always"
+        return self._left.get((home, pid), None if self.may_leave is not None else False)
+
+    def _may_send(self, home: str, ref: str, attempts: list[Attempt], cancel: threading.Event | None = None, ask: bool = True) -> bool:
+        pid = ref.partition(":")[0]
+        ok = self._open(home, pid)
+        if ok is None and ask and self.may_leave is not None:
+            while not self._asking.acquire(timeout=0.2):
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+            try:
+                ok = self._open(home, pid)               # a helper may have asked you meanwhile
+                if ok is None:
+                    ok = self._left[(home, pid)] = bool(self.may_leave(home, pid))
+            finally:
+                self._asking.release()
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+        if not ok:
+            attempts.append(Attempt(ref, "not asked: another company, and you didn't allow that"))
+        return bool(ok)
+
+    def allowed(self, chain: list[tuple[str, str]], ref: str, cancel: threading.Event | None = None) -> bool:
+        """For whoever walks a list by themselves: may this one be asked, if need be after asking you?"""
+        return self._may_send(self._home(chain), ref, [], cancel)
 
     def provider(self, provider_id: str) -> Provider:
         if provider_id not in self._providers:
@@ -251,6 +311,8 @@ class Router:
             want = reasoning.param(reasoning.model_meta(info.model), setting)
             if want:
                 extra["reasoning"] = want
+        if (self.cfg.providers.get(info.provider) or {}).get("kind") == "responses" and (setting := self.thinking(role)) != "default":
+            extra.setdefault("reasoning", {"effort": {"off": "none"}.get(setting, setting)})
         return extra or None
 
     def _failed(self, ref: str, pid: str, e: ProviderError, attempts: list[Attempt]) -> None:
@@ -348,7 +410,10 @@ class Router:
                  chain: list[tuple[str, str]] | None = None) -> RoutedResponse:
         attempts: list[Attempt] = []
         texts, images = _sizes(messages)
+        home = self._home(chain if chain is not None else self.cfg.chain(role))
         for ref, info, provider in self._candidates(role, chain, attempts):
+            if not self._may_send(home, ref, attempts, cancel):
+                continue
             req = self._request(info, provider, messages, max_tokens, json_mode, temperature, role)
             est = self._estimate(info, texts, images, req.max_tokens)
             hold = self._reserve(role, ref, est)
@@ -374,6 +439,7 @@ class Router:
         returns, if anything, is raised as Overtaken, and nobody reads this reply."""
         attempts: list[Attempt] = []
         texts, images = _sizes(messages)
+        home = self._home(chain if chain is not None else self.cfg.chain(role))
         bell = threading.Event()
 
         def begin(ref: str, info: ModelInfo, provider: Provider) -> RoutedStream:
@@ -399,6 +465,8 @@ class Router:
                     one = later.pop(0) if later else next(left, None)
                     if one is None:
                         raise self._all_failed(role, attempts)
+                    if not self._may_send(home, one[0], attempts, cancel):
+                        continue
                     running.append(begin(*one))
                 for st in list(running):
                     try:
@@ -415,7 +483,8 @@ class Router:
                 if len(running) == 1 and self._too_slow(running[0]):
                     while (one := next(left, None)) is not None:
                         info = one[1]
-                        if info.prompt_style == running[0].info.prompt_style and self._patience(one[2], info, role, chain) is not None:
+                        if info.prompt_style == running[0].info.prompt_style and self._open(home, info.provider) and \
+                                self._patience(one[2], info, role, chain) is not None:
                             break
                         later.append(one)
                     if one is not None:
@@ -479,7 +548,10 @@ class Router:
         text and image parts; images are left out for a model that can't see. A chat model in the chain gets the
         same questions as a prompt and answers in JSON (its confidence is then its own estimate)."""
         attempts: list[Attempt] = []
+        home = self._home(chain if chain is not None else self.cfg.chain(role))
         for ref, info, provider in self._candidates(role, chain, attempts):
+            if not self._may_send(home, ref, attempts, ask=False):      # a pick isn't worth a question: the planner does it
+                continue
             sent = state
             has_images = isinstance(state, list) and any(isinstance(p, dict) for p in state)
             if has_images and not info.vision:

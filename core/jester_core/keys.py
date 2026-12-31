@@ -17,13 +17,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import catalogue, onboard, picks, slots
+from . import catalogue, onboard, picks, sign_in, slots
 from .config import Config, expand_url
 from .paths import config_dir
-from .secrets import SERVICE, _read_dotenv, _write_dotenv, get_secret, redact, secret_source
+from .secrets import SERVICE, SIGNED_IN, _read_dotenv, _write_dotenv, get_secret, redact, secret_source
 
 # Shown in this order; the catalogue's other providers follow under "More".
-MAIN = ("openrouter", "sarvam", "gemini", "groq", "openai", "anthropic", "deepseek", "ollama")
+MAIN = ("openrouter", "chatgpt", "sarvam", "gemini", "groq", "openai", "anthropic", "deepseek", "ollama")
 CUSTOM = "custom-"
 
 
@@ -37,15 +37,22 @@ class Row:
     uses: dict[str, list[str]] = field(default_factory=dict)   # slot -> models it runs there
     custom: bool = False
     note: str = ""
+    signs_in: bool = False       # no key to paste: you sign in
+    account: str = ""
 
     @property
     def status(self) -> str:
+        if self.signs_in:
+            return ("signed in" + (f" as {self.account}" if self.account else "") + ("" if self.source == "kept" else ", only until Jester closes")
+                    if self.source else "not signed in")
         if not self.key_env:
             return "no key needed"
         return f"key saved (…{self.last4}, {self.source})" if self.source else "no key"
 
 
-NOTES = {"sarvam": "The key is stored and can be tested. Sarvam's speech and chat models come with a later update.",
+CLAUDE = "Claude Pro and Max sign-in isn't allowed in other apps by Anthropic, so Claude needs an API key."
+NOTES = {"anthropic": CLAUDE, "chatgpt": "Uses the plan you have, within its limits. Speech isn't included.",
+         "sarvam": "The key is stored and can be tested. Sarvam's speech and chat models come with a later update.",
          "ollama": "Runs on this computer."}
 _session: set[str] = set()       # keys kept in memory only, because there is no keychain
 
@@ -53,6 +60,10 @@ _session: set[str] = set()       # keys kept in memory only, because there is no
 def row(cfg: Config, pid: str) -> Row:
     p = cfg.providers[pid]
     env = str(p.get("key_env") or "")
+    if env == SIGNED_IN:
+        me = sign_in.account()
+        return Row(pid, catalogue.provider_name(pid, p), env, "" if me is None else "kept" if me.kept else "session", uses=slots.uses_of(cfg, pid),
+                   note=NOTES.get(pid, ""), signs_in=True, account=me.email if me else "")
     value = get_secret(env) if env else None
     src = ""
     if value:
@@ -80,8 +91,8 @@ def suggest(cfg: Config, value: str) -> str:
 def save(cfg: Config, pid: str, value: str, store: str = "auto") -> str:
     """Keep a key for one provider; every other provider's key stays as it is. Returns where it went."""
     env = cfg.providers[pid].get("key_env")
-    if not env:
-        raise ValueError(f"{catalogue.provider_name(pid)} needs no key")
+    if not env or env == SIGNED_IN:
+        raise ValueError(f"{catalogue.provider_name(pid, cfg.providers[pid])} needs no key")
     where = onboard.save_key(env, value, store)
     (_session.add if where == "session" else _session.discard)(env)
     if where != "session" and os.environ.get(env):
@@ -92,6 +103,8 @@ def save(cfg: Config, pid: str, value: str, store: str = "auto") -> str:
 def remove(cfg: Config, pid: str) -> str:
     """Delete a provider's key. Returns '' when it is gone, else where a copy remains that isn't Jester's to delete."""
     env = str(cfg.providers[pid].get("key_env") or "")
+    if env == SIGNED_IN:
+        return "" if sign_in.sign_out() else UNSURE
     session = env in _session
     try:
         import keyring
@@ -112,6 +125,9 @@ def remove(cfg: Config, pid: str) -> str:
     return "the keychain" if left == "keychain" else (left or "")
 
 
+UNSURE = "OpenAI's side: it didn't confirm, so also remove Jester in ChatGPT's settings"
+
+
 class Check(NamedTuple):
     ok: bool
     text: str
@@ -124,7 +140,7 @@ def test(cfg: Config, pid: str, client: httpx.Client | None = None, value: str =
     p = cfg.providers[pid]
     key = value.strip() or get_secret(p.get("key_env"))
     if p.get("key_env") and not key:
-        return Check(False, "No key saved.")
+        return Check(False, "Not signed in." if p["key_env"] == SIGNED_IN else "No key saved.")
     own = client is None
     from .providers.base import DIRECT_LOCAL
     c = client or httpx.Client(mounts=DIRECT_LOCAL, timeout=15)
@@ -149,7 +165,7 @@ def test(cfg: Config, pid: str, client: httpx.Client | None = None, value: str =
                 Check(False, f"Sarvam answered {r.status_code}; try again later."))
         found = (catalogue.load_ollama(cfg, c) if pid == "ollama" else
                  catalogue.load_provider(cfg, pid, c, key=key) if key else catalogue.load_provider(cfg, pid, c))
-        return Check(True, f"{'Running' if not key else 'Key works'}: {len(found)} model{'s' if len(found) != 1 else ''}.")
+        return Check(True, f"{'Running' if not key else 'Signed in' if p.get('kind') == 'responses' else 'Key works'}: {len(found)} model{'s' if len(found) != 1 else ''}.")
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
         bad = code in (401, 403) or (pid == "gemini" and code == 400)      # Gemini says 400 to a wrong key
@@ -157,6 +173,8 @@ def test(cfg: Config, pid: str, client: httpx.Client | None = None, value: str =
     except httpx.HTTPError:
         return Check(False, "Ollama isn't running here." if pid == "ollama" else "Couldn't reach it.")
     except (ValueError, KeyError, TypeError) as e:
+        if p.get("kind") == "responses":
+            return Check(False, redact(str(e))[:120])
         return Check(False, f"Unexpected reply: {redact(str(e))[:80]}")
     finally:
         if own:

@@ -66,6 +66,34 @@ class Router(
         return !cfg.keys(env).isNullOrEmpty()
     }
 
+    /** Asks you: may the work go from this company to that one? */
+    @Volatile var mayLeave: ((String, String) -> Boolean)? = null
+    private val left = HashMap<Pair<String, String>, Boolean>()          // what you said, for this task
+
+    /** The company you gave this job: the first in the list that you can use at all. */
+    private fun home(chain: List<Pair<String, String>>): String = chain.firstOrNull { (p, _) -> (p in cfg.providers || p in providers) && keyPresent(p) }?.first ?: ""
+
+    /** True or false: it is settled whether the work may go there. Null: you haven't been asked. A model on your own computer is no company. */
+    private fun open(home: String, pid: String): Boolean? {
+        if (home.isEmpty() || pid == home || pid == "fake" || truthy(cfg.providers[pid]?.get("local")) ||
+            java.net.URI.create(cfg.providers[pid]?.str("base_url").orEmpty().substringBefore("\$")).host in setOf("localhost", "127.0.0.1", "[::1]")) return true
+        return when (cfg.safety["other_company"]) {
+            "always" -> true
+            "never" -> false
+            else -> synchronized(left) { left[home to pid] } ?: if (mayLeave == null) false else null
+        }
+    }
+
+    private fun maySend(home: String, ref: String, attempts: MutableList<Attempt>, ask: Boolean = true): Boolean {
+        val pid = ref.substringBefore(':')
+        val ok = open(home, pid) ?: if (ask) (mayLeave?.invoke(home, pid) ?: false).also { synchronized(left) { left[home to pid] = it } } else null
+        if (ok != true) attempts += Attempt(ref, "not asked: another company, and you didn't allow that")
+        return ok == true
+    }
+
+    /** For whoever walks a list by themselves: may this one be asked, if need be after asking you? */
+    fun allowed(chain: List<Pair<String, String>>, ref: String): Boolean = maySend(home(chain), ref, mutableListOf())
+
     /** As you set it, but one that left you waiting comes last for a while. */
     private fun inOrder(chain: List<Pair<String, String>>): List<Pair<String, String>> = synchronized(this) {
         chain.sortedBy { (p, m) -> (silent["$p:$m"] ?: 0.0) > clock() }
@@ -194,7 +222,9 @@ class Router(
     fun complete(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,
                  cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedResponse {
         val attempts = mutableListOf<Attempt>()
+        val home = home(chain ?: cfg.chain(role))
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
+            if (!maySend(home, ref, attempts)) continue
             val hold = reserve(role, ref, info, messages, maxTokens)
             val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
             val resp = try { waiting { wait(provider, cancel, { late(it, info, hold, role) }) { provider.complete(req) } } }
@@ -212,6 +242,7 @@ class Router(
                cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null, quick: (() -> Any?)? = null): RoutedStream {
         val attempts = mutableListOf<Attempt>()
         val bell = java.util.concurrent.Semaphore(0)
+        val home = home(chain ?: cfg.chain(role))
         fun begin(c: Triple<String, ModelInfo, Provider>): RoutedStream {
             val (ref, info, provider) = c
             val hold = reserve(role, ref, info, messages, maxTokens)
@@ -231,7 +262,9 @@ class Router(
                     throw Overtaken(by)
                 }
                 if (running.isEmpty()) {
-                    running += begin(later.removeFirstOrNull() ?: (if (left.hasNext()) left.next() else throw allFailed(role, attempts)))
+                    val next = later.removeFirstOrNull() ?: (if (left.hasNext()) left.next() else throw allFailed(role, attempts))
+                    if (!maySend(home, next.first, attempts)) continue
+                    running += begin(next)
                 }
                 for (st in running.toList()) {
                     val began = try { st.began() } catch (e: ProviderError) {
@@ -249,7 +282,7 @@ class Router(
                     var one: Triple<String, ModelInfo, Provider>? = null
                     while (one == null && left.hasNext()) {
                         val c = left.next()
-                        if (c.second.promptStyle == running[0].info.promptStyle && patience(c.third, c.second, role, chain) != null) one = c else later += c
+                        if (c.second.promptStyle == running[0].info.promptStyle && open(home, c.second.provider) == true && patience(c.third, c.second, role, chain) != null) one = c else later += c
                     }
                     if (one == null) running[0].alone = true
                     else try { one.third.newConnection(); running += begin(one).also { it.second = true } }      // it may be the connection that hangs
@@ -304,7 +337,9 @@ class Router(
                chain: List<Pair<String, String>>? = null, timeoutS: Double = 15.0): RoutedDecision {
         val attempts = mutableListOf<Attempt>()
         val hasImages = state is List<*> && state.any { it is Map<*, *> }
+        val home = home(chain ?: cfg.chain(role))
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
+            if (!maySend(home, ref, attempts, ask = false)) continue       // a pick isn't worth a question: the planner does it
             val sent: Any = if (hasImages && !info.vision) (state as List<*>).filterIsInstance<String>().joinToString("\n") else state
             val parts = sent as? List<*> ?: listOf(sent)
             val typed = info.decisions || info.provider == "fake"

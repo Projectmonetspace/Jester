@@ -27,7 +27,7 @@ def test_aliases_point_at_real_actions():
 
 
 def test_catalog_providers_have_required_fields():
-    kinds = {"openai", "anthropic", "gemini", "fake"}
+    kinds = {"openai", "anthropic", "gemini", "responses", "fake"}
     for pid, p in spec.catalog()["providers"].items():
         assert p["kind"] in kinds, pid
         if pid != "fake":

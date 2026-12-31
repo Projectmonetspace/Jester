@@ -10,10 +10,11 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import catalogue, keys, onboard, slots
+from jester_core import catalogue, keys, onboard, sign_in, slots
 from jester_core import config as jconfig
 from jester_core.secrets import redact
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -37,6 +38,9 @@ GET_KEY = {"openrouter": "https://openrouter.ai/keys", "gemini": "https://aistud
            "groq": "https://console.groq.com/keys", "openai": "https://platform.openai.com/api-keys",
            "anthropic": "https://console.anthropic.com/settings/keys", "deepseek": "https://platform.deepseek.com/api_keys",
            "sarvam": "https://dashboard.sarvam.ai"}
+SIGN_IN = {"openrouter": "Sign in", "chatgpt": "Continue with ChatGPT"}      # the providers that allow it in an app like this
+BEFORE = ("OpenAI's page opens in your browser. If you agree there, Jester uses your ChatGPT plan: OpenAI then gets what you ask and what is on "
+          "the screen, also as a picture, and it counts towards your plan's limits.")
 
 
 class RemoveDialog(QDialog):
@@ -44,7 +48,7 @@ class RemoveDialog(QDialog):
 
     def __init__(self, page: ProvidersPage, row: keys.Row, cat: catalogue.Catalogue) -> None:
         super().__init__(page)
-        self.setWindowTitle(f"Remove the {row.name} key")
+        self.setWindowTitle(f"Sign out of your {row.name}" if row.signs_in else f"Remove the {row.name} key")
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
         self.combos: dict[str, QComboBox] = {}
@@ -70,8 +74,8 @@ class RemoveDialog(QDialog):
         if not busy:
             lay.addWidget(label(f"No job uses {row.name} right now."))
         bb = QDialogButtonBox()
-        bb.addButton("Remove key", QDialogButtonBox.ButtonRole.AcceptRole)
-        bb.addButton("Keep it", QDialogButtonBox.ButtonRole.RejectRole).setDefault(True)
+        bb.addButton("Sign out" if row.signs_in else "Remove key", QDialogButtonBox.ButtonRole.AcceptRole)
+        bb.addButton("Stay signed in" if row.signs_in else "Keep it", QDialogButtonBox.ButtonRole.RejectRole).setDefault(True)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -93,6 +97,9 @@ class ProvidersPage(QWidget):
         self.pending: tuple[str, str] | None = None   # (provider, key) held in memory: no keychain here
         self.field: QLineEdit | None = None
         self._ask: tuple[str, str] | None = None      # (typed for, probably belongs to)
+        self.waiting: threading.Event | None = None   # a browser is open for a sign-in: set() stops waiting
+        self._address = ""
+        self.open_url: Callable[[str], bool] = lambda url: QDesktopServices.openUrl(QUrl(url))
         self._later = Later(self)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 0)
@@ -165,15 +172,24 @@ class ProvidersPage(QWidget):
         top.addLayout(text, 1)
         free = not self.busy
         acts: list[tuple[str, Callable[[], None]]] = []
-        if r.key_env:
+        waiting = self.waiting is not None and self.busy == r.id
+        if waiting:
+            acts += [("Copy the page's address", self.copy_address), ("Stop", self.stop_waiting)]
+        elif r.id in SIGN_IN and not r.source:
+            acts.append((SIGN_IN[r.id], lambda: self.sign_in(r.id)))
+        if r.key_env and not r.signs_in and not waiting:
             acts.append(("Replace" if r.source else "Add key", lambda: self.edit(r.id)))
-        if r.source or not r.key_env:
+        if (r.source or not r.key_env) and not waiting:
             acts.append(("Test", lambda: self.test(r.id)))
-        if r.source or r.custom:
-            acts.append(("Remove", lambda: self.remove(r.id)))
+        if r.source and r.signs_in:
+            acts.append(("Manage usage", lambda: self.open_url(sign_in.USAGE)))
+        if (r.source or r.custom) and not waiting:
+            acts.append(("Sign out" if r.signs_in else "Remove", lambda: self.remove(r.id)))
+        if r.signs_in and not r.source and not waiting and sign_in.known():
+            acts.append(("Use another account", lambda: self.sign_in(r.id, another=True)))
         for words, fn in acts:
             b = button("Testing…" if words == "Test" and self.busy == r.id else words, fn)
-            b.setEnabled(free)
+            b.setEnabled(free or waiting)
             b.setAccessibleName(f"{words}: {r.name}")
             top.addWidget(b)
         lay.addLayout(top)
@@ -255,6 +271,55 @@ class ProvidersPage(QWidget):
             self.field.setFocus()
         elif pid == "+":
             self.c_name.setFocus()
+
+    def sign_in(self, pid: str, another: bool = False) -> None:
+        """Opens the provider's page in your browser and waits for its answer; you can stop it here."""
+        if self.busy:
+            return
+        cancel = self.waiting = threading.Event()
+        self.editing = ""
+        self._address = ""
+
+        def browse(url: str) -> None:
+            def go() -> None:
+                self._address = url                       # it holds this attempt's secret: only shown when you ask for it
+                if not self.open_url(url):
+                    self.say("Your browser couldn't be opened. Copy the page's address and open it yourself.", "warn")
+            self._later.call.emit(go)
+
+        def run() -> Any:
+            try:
+                if pid == "openrouter":
+                    return sign_in.openrouter(browse, cancel)
+                return sign_in.chatgpt(browse, cancel, another=another)
+            except sign_in.SignInError as e:
+                return e
+
+        def done(got: Any) -> None:
+            self.waiting, self._address = None, ""
+            if isinstance(got, sign_in.SignInError):
+                self.reload()
+                self.say(html.escape(str(got)), "info" if isinstance(got, sign_in.Stopped) else "error")
+            elif isinstance(got, keys.Check):                # something nobody expected
+                self.reload()
+                self.say(html.escape(got.text), "error")
+            elif pid == "openrouter":
+                self._run(pid, lambda: keys.test(self.cfg(), pid, value=got), lambda check: self._checked(pid, got, check))
+            else:
+                self.saved(None)
+                self.key_added(pid, keys.Check(True, "" if got.kept else " There is no keychain here, so it lasts until Jester closes."))
+        self._run(pid, run, done)
+        self.say(f"Waiting for your browser. {BEFORE}" if pid == "chatgpt" else
+                 "Waiting for your browser. OpenRouter's page opens and makes a key for Jester; you can give it a spending limit there.", "info")
+
+    def stop_waiting(self) -> None:
+        if self.waiting is not None:
+            self.waiting.set()
+
+    def copy_address(self) -> None:
+        if self._address:
+            QGuiApplication.clipboard().setText(self._address)
+            self.say("Copied. Open it in a browser on this computer; it works once.", "info")
 
     def save_key(self) -> None:
         if self.field is None or self.busy:
@@ -345,6 +410,10 @@ class ProvidersPage(QWidget):
                         cfg = jconfig.load(onboard.save_roles({"planner": None}, cfg.source or None))
                 path = keys.remove_custom(cfg, pid)
                 left_at = ""
+            elif keys.row(cfg, pid).signs_in:                            # asks OpenAI: not while the window waits
+                self.saved(cfg.source or None)
+                self._run(pid, lambda: keys.Check(not keys.remove(cfg, pid), ""), lambda got: self._signed_out(name, got.ok))
+                return
             else:
                 path, left_at = (cfg.source or None), keys.remove(cfg, pid)
         except (ValueError, OSError) as e:
@@ -356,6 +425,13 @@ class ProvidersPage(QWidget):
             self.say(f"This {name} key comes from {html.escape(left_at)}, which Jester doesn't manage: remove it there.", "warn")
         else:
             self.say(f"{html.escape(name)} removed. {html.escape(slots.line(self.cfg()))}.", "ok")
+
+    def _signed_out(self, name: str, sure: bool) -> None:
+        self.saved(None)
+        if sure:
+            self.say(f"Signed out of your {html.escape(name)}. {html.escape(slots.line(self.cfg()))}.", "ok")
+        else:
+            self.say(f"Signed out here, but OpenAI didn't confirm it. {look_link('Remove Jester in ChatGPT too', sign_in.USAGE)}.", "warn")
 
     def add_custom(self) -> None:
         name, url, key = self.c_name.text(), self.c_url.text(), self.c_key.text()

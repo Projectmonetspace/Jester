@@ -229,4 +229,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [A screen that hasn't changed is read once](PHASE-1.md#a-screen-that-hasnt-changed-is-read-once) (1B) and [graphics cards on Windows and Mac, and the network by itself](PHASE-3-4.md#graphics-cards-on-windows-and-mac-and-the-network-by-itself) (4B). The first full run with 1B had 11 failures in `test_page.py`, all from one missing default in the device; fixed. The run after that: core 3,047 passed, 3 skipped; desktop 1,035 passed, 39 skipped; none failed.
 
-**Next** — 5A and 5B (sign-in, asking before another company gets the work), 5C (updates with rollback), then 6 and 7.
+[Signing in, and asking before another company gets the work](PHASE-5.md#signing-in-and-asking-before-another-company-gets-the-work) (5A, 5B). Local Linux checks with it: core 3,108 passed, 3 skipped; desktop 1,040 passed, 39 skipped; the Kotlin agent's tests passed. One desktop part hung again in `test_extension.py`, the fault of the virtual screen described above, and passed when run in two halves. The Android app itself is only built in CI.
+
+**Next** — 5C (updates with rollback), then 6 and 7.

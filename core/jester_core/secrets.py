@@ -10,6 +10,7 @@ from pathlib import Path
 from .paths import config_dir
 
 SERVICE = "jester"
+SIGNED_IN = "CHATGPT_SIGN_IN"    # not a key: the token of a sign-in (sign_in.py)
 _known: set[str] = set()
 # (pattern, keep the first group as a prefix?)
 _PATTERNS: list[tuple[re.Pattern[str], bool]] = [
@@ -62,6 +63,9 @@ def get_secret(name: str | None) -> str | None:
     """Look up a key by its env-var name: environment, then OS keychain, then .env files."""
     if not name:
         return None
+    if name == SIGNED_IN:
+        from . import sign_in
+        return sign_in.held()
     value = os.environ.get(name)
     if not value:
         try:
@@ -82,6 +86,8 @@ def get_secret(name: str | None) -> str | None:
 
 def secret_source(name: str) -> str | None:
     """Where a key comes from (for `jester doctor`), without revealing it."""
+    if name == SIGNED_IN:
+        return "your sign-in" if get_secret(name) else None
     if os.environ.get(name):
         return "environment"
     try:

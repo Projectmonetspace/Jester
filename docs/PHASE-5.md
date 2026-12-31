@@ -39,7 +39,7 @@ A real large transfer, a local inference server and low-storage devices remain u
 
 5e6e7c2 adds **Settings → Providers → Choose how to run Jester**. This expands on first setup. Search settings for “setup” to return to it. Recommend for this PC reads the current hardware tier and free memory once. Economy or less than 4 GiB free suggests looking at hosted free tiers. Performance or Workstation with at least 8 GiB free suggests inspecting installed models. These are suggestions, never automatic provider changes.
 
-Browse free and local opens the filtered planner list. A free model can require a key, and voice, other roles and fallback calls can still incur costs. For a key, choose its issuer in Providers. For your server, Add server opens the existing compatible endpoint form. Subscription sign-in is unavailable. Never paste a session token or password. Model speed and estimated cost comparisons were already in Models. Provider checks can contact the service. No network probe is needed for the hardware recommendation.
+Browse free and local opens the filtered planner list. A free model can require a key, and voice, other roles and fallback calls can still incur costs. For a key, choose its issuer in Providers. For your server, Add server opens the existing compatible endpoint form. Subscription sign-in was unavailable at that revision; [it came later](#signing-in-and-asking-before-another-company-gets-the-work). Never paste a session token or password. Model speed and estimated cost comparisons were already in Models. Provider checks can contact the service. No network probe is needed for the hardware recommendation.
 
 56 Linux desktop tests passed across setup, Tools, external agents and the paired link. Tests simulate provider responses, low-end and higher-end hardware and check that guidance neither saves choices nor purchases inference. The earlier setup and GGUF notes above describe their original revisions.
 
@@ -61,3 +61,21 @@ The OpenAI-compatible planner ignored Jester's thinking-off preference on these 
 | [a8492ee](data/ollama-after.csv) | 7.624 | 21 / 3 | 0.0161 | 3/3 | 0 |
 
 The repeat was 5.54× faster by median wall time. Pilot medians were 37.636 and 6.415 s. CPU figures exclude the Ollama server. This checks one short response, with case and terminal periods normalized. It does not establish planning quality, energy savings, general task speed or Windows performance. 74 focused Linux setup and navigation tests, 127 provider and UI tests and 26 reasoning tests passed in separate runs with overlap.
+
+## Signing in, and asking before another company gets the work
+
+**To use it:** *Settings → Providers*: **Sign in** beside OpenRouter, **Continue with ChatGPT** beside ChatGPT plan, or `jester keys sign-in openrouter` / `chatgpt`. The setup guide has the second as "Use my ChatGPT plan". *Settings → Privacy → When your model's company can't answer* has the rule for the second part, on the phone too.
+
+**Sign-in** ([sign_in.py](../core/jester_core/sign_in.py), [responses.py](../core/jester_core/providers/responses.py)). Both use the provider's own page, PKCE and an address on 127.0.0.1 that takes one answer for one attempt. OpenRouter gives an ordinary key. ChatGPT gives tokens for an hour, renewed for up to 30 days; the first sign-in registers this installation with OpenAI. Jester checks the signature, the issuer, the receiver, the attempt and the time of what comes back, and that you did allow the plan. The tokens are encrypted on disk, or only in memory where there is no keychain. Signing out ends it at OpenAI, or says that OpenAI didn't confirm.
+
+What each provider allows, read on 2026-12-31: [OpenRouter](https://openrouter.ai/docs/guides/overview/auth/oauth) and [OpenAI](https://developers.openai.com/siwc) (a preview, for open-source apps on your own computer) yes. [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) no, so Jester says that instead of offering it.
+
+**Another company** ([router.py](../core/jester_core/providers/router.py), [Router.kt](../android/agent/src/main/kotlin/dev/jester/agent/Router.kt)). When the first model's company can't answer, a card names both companies and what the next one would get. Only a click or tap says yes, and no answer is a no. The answer holds for the task and its helpers. Two models race for speed only if both are allowed. A click-picking model never causes a question; the planner does that step. Until now the next company was asked without a word. A model on your own computer needs no question.
+
+**Larger local models** ([local_install.py](../desktop/jester_desktop/local_install.py)). "Run on this computer" now lists what fits into the memory that is free: also qwen3-vl 4B, 8B and 30B, which see the screen and can find a spot in it. Their test shows them a red square and asks for its colour. The digests were read from Ollama's registry on 2026-12-31.
+
+**Tests:** [other_company.json](../spec/fixtures/other_company.json) has 11 cases that Python and Kotlin both pass, complete and streamed. [test_sign_in.py](../core/tests/test_sign_in.py) plays both providers' servers: forged signatures, answers for another attempt, another account, a refused plan, a stop, six renewals at once, a sign-in OpenAI ended.
+
+**Not checked:** a sign-in with a real account, for want of one here. OpenAI's public addresses and signing keys were read and match. The larger local models were not downloaded or run, so their memory needs are estimates. The pages were looked at on Linux only.
+
+**To take it out:** revert the commit. The setting `safety.other_company = "always"` gives the old behaviour.

@@ -219,7 +219,7 @@ class Agent(
     private val skills: Skills? = null,
 ) {
     val ui: Interaction = interaction ?: NullInteraction()
-    val router: Router = router ?: Router(cfg)
+    val router: Router = (router ?: Router(cfg)).also { it.mayLeave = ::mayLeave }
     val usage: UsageTracker get() = router.usage
     private val gate = RiskGate.of(cfg)
     private val frames = FrameGate((cfg.observation.num("change_threshold") ?: 6.0).toInt())
@@ -1374,6 +1374,16 @@ class Agent(
         return if (risky) End else Next
     }
 
+    /** The company you chose can't do it. May the rest of this task go to the next one in your list? Only your tap says yes. */
+    private fun mayLeave(home: String, to: String): Boolean {
+        val gets = "what you asked and what is on the screen" + if (cfg.observation["send_image"] == "never") "" else ", also as a picture"
+        val prompt = "${KeyCheck.name(home)} can't do this right now. Send the rest of this task to ${KeyCheck.name(to)}? It then gets $gets."
+        val timeout = maxOf(20.0, cfg.safety.num("approval_timeout_s") ?: 5.0)
+        hud("approval", prompt, "buttons" to listOf("approve", "cancel"),
+            "approval" to mapOf("prompt" to prompt, "category" to "other_company", "timeout_ms" to (timeout * 1000).toLong()))
+        return ui.approve(prompt, "other_company", timeout, control).also { hud("thinking", "") }
+    }
+
     /** Ask the grounder chain where a described element is. Returns {"x", "y"} fractions. */
     private fun ground(st: LoopState, description: String, obs: Observation): Map<String, Any?> {
         if (obs.image == null) throw LookupException("no screenshot to find it on")
@@ -1385,6 +1395,7 @@ class Agent(
         for ((pid, m) in chain) {
             val info = cfg.modelInfo(pid, m)
             if (!info.vision) continue
+            if (!router.allowed(chain, info.ref)) { errors += "${info.ref}: another company, and you didn't allow that"; continue }
             val frame = encodeFor(info, obs)
             val size = frame.width to frame.height
             val prompt = Grounder.prompt(description, info, platform, size)

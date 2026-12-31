@@ -211,7 +211,7 @@ def load_ollama(cfg: Config, client: httpx.Client) -> list[Model]:
 def load_provider(cfg: Config, pid: str, client: httpx.Client, key: str = "") -> list[Model]:
     """The models of another provider you saved a key for. Most lists carry only ids: what is unknown stays so."""
     p = cfg.providers[pid]
-    key = key or get_secret(p.get("key_env")) or ""
+    key = "" if p.get("kind") == "responses" else key or get_secret(p.get("key_env")) or ""
     base, kind = expand_url(str(p.get("base_url") or "")).rstrip("/"), p.get("kind", "openai")
     headers: dict[str, str] = {str(k): str(v) for k, v in (p.get("headers") or {}).items()}
     if kind == "gemini":
@@ -219,6 +219,13 @@ def load_provider(cfg: Config, pid: str, client: httpx.Client, key: str = "") ->
         rows = _items(_get(client, f"{base}/models", {"pageSize": "200"}, headers))
         rows = [{**m, "id": str(m.get("name", "")).removeprefix("models/"), "name": m.get("displayName")}
                 for m in rows if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+    elif kind == "responses":
+        from . import sign_in
+        from .providers.responses import models
+        try:
+            rows = models(client, base, sign_in.token(client))
+        except sign_in.SignInError as e:
+            raise ValueError(str(e)) from None
     elif kind == "anthropic":
         headers |= {"x-api-key": key or "", "anthropic-version": "2023-06-01"}
         rows = [{**m, "name": m.get("display_name")} for m in
@@ -238,7 +245,7 @@ def load_provider(cfg: Config, pid: str, client: httpx.Client, key: str = "") ->
                 "tts" if re.search(r"\btts\b|-tts|playai|orpheus", low) else "chat")
         info = cfg.model_info(pid, mid)
         pin, pout = info.price_for()
-        free = bool(info.free or p.get("local"))
+        free = bool(info.free or p.get("local")) and kind != "responses"
         out.append(Model(pid, mid, name=str(m.get("name") or mid), maker=label, kind=what,
                          description=str(m.get("description") or ""),
                          created=int(_num(m.get("created")) or 0),
@@ -396,7 +403,7 @@ def name_of(provider: str, model: str) -> str:
 
 def task_cost(m: Model) -> float | None:
     """Estimated USD for a 20-step task, or None when the price is unknown or varies."""
-    if m.varies or m.price_in is None or m.price_out is None or m.kind not in ("chat", "decision"):
+    if m.varies or m.price_in is None or m.price_out is None or m.kind not in ("chat", "decision") or m.provider == "chatgpt":
         return None
     r = picks.rules()
     t = r["decision_tokens"] if m.kind == "decision" else r["step_tokens"]
@@ -438,6 +445,8 @@ def cost_text(m: Model) -> str:
         return "free, on this computer"
     if m.free:
         return "free (daily limit)"
+    if m.provider == "chatgpt":
+        return "in your ChatGPT plan"
     c = task_cost(m)
     return "price unknown" if c is None else f"{money(c)} per 20-step task"
 

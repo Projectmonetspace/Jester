@@ -10,7 +10,7 @@ import html
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import catalogue, keys, onboard, settings, slots
+from jester_core import catalogue, keys, onboard, settings, sign_in, slots
 from jester_core import config as jconfig
 from jester_core.secrets import get_secret
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -411,6 +411,9 @@ class SetupWindow(QDialog):
                          f'{html.escape(slots.line(self.cfg))}. <a style="color:{th.TEXT}" '
                          'href="https://openrouter.ai/credits">Add credits</a> to use the others.'
                          + self.providers.session_note(), "warn")
+        elif pid == "chatgpt":
+            self._plan_added(check.text)
+            return
         elif pid == "gemini" and not slots.now(self.cfg, "planner").ref.startswith("openrouter:"):
             self._saved(onboard.save_roles(onboard.gemini_only_roles(), self.cfg.source or None))
             self.say(f"{name} key saved. {html.escape(slots.line(self.cfg))}.{self.providers.session_note()}",
@@ -423,6 +426,21 @@ class SetupWindow(QDialog):
             self.show_page(0)
             self.models.search.setText(f"{pid}:")
             self.say(f"{name} is ready. Now choose one of its models as the planner.", "info")
+
+    def _plan_added(self, note: str) -> None:
+        """You signed in with ChatGPT: say what that means, and use its first model when nothing else can plan yet."""
+        def told() -> None:
+            mine = [m for m in catalogue.cached().models if m.provider == "chatgpt"]
+            if mine and not slots.now(self.cfg, "planner").ref:
+                self._saved(slots.choose(self.cfg, "planner", mine[0].ref))
+            use = (f"{html.escape(slots.line(self.cfg))}." if slots.now(self.cfg, "planner").ref.startswith("chatgpt:") else
+                   "Choose one of its models in Models to use it." if mine else "Its models couldn't be listed yet; try Test.")
+            self.say(f"<b>You're using your ChatGPT plan.</b> What Jester asks counts towards it. {use}{html.escape(note)} "
+                     f'<a style="color:{th.TEXT}" href="{sign_in.USAGE}">Manage usage</a>', "ok" if mine else "warn")
+            if mine and not slots.now(self.cfg, "planner").ref.startswith("chatgpt:"):
+                self.show_page(0)
+                self.models.search.setText("chatgpt:")
+        self.models.refresh(told)
 
     def _link(self, url: str) -> None:
         if url == "jester:save-file":

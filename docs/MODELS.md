@@ -7,15 +7,35 @@ time in *Settings → Models*, or name one in the config file. Nothing in Jester
 
 | You have | Do this | Cost |
 |---|---|---|
-| An OpenRouter key | paste it in setup; it reaches hundreds of models from OpenAI, Anthropic, Google, DeepSeek, Qwen and others | what the model costs: about $0.0002 for a short task with the default models ([measured](RESULTS.md)) |
+| An OpenRouter account | *Settings → Providers → Sign in*, or paste a key; it reaches hundreds of models from OpenAI, Anthropic, Google, DeepSeek, Qwen and others | what the model costs: about $0.0002 for a short task with the default models ([measured](RESULTS.md)) |
 | A Gemini key | paste it in setup; the free tier works | $0 on the free tier, with daily limits |
 | A key for OpenAI, Anthropic, xAI, Groq, Mistral, DeepSeek, Cerebras, Together or another built-in service | add the key in *Settings → Providers*, then choose the model in *Settings → Models* | what the model costs |
+| A ChatGPT plan | *Settings → Providers → Continue with ChatGPT*, on a computer; [what that means](#your-chatgpt-plan) | nothing on top; it counts towards your plan's limits |
 | Ollama or LM Studio | [name your model](#ollama) in the config; no key | $0 |
 | Your own server (vLLM, llama.cpp, …) | [give Jester its address](#your-own-server) | $0 |
 
 The config file is `config.toml` in `%APPDATA%\jester` (Windows), `~/Library/Application Support/jester` (macOS) or
 `~/.config/jester` (Linux). `jester config init` writes one with every setting explained. In the downloads the command is
 `jester-cli`.
+
+## Your ChatGPT plan
+
+OpenAI lets open-source apps on your own computer use your ChatGPT plan ([their guide](https://developers.openai.com/siwc)). Your browser opens
+OpenAI's page, you sign in there and agree; Jester never sees your password. After that OpenAI gets what you ask and what is on the screen,
+as with any model of theirs. *Manage usage* opens the page where you set a limit for Jester or take the permission back, and *Sign out*
+ends it on both sides. Speech isn't included, so talking needs another key or [speech on your computer](SETUP.md#install-with-python).
+
+The sign-in is kept encrypted. Without a system keychain it lasts until Jester closes. The phone doesn't have it yet.
+
+**A Claude plan can't be used this way:** Anthropic allows its sign-in only in its own apps
+([their rules](https://code.claude.com/docs/en/legal-and-compliance)), so Claude needs an API key.
+
+## When a model can't answer
+
+Each job has a list of models. If the first can't answer, the next is asked. Before that is **another company**, Jester asks you: it would get
+your task and what is on the screen. Your answer holds for that task. Only a click or a tap says yes; no answer is a no.
+*Settings → Privacy → When your model's company can't answer* changes it to always or never. A model on your own computer is never asked about.
+Speech has its own list, which you choose yourself, and isn't asked about.
 
 ## Local models
 

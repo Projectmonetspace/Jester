@@ -26,7 +26,7 @@ More: [AI models](MODELS.md).
 
 ### Providers
 
-One key for each provider, kept in your computer's keychain. *Your own provider* adds any server that speaks the OpenAI API.
+One key for each provider, kept in your computer's keychain. OpenRouter and a ChatGPT plan also let you sign in. *Your own provider* adds any server that speaks the OpenAI API.
 
 ![The Providers page: OpenRouter has a key; Sarvam, Gemini, Groq, OpenAI, Anthropic and DeepSeek have an Add key button; Ollama needs none](images/settings/providers.png)
 

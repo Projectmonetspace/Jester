@@ -20,7 +20,7 @@ class Clock:
 
 
 def make(chain, providers, extra=None, clock=None):
-    over = {"roles": {"actor": chain},
+    over = {"roles": {"actor": chain}, "safety": {"other_company": "always"},
             "providers": {"a": {"kind": "fake", "models": [{"id": "m", "vision": True, "price_in": 1.0, "price_out": 2.0}]},
                           "b": {"kind": "fake", "models": [{"id": "m", "vision": False}]},
                           **(extra or {})}}

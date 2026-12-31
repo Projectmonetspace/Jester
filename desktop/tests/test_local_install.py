@@ -121,3 +121,40 @@ def test_no_download_if_unavailable(cfg, server, monkeypatch, case):
     with pytest.raises(setup.SetupError):
         server.run(cfg)
     assert server.calls == (["tags"] if case == "space" else [])
+
+
+def test_a_model_that_sees_is_shown_a_picture_and_finds_spots(cfg, server, monkeypatch):
+    import base64
+    import io
+
+    from PIL import Image
+    assert Image.open(io.BytesIO(base64.b64decode(setup.RED))).convert("RGB").getpixel((9, 9))[0] > 200
+    monkeypatch.setattr(capacity, "memory", lambda: (32 * capacity.GIB, 13 * capacity.GIB))
+    monkeypatch.setattr(capacity, "logical_processors", lambda: 16)
+    monkeypatch.setattr(setup, "SEES_8B", replace(setup.SEES_8B, digest=hashlib.sha256(b"release").hexdigest()))
+    m, asked = setup.SEES_8B, []
+
+    def serve(request):
+        path = request.url.path
+        asked.append(path)
+        if request.url.host == "registry.ollama.ai":
+            assert path == "/v2/library/qwen3-vl/manifests/8b"
+            return httpx.Response(200, content=b"release")
+        if path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": m.name, "digest": m.digest}] if "/api/pull" in asked else []})
+        if path == "/api/pull":
+            return httpx.Response(200, content=b'{"status":"success"}\n')
+        body = json.loads(request.content)
+        assert body["images"] == [setup.RED] and body["model"] == "qwen3-vl:8b"
+        return httpx.Response(200, json={"model": m.name, "done": True, "response": answer})
+    monkeypatch.setattr(Server, "__call__", lambda self, r: serve(r))
+    answer = "Red."
+    assert setup.install(cfg, m, threading.Event(), lambda _: None) >= 0
+    answer = "Blue"
+    with pytest.raises(setup.SetupError, match="did not pass"):
+        setup.install(cfg, m, threading.Event(), lambda _: None)
+    updated = config.load(setup.use_for_screen(cfg, m))
+    assert updated.chain("planner") == updated.chain("grounder") == [("ollama", "qwen3-vl:8b")]
+    monkeypatch.setattr(capacity, "memory", lambda: (32 * capacity.GIB, 11 * capacity.GIB))
+    with pytest.raises(setup.SetupError, match="memory"):
+        setup.recommend(cfg, m)

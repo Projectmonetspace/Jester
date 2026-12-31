@@ -460,6 +460,7 @@ class Agent:
         self.usage = router.usage if router else UsageTracker()
         self.router = router or Router(cfg, self.usage)
         self.router.budget.task_limited = True  # this router runs a task: the task's cost cap applies
+        self.router.may_leave = self._may_leave
         # Called after every completed action with (step, what it did, approved category or ""), so a
         # TaskStore can checkpoint it; a crash then never repeats a finished step.
         self.before_step: Callable[[], None] | None = None  # optional worker scheduling point before a fresh observation
@@ -2085,6 +2086,12 @@ class Agent:
             info = self.cfg.model_info(pid, model)
             if not info.vision:
                 continue
+            try:
+                if not self.router.allowed(chain, info.ref, self.control.stop_event):
+                    errors.append(f"{info.ref}: another company, and you didn't allow that")
+                    continue
+            except Cancelled:
+                raise LookupError("stopped") from None
             edge = int(info.max_image_edge or self.cfg.observation.get("max_edge", 1280))
             frame = encode(obs.image, edge, self.cfg.observation.get("format", "jpeg"),
                            int(self.cfg.observation.get("quality", 70)))
@@ -2115,6 +2122,19 @@ class Agent:
                 pt = self._zoom(st, description, obs, pt, (pid, model), edge) or pt
             return {"x": round(pt[0], 4), "y": round(pt[1], 4)}
         raise LookupError("grounding failed: " + "; ".join(errors)[:200] if errors else "no vision grounder available")
+
+    def _may_leave(self, home: str, to: str) -> bool:
+        """The company you chose can't do it. May the rest of this task go to the next one in your list? Only your click says yes."""
+        from .catalogue import provider_name
+        a, b = (provider_name(p, self.cfg.providers.get(p)) for p in (home, to))
+        gets = "what you asked and what is on the screen" + ("" if self.cfg.observation.get("send_image") == "never" else ", also as a picture")
+        prompt = f"{a} can't do this right now. Send the rest of this task to {b}? It then gets {gets}."
+        timeout = max(20.0, float(self.cfg.safety.get("approval_timeout_s", 5)))
+        self._hud("approval", prompt, buttons=["approve", "cancel"],
+                  approval={"prompt": prompt, "category": "other_company", "timeout_ms": int(timeout * 1000)})
+        ok = bool(self.ui.approve(prompt, "other_company", timeout, self.control))
+        self._hud("thinking", "")
+        return ok
 
     def _should_zoom(self, source: tuple[int, int], sent: tuple[int, int], again: bool) -> bool:
         """A second, zoomed look costs one more grounder call: take it when the screenshot was shrunk to half

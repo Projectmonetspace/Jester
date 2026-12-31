@@ -20,7 +20,9 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setattr(s, "_known", set())
     _offline_model_list(monkeypatch)
     _own_vault(monkeypatch)
-    from jester_core import fastpath
+    from jester_core import fastpath, sign_in
+    monkeypatch.setattr(sign_in, "_mem", None)
+    monkeypatch.setattr(sign_in, "_stamp", None)
     monkeypatch.setattr(fastpath, "MAC", False)              # the same answers on every machine; test_shortcuts.py has a Mac's
     yield tmp_path
 

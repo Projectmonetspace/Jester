@@ -95,7 +95,7 @@ class ProviderTest {
     @Test fun rateLimitFallsBackAndCoolsDown() {
         var now = 1000.0
         val c = cfg(listOf("openrouter:a", "groq:b"))
-        val router = Router(c, clock = { now })
+        val router = Router(c, clock = { now }).also { it.mayLeave = { _, _ -> true } }
         server.enqueue(MockResponse().setResponseCode(429).setHeader("retry-after", "20"))
         server.enqueue(ok("""{"choices":[{"message":{"content":"hi"}}]}"""))
         val r = router.complete("planner", listOf(Message("user", "x")))

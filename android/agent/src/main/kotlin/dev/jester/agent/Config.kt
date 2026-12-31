@@ -174,7 +174,7 @@ class AgentConfig(
             "observation" to mapOf("max_edge" to 1280L, "format" to "jpeg", "quality" to 70L, "change_threshold" to 6L,
                 "max_elements" to 150L, "send_image" to "auto", "hide_sensitive" to true),
             "planner" to mapOf("max_batch" to 5L, "stream" to true, "second_model" to true, "side_by_side" to true),
-            "safety" to mapOf("approval_timeout_s" to 10L, "approval_default" to "cancel", "extra_risk_words" to emptyMap<String, Any?>()),
+            "safety" to mapOf("approval_timeout_s" to 10L, "approval_default" to "cancel", "other_company" to "ask", "extra_risk_words" to emptyMap<String, Any?>()),
         )
 
         fun profiles(): Map<String, Any?> = Spec.catalog().map("profiles")
@@ -195,7 +195,8 @@ class AgentConfig(
             userRoles.remove("actor")
             for ((r, refs) in userRoles) { val l = refs.asList(); if (l != null && (l.isNotEmpty() || r in OFF_OK)) roles[r] = l.map { it.toString() } }
             @Suppress("UNCHECKED_CAST")
-            val providers = (deepCopy(Spec.catalog().map("providers")) as Map<String, Any?>).mapValues { it.value.asMap()!! }.toMutableMap()
+            val providers = (deepCopy(Spec.catalog().map("providers")) as Map<String, Any?>).mapValues { it.value.asMap()!! }
+                .filterValues { !truthy(it["desktop_only"]) }.toMutableMap()
             for ((pid, pover0) in user.map("providers")) {
                 val pover = pover0.asMap() ?: continue
                 val base = providers[pid] ?: mapOf("kind" to "openai", "base_url" to "", "key_env" to null, "models" to emptyList<Any?>())

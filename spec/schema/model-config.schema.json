@@ -18,6 +18,7 @@
               "openai",
               "anthropic",
               "gemini",
+              "responses",
               "fake"
             ]
           },
@@ -308,6 +309,14 @@
             ]
           },
           "description": "Per category: what to do with an action your request didn't ask for."
+        },
+        "other_company": {
+          "enum": [
+            "ask",
+            "always",
+            "never"
+          ],
+          "description": "When the company of your first model can't answer: whether the task may go to another company in the list. A model on your own computer is no company."
         }
       }
     },

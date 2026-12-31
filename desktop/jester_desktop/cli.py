@@ -1033,16 +1033,22 @@ def cmd_keys(args: argparse.Namespace) -> int:
         print(f"There is no provider or key called {want!r}. See: jester keys list")
         return 2
     name, env = catalogue.provider_name(pid, cfg.providers[pid]), str(cfg.providers[pid].get("key_env") or "")
+    if args.action == "sign-in":
+        return _sign_in(cfg, pid, name)
     if args.action == "test":
         got = keys.test(cfg, pid)
         print(f"{name}: {got.text}")
         return 0 if got.ok else 1
+    if args.action == "set" and pid == "chatgpt":
+        print("There is no key for this. Use: jester keys sign-in chatgpt")
+        return 2
     if args.action == "remove":
         uses = {s: refs for s, refs in slots.uses_of(cfg, pid).items() if slots.now(cfg, s).ref in refs}
         for s in uses:
             then = slots.replacements(cfg, s, pid, catalogue.cached())
             print(f"  {slots.TITLES[s]} uses it now. Afterwards: {then[0][1] if then and not then[0][0] else 'nothing, until you choose a model'}")
-        if input(f"Remove the {name} key? [y/N] ").strip().lower() != "y":
+        ask = f"Sign out of your {name}?" if pid == "chatgpt" else f"Remove the {name} key?"
+        if input(f"{ask} [y/N] ").strip().lower() != "y":
             print("Kept it.")
             return 1
         left = keys.remove(cfg, pid)
@@ -1059,6 +1065,35 @@ def cmd_keys(args: argparse.Namespace) -> int:
             print(f"Not saved. Use: jester keys set {other}")
             return 1
     print(f"Saved the {name} key: {_store_key(env, value, bool(getattr(args, 'file', False)))}.")
+    return 0
+
+
+def _sign_in(cfg: jconfig.Config, pid: str, name: str) -> int:
+    """The provider's own page in your browser; Ctrl+C stops waiting."""
+    import webbrowser
+
+    from jester_core import keys, sign_in
+
+    def browse(url: str) -> None:
+        print(f"Your browser opens {name}'s sign-in page. If it doesn't, open this address on this computer:\n{url}\n")
+        webbrowser.open(url)
+    try:
+        if pid == "openrouter":
+            print(f"Saved the {name} key: {keys.save(cfg, pid, sign_in.openrouter(browse))}.")
+        elif pid == "chatgpt":
+            print("If you agree on that page, OpenAI gets what you ask Jester and what is on the screen, within your plan's limits.")
+            me = sign_in.chatgpt(browse)
+            print(f"Signed in{f' as {me.email}' if me.email else ''}{'' if me.kept else ' (no keychain here, so only until this ends)'}. "
+                  f"Manage usage: {sign_in.USAGE}")
+        else:
+            print(f"{name} has no sign-in for apps like this one. {keys.CLAUDE if pid == 'anthropic' else ''}\nUse: jester keys set {pid}")
+            return 2
+    except KeyboardInterrupt:
+        print("Stopped. Nothing was changed.")
+        return 1
+    except sign_in.SignInError as e:
+        print(e)
+        return 1
     return 0
 
 
@@ -1559,7 +1594,7 @@ def build_parser() -> argparse.ArgumentParser:
     mod.set_defaults(func=cmd_models)
 
     keys = sub.add_parser("keys", help="manage API keys", parents=[common])
-    keys.add_argument("action", choices=["set", "list", "test", "remove"])
+    keys.add_argument("action", choices=["set", "sign-in", "list", "test", "remove"])
     keys.add_argument("name", nargs="?", help="a provider (groq) or its key's name (GROQ_API_KEY)")
     keys.add_argument("--file", action="store_true",
                       help="store in a private .env file instead of the OS keychain (only if you have no keychain)")

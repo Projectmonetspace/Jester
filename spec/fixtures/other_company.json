@@ -1,0 +1,219 @@
+{
+ "$comment": "Whether the work goes to another company when the first one can't do it. Providers are fakes: \"one\" and \"two\" are companies, \"ollama\" runs on your own computer. fails: they answer with a server error. answer: what you say when asked (null: nobody can be asked). sent: the models that got the request, in order. questions: [from, to] you were asked. Checked by Router in Python and Kotlin.",
+ "cases": [
+  {
+   "name": "the first one answers",
+   "rule": "ask",
+   "chain": [
+    "one:a",
+    "two:a"
+   ],
+   "fails": [],
+   "answer": true,
+   "sent": [
+    "one:a"
+   ],
+   "questions": [],
+   "ok": true
+  },
+  {
+   "name": "another model of the same company needs no question",
+   "rule": "ask",
+   "chain": [
+    "one:a",
+    "one:b"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": false,
+   "sent": [
+    "one:a",
+    "one:b"
+   ],
+   "questions": [],
+   "ok": true
+  },
+  {
+   "name": "another company: you say yes",
+   "rule": "ask",
+   "chain": [
+    "one:a",
+    "two:a"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": true,
+   "sent": [
+    "one:a",
+    "two:a"
+   ],
+   "questions": [
+    [
+     "one",
+     "two"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "name": "another company: you say no",
+   "rule": "ask",
+   "chain": [
+    "one:a",
+    "two:a",
+    "two:b"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": false,
+   "sent": [
+    "one:a"
+   ],
+   "questions": [
+    [
+     "one",
+     "two"
+    ]
+   ],
+   "ok": false
+  },
+  {
+   "name": "nobody to ask is a no",
+   "rule": "ask",
+   "chain": [
+    "one:a",
+    "two:a"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": null,
+   "sent": [
+    "one:a"
+   ],
+   "questions": [],
+   "ok": false
+  },
+  {
+   "name": "back to your own computer needs no question",
+   "rule": "ask",
+   "chain": [
+    "one:a",
+    "ollama:a"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": false,
+   "sent": [
+    "one:a",
+    "ollama:a"
+   ],
+   "questions": [],
+   "ok": true
+  },
+  {
+   "name": "from your own computer to a company needs one",
+   "rule": "ask",
+   "chain": [
+    "ollama:a",
+    "one:a"
+   ],
+   "fails": [
+    "ollama:a"
+   ],
+   "answer": false,
+   "sent": [
+    "ollama:a"
+   ],
+   "questions": [
+    [
+     "ollama",
+     "one"
+    ]
+   ],
+   "ok": false
+  },
+  {
+   "name": "after a no, your own computer still helps",
+   "rule": "ask",
+   "chain": [
+    "one:a",
+    "two:a",
+    "ollama:a"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": false,
+   "sent": [
+    "one:a",
+    "ollama:a"
+   ],
+   "questions": [
+    [
+     "one",
+     "two"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "name": "always",
+   "rule": "always",
+   "chain": [
+    "one:a",
+    "two:a"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": null,
+   "sent": [
+    "one:a",
+    "two:a"
+   ],
+   "questions": [],
+   "ok": true
+  },
+  {
+   "name": "never",
+   "rule": "never",
+   "chain": [
+    "one:a",
+    "two:a"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": true,
+   "sent": [
+    "one:a"
+   ],
+   "questions": [],
+   "ok": false
+  },
+  {
+   "name": "never, but your own computer is no company",
+   "rule": "never",
+   "chain": [
+    "one:a",
+    "two:a",
+    "ollama:a"
+   ],
+   "fails": [
+    "one:a"
+   ],
+   "answer": true,
+   "sent": [
+    "one:a",
+    "ollama:a"
+   ],
+   "questions": [],
+   "ok": true
+  }
+ ]
+}

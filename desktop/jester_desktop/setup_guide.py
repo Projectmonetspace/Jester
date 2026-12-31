@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 from urllib.parse import urlsplit
 
+from jester_core import keys
 from jester_core.config import expand_url
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QFrame, QVBoxLayout, QWidget
@@ -47,8 +48,10 @@ CHOICES = {
               "Use installed Ollama models. A server can forward requests. Check voice, research and every fallback before sending private data."),
     "server": ("Connect my AI server", "Add server",
                "Use an OpenAI-compatible endpoint you trust. It can receive task text, screenshots and any key you provide for it."),
-    "subscription": ("Connect a subscription", "Sign-in unavailable",
-                     "This build has no subscription sign-in integration. A chat subscription may exclude API access. Never paste a login cookie or password here."),
+    "subscription": ("Use my ChatGPT plan", "Continue with ChatGPT",
+                     "Sign in on OpenAI's own page and agree that Jester uses your plan. OpenAI then gets task text and screenshots, within your plan's limits. "
+                     "Speech isn't included. Claude Pro and Max can't be used this way: Anthropic doesn't allow it in other apps. "
+                     "Never paste a login cookie or password here."),
 }
 
 
@@ -82,6 +85,10 @@ class Guide(QFrame):
         for b in (self.next, self.suggest, self.check):
             actions.addWidget(b)
         content.addLayout(actions)
+        self.size = QComboBox()
+        self.size.setAccessibleName("Which model to download")
+        self.size.currentIndexChanged.connect(self.pick_size)
+        content.addWidget(self.size)
         self.download = button("Download and test", self.install)
         self.use_model = button("Use for screen tasks", self.apply_install)
         self.progress = label("", "dim")
@@ -106,10 +113,11 @@ class Guide(QFrame):
             text = "Ollama points outside this computer or has an invalid address. Review the endpoint before using it."
         self.detail.setText(text)
         self.next.setText(action)
-        self.next.setEnabled(ready and key != "subscription")
+        self.next.setEnabled(ready)
         local = key == "local" and ready
         self.check.setVisible(local)
         self.progress.setVisible(local)
+        self.size.setVisible(False)
         self.download.setVisible(local and self.verified is None)
         self.use_model.setVisible(local and self.verified is not None)
         if local and self.verified is None and self.cancel is None:
@@ -118,16 +126,31 @@ class Guide(QFrame):
     def refresh_offer(self):
         from . import local_install
         try:
-            self.offer = local_install.recommend(self.page.cfg())
+            fit = local_install.choices(self.page.cfg())
         except local_install.SetupError as error:
             self.progress.setText(str(error))
             self.offer = None
             self.download.setText("Check hardware again")
             return
+        self.size.blockSignals(True)
+        self.size.clear()
+        for m in fit:
+            self.size.addItem(f"{m.name}, {m.size / 1e9:.1f} GB, " + ("sees the screen" if m.sees else "reads app labels only")
+                              + (" (suggested)" if m is fit[0] else ""), m)
+        self.size.setCurrentIndex(0)
+        self.size.blockSignals(False)
+        self.size.setVisible(len(fit) > 1)
+        self.pick_size()
+
+    def pick_size(self):
+        self.offer = self.size.currentData()
+        if self.offer is None:
+            return
+        how = "This model also gets a picture of the screen and can find a spot in it; larger ones are slower." if self.offer.sees else "This text model uses app labels."
         self.progress.setText(
             f"Ollama must be running. Download {self.offer.name} ({self.offer.size / 1e9:.2f} GB) "
             "from the Ollama registry if missing, verify the model and test a fixed prompt locally. "
-            "This text model uses app labels. Your settings stay unchanged until you choose it.")
+            f"{how} Your settings stay unchanged until you choose it.")
         self.download.setText("Download and test")
 
     def install(self):
@@ -145,6 +168,7 @@ class Guide(QFrame):
         self.download.setText("Stop setup")
         self.progress.setText("Checking local Ollama…")
         self.choice.setEnabled(False)
+        self.size.setEnabled(False)
         self.suggest.setEnabled(False)
         self.check.setEnabled(False)
 
@@ -159,7 +183,7 @@ class Guide(QFrame):
 
         def finish(elapsed, error):
             self.cancel = None
-            for b in (self.choice, self.suggest, self.check, self.download):
+            for b in (self.choice, self.suggest, self.check, self.download, self.size):
                 b.setEnabled(True)
             if error or cancel.is_set():
                 self.progress.setText(error or "Stopped. Your settings are unchanged.")
@@ -167,10 +191,12 @@ class Guide(QFrame):
                 return
             self.verified = model
             self.download.hide()
+            self.size.hide()
             self.use_model.show()
             self.progress.setText(
-                f"{model.name} passed the local reply test in {elapsed:.2f} s. Using it replaces the screen planner, "
-                "turns off the separate clicker and pixel finder and removes screen model fallbacks. "
+                f"{model.name} passed the local reply test in {elapsed:.2f} s. Using it replaces the screen planner"
+                + (" and the pixel finder, turns off the separate clicker" if model.sees else ", turns off the separate clicker and pixel finder")
+                + " and removes screen model fallbacks. "
                 "Voice, research overrides and connected tools remain unchanged and may send data elsewhere.")
 
         def run():
@@ -224,5 +250,9 @@ class Guide(QFrame):
             if page.editing != "+":
                 page.edit("+")
             page.scroll.ensureWidgetVisible(page.c_name)
+        elif kind == "subscription":
+            page.scroll.ensureWidgetVisible(page.provider_rows["chatgpt"])
+            if not keys.row(page.cfg(), "chatgpt").source:
+                page.sign_in("chatgpt")
         elif kind == "key":
             page.scroll.ensureWidgetVisible(page.provider_rows["openrouter"])

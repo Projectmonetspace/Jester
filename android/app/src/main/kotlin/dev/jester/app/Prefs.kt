@@ -279,7 +279,7 @@ class Prefs(context: Context) {
             "instructions" to section("instructions", "text", "apps"),
             "prompts" to section("prompts", "planner", "show_me"),
             "safety" to mapOf("approval_timeout_s" to (approvalS ?: value("safety.approval_timeout_s")), "never" to value("safety.never"),
-                "blocked_apps" to value("safety.blocked_apps"), "out_of_scope" to value("safety.out_of_scope"),
+                "blocked_apps" to value("safety.blocked_apps"), "out_of_scope" to value("safety.out_of_scope"), "other_company" to value("safety.other_company"),
                 "extra_risk_words" to mapOf("other" to value("safety.extra_risk_words.other"))),
         )
         val facts = facts

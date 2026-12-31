@@ -119,6 +119,11 @@ def window(key=KEY, shown=True):
     return w
 
 
+def button(where, words):
+    from PySide6.QtWidgets import QPushButton
+    return next((b for b in where.findChildren(QPushButton) if b.text() == words), None)
+
+
 def names(w):
     return [m.id for m in w.models.rows.items if m is not None]
 
@@ -427,6 +432,65 @@ def test_a_refused_key_is_not_saved_over_a_good_one(net):
     assert net.store[("jester", "OPENROUTER_API_KEY")] == KEY and "wasn't saved" in w.status.text()
 
 
+def test_signing_in_with_openrouter_saves_the_key_it_gives(net, monkeypatch):
+    from jester_core import sign_in
+    monkeypatch.setattr(sign_in, "openrouter", lambda browse, cancel: browse("https://openrouter.ai/auth?x") or KEY)
+    w = window(key="")
+    p, opened = w.providers, []
+    p.open_url = lambda url: opened.append(url) or True
+    button(p.provider_rows["openrouter"], "Sign in").click()
+    assert pump(lambda: not p.busy and p.waiting is None and ("jester", "OPENROUTER_API_KEY") in net.store)
+    assert opened == ["https://openrouter.ai/auth?x"] and net.store[("jester", "OPENROUTER_API_KEY")] == KEY
+    assert pump(lambda: slots.now(w.cfg, "planner").ref.startswith("openrouter:")) and not net.paid
+    assert button(p.provider_rows["openrouter"], "Sign in") is None and button(p.provider_rows["openrouter"], "Replace")
+
+
+def test_the_chatgpt_plan_from_sign_in_to_sign_out(net, monkeypatch):
+    from jester_core import sign_in
+    me = sign_in.Account("me@example.com", True)
+    state = {"me": None, "out": 0}
+    monkeypatch.setattr(sign_in, "account", lambda: state["me"])
+    monkeypatch.setattr(sign_in, "held", lambda: "tok-123456" if state["me"] else None)
+    monkeypatch.setattr(sign_in, "token", lambda client=None: "tok-123456")
+    monkeypatch.setattr(sign_in, "chatgpt", lambda browse, cancel, another=False: state.update(me=me) or me)
+    monkeypatch.setattr(sign_in, "sign_out", lambda: state.update(me=None, out=state["out"] + 1) or False)
+    monkeypatch.setattr("jester_core.providers.responses.models", lambda c, url, token: [{"id": "gpt-x", "name": "GPT X"}])
+    w = window(key="")
+    p = w.providers
+    w._open_guide()
+    p.guide.choice.setCurrentIndex(p.guide.choice.findData("subscription"))
+    p.guide.next.click()
+    assert "OpenAI then gets what you ask" in w.status.text()
+    assert pump(lambda: "using your ChatGPT plan" in w.status.text())
+    assert slots.now(w.cfg, "planner").ref == "chatgpt:gpt-x" and "chatgpt.com/settings/usage" in w.status.text()
+    row = p.provider_rows["chatgpt"]
+    assert button(row, "Manage usage") and button(row, "Test") and button(row, "Sign out") and button(row, "Add key") is None
+    p.do_remove("chatgpt", {})
+    assert pump(lambda: not p.busy)
+    assert state["out"] == 1 and "didn't confirm" in w.status.text() and button(p.provider_rows["chatgpt"], "Continue with ChatGPT")
+    assert not net.paid
+
+
+def test_a_sign_in_can_be_stopped(net, monkeypatch):
+    from jester_core import sign_in
+
+    def wait(browse, cancel, another=False):
+        browse("https://auth.openai.com/x")
+        assert cancel.wait(5)
+        raise sign_in.Stopped("Stopped. Nothing was changed.")
+    monkeypatch.setattr(sign_in, "chatgpt", wait)
+    w = window(key="")
+    p = w.providers
+    p.open_url = lambda url: False
+    p.sign_in("chatgpt")
+    assert pump(lambda: "couldn't be opened" in w.status.text())
+    button(p.provider_rows["chatgpt"], "Copy the page's address").click()
+    from PySide6.QtWidgets import QApplication
+    assert QApplication.clipboard().text() == "https://auth.openai.com/x"
+    button(p.provider_rows["chatgpt"], "Stop").click()
+    assert pump(lambda: not p.busy) and "Nothing was changed" in w.status.text() and p.waiting is None
+
+
 def test_no_credits_means_free_models(net):
     net.credits = False
     w = window(key="")
@@ -540,7 +604,7 @@ def test_first_run_setup_choices_and_measurement_boundaries(net, monkeypatch):
     assert "free" in w.models.look.chips
     w._open_guide()
     g.choice.setCurrentIndex(g.choice.findData("subscription"))
-    assert not g.next.isEnabled() and "cookie" in g.detail.text()
+    assert g.next.text() == "Continue with ChatGPT" and "Claude Pro and Max can't" in g.detail.text() and "cookie" in g.detail.text()
     g.choice.setCurrentIndex(g.choice.findData("server"))
     g.next.click()
     assert w.providers.editing == "+" and w.providers.c_key.text() == ""
@@ -598,9 +662,31 @@ def test_opt_in_local_install_and_separate_use(net, monkeypatch):
     w.close()
 
 
+def test_a_larger_model_that_sees_is_yours_to_pick(net, monkeypatch):
+    from jester_desktop import capacity, local_install
+    monkeypatch.setattr(capacity, "processor", lambda: "Modern")
+    monkeypatch.setattr(capacity, "logical_processors", lambda: 16)
+    monkeypatch.setattr(capacity, "memory", lambda: (32 * capacity.GIB, 20 * capacity.GIB))
+    monkeypatch.setattr(capacity, "battery_percent", lambda: None)
+    seen = []
+    monkeypatch.setattr(local_install, "install", lambda cfg, model, cancel, report: seen.append(model) or 1.5)
+    w = window(key="")
+    g = w.providers.guide
+    g.choice.setCurrentIndex(g.choice.findData("local"))
+    assert [g.size.itemData(i) for i in range(g.size.count())] == [local_install.LARGE, local_install.SMALL, local_install.SEES_4B, local_install.SEES_8B]
+    g.size.setCurrentIndex(3)
+    assert "picture of the screen" in g.progress.text() and "6.20 GB" in g.progress.text()
+    g.download.click()
+    assert pump(lambda: g.use_model.isVisible()) and seen == [local_install.SEES_8B]
+    g.use_model.click()
+    assert w.cfg.roles["planner"] == w.cfg.roles["grounder"] == ["ollama:qwen3-vl:8b"]
+    assert w.cfg.model_info("ollama", "qwen3-vl:8b").vision and w.cfg.model_info("ollama", "qwen3-vl:8b").coords == "norm1000"
+    w.close()
+
+
 def test_cancel_local_setup_has_no_late_apply(net, monkeypatch):
     from jester_desktop import local_install
-    monkeypatch.setattr(local_install, "recommend", lambda cfg: local_install.SMALL)
+    monkeypatch.setattr(local_install, "choices", lambda cfg: [local_install.SMALL])
 
     def verify(cfg, model, cancel, report):
         cancel.wait(5)

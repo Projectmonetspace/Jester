@@ -369,6 +369,8 @@ class ModelsPage(QWidget):
         self.shown = catalogue.Shown([], {})
         self.detail_height = 0
         self.refreshing = self.testing = False
+        self._then: list[Callable[[], None]] = []      # when the lists are there
+        self._next: list[Callable[[], None]] = []      # when lists that begin loading after this are there
         self.has_credits = True
         self._filling = False
         self._jobs: dict[str, list[str]] = {}
@@ -1265,9 +1267,13 @@ class ModelsPage(QWidget):
         if self.cat.stale() or not self.cat.models:
             self.refresh()
 
-    def refresh(self) -> None:
+    def refresh(self, then: Callable[[], None] | None = None) -> None:
+        """Load the lists again; then() runs once a list that began after this call is there."""
         if self.refreshing:
+            if then is not None:
+                self._next.append(then)
             return
+        self._then = [then] if then is not None else []
         self.refreshing = True
         self._busy_buttons()
         self._fill_empty()
@@ -1282,6 +1288,12 @@ class ModelsPage(QWidget):
         else:
             self.cat = got
         self.reload()
+        for fn in self._then:
+            fn()
+        self._then = []
+        if self._next:
+            waiting, self._next = self._next, []
+            self.refresh(lambda: [fn() for fn in waiting])
 
     def _busy_buttons(self) -> None:
         self.refresh_btn.setEnabled(not self.refreshing)

@@ -19,7 +19,7 @@ from . import capacity
 
 _LOCK = threading.Lock()
 _BASE = "http://127.0.0.1:11434"
-_REGISTRY = "https://registry.ollama.ai/v2/library/qwen3/manifests/"
+_REGISTRY = "https://registry.ollama.ai/v2/library/"
 
 
 @dataclass(frozen=True)
@@ -27,16 +27,34 @@ class Model:
     tag: str
     digest: str
     size: int
-    ram: int
+    ram: int                      # GiB that have to be free
+    family: str = "qwen3"
+    sees: bool = False            # it gets the picture of the screen too, and can find a spot in it
 
     @property
     def name(self):
-        return f"qwen3:{self.tag}"
+        return f"{self.family}:{self.tag}"
 
 
 # SHA-256 of the exact registry manifest, also returned by Ollama's /api/tags.
 SMALL = Model("1.7b", "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7", 1_360_000_000, 4)
 LARGE = Model("4b", "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7", 2_500_000_000, 8)
+SEES_4B = Model("4b", "a1b29c246319cdcb1f3842f36d29f198f737c0cf516ba1bcba34b1b974e87980", 3_340_000_000, 8, "qwen3-vl", True)
+SEES_8B = Model("8b", "9cf69da2b16d097f7def535917c4b55a95d6c7ee5700eb69ab86b01b3cfca487", 6_200_000_000, 12, "qwen3-vl", True)
+SEES_30B = Model("30b", "eda0be1008774ea4e575187712b9a3b1201f3e66e7ecff899cc295db1cf00248", 19_600_000_000, 26, "qwen3-vl", True)
+RED = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsAtx/ZMZxgi+hcEKLNO+FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywKqxUDxqh7TUQAAAABJRU5ErkJggg=="   # a red square: can it see?
+
+
+def choices(cfg: Config) -> list[Model]:
+    """What fits into the memory that is free now, the suggested one first."""
+    first = recommend(cfg)
+    fit = []
+    for m in (SMALL, LARGE, SEES_4B, SEES_8B, SEES_30B):
+        try:
+            fit.append(recommend(cfg, m))
+        except SetupError:
+            pass
+    return [first] + [m for m in fit if m != first]
 
 
 class SetupError(Exception):
@@ -61,9 +79,9 @@ def recommend(cfg: Config, requested: Model | None = None) -> Model:
         raise SetupError("Could not check CPU and memory. Automatic download is off.") from None
     if tier == "economy":
         raise SetupError("Economy keeps automatic model downloads off to protect responsiveness. You can still browse installed models.")
-    large = tier in ("performance", "workstation") and free >= LARGE.ram * capacity.GIB
-    selected = requested or (LARGE if large else SMALL)
-    if selected not in (SMALL, LARGE) or (selected == LARGE and not large) or free < selected.ram * capacity.GIB:
+    strong = tier in ("performance", "workstation")
+    selected = requested or (LARGE if strong and free >= LARGE.ram * capacity.GIB else SMALL)
+    if selected not in (SMALL, LARGE, SEES_4B, SEES_8B, SEES_30B) or (selected != SMALL and not strong) or free < selected.ram * capacity.GIB:
         raise SetupError("Not enough available memory for this model. Close other apps and check again.")
     battery = capacity.battery_percent()
     if battery is not None and battery < 20:
@@ -106,7 +124,7 @@ def _pull(client: httpx.Client, model: Model, check: Callable, report: Callable)
     if available < model.size + capacity.GIB:
         raise SetupError("Free up space on the home drive for this model plus 1 GiB of working space.")
     report("Checking the release on registry.ollama.ai…")
-    with httpx.stream("GET", _REGISTRY + model.tag, timeout=20, follow_redirects=False) as response:
+    with httpx.stream("GET", f"{_REGISTRY}{model.family}/manifests/{model.tag}", timeout=20, follow_redirects=False) as response:
         digest = hashlib.sha256()
         size = 0
         for block in response.iter_bytes(16384):
@@ -150,7 +168,7 @@ def _pull(client: httpx.Client, model: Model, check: Callable, report: Callable)
 
 def install(cfg: Config, model: Model, cancel: threading.Event, report: Callable[[str], None]) -> float:
     """Check for a local copy first. Return seconds for the fixed local inference probe."""
-    deadline = time.monotonic() + 3600
+    deadline = time.monotonic() + max(3600, model.size / 1_000_000)      # at 1 MB/s
 
     def check():
         if cancel.is_set():
@@ -175,15 +193,16 @@ def install(cfg: Config, model: Model, cancel: threading.Event, report: Callable
             check()
             report("Checking a short local reply…")
             started = time.monotonic()
+            ask = {"prompt": "What colour is this square? Reply with one word.", "images": [RED]} if model.sees else {"prompt": "Reply only with OK."}
             with client.stream("POST", _BASE + "/api/generate", json={
-                "model": model.name, "prompt": "Reply only with OK.", "stream": False, "think": False,
+                "model": model.name, **ask, "stream": False, "think": False,
                 "keep_alive": 0, "options": {"temperature": 0, "num_predict": 8, "num_ctx": 2048},
-            }) as response:
+            }, timeout=httpx.Timeout(45 if model.size < 5e9 else 180, connect=5)) as response:
                 reply = _read(response, 65536)
             elapsed = time.monotonic() - started
             check()
             if (reply.get("done") is not True or reply.get("model") != model.name
-                    or str(reply.get("response", "")).strip().rstrip(".").upper() != "OK"):
+                    or str(reply.get("response", "")).strip().rstrip(".").upper() != ("RED" if model.sees else "OK")):
                 raise SetupError("The model did not pass the local reply test. Your settings are unchanged.")
             return elapsed
     except (ValueError, OSError, httpx.HTTPError):
@@ -196,4 +215,4 @@ def use_for_screen(cfg: Config, model: Model):
     """A separate user action. Disable cloud screen fallbacks, keep voice choices unchanged."""
     recommend(cfg, model)
     return onboard.save_roles({"planner": ["ollama:" + model.name], "chooser": [], "chooser_vision": [],
-                               "grounder": []}, cfg.source or None)
+                               "grounder": ["ollama:" + model.name] if model.sees else []}, cfg.source or None)
