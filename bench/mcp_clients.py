@@ -19,7 +19,7 @@ from jester_desktop.agent_link import AgentLink, DesktopSession, snippet
 from jester_desktop.app import ensure_qapp
 
 
-def discover(client, address, row):
+def discover(client, address, token, row):
     claude = client == "Claude Code"
     program = shutil.which("claude" if claude else "opencode")
     if not program:
@@ -33,7 +33,7 @@ def discover(client, address, row):
                    CLAUDE_CONFIG_DIR=str(root), DISABLE_AUTOUPDATER="1",
                    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", OPENCODE_DISABLE_AUTOUPDATE="1",
                    OPENCODE_DISABLE_MODELS_FETCH="1", NO_COLOR="1")
-        settings = json.loads(snippet(client, address))
+        settings = json.loads(snippet(client, address, token))
         if claude:
             settings["projects"] = {str(working): {"hasTrustDialogAccepted": True}}
             (root / ".claude.json").write_text(json.dumps(settings))
@@ -88,7 +88,7 @@ def main():
                                   background=SimpleNamespace(asking=False, _lanes=lambda: ()), _cancel_epoch=0))
                 with patch.object(DesktopSession, "rpc", record):
                     try:
-                        future = pool.submit(discover, client, link.enable(), row)
+                        future = pool.submit(discover, client, link.enable(), link.token, row)
                         while not future.done():
                             app.processEvents()
                             time.sleep(.005)

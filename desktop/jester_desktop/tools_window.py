@@ -516,7 +516,7 @@ class ToolsWindow(QDialog):
         lay.addLayout(_row(self.agent_copy, self.agent_test, None))
         self.agent_note = _label("", "dim")
         lay.addWidget(self.agent_note)
-        lay.addWidget(_label("Keep the configuration private. Sessions expire after one hour. Disconnect or quit "
+        lay.addWidget(_label("Copy configuration includes a private key hidden above. Sessions expire in one hour. Disconnect or quit "
                              "Jester to revoke access. Each session needs a fresh configuration.", "dim"))
         self.agent_config()
 
@@ -528,10 +528,10 @@ class ToolsWindow(QDialog):
                 "Cursor": "Merge into Cursor’s user mcp.json.",
                 "OpenCode": "Merge mcp into your private user config at ~/.config/opencode/opencode.json. Keep it out of the project.",
                 "OpenClaw": "Use with an MCP adapter that accepts mcpServers. Native compatibility is unverified.",
-                "Custom MCP client": "Use this command and argument list with a local stdio MCP client."}
+                "Custom MCP client": "Pass the command, arguments and environment to a local stdio MCP client."}
         self.agent_hint.setText(hint[client] + " Reconnect the client, then ask it to call jester_info.")
         address = self.agent_link.address if self.agent_link else ""
-        self.agent_text.setPlainText(snippet(client, address) if address else "")
+        self.agent_text.setPlainText(snippet(client, address, "<hidden>") if address else "")
         self.agent_copy.setEnabled(bool(address))
         self.agent_test.setEnabled(bool(address))
         self.agent_note.clear()
@@ -581,11 +581,13 @@ class ToolsWindow(QDialog):
 
     def copy_agents(self):
         if self.agent_link and self.agent_link.address:
-            QGuiApplication.clipboard().setText(self.agent_text.toPlainText())
-            self.agent_note.setText("Copied. Merge this entry without replacing other servers.")
+            from .agent_link import snippet
+            client = self.agent_client.currentText()
+            QGuiApplication.clipboard().setText(snippet(client, self.agent_link.address, self.agent_link.token))
+            self.agent_note.setText("Copied with a temporary key. Paste only in private settings and clear clipboard history.")
 
     def test_agents(self):
-        from .agent_link import command
+        from .agent_link import SESSION_ENV, command
         from .widgets import Later
         from jester_core.tools.mcp import Server
         link = self.agent_link
@@ -596,6 +598,7 @@ class ToolsWindow(QDialog):
             return
         address = link.address
         cmd = command(address)
+        token = link.token
         self.agent_test.setEnabled(False)
         self.agent_note.setText("Checking the local MCP connection…")
         later = Later(self)
@@ -609,7 +612,7 @@ class ToolsWindow(QDialog):
 
         def check():
             ok = False
-            server = Server("jester-check", {"command": cmd[0], "args": cmd[1:]})
+            server = Server("jester-check", {"command": cmd[0], "args": cmd[1:], "env": {SESSION_ENV: token}})
             try:
                 server.connect()
                 tools = {t["name"]: t for t in server.raw_tools}

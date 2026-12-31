@@ -13,14 +13,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
-async def exercise(address, row):
+async def exercise(address, token, row):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-    from jester_desktop.agent_link import command
+    from jester_desktop.agent_link import SESSION_ENV, command
 
     cmd = command(address)
     t0 = time.perf_counter()
-    params = StdioServerParameters(command=cmd[0], args=cmd[1:])
+    params = StdioServerParameters(command=cmd[0], args=cmd[1:], env={SESSION_ENV: token})
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         await client.initialize()
         names = {t.name for t in (await client.list_tools()).tools}
@@ -125,7 +125,7 @@ def trial(row):
         link = w.agent_link
         w.close()
         def run():
-            asyncio.run(asyncio.wait_for(exercise(link.address, row), timeout=60))
+            asyncio.run(asyncio.wait_for(exercise(link.address, link.token, row), timeout=60))
 
         with ThreadPoolExecutor(1) as pool:
             future = pool.submit(run)

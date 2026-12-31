@@ -61,10 +61,10 @@ def test_examples_including_windows_path(monkeypatch):
     args = command("test")
     assert args == [str(Path("Test Folder") / "jester-cli.exe"), "mcp-stdio", "--desktop-session", "test"]
     import tomllib
-    assert tomllib.loads(snippet("Codex", "test"))["mcp_servers"]["jester"]["args"] == args[1:]
-    assert json.loads(snippet("OpenCode", "test"))["mcp"]["jester"]["command"] == args
+    assert tomllib.loads(snippet("Codex", "test", "sample"))["mcp_servers"]["jester"]["args"] == args[1:]
+    assert json.loads(snippet("OpenCode", "test", "sample"))["mcp"]["jester"]["command"] == args
     for name in ("Claude Code", "Cursor"):
-        assert json.loads(snippet(name, "test"))["mcpServers"]["jester"]["command"] == args[0]
+        assert json.loads(snippet(name, "test", "sample"))["mcpServers"]["jester"]["command"] == args[0]
 
 
 def task(s, text="Open Firefox"):
@@ -125,7 +125,7 @@ def test_late_decision_busy_stopped_denied_and_revoke(link):
 
 
 def test_stdio_to_resident_and_disconnect(link):
-    spec = json.loads(snippet("Custom MCP client", link.address))
+    spec = json.loads(snippet("Custom MCP client", link.address, link.token))
     server = Server("jester", spec)
     with ThreadPoolExecutor(1) as pool:
         def request(fn, *args):
@@ -216,6 +216,11 @@ def test_catalog_peer_disconnect_cannot_take_over_or_cancel_another_request(link
     sockets = [QLocalSocket(), QLocalSocket()]
     for i, socket in enumerate(sockets, 1):
         socket.connectToServer(link.address)
+        until(socket.canReadLine)
+        from jester_desktop.agent_link import _proof
+        nonce = b"1" * 64
+        challenge = bytes(socket.readLine())[:-1]
+        socket.write(nonce + _proof(link.token, b"relay", challenge + nonce) + b"\n")
         until(lambda: len(link.peers) == i)
     first, other = link.peers.values()
     ticket = task(first)

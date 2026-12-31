@@ -15,7 +15,7 @@ from jester_desktop.agent_link import AgentLink, snippet
 from jester_desktop.app import ensure_qapp
 
 
-async def check(address, row):
+async def check(address, token, row):
     start = time.perf_counter()
     with tempfile.TemporaryDirectory() as tmp:
         env = {
@@ -26,7 +26,7 @@ async def check(address, row):
         env.update(
             HOME=tmp, CODEX_HOME=tmp, QT_QPA_PLATFORM="offscreen", JESTER_HOME=tmp
         )
-        Path(tmp, "config.toml").write_text(snippet("Codex", address))
+        Path(tmp, "config.toml").write_text(snippet("Codex", address, token))
         p = await asyncio.create_subprocess_exec(
             "codex",
             "app-server",
@@ -137,7 +137,7 @@ def main():
             row = dict(revision=revision, version=version, ok=0)
             try:
                 f = pool.submit(
-                    asyncio.run, asyncio.wait_for(check(link.enable(), row), 45)
+                    asyncio.run, asyncio.wait_for(check(link.enable(), link.token, row), 45)
                 )
                 while not f.done():
                     app.processEvents()

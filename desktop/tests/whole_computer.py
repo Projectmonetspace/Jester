@@ -46,7 +46,7 @@ def mobile_client(session):
     app = ensure_qapp()
     link = AgentLink(session)
     address = link.enable(phone=session.together.peers.pick())
-    client = Server("jester", json.loads(snippet("Custom MCP client", address)))
+    client = Server("jester", json.loads(snippet("Custom MCP client", address, link.token)))
 
     def run():
         client.connect()

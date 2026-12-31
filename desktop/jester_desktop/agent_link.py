@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
+import os
 import threading
 import re
 import secrets
@@ -39,31 +41,70 @@ def command(address):
     return [*prefix, "mcp-stdio", "--desktop-session", address]
 
 
-def snippet(client, address):
+SESSION_ENV = "JESTER_MCP_SESSION"
+
+
+def snippet(client, address, token):
     cmd = command(address)
-    spec = {"command": cmd[0], "args": cmd[1:]}
+    env = {SESSION_ENV: token}
+    spec = {"command": cmd[0], "args": cmd[1:], "env": env}
     if client == "Codex":
         return ('[mcp_servers.jester]\ncommand = ' + json.dumps(cmd[0], ensure_ascii=False)
-                + '\nargs = ' + json.dumps(cmd[1:], ensure_ascii=False))
+                + '\nargs = ' + json.dumps(cmd[1:], ensure_ascii=False)
+                + "\n[mcp_servers.jester.env]\n" + SESSION_ENV + " = " + json.dumps(token))
     if client == "OpenCode":
-        return json.dumps({"mcp": {"jester": {"type": "local", "command": cmd, "enabled": True}}},
+        return json.dumps({"mcp": {"jester": {"type": "local", "command": cmd, "enabled": True, "environment": env}}},
                           indent=2, ensure_ascii=False)
     if client == "Custom MCP client":
         return json.dumps(spec, indent=2, ensure_ascii=False)
     return json.dumps({"mcpServers": {"jester": spec}}, indent=2, ensure_ascii=False)
 
 
+def _proof(token, role, challenge):
+    return hmac.digest(bytes.fromhex(token), b"jester-mcp-v1/" + role + b"/" + challenge, "sha256").hex().encode()
+
+
+def _read_auth(pipe):
+    deadline = time.monotonic() + 5
+    while not pipe.canReadLine():
+        left = int((deadline - time.monotonic()) * 1000)
+        if left <= 0 or not pipe.waitForReadyRead(left):
+            return b""
+    return bytes(pipe.readLine())
+
+
+def _authenticate(pipe, token):
+    challenge = _read_auth(pipe)
+    if not re.fullmatch(rb"[a-f0-9]{64}\n", challenge):
+        return False
+    nonce = secrets.token_hex(32).encode()
+    both = challenge[:-1] + nonce
+    response = nonce + _proof(token, b"relay", both) + b"\n"
+    if pipe.write(response) != len(response) or (pipe.bytesToWrite() and not pipe.waitForBytesWritten(2000)):
+        return False
+    return hmac.compare_digest(_read_auth(pipe), _proof(token, b"desktop", both) + b"\n")
+
+
 def relay(address):
     """Forward bounded JSON lines. MCP notifications have no reply."""
     if not re.fullmatch(r"jester-[a-f0-9]{32}", address):
         return 2
+    token = os.environ.pop(SESSION_ENV, "")
+    if not re.fullmatch(r"[a-f0-9]{64}", token):
+        print("Copy a fresh configuration from Tools → External agents.", file=sys.stderr)
+        return 2
     _app = QCoreApplication.instance() or QCoreApplication(["jester-mcp"])
     pipe = QLocalSocket()
+    pipe.setReadBufferSize(256)
     pipe.connectToServer(address)
     if not pipe.waitForConnected(2500):
         print("Open Tools → External agents and copy a fresh session configuration.", file=sys.stderr)
         return 1
     try:
+        if not _authenticate(pipe, token):
+            return 1
+        del token
+        pipe.setReadBufferSize(0)
         while line := sys.stdin.buffer.readline(MAX_LINE + 1):
             if len(line) > MAX_LINE or not line.endswith(b"\n"):
                 return 1
@@ -190,8 +231,10 @@ class AgentLink(QObject):
         self.captured.connect(self.review_preview, Qt.ConnectionType.QueuedConnection)
         self.completed.connect(self._finish, Qt.ConnectionType.QueuedConnection)
         self.peers = {}
+        self.pending = {}
         self.session = self.box = None
         self.address = ""
+        self.token = ""
         self.expiry = QTimer(self)
         self.expiry.setSingleShot(True)
         self.expiry.timeout.connect(self.disable)
@@ -208,6 +251,7 @@ class AgentLink(QObject):
                 raise OSError("Couldn't open a private local session.")
             self.preview = preview
             self.phone = phone
+            self.token = secrets.token_hex(32)
             self.address = address
             self.expiry.start(60 * 60 * 1000)
             self.changed.emit("Waiting for a local client")
@@ -215,10 +259,11 @@ class AgentLink(QObject):
 
     def disable(self):
         self.address = ""
+        self.token = ""
         self.expiry.stop()
         self.server.close()
         self.phone = ""
-        for pipe in list(self.peers):
+        for pipe in (*self.pending, *self.peers):
             self._drop(pipe)
         if self.session:
             self.session.close()
@@ -230,6 +275,11 @@ class AgentLink(QObject):
         return next(iter(self.peers), None)
 
     def _drop(self, pipe):
+        if pipe in self.pending:
+            del self.pending[pipe]
+            pipe.abort()
+            pipe.deleteLater()
+            return
         session = self.peers.pop(pipe, None)
         if session is None:
             return
@@ -244,18 +294,40 @@ class AgentLink(QObject):
     def _accept(self):
         while self.server.hasPendingConnections():
             pipe = self.server.nextPendingConnection()
-            if len(self.peers) >= 4 or not self.address:
+            if len(self.peers) + len(self.pending) >= 4 or not self.address:
                 pipe.abort()
                 pipe.deleteLater()
                 continue
-            self.peers[pipe] = DesktopSession(self)
-            pipe.setReadBufferSize(MAX_LINE + 1)
+            challenge = secrets.token_hex(32).encode()
+            self.pending[pipe] = challenge
+            pipe.setReadBufferSize(130)
             pipe.disconnected.connect(lambda p=pipe: self._drop(p))
             pipe.readyRead.connect(lambda p=pipe: self._read(p))
-            self.changed.emit("Local client connected")
+            QTimer.singleShot(5000, pipe, lambda p=pipe: self._expire_pending(p))
+            pipe.write(challenge + b"\n")
             self._read(pipe)
 
+    def _expire_pending(self, pipe):
+        if pipe in self.pending:
+            self._drop(pipe)
+
     def _read(self, pipe):
+        if pipe in self.pending:
+            if not pipe.canReadLine():
+                if pipe.bytesAvailable() >= 129:
+                    self._drop(pipe)
+                return
+            response = bytes(pipe.readLine())
+            both = self.pending[pipe] + response[:64]
+            if (not re.fullmatch(rb"[a-f0-9]{128}\n", response)
+                    or not hmac.compare_digest(response[64:-1], _proof(self.token, b"relay", both))):
+                self._drop(pipe)
+                return
+            del self.pending[pipe]
+            self.peers[pipe] = DesktopSession(self)
+            pipe.setReadBufferSize(MAX_LINE + 1)
+            pipe.write(_proof(self.token, b"desktop", both) + b"\n")
+            self.changed.emit("Local client connected")
         for _ in range(16):
             if pipe not in self.peers:
                 return
