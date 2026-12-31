@@ -267,9 +267,16 @@ class Crew:
                 child.control.stop()
 
         def work() -> None:
-            res = None
+            res, models, calls = None, routers(part.reads), 0
+
+            def told() -> None:          # slow models: fewer tasks at once for a while
+                nonlocal calls
+                if models.usage.calls != calls:
+                    calls = models.usage.calls
+                    bg.admission.report_response(models.usage.last_latency_ms)
+            child.before_step = told
             try:
-                res = child._one(child.current, child.control, [], research=routers(part.reads))
+                res = child._one(child.current, child.control, [], research=models)
             except DeviceLost as e:
                 res = TaskResult("", "error", str(e)[:300], False, 0, UsageTracker())
             except BudgetExceeded as e:

@@ -167,3 +167,25 @@ A paired browser task or parallel Windows app in the second lane can now show **
 The active check now also accepts a discharging internal battery from macOS IOKit. It excludes an external UPS and AC power. macOS checks ran with simulated functions. Linux skips malformed battery entries. No listener, subprocess, polling during idle or new package is required.
 
 [Raw pressure timings](data/pair-pressure.csv) from `python bench/pair_pressure.py`, Linux, synthetic 750 ms UI delay, no network, app actions, model or spending. With the shared RAM sample already cached, ten runs of 1,000 checks took a median 2.973 µs per check while both tasks were active, 0.688 µs when the first was done. For ten blocked trials where the first task finished just after waiting began, the median time to return was 249.133 ms (the retry interval is 250 ms). Median waiting-thread CPU was 95.258 µs for that wait. For ten Stop trials wake-up took a median 0.061 ms and maximum 1.114 ms. These are local scheduler measurements. No physical PC load or battery life is inferred.
+
+## Graphics cards on Windows and Mac, and the network by itself
+
+On the 1.0 branch, not in 0.11.1. Read only while several tasks run, by a worker, every 5 seconds at most. Nothing runs in the background for it.
+
+| System | Where it comes from |
+|---|---|
+| Windows | The counters behind Task Manager (GPU Engine, GPU Adapter Memory). The size of the card's memory comes from DXGI. |
+| macOS | The statistics of IOAccelerator. |
+| Linux | The open drivers under `/sys/class/drm`, as before. New: NVIDIA's own library, and only if the card is already awake. |
+
+At 95% busy with 90% of its own memory full, one task runs at a time for ten seconds. A chip that works in the computer's memory says so in
+Tools, Parallel tasks and never triggers this by itself, because that memory is watched already. With two cards, one card's work is never put
+together with the other's memory.
+
+**Network.** Jester now knows how long a new connection to a provider takes without the model's part (name, address and one round trip). If two in a
+row take 1.5 seconds or more, fewer tasks run at once for a while. The last value stands in Performance as "Latest new connection to a provider". A connection through a proxy
+isn't measured. The limits for the card and the network are first guesses, not measured ones.
+
+**Slow models** now also slow down the tasks of one request, not only research.
+
+Checked with made-up counters in `desktop/tests/test_gpu.py`. Its last test asks the real computer; this Linux machine has no card. No card under load was tried.

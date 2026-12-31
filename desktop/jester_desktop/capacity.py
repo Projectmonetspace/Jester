@@ -8,6 +8,8 @@ import threading
 import time
 from pathlib import Path
 
+from jester_core.providers.base import network_slow
+
 GIB = 1024**3
 MIN_CPU = 4
 MIN_RAM = 8
@@ -257,8 +259,10 @@ def linux_graphics(root: Path) -> tuple[int, int] | None:
     return sample
 
 
-def graphics() -> tuple[int, int] | None:
-    return linux_graphics(Path("/sys/class/drm")) if sys.platform == "linux" else None
+def graphics() -> tuple[int, int | None] | None:
+    """(busy, own video memory used) in percent of the busiest card; the memory is None where it is the computer's own."""
+    from . import gpu
+    return (linux_graphics(Path("/sys/class/drm")) if sys.platform == "linux" else None) or gpu.sample()
 
 
 class Admission:
@@ -317,8 +321,9 @@ class Admission:
             self.graphics_note = ""
             if sample is not None:
                 busy, used = sample
-                self.graphics_note = f"Last research sample · GPU {busy}% busy · VRAM {used}% used"
-                if busy >= 95 and used >= 90:
+                self.graphics_note = f"Last research sample · GPU {busy}% busy · " + (
+                    "uses the computer's memory" if used is None else f"VRAM {used}% used")
+                if busy >= 95 and used is not None and used >= 90:
                     with self._lock:
                         self.reason = "GPU and video memory busy. Reducing parallel work temporarily."
                         self.until = max(self.until, now + 10)
@@ -357,6 +362,9 @@ class Admission:
                 self.free = 0
             if self.free < MIN_FREE * GIB:
                 self.reason = "Low available memory. Waiting before adding background work."
+                self.until = now + 10
+            if network_slow():
+                self.reason = "Slow connection to your model provider. Reducing parallel work temporarily."
                 self.until = now + 10
         charge = battery_percent()
         if charge is not None and charge <= 20:

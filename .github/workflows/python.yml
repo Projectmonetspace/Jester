@@ -65,5 +65,10 @@ jobs:
         shell: bash
         run: uv run pytest -v -rA --durations=12 desktop/tests/test_native.py desktop/tests/test_real_windows.py
 
+      - name: What this computer says about its graphics card
+        if: always()
+        shell: bash
+        run: uv run pytest -q -rA desktop/tests/test_gpu.py -k this_computer
+
       - name: Benchmark harness (offline, scripted model; every task must pass)
         run: uv run jester bench --dry-run

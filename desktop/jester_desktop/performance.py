@@ -9,6 +9,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QPlainTextEdit, QVBoxLayout
 
+from jester_core.providers.base import network_ms
 from jester_core.stats import LABELS, MOMENTS, TIMING_KEYS, summarise
 from . import look, measure
 from .widgets import button, label
@@ -38,6 +39,7 @@ def report(app):
     metric("desktop", "first_bar", app.bar.first_paint_ms, "First command bar")
     metric("desktop", "warm_bar", app.bar.warm_paint_ms, "Latest warm command bar")
     metric("desktop", "memory", measure.memory_mb(), "Current private memory", "MiB")
+    metric("network", "connect", network_ms(), "Latest new connection to a provider")
     result = app.session.result
     if result is None:
         lines.append("\nComplete a desktop task, then refresh for its timings.")

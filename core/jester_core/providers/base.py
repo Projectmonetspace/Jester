@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import threading
 import time
 from dataclasses import dataclass, field
@@ -184,6 +185,23 @@ def parse_retry_after(value: str | None) -> float | None:
 _shared: Any = None
 _shared_lock = threading.Lock()
 CONNECT_S = 10.0         # a connection that isn't there after this long won't come
+SLOW_CONNECT_MS = 1500   # a server that needs this long only to answer the door: the network is the slow part
+_connects: collections.deque[tuple[float, float]] = collections.deque(maxlen=8)      # (when, ms) of the last new connections
+
+
+def network_ms(within_s: float = 300) -> float | None:
+    """How long the last new connection to a provider took: name, address and one round trip, no model. None: none lately."""
+    last = _connects[-1] if _connects else None
+    return last[1] if last is not None and time.monotonic() - last[0] <= within_s else None
+
+
+def network_slow() -> bool:
+    """Two in a row, within a minute, so one hiccup doesn't count."""
+    now = time.monotonic()
+    last = [ms for at, ms in list(_connects)[-2:] if now - at <= 60]
+    return len(last) == 2 and min(last) >= SLOW_CONNECT_MS
+
+
 NEXT_ADDRESS_S = 0.25    # so long one address may take before the next one is tried beside it (RFC 8305)
 
 
@@ -217,6 +235,14 @@ def racing_backend() -> Any:
 
         def connect_tcp(self, host: str, port: int, timeout: float | None = None, local_address: str | None = None,
                         socket_options: Any = None) -> Any:
+            t0 = time.monotonic()
+            try:
+                return self._connect(host, port, timeout, local_address, socket_options)
+            finally:                                  # one that failed took its time as well
+                if host not in ("localhost", "127.0.0.1", "::1"):
+                    _connects.append((time.monotonic(), (time.monotonic() - t0) * 1000))
+
+        def _connect(self, host: str, port: int, timeout: float | None, local_address: str | None, socket_options: Any) -> Any:
             try:
                 to = _in_turn(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
             except OSError as e:

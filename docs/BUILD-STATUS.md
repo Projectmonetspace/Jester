@@ -227,4 +227,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [Lists of businesses checked on their own websites](PHASE-2.md#lists-of-businesses-checked-on-their-own-websites) (2B) and [your words while you speak, with early opening taken back](PHASE-1.md#your-words-while-you-speak-and-opening-too-soon) (1A). Local Linux checks with both, before the words got a setting of their own: core 3,044 passed, 3 skipped; desktop 991 passed, 39 skipped. With the setting, the 1,479 tests of voice, listening and settings passed.
 
-**Next** — 1B, then 4, 5, 6 and 7 as listed in the roadmap.
+[A screen that hasn't changed is read once](PHASE-1.md#a-screen-that-hasnt-changed-is-read-once) (1B) and [graphics cards on Windows and Mac, and the network by itself](PHASE-3-4.md#graphics-cards-on-windows-and-mac-and-the-network-by-itself) (4B). The first full run with 1B had 11 failures in `test_page.py`, all from one missing default in the device; fixed. The run after that: core 3,047 passed, 3 skipped; desktop 1,035 passed, 39 skipped; none failed.
+
+**Next** — 5A and 5B (sign-in, asking before another company gets the work), 5C (updates with rollback), then 6 and 7.

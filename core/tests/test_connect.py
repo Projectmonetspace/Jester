@@ -56,6 +56,7 @@ def test_a_dead_address_costs_a_moment_not_seconds(net):
     assert base.http_client(30).get(net.url).text == "OK"
     assert time.monotonic() - t < 2
     assert [h for h, _ in net.tried] == ["fd00::dead", "10.255.255.1", "127.0.0.1"]
+    assert 450 < (base.network_ms() or 0) < 2000 and not base.network_slow()      # the two dead addresses count
 
 
 def test_the_address_that_answered_comes_first_next_time(net):
@@ -102,3 +103,19 @@ def test_model_requests_to_loopback_do_not_go_to_a_proxy(net, monkeypatch):
     with pytest.raises(httpx.ConnectError):
         base.http_client(2).get(net.url)
     assert net.tried[-1][0] == "10.0.0.1"
+
+
+def test_the_networks_own_time_is_known_without_a_model(net, monkeypatch):
+    from jester_core.providers import base
+    now = [100.0]
+    monkeypatch.setattr(base, "_connects", base.collections.deque(maxlen=8))
+    assert base.network_ms() is None and not base.network_slow()
+    for ms, slow in ((2000, False), (1600, True), (40, False), (1700, False), (1800, True)):
+        base._connects.append((now[0], ms))
+        monkeypatch.setattr(base.time, "monotonic", lambda: now[0])
+        assert base.network_ms() == ms and base.network_slow() is slow
+        now[0] += 5
+    now[0] += 60
+    assert not base.network_slow() and base.network_ms() == 1800        # a minute ago says nothing about now
+    now[0] += 300
+    assert base.network_ms() is None
