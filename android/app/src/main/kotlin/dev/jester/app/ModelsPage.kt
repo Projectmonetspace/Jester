@@ -148,6 +148,9 @@ internal fun ModelsSettings(open: (String) -> Unit) {
     Section("Key and suggestions")
     KeyAndModels { refresh++ }
 
+    Section("On this phone")
+    PhoneModelSettings()
+
     Section("Presets")
     Note("A preset sets the clicker, the planner and the pixel finder in one tap.")
     val mix = remember(refresh) { listOf("clicker", "planner", "grounder").any { prefs.chainOf(it).isNotEmpty() } }

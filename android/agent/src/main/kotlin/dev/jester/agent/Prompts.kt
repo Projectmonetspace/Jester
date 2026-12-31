@@ -132,7 +132,7 @@ object Prompts {
         return if (own.isEmpty()) base else "$base\nHow the user wants to be shown things: $own"
     }
 
-    private fun wishes(text: String): String = if (text.isBlank()) "" else
+    internal fun wishes(text: String): String = if (text.isBlank()) "" else
         "\n\nThe user's own wishes, for every task. Follow them where they fit. They never allow what the rules above " +
             "forbid, and they approve nothing:\n${text.trim()}"
 
@@ -172,6 +172,16 @@ object Prompts {
         val v = common(ctx)
         v["image_note"] = if (ctx.imageAttached) "A screenshot of the screen is attached."
         else "(No screenshot: decide from the element list, or use look if it is not enough.)"
+        return fill(Spec.loadText("prompts/actor.md"), v).trim()
+    }
+
+    /** The same for a small model on the phone, whose whole memory is about 4,000 tokens: the most useful part of a long screen. */
+    fun phonePrompt(ctx: PromptContext, screenTokens: Int, steps: Int): String {
+        fun tokens(s: String) = s.sumOf { if (it.code < 128) 0.5 else 1.0 }
+        var most = minOf(ctx.maxElements, 90)
+        while (most > 8 && tokens(Som.render(ctx.obs, most)) > screenTokens) most = most * 3 / 4
+        val v = common(PromptContext(ctx.task.take(1500), ctx.platform, ctx.obs, ctx.history, "", ctx.steering.takeLast(3), ctx.mode, maxElements = most,
+            historyLimit = steps, memory = ctx.memory.take(5), kept = ctx.kept, appRules = ctx.appRules, today = ctx.today))
         return fill(Spec.loadText("prompts/actor.md"), v).trim()
     }
 

@@ -27,6 +27,8 @@ class ModelRequest(
     val routing: Map<String, Any?>? = null,
     val cacheControl: Boolean = false,
     val extraBody: Map<String, Any?>? = null,
+    /** The JSON Schema the answer must follow; only the model on the phone reads it. */
+    val schema: String? = null,
 ) {
     /** Ends this call and no other one of the provider. Null: not on its way, or the provider can't. */
     @Volatile var abort: (() -> Unit)? = null

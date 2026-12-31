@@ -209,6 +209,8 @@ class Agent(
     private val onIntent: ((Int, String, String) -> Unit)? = null,
     /** What this task did before it was cut off ([TaskStore.doneSteps]). */
     private val earlier: List<Map<String, Any?>> = emptyList(),
+    /** spec/phone_models.json: the models that run on this phone, and what they are asked. */
+    private val phoneSpec: Map<String, Any?> = Spec.loadJson("phone_models.json"),
     /** The exact values it had kept by then ([Kept]). */
     private val kept: Map<String, String> = emptyMap(),
     /** That list changed ([TaskStore.keep]). */
@@ -786,6 +788,7 @@ class Agent(
         val ctx = PromptContext(task, platform, obs, st.history.toList(), st.plan, st.steering.toList(), st.mode, sendImage,
             (cfg.observation.num("max_elements") ?: 150.0).toInt(), maxBatch = maxBatch, memory = facts, skill = skill,
             thoughts = st.thoughts, kept = st.kept, wishes = wishes, appRules = appRules, ownPrompts = cfg.prompts, low = st.low)
+        if (info.promptStyle == "mini") return miniTurn(st, obs, captureMs, info, ctx)
         val images = mutableListOf<ModelImage>()
         if (sendImage) {
             val frame = encodeFor(info, obs)
@@ -908,6 +911,38 @@ class Agent(
         if (now == st.kept) return
         st.kept = now
         try { onKept?.invoke(now) } catch (e: Exception) { /* a full disk must not stop the task */ }
+    }
+
+    /** A turn of a model on the phone: a few short questions instead of one long one (Mini). */
+    private fun miniTurn(st: LoopState, obs: Observation, captureMs: Double, info: ModelInfo, ctx: PromptContext): Finish? {
+        model = info.ref
+        hud("thinking", "Thinking on this phone…")
+        val tReq = nowMs()
+        val m = phoneSpec.list("models").mapNotNull { it.asMap() }.firstOrNull { it.str("id") == info.model }?.let { PhoneModel(it) }
+            ?: return Finish("error", "There is no such model on this phone.", false)
+        st.forceImage = false; st.sawImage = false; st.look = false
+        val action = try {
+            Mini(phoneSpec, m) { system, user, schema, most ->
+                val r = router.complete("planner", listOf(Message("system", system), Message("user", user)), maxTokens = most, jsonMode = schema != null,
+                    cancel = disturbed, temperature = 0.0, schema = schema)
+                logModel(st, "planner", r.response, r.costUsd, null)
+                r.response.text
+            }.next(ctx, first = st.history.isEmpty() && earlier.isEmpty() && skill == null)
+        } catch (e: Cancelled) {
+            return null
+        } catch (e: BudgetExceeded) {
+            return Finish("limit", "Stopped at the spending limit: " + (e.message ?: "").take(200), false)
+        } catch (e: AllProvidersFailed) {
+            st.log.write(st.step, "error", "message" to e.message)
+            return Finish("error", (e.message ?: "").substringAfter("${info.ref}: ").removeSuffix(")").ifEmpty { "The model on this phone stopped." }.take(250), false)
+        } catch (e: ParseError) {
+            st.failures++
+            st.history += Step(mapOf("action" to "invalid"), "your reply was invalid: ${e.message}".take(300))
+            st.log.write(st.step, "error", "message" to "parse: ${e.message}")
+            return null
+        }
+        if (st.steering.isNotEmpty()) st.steering = mutableListOf()
+        return runBatch(st, obs, captureMs, listOf(action to false).iterator(), mapOf("t_req" to tReq, "ttft" to null)) as? Finish
     }
 
     private fun parseComplete(st: LoopState, obs: Observation, text: String, info: ModelInfo, size: Pair<Int, Int>): List<Pair<Map<String, Any?>, Boolean>>? =

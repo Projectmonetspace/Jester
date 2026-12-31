@@ -1,5 +1,9 @@
-# Only for WakeOnDevice and NoticeOnDevice (-PdeviceTest): the names it calls. Everything else is shrunk as in the release.
--keep class dev.jester.app.JesterApp { dev.jester.agent.WakeFiles getWakeFiles(); }
+# Only for WakeOnDevice, NoticeOnDevice and ModelOnDevice (-PdeviceTest): the names it calls. Everything else is shrunk as in the release.
+-keep class dev.jester.app.JesterApp { dev.jester.agent.WakeFiles getWakeFiles(); dev.jester.agent.PhoneModels getPhoneModels(); }
+-keep class dev.jester.agent.PhoneModels { public *; }
+-keep interface dev.jester.agent.PhoneEngine { *; }
+-keep class dev.jester.agent.PhoneEngine$Reply { public *; }
+-keep interface kotlin.jvm.functions.Function0 { *; }
 -keep class dev.jester.agent.WakeFiles { public *; }
 -keep interface dev.jester.agent.Ears { *; }
 -keep class dev.jester.agent.LocalEars$Heard { public *; }

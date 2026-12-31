@@ -43,6 +43,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,7 +69,10 @@ import dev.jester.agent.asMap
 import dev.jester.agent.num
 import dev.jester.agent.str
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings: the same pages as on the desktop. The rows come from spec/settings.json (JesterSettings), with the phone's own
@@ -382,15 +386,20 @@ private fun RemoveSettings() {
     Section("Remove")
     Note("From this phone, for good. Your settings and keys stay")
     var told by remember { mutableStateOf("") }
-    for ((label, go) in listOf<Pair<String, () -> String>>(
+    val scope = rememberCoroutineScope()
+    for ((label, go) in listOf<Pair<String, suspend () -> String>>(
         "Tasks in the list" to { app.prefs.forgetHistory(); "The list is empty now." },
         "History and answers" to { if (Asked.clear()) "What you asked and the answers are deleted, here and on a paired computer." else "Couldn't delete it." },
+        "Models on this phone" to { app.prefs.phoneModelUse = "off"; app.prefs.phoneModel = ""
+            // It may have to end a download or an answer first.
+            val gone = withContext(Dispatchers.IO) { PhoneDownload.stop(); app.phoneProvider.leave(); app.phoneModels.clear() }
+            if (gone) "The models and their files are deleted." else "Couldn't delete all of it." },
         "Logs" to { File(app.filesDir, "logs").deleteRecursively(); "The logs are removed." },
         "Everything it remembers" to { val n = TaskRunner.memory.facts.size; TaskRunner.memory.clear(); "Jester forgot $n ${if (n == 1) "thing" else "things"}." })) {
         var asked by remember { mutableStateOf(false) }
         LaunchedEffect(asked) { if (asked) { delay(5000); asked = false } }
         Row(Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(24.dp)).border(1.dp, JColors.border, RoundedCornerShape(24.dp))
-            .clickable(role = Role.Button) { if (asked) { told = go(); asked = false } else asked = true }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+            .clickable(role = Role.Button) { if (asked) { asked = false; scope.launch { told = go() } } else asked = true }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Sign(Icons.trash, JColors.nav)
             Text(if (asked) "Tap again to remove" else label, fontSize = 14.sp, fontWeight = FontWeight.Medium)

@@ -239,4 +239,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [History on your devices](PHASE-7.md#history-on-your-devices) (7C). Local Linux checks with it: core 3,160 passed, 4 skipped; desktop 1,126 passed, 39 skipped; the Kotlin agent's tests and all 77 of the Android app's own passed, 24 of them against the Python side of the link. Earlier local Android runs, 7B's too, had skipped those 24 for want of that side; CI runs them. The first Android build failed on a name used twice; fixed. CI for the commit before failed in one timing-dependent test of the voice page on Linux; fixed here.
 
-**Next** — 7D (a model on the phone).
+[A model on the phone itself](PHASE-7.md#a-model-on-the-phone-itself) (7D). Local Linux checks with it: core 3,160 passed, 4 skipped; desktop 1,126 passed, 39 skipped; the Kotlin agent's tests passed, with the real Gemma 4 E2B among them; all 78 tests of the Android app passed; the release build is 4.5 MB without engine or models. The Android build of the commit before failed in CI on a test that looked for the end of a service too early; fixed here.
+
+**Next** — every phase has a working first version. [Where each item stands](ROADMAP-1.0.md#where-it-stands-2026-12-31). Tuning comes next, and the checks that need real devices and accounts. No release was made.

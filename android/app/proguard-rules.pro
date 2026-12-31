@@ -11,3 +11,6 @@
 -keep class com.sun.jna.** { *; }
 -keep interface dev.jester.agent.Vosk$Lib { *; }
 -dontwarn java.awt.**
+# The optional model on the phone (PhoneModels.kt): Google's library finds these by name and by their exact signatures.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keep interface com.google.ai.edge.litertlm.** { *; }

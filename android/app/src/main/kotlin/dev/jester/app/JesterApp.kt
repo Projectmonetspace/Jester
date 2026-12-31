@@ -29,6 +29,19 @@ class JesterApp : Application() {
     val wakeFiles by lazy { dev.jester.agent.WakeFiles(File(noBackupFilesDir, "wake"), android.os.Build.SUPPORTED_ABIS.toList(),
         OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()) }
 
+    /** Models that run on this phone: not in the app, but downloads you can choose (Settings → Models → On this phone). */
+    val phoneModels by lazy { dev.jester.agent.PhoneModels(File(noBackupFilesDir, "models"), android.os.Build.SUPPORTED_ABIS.toList(),
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()) }
+    private val phoneModel = lazy { dev.jester.agent.PhoneProvider(phoneModels, trouble = { m, loaded -> PhoneHealth.trouble(this, m, loaded) }) }
+    val phoneProvider by phoneModel
+
+    @Deprecated("Deprecated in Java")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Closing it takes a moment, and it may be in use: never on the main thread.
+        if (phoneModel.isInitialized()) kotlin.concurrent.thread(name = "jester-model-release") { phoneProvider.release() }
+    }
+
     /** The spending limits for cloud speech: only the daily one applies. */
     fun speechBudget(cfg: AgentConfig) = Budget(cfg.limits, ledger, taskLimited = false)
 

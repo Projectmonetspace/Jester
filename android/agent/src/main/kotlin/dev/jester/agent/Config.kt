@@ -85,6 +85,13 @@ class AgentConfig(
     fun chain(role: String): List<Pair<String, String>> =
         (roles[if (role == "actor") "planner" else role] ?: emptyList()).map { splitRef(it) }.map { (p, m) -> p to resolveModel(p, m) }
 
+    /** The same settings, with a model on this phone doing all the thinking: nothing of a task is sent, and no other model is asked. */
+    fun onPhone(m: PhoneModel): AgentConfig = AgentConfig(
+        providers + (PhoneProvider.ID to mapOf("kind" to "phone", "local" to true, "billing" to "free", "models" to listOf(
+            mapOf("id" to m.id, "vision" to false, "prompt_style" to "mini", "free" to true, "json_mode" to true)))),
+        roles.filterKeys { it == "stt" } + mapOf("planner" to listOf(m.ref)),
+        limits, observation, safety, planner, instructions, prompts, mode, profile, modelCache, keys)
+
     /** Expand aliases such as gemini:@free-flash (the newest free-tier Flash the catalogue knows). */
     fun resolveModel(provider: String, model: String): String {
         if (model != FREE_FLASH) return model

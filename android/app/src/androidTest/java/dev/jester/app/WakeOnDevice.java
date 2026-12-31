@@ -29,7 +29,7 @@ public class WakeOnDevice extends Instrumentation {
         StringBuilder out = new StringBuilder("\nAndroid " + Build.VERSION.RELEASE + ", " + Build.SUPPORTED_ABIS[0] + "\n");
         boolean ok = false;
         try {
-            ok = what.equals("notice") ? new NoticeOnDevice(this, out).run() : wake(out);
+            ok = what.equals("notice") ? new NoticeOnDevice(this, out).run() : what.equals("model") ? new ModelOnDevice(this, out).run() : wake(out);
         } catch (Throwable e) {
             out.append(e).append('\n').append(android.util.Log.getStackTraceString(e));
         }

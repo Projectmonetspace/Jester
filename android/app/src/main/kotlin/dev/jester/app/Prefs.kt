@@ -270,6 +270,24 @@ class Prefs(context: Context) {
 
     private fun section(table: String, vararg names: String) = names.associateWith { value("$table.$it") }
 
+    /** The model on this phone you chose, or "". */
+    var phoneModel: String
+        get() = p.getString("phone_model", "")!!
+        set(v) = p.edit().putString("phone_model", v).apply()
+
+    /** When the model on this phone works for you: "off", "offline" (only while the phone has no internet) or "always". */
+    var phoneModelUse: String
+        get() = p.getString("phone_model_use", "off")!!
+        set(v) = p.edit().putString("phone_model_use", v).apply()
+
+    /** The settings for one task. With the model on this phone where you chose that: it is settled when the task begins, and nothing then goes to another one. */
+    fun taskConfig(app: JesterApp, approvalS: Long? = null): AgentConfig {
+        val cfg = agentConfig(app.keys, approvalS)
+        val m = app.phoneModels.model(phoneModel) ?: return cfg
+        val now = phoneModelUse == "always" || (phoneModelUse == "offline" && !PhoneHealth.online(app))
+        return if (now && app.phoneModels.here(m.id)) cfg.onPhone(m) else cfg
+    }
+
     /** The agent configuration: catalogue + profile + these settings. Keys come only from the Keystore. */
     fun agentConfig(keys: Keys, approvalS: Long? = null): AgentConfig {
         val user = linkedMapOf<String, Any?>(

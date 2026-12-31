@@ -165,7 +165,7 @@ class VoicePrivacyTest {
         say(); say()
         until("the end") { ListenService.log.value.any { "can't listen for the wake word any more" in it } }
         assertEquals(emptyList<String>(), asked.toList())
-        assertTrue(shadowOf(s.get()).isStoppedBySelf)
+        until("the service stops") { shadowOf(s.get()).isStoppedBySelf }        // posted after the line in the log
         s.destroy()
     }
 

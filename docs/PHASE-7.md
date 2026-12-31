@@ -103,6 +103,44 @@ Tasks started by another program or from the phone aren't kept a second time on 
 
 **Limits.** Leaving out secrets works by pattern and can miss one. A device that is never connected again keeps its copy. Backups you made of the folder aren't touched.
 
+## A model on the phone itself
+
+Android: Settings → Models → **On this phone**. Nothing is downloaded or used until you choose it.
+
+| | Gemma 4 E2B | Qwen3.5 0.8B |
+|---|---|---|
+| What it does | Answers questions and takes simple steps on the phone | Only answers questions, and is often wrong about facts |
+| Download, with Google's engine | 2.5 GB | 0.5 GB |
+| Storage in use | about 3.3 GB | 0.5 GB |
+| Phone | about 6 GB of memory | about 3 GB |
+| Made by, licence | Google, Apache-2.0 | Alibaba, Apache-2.0 |
+
+*When to use it*: **Without internet** (set after the first download), **Always**, or **Never**. Which model does a task is settled when the task begins. With
+the model on the phone nothing of that task goes to another one, also when it can't do it; with a model online the phone's is never used instead.
+Asking about a photo and speech recognition have settings of their own and may still use the internet.
+
+**How it works.** The usual instructions are far too long for a model this small. It gets short questions instead: is this a question or something to do, what is the one next
+step, is it finished. The rules for what needs your yes are the same as for every model and don't rely on what it says about risk. It doesn't see pictures. A long
+screen is cut to its first part.
+
+**Downloads.** Fixed versions, sizes and SHA-256 in [spec/phone_models.json](../spec/phone_models.json), https only. A download that stops goes on from there. The engine
+([LiteRT-LM](https://developers.google.com/edge/litert-lm/android) 0.21.0) isn't in the app; it is checked each time before it is loaded.
+
+**Heat, battery and memory.** It doesn't start while Android calls the phone severely hot, at 10 % battery or less without a charger, or with too little free memory, and
+says which. This is checked again before each of its answers. The memory is given back after two minutes without a question, or when Android asks for it.
+
+**Deleting.** *Delete* at the model, or all of them in Settings → Privacy → Remove. The engine goes with the last model.
+
+**Check.** `PhoneModelTest.kt` (downloads, stop, changed files, steps, approvals, Show Me) and `PhoneModelScreenTest.kt` use a pretend model. The real Gemma ran through the same Kotlin code
+on Linux: it answered a question, turned on a switch on a simulated screen, saw that it was done, and stopped when told. By hand on Linux with 4 processor cores: a step took
+1.5 to 2.5 s and 1.65 GB of memory at most; it told 14 of 14 requests apart as question or task, and answered 5 of 5 questions, one in Hindi. A small set, not a benchmark.
+`android-emulator.yml` downloads both models on an Android emulator with the release build, switches the internet off, asks them and deletes them.
+
+**Not tried:** a real phone. So speed, heat and battery use there are unknown.
+
+**Limits.** Expect mistakes. In the trials Gemma sometimes repeated a step it had done (Jester now stops it from doing so twice in a row), typed a question into a search field, and tapped *Sign in* where it
+should have asked. Tasks with many steps are for the models online. While it works, a new order is matched by fixed rules, not by a model.
+
 ## Shared conversation
 
 [How to try it](TRY-1.0.md#review-an-exchange-with-a-paired-device). Both peers must open a live view. Each can send up to five entries of 4,000 UTF-8 bytes each within 15 minutes. Only an explicit send transmits text. Loading the last eligible local exchange makes an editable draft with best-effort secret redaction. Always inspect it. You can select and copy individual passages for follow-up. No automatic history sync, tool calls or background replay. New screen tasks are blocked during review.

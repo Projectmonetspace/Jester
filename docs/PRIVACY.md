@@ -78,6 +78,13 @@ is deleted and never loaded.
 | Early commands on a computer (*Voice* page, *Get the files*) | – | a fuller English model: 41 MB |
 | "Prefer my voice" on a computer | – | a model that tells voices apart: 14 MB |
 | Android | nothing | the engine and the English model: 55 MB; Hindi: 44 MB |
+| Android, [a model on the phone](PHASE-7.md#a-model-on-the-phone-itself) (its files are in [spec/phone_models.json](../spec/phone_models.json)) | nothing | the engine and the model you choose: 0.5 or 2.5 GB |
+
+## A model on the phone
+
+With a model on the phone (Settings → Models → On this phone), what you ask and what is on the screen aren't sent to any model online. Your *voice* still
+goes where the voice settings say, a photo you ask about goes to the model shown there, and a task that opens a website or an app uses the internet as that app does.
+[How it works, and the limits](PHASE-7.md#a-model-on-the-phone-itself).
 
 ## Your history
 

@@ -1,16 +1,12 @@
 package dev.jester.agent
 
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 /**
@@ -20,8 +16,7 @@ import java.util.zip.ZipFile
  */
 class WakeFiles(private val dir: File, private val abis: List<String>, client: OkHttpClient = OkHttpClient(),
                 private val spec: Map<String, Any?> = Spec.loadJson("wake.json")) {
-    // A redirect is followed by hand, so that each step is checked to be https.
-    private val http = client.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
+    private val web = Download(client)
     private val lib get() = spec.map("android_library")
     private fun model(hindi: Boolean) = spec.map("models").map(if (hindi) "hi" else "en")
     private val abi: String? get() = abis.firstOrNull { it in lib.map("files") }
@@ -53,7 +48,7 @@ class WakeFiles(private val dir: File, private val abis: List<String>, client: O
                 val size = what.num("bytes")!!
                 val urls = listOf(what.str("url"), what.str("mirror")).filter { it.isNotEmpty() }
                 for ((i, url) in urls.withIndex()) {
-                    try { download(url, f, size.toLong(), what.str("sha256")) { onProgress((done + it) / whole) }; break }
+                    try { web.get(url, f, size.toLong(), what.str("sha256")) { onProgress((done + it) / whole) }; break }
                     catch (e: IOException) {
                         f.delete()
                         if (i == urls.lastIndex) throw WakeUnavailable("The download failed: ${e.message ?: e.javaClass.simpleName}. Try again.", e)
@@ -76,12 +71,14 @@ class WakeFiles(private val dir: File, private val abis: List<String>, client: O
             unpack(get(model(hindi)), ready, model(hindi).str("name"), files(hindi).keys)
             if (!intact(ready, files(hindi))) throw changed()
             put(ready, folder(hindi))
+        } catch (e: Download.Refused) {
+            throw WakeUnavailable(e.message!!)
         } catch (e: IOException) {
             throw WakeUnavailable("The files couldn't be saved: ${e.message ?: e.javaClass.simpleName}.", e)
         } finally { tmp.deleteRecursively() }
     }
 
-    private fun changed() = WakeUnavailable("The files that arrived are not the ones Jester expects, so they were deleted and not used. Try again.")
+    private fun changed() = Download.changed()
 
     private fun put(from: File, to: File) {
         to.deleteRecursively()
@@ -110,41 +107,8 @@ class WakeFiles(private val dir: File, private val abis: List<String>, client: O
 
     fun delete() { dir.deleteRecursively() }
 
-    private fun download(from: String, to: File, size: Long, sha256: String, onBytes: (Long) -> Unit) {
-        var url = from
-        repeat(MAX_HOPS) {
-            if (!url.startsWith("https://", ignoreCase = true)) throw WakeUnavailable("The download was not over a secure (https) connection, so Jester stopped it.")
-            http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                if (r.isRedirect) { url = url.toHttpUrl().resolve(r.header("Location") ?: "")?.toString() ?: ""; return@repeat }
-                if (!r.isSuccessful) throw IOException("the server answered ${r.code}")
-                val digest = MessageDigest.getInstance("SHA-256")
-                var got = 0L
-                r.body!!.byteStream().use { i -> to.outputStream().use { o ->
-                    val buf = ByteArray(1 shl 16)
-                    while (got <= size) {
-                        val n = i.read(buf)
-                        if (n < 0) break
-                        got += n
-                        digest.update(buf, 0, n); o.write(buf, 0, n); onBytes(got)
-                    }
-                } }
-                if (got != size || hex(digest) != sha256) { to.delete(); throw changed() }
-                return
-            }
-        }
-        throw WakeUnavailable("The download was redirected too many times, so Jester stopped it.")
-    }
-
     companion object {
-        private const val MAX_HOPS = 5
-
-        private fun hex(d: MessageDigest) = d.digest().joinToString("") { "%02x".format(it) }
-
-        fun sha(f: File): String {
-            val d = MessageDigest.getInstance("SHA-256")
-            f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }
-            return hex(d)
-        }
+        fun sha(f: File) = Download.sha(f)
 
         fun intact(folder: File, files: Map<String, String>) = try { files.all { (f, s) -> sha(File(folder, f)) == s } } catch (e: IOException) { false }
 

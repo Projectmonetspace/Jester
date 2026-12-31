@@ -143,13 +143,13 @@ class Router(
     }
 
     private fun request(info: ModelInfo, provider: Provider, messages: List<Message>, maxTokens: Int, jsonMode: Boolean,
-                        temperature: Double): ModelRequest {
+                        temperature: Double, schema: String? = null): ModelRequest {
         val msgs = if (info.vision) messages else stripImages(messages)
         val p = cfg.providers[info.provider] ?: emptyMap()
         var cacheControl = info.cache == "explicit" || p["kind"] == "anthropic"
         if (!((p["prompt_cache"] as? Boolean) ?: (p["kind"] == "anthropic"))) cacheControl = false
         return ModelRequest(msgs, info.model, maxTokens, temperature, jsonMode && info.jsonMode, provider.timeoutS,
-            info.routing, cacheControl, extra(info))
+            info.routing, cacheControl, extra(info), schema)
     }
 
     /** Catalogue extras, plus OpenRouter's `reasoning` field so models don't think at length by default. */
@@ -220,13 +220,14 @@ class Router(
     }
 
     fun complete(role: String, messages: List<Message>, maxTokens: Int = 600, jsonMode: Boolean = false,
-                 cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null): RoutedResponse {
+                 cancel: (() -> Boolean)? = null, temperature: Double = 0.2, chain: List<Pair<String, String>>? = null,
+                 schema: String? = null): RoutedResponse {
         val attempts = mutableListOf<Attempt>()
         val home = home(chain ?: cfg.chain(role))
         for ((ref, info, provider) in candidates(role, chain, attempts)) {
             if (!maySend(home, ref, attempts)) continue
             val hold = reserve(role, ref, info, messages, maxTokens)
-            val req = request(info, provider, messages, maxTokens, jsonMode, temperature)
+            val req = request(info, provider, messages, maxTokens, jsonMode, temperature, schema)
             val resp = try { waiting { wait(provider, cancel, { late(it, info, hold, role) }) { provider.complete(req) } } }
                 catch (e: ProviderError) { lost(e, info, hold); failed(ref, info.provider, e, attempts); continue }
             val c = cost(resp, info, hold.usd, role = role, attempts = attempts, hold = hold)

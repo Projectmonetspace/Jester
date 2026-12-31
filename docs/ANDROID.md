@@ -194,6 +194,8 @@ step or a takeover, or when the model asks to look.
   cap, "resume" after a crash and the check of "done". New in 0.5: the tests open the real app on a simulated phone
   (Robolectric), including alarms, reminders, the countdown and the tap to start; not yet tried on a real phone. New in
   0.6: the same app connected to the real desktop code; not yet a real phone over Wi-Fi.
+- **Without internet:** a model on the phone can answer questions and take simple steps, after a download of 0.5 or 2.5 GB.
+  [What it can and can't do](PHASE-7.md#a-model-on-the-phone-itself). Not yet tried on a real phone.
 - **Schedules:** a phone that closes idle apps (Xiaomi, vivo, Oppo) needs *Autostart* allowed. *Force stop* clears all
   alarms until you open Jester again.
 

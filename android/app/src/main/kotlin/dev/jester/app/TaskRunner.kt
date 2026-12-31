@@ -17,6 +17,7 @@ import dev.jester.agent.Begun
 import dev.jester.agent.Budget
 import dev.jester.agent.Clauses
 import dev.jester.agent.Conductor
+import dev.jester.agent.PhoneProvider
 import dev.jester.agent.EarlyListener
 import dev.jester.agent.FakeProvider
 import dev.jester.agent.Interaction
@@ -193,8 +194,9 @@ object TaskRunner {
         val app = JesterApp.instance
         val service = JesterService.instance
         if (!demo && service == null) return "Turn on Jester in Accessibility settings first"
-        var cfg = try { app.prefs.agentConfig(app.keys, if (onEnd != null) app.prefs.num("safety.background_approval_timeout_s").toLong() else null) } catch (e: Exception) { return "Settings problem: ${e.message}" }
-        var router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
+        var cfg = try { app.prefs.taskConfig(app, if (onEnd != null) app.prefs.num("safety.background_approval_timeout_s").toLong() else null) } catch (e: Exception) { return "Settings problem: ${e.message}" }
+        val here = cfg.chain("planner").firstOrNull()?.takeIf { it.first == PhoneProvider.ID }          // the model on this phone does it
+        var router = Router(cfg, providers = if (here == null) emptyMap() else mapOf(PhoneProvider.ID to app.phoneProvider), budget = Budget(cfg.limits, app.ledger))
         if (demo && router.firstAvailable("planner") == null) {
             // No key yet: the demo replays a scripted model so the approval flow can still be seen.
             router.close()
@@ -302,7 +304,8 @@ object TaskRunner {
         deciding.execute {
             if (epoch != cancellations.get()) return@execute
             val r = try {
-                val cfg = app.prefs.agentConfig(app.keys)
+                val cfg = app.prefs.taskConfig(app)
+                if (cfg.chain("planner").firstOrNull()?.first == PhoneProvider.ID) throw IllegalStateException()       // busy with the task, and not good at this
                 val router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
                 try { Conductor.route(text, current, waiting, router.takeIf { it.firstAvailable("planner") != null }) } finally { router.close() }
             } catch (e: Exception) { Conductor.fallback(text) }
