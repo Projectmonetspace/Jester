@@ -192,9 +192,9 @@ def test_getting_ready_early_never_stops_anything(monkeypatch):
 @pytest.fixture
 def pill():
     pytest.importorskip("PySide6")
+    from jester_desktop.app import ensure_qapp
     from jester_desktop.hud import window
-    from PySide6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
+    app = ensure_qapp()
     w = window.HudWindow(reduce_motion=False)
     w._timer.timeout.disconnect()
     w._clock = SimpleNamespace(restart=lambda: 16)

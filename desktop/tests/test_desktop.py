@@ -796,8 +796,9 @@ def test_nothing_sends_people_to_the_other_jester_on_pypi():
 @pytest.fixture(scope="module")
 def qapp():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    QtWidgets = pytest.importorskip("PySide6.QtWidgets", reason="PySide6 / Qt system libraries not available")
-    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    pytest.importorskip("PySide6.QtWidgets", reason="PySide6 / Qt system libraries not available")
+    from jester_desktop.app import ensure_qapp
+    return ensure_qapp()                  # Jester's own: one made here would lack its rules for the tests that come later
 
 
 def test_command_bar_submit_mode_and_history(qapp, monkeypatch):

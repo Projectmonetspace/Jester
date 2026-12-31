@@ -293,7 +293,7 @@ def prove(link, pipe, challenge, key=None):
     pipe.write(nonce + _proof(key or link.token, b"relay", challenge + nonce) + b"\n")
 
 
-@pytest.mark.parametrize("key", [None, "", "abc", "z" * 64, "A" * 64])
+@pytest.mark.parametrize("key", [None, "", "abc" * 10, "z" * 64, "A" * 64])
 def test_a_missing_or_malformed_key_never_reaches_jester(link, key):
     code, out, err = relayed(link.address, key)
     assert code == 2 and not out and "Copy configuration" in err
