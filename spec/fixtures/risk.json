@@ -456,6 +456,82 @@
    "category": "send"
   },
   {
+   "name": "mod+enter: the same keys by another name",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "mod",
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "primary+return: the same keys by other names",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "Primary",
+     "Return"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "windows+enter is cmd+enter",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "windows",
+     "enter"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
+   "name": "ctrl and a line break is ctrl+enter",
+   "action": {
+    "action": "hotkey",
+    "keys": [
+     "ctrl",
+     "\n"
+    ]
+   },
+   "obs": {
+    "platform": "desktop",
+    "width": 1920,
+    "height": 1080,
+    "app": "Mail",
+    "elements": []
+   },
+   "decision": "approve",
+   "category": "send"
+  },
+  {
    "name": "delete key while editing allowed",
    "action": {
     "action": "hotkey",

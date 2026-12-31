@@ -18,6 +18,7 @@ Deterministic permissions, checked before any approval card:
 from __future__ import annotations
 
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass, replace
 from functools import cache, lru_cache
@@ -29,8 +30,11 @@ from ..secrets import holds_key
 
 Decision = Literal["allow", "approve", "handoff", "block"]
 
-_KEY_ALIASES = {"control": "ctrl", "cmd": "cmd", "command": "cmd", "meta": "cmd", "super": "cmd", "win": "cmd",
-                "return": "enter", "del": "delete", "option": "alt", "opt": "alt"}
+# The desktop's key driver takes all of these (desktop/jester_desktop/input.py): one it knew and the gate didn't would be
+# pressed without the question that belongs to it.
+_MOD = "cmd" if sys.platform == "darwin" else "ctrl"
+_KEY_ALIASES = {"control": "ctrl", "cmd": "cmd", "command": "cmd", "meta": "cmd", "super": "cmd", "win": "cmd", "windows": "cmd",
+                "return": "enter", "del": "delete", "option": "alt", "opt": "alt", "mod": _MOD, "primary": _MOD, "cmdorctrl": _MOD}
 _VERBS = {"send": "Send", "call": "Call", "delete": "Delete", "purchase": "Pay or buy", "submit": "Submit",
           "settings": "Change a setting", "other": "Continue"}
 _POINTER_ACTIONS = {"click", "tap", "long_press"}
@@ -142,8 +146,14 @@ def _next_to(a: Element, b: Element, obs: Observation) -> bool:
     return across <= 0.08 * obs.width and down <= 0.06 * obs.height and (across <= 0 or down <= 0)
 
 
+def _key(name: Any) -> str:
+    name = str(name)
+    k = name.strip().lower() or ("enter" if name in ("\r", "\n", "\r\n") else name)
+    return _KEY_ALIASES.get(k, k)
+
+
 def _combo(action: dict[str, Any]) -> set[str]:
-    return {_KEY_ALIASES.get(str(k).lower(), str(k).lower()) for k in action.get("keys", [])}
+    return set(map(_key, action.get("keys", [])))
 
 
 def luhn_ok(digits: str) -> bool:
@@ -245,7 +255,7 @@ class RiskGate:
         self.cred_words: list[str] = cred["field_words"]
         self.card_re = re.compile(cred["text_patterns"]["card_number"])
         self.code_re = re.compile(cred["text_patterns"]["short_code"])
-        self.hotkeys = {cat: [frozenset(_KEY_ALIASES.get(k, k) for k in combo) for combo in combos]
+        self.hotkeys = {cat: [frozenset(map(_key, combo)) for combo in combos]
                         for cat, combos in self.rules["hotkeys"].items()}
 
     # ---------------------------------------------------------------- public
@@ -378,7 +388,7 @@ class RiskGate:
         if name == "type" and action.get("submit") and not action.get("text"):  # only the Enter after a text
             typed_in = el or typed_in
             action, name, el = {**action, "action": "hotkey", "keys": ["enter"]}, "hotkey", None
-        if name == "hotkey" and action.get("keys") in (["enter"], ["return"], ["space"]):
+        if name == "hotkey" and _combo(action) in ({"enter"}, {"space"}):
             on = obs.focused()
             if on is not None and on.role in (*_BUTTONS, "menu_item", "link"):
                 el, name = on, "click"  # it presses what has the keyboard
@@ -540,7 +550,7 @@ class RiskGate:
             if el is not None and el.role in _BUTTONS and self._by_message_box(el, obs):
                 return "other", NAMELESS
         if name == "hotkey":
-            combo = frozenset(_KEY_ALIASES.get(k, k) for k in action.get("keys", []))
+            combo = frozenset(_combo(action))
             for cat, combos in self.hotkeys.items():
                 if combo in combos:
                     if combo == frozenset({"delete"}):

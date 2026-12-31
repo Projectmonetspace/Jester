@@ -129,7 +129,7 @@ class RiskGate(
         combos.asList()!!.map { c -> c.asList()!!.map { canonKey(it.toString()) }.toSet() }
     }
 
-    private fun combo(action: Map<String, Any?>) = action.list("keys").map { canonKey(it.toString().lowercase()) }.toSet()
+    private fun combo(action: Map<String, Any?>) = action.list("keys").map { canonKey(it.toString()) }.toSet()
 
     /** It would replace or remove a whole text of which the model saw only the start. [last]: the action before. */
     private fun replacesLongText(name: String, action: Map<String, Any?>, obs: Observation, el: Element?,
@@ -372,7 +372,7 @@ class RiskGate(
             typedIn = el ?: typedIn
             action = action + mapOf("action" to "hotkey", "keys" to listOf("enter")); name = "hotkey"; el = null
         }
-        if (name == "hotkey" && action.list("keys").map { it.toString() } in listOf(listOf("enter"), listOf("return"), listOf("space"))) {
+        if (name == "hotkey" && combo(action) in listOf(setOf("enter"), setOf("space"))) {
             obs.focused()?.takeIf { it.role in listOf("button", "image_button", "menu_item", "link") }?.let {
                 el = it; name = "click"  // it presses what has the keyboard
             }
@@ -469,7 +469,7 @@ class RiskGate(
         }
         if (name == "hotkey") {
             val keys = action.list("keys").map { it.toString() }
-            val combo = keys.map { canonKey(it) }.toSet()
+            val combo = combo(action)
             for ((cat, combos) in hotkeys) {
                 if (combo in combos) {
                     if (combo == setOf("delete")) {
@@ -634,7 +634,8 @@ class RiskGate(
         /** Before what you want. */
         private val LEADS = listOf("please ", "can you ", "could you ", "jester ", "hey ", "now ", "also ", "just ", "to ")
         private val KEY_ALIASES = mapOf("control" to "ctrl", "cmd" to "cmd", "command" to "cmd", "meta" to "cmd",
-            "super" to "cmd", "win" to "cmd", "return" to "enter", "del" to "delete", "option" to "alt", "opt" to "alt")
+            "super" to "cmd", "win" to "cmd", "windows" to "cmd", "return" to "enter", "del" to "delete", "option" to "alt", "opt" to "alt",
+            "mod" to "ctrl", "primary" to "ctrl", "cmdorctrl" to "ctrl")
         private val SELECT_ALL = setOf(setOf("ctrl", "a"), setOf("cmd", "a"), setOf("ctrl", "shift", "end"),
             setOf("ctrl", "shift", "home"), setOf("cmd", "shift", "down"), setOf("cmd", "shift", "up"))
         private val REMOVES = setOf(setOf("delete"), setOf("backspace"), setOf("ctrl", "x"), setOf("cmd", "x"))
@@ -676,7 +677,10 @@ class RiskGate(
         private fun command(line: String): String =
             if (size(line) <= 440) line else "${start(line, 260)} […${size(line) - 420} characters not shown…] ${end(line, 160)}"
 
-        private fun canonKey(k: String) = KEY_ALIASES[k] ?: k
+        private fun canonKey(name: String): String {
+            val k = name.trim().lowercase().ifEmpty { if (name in setOf("\r", "\n", "\r\n")) "enter" else name }
+            return KEY_ALIASES[k] ?: k
+        }
 
         /**
          * Lower case, words only, one space between them. Accents, vowel signs, hidden characters and wide letters make
