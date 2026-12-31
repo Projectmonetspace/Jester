@@ -45,6 +45,11 @@ Name: "{autodesktop}\Jester"; Filename: "{app}\Jester.exe"; Tasks: desktopicon
 [Run]
 Filename: "{app}\Jester.exe"; Description: "Start Jester"; Flags: nowait postinstall skipifsilent
 
+[UninstallDelete]
+; What an update from inside Jester put here (updater.py), and the version before it. Your settings and memories stay.
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{localappdata}\jester\updates"
+
 [Registry]
 ; "Start Jester when I sign in" (Tools → Schedule) goes with the program. Your settings and memories in your profile stay.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Jester"; Flags: uninsdeletevalue dontcreatekey

@@ -49,6 +49,8 @@ v0.10.0 has Tools → Connections for using other servers and a separate command
 
 ## Progress and next action
 
+- 5C: [updates that are proven, tried, swapped in and taken back](PHASE-5.md#updates-that-are-checked-installed-and-taken-back) are built. Open: signing identities, and a click-through between two published versions.
+- 6D: [Cursor and OpenClaw](PHASE-6.md#cursor-and-openclaw) connect as real clients. Open: tasks from their models, and a physical phone.
 - 5A–5B: [sign-in with OpenRouter and a ChatGPT plan, consent before another company, larger local models](PHASE-5.md#signing-in-and-asking-before-another-company-gets-the-work) are built. Open: a real sign-in, a real run of the larger models. A Claude plan can't be offered.
 
 Baseline release v0.10.0. Earlier results in PHASE-CHECKS.md remain evidence only for their tested scope. First checkpoint is 6A and 6B. Revisit every open line before sign-off.

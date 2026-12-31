@@ -7,6 +7,8 @@ trusting anybody's word: every release file has a checksum and a signed proof th
 gh attestation verify FILE --repo Projectmonetspace/Jester
 ```
 
+Jester checks the same proof by itself before it installs an update.
+
 The Android APK is signed with the project's own key, which is what makes updates install over each other.
 
 ## What it would take (prices looked up in December 2026)

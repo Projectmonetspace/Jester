@@ -90,23 +90,21 @@ def test_closed_settings_windows_do_not_pile_up_in_memory(cfg):
 
 
 def test_checking_for_updates_only_tells(cfg, monkeypatch):
-    from jester_core import updates
-    opened = []
-    monkeypatch.setattr(appmod.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
-    answers = [("Jester 9.0.0 is out. You have 0.6.0.", updates.page("9.0.0")), ("You have the newest version (0.6.0).", "")]
-    monkeypatch.setattr(updates, "check", lambda: answers.pop(0))
+    from jester_desktop import updater
+    answers = [updater.Offer("9.0.0"), None]
+    monkeypatch.setattr(updater, "look", lambda: answers.pop(0))
     app = appmod.DesktopApp(cfg, resident=True)
     try:
-        assert opened == [] and len(answers) == 2           # nothing is asked by itself
+        assert len(answers) == 2           # nothing is asked by itself
         for text in ("9.0.0 is out", "newest version"):
             app.check_updates()
             for _ in range(200):
                 app.qapp.processEvents()
-                if text in app.hud.view.model.text:
+                if text in app._setup.about.updates.note.text():
                     break
                 time.sleep(0.01)
-            assert text in app.hud.view.model.text
-        assert opened == ["https://github.com/Projectmonetspace/Jester/releases/tag/v9.0.0"]
+            assert text in app._setup.about.updates.note.text()
+        assert app._setup.page_ids[app._setup.shell.pages.currentIndex()] == "about"
     finally:
         app.quit()
 

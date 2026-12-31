@@ -131,6 +131,13 @@ jobs:
           JESTER_HOME="$RUNNER_TEMP/jester-portable" $RUN "$P/jester-cli" selftest --out selftest-portable.txt
           grep -q '^PASS$' selftest-portable.txt
 
+      - name: An update swapped in, back out, and taken back when it doesn't start
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in macOS) D=dist/Jester.app ;; *) D=dist/Jester ;; esac
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} uv run python packaging/try_update.py "$D" "$RUNNER_TEMP/try-update"
+
       - name: Installer (Windows), installed and removed once
         if: runner.os == 'Windows'
         shell: pwsh

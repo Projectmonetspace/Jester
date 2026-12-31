@@ -131,7 +131,8 @@ class SetupWindow(QDialog):
         panel.addStretch()
         self.shell.add_page("External agents", "plug", scrolled(agents))
         self.page_ids.append("agents")
-        self.shell.add_page("About Jester", "info", scrolled(AboutPage()), low=True)
+        self.about = AboutPage()
+        self.shell.add_page("About Jester", "info", scrolled(self.about), low=True)
         self.page_ids.append("about")
         self.found = QWidget()                        # what the search found; not in the sidebar
         self.found.setObjectName("pane")

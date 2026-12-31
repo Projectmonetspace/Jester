@@ -27,8 +27,8 @@ from jester_core.tools.kit import Kit
 from jester_core.stats import Said
 from jester_core.wake import LocalEars
 from jester_core.voice import clouds, engine_for, listening_text
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QIcon
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import launcher, look
@@ -77,7 +77,6 @@ class Bridge(QObject):
     hfCalled = Signal()
     hfWords = Signal(str)
     notice = Signal(str, str)
-    update = Signal(str, str)
 
 
 def _app_names() -> list[str]:
@@ -221,7 +220,6 @@ class DesktopApp:
         self._mic_lent = False           # "Test my voice" has the microphone
         self.handsfree = self._make_handsfree(cfg)
         b.notice.connect(self._notice)
-        b.update.connect(self._told_update)
         self.session.notify = b.notice.emit
         self.together: Together | None = None
         if resident and cfg.devices.get("enabled", True):
@@ -830,34 +828,45 @@ class DesktopApp:
         self._logs.activateWindow()
 
     def check_updates(self) -> None:
-        """Only when you ask. It opens the download page; nothing is installed by itself."""
-        from jester_core import updates
-
-        threading.Thread(target=lambda: self.bridge.update.emit(*updates.check()), name="jester-update", daemon=True).start()
+        """Settings, About: it looks at once, and the buttons there do the rest."""
+        self.open_setup("about")
+        self._setup.about.updates.check()
 
     def look_for_updates(self) -> None:
-        """Once a day, if you turned it on (Settings, Behaviour): a notice, and only when there is a newer version."""
+        """Once a day, if you turned it on (Settings, Behaviour): a notice, and only when there is a newer version. With
+        "Get updates ready" it is also downloaded, checked and tried. You decide when Jester restarts."""
         from jester_core import updates
 
-        if not (self.cfg.desktop or {}).get("update_check") or not updates.due():
+        from . import updater
+        want = self.cfg.desktop or {}
+        if not want.get("update_check") or not updates.due():
             return
 
         def look() -> None:
-            text, page = updates.check()
-            if page:
-                self.bridge.notice.emit("A newer Jester is out", text)
+            try:
+                offer = updater.look()
+                if offer is None or offer.version in (updater.refused(), updater.ready()):
+                    return
+                if want.get("update_ready") and offer.name and not updater.cannot(updater.root()):
+                    updater.get(offer, stop=lambda: self._closed)
+                    self.bridge.notice.emit(f"Jester {offer.version} is ready", "Restart into it in Settings → About.")
+                else:
+                    self.bridge.notice.emit("A newer Jester is out", f"Jester {offer.version} is out. Settings → About gets it.")
+            except (updater.UpdateError, updater.Stopped, OSError):
+                pass                                # it looks again tomorrow; the button says what is wrong
         threading.Thread(target=look, name="jester-update", daemon=True).start()
 
-    def _told_update(self, text: str, page: str) -> None:
-        self.session.show_card(text, "The download page opens in your browser." if page else "", ["hide"])
-        if page:
-            QDesktopServices.openUrl(QUrl(page))
+    def _busy_now(self) -> str:
+        busy = self.session.running or self.session.background.running
+        return "A task is running. Let it finish or stop it first." if busy else ""
 
     def open_setup(self, page: str = "") -> None:
         """The setup window (paste a key, pick a model). Saving reloads the config for the next task."""
         from .setup_window import SetupWindow
 
         if getattr(self, "_setup", None) is not None and self._setup.isVisible():
+            if page == "about":
+                self._setup.show_page(self._setup.page_ids.index(page))
             self._setup.raise_()
             self._setup.activateWindow()
             return
@@ -867,11 +876,13 @@ class DesktopApp:
         self._setup = SetupWindow(self.cfg, on_saved=self.reload_config, on_mic=self._lend_mic,
                                   forget_history=self.bar.forget_history)
         self._setup.on_performance = self.open_performance
+        self._setup.about.updates.on_restart = self.quit
+        self._setup.about.updates.not_now = self._busy_now
         self._setup.on_agents = lambda: self.open_tools(agents=True)
         self._setup.on_tool_link = self._show_tool_link
         self._setup.setWindowIcon(jester_icon())
-        if page == "voice":
-            self._setup.show_page(2)
+        if page in ("voice", "about"):
+            self._setup.show_page(self._setup.page_ids.index(page))
         self._setup.show()
         self._setup.raise_()
         self._setup.activateWindow()
@@ -1055,6 +1066,11 @@ def run_once(cfg: Config, task: str, mode: str | None = None, *, router: Any = N
     return app.session.result
 
 
+def _tidy_updates() -> None:
+    from . import updater
+    updater.tidy()
+
+
 def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, reduce_motion: bool | None = None,
                  open_bar: bool = False, tools_page: str | None = None, tee: Callable[[dict[str, Any]], None] | None = None,
                  say: Callable[[str], None] = print) -> int:
@@ -1100,6 +1116,14 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
         app.later(1800, lambda: app.session.show_card("Unfinished from last time", note, ["hide"]))
     if app.together is not None:
         app.later(1500, lambda: app.together.start())
+
+    def up() -> None:                    # tells a waiting update that this version runs (updater.py)
+        from . import updater
+        told = updater.started()
+        if told:
+            app.session.show_card(told, "", ["hide"])
+    app.later(2000, up)
+    app.later(90_000, lambda: threading.Thread(target=_tidy_updates, name="jester-tidy", daemon=True).start())
     app.timer(3_600_000, lambda: app.look_for_updates()).start()
     app.later(20_000, lambda: app.look_for_updates())
     app.later(12_000 if note else 4000, lambda: app.start_schedules())    # let what is said at the start be read first

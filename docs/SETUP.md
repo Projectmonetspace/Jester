@@ -51,7 +51,10 @@ Linux, the Android Keystore on the phone) and never writes them to logs.
 **Apps running as administrator** (some installers, Task Manager, admin terminals) ignore clicks from
 normal apps; that's a Windows rule. Run Jester as administrator only if you need to control those.
 
-**Update:** tray icon → **Check for updates…** tells you if there is a newer version and opens its page. Download the
+**Update** (from the version after 0.11.1): tray icon → **Check for updates…** opens *Settings → About*. **Get** downloads the new version,
+checks that it was built from Jester's source, and tries it. **Restart** puts it in place; if it doesn't start, the old one comes back.
+**Go back** returns to the version before. *Settings → Behaviour → Get updates ready* does the download by itself, never the restart.
+From 0.11.1 or older, download the
 new setup file and run it; it closes Jester and replaces it. Your key, settings and history stay (they live in
 `%APPDATA%\jester` and Credential Manager). **Remove:** *Settings → Apps → Jester → Uninstall*.
 
@@ -79,7 +82,7 @@ Builds are for Apple silicon (M1 and later).
 
    After changing these, quit Jester and open it again.
 
-**Update:** the menu bar icon → **Check for updates…**, then the same steps. macOS may ask for the permissions again,
+**Update:** the menu bar icon → **Check for updates…**, as on Windows. macOS may ask for the permissions again,
 because the app isn't signed: remove Jester from the lists and add it anew. macOS may also ask whether *Jester* (or *jester-cli*) may
 use a key named "jester" in your keychain: that is your own API key and the key your memory is encrypted with. Choose **Always Allow**.
 

@@ -231,4 +231,6 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [Signing in, and asking before another company gets the work](PHASE-5.md#signing-in-and-asking-before-another-company-gets-the-work) (5A, 5B). Local Linux checks with it: core 3,108 passed, 3 skipped; desktop 1,040 passed, 39 skipped; the Kotlin agent's tests passed. One desktop part hung again in `test_extension.py`, the fault of the virtual screen described above, and passed when run in two halves. The Android app itself is only built in CI.
 
-**Next** — 5C (updates with rollback), then 6 and 7.
+[Updates that are checked, installed and taken back](PHASE-5.md#updates-that-are-checked-installed-and-taken-back) (5C) and [Cursor and OpenClaw](PHASE-6.md#cursor-and-openclaw) (6D). Local Linux checks with both: core 3,110 passed, 3 skipped; desktop 1,096 passed, 39 skipped. `test_extension.py` hung again beside the others and passed alone; it now runs by itself here. The Android app builds locally too since today; most of its own tests fail here for want of files they download, so CI decides on those.
+
+**Next** — 7A (prefer my voice), 7B (briefing by itself, place and notification triggers), 7C (history on both devices), 7D (a model on the phone).

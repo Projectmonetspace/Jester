@@ -17,7 +17,7 @@ Linux source checkout, temporary profiles, no paid model calls. At f0b55ba, 135 
 
 The official MCP Python SDK 1.30.0 cancelled a pending request then ran “Open XTerm” through the desktop session on disposable Linux Xvfb with Openbox. Each trial opened one real window with zero model calls. [Initial run](data/resident-mcp-1.csv), [preview run](data/resident-mcp-2.csv), [multi-connection revision](data/resident-mcp-3.csv). Last run measured 735 ms for cold connection, 3,120 ms for the task and 1,823 ms for a reviewed screenshot. The benchmark simulated local dialog decisions and included the approval delays and polling. These single trials do not establish a speed change. Run `python bench/resident_mcp.py --out trial.csv` on a disposable test host with XTerm, Xvfb, Openbox and the SDK installed.
 
-Claude Code and OpenCode have since passed [discovery](#claude-code-and-opencode-discovery). Cursor and OpenClaw remain configuration examples pending validation. OpenClaw requires a compatible adapter. Packaged Windows and Mac paths, physical approvals, workflows with clicks and physical Android remain open.
+Claude Code and OpenCode have since passed [discovery](#claude-code-and-opencode-discovery). [Cursor and OpenClaw](#cursor-and-openclaw) followed. Packaged Windows and Mac paths, physical approvals, workflows with clicks and physical Android remain open.
 
 ## Paired Android tasks
 
@@ -98,7 +98,7 @@ With both CLIs on PATH, run `python bench/mcp_clients.py --out fresh.csv`. Each 
 
 - **Claude Code**. Use the user scope of the CLI's MCP configuration. With Jester's session enabled, open a trusted working directory and run `claude mcp list`. Current Claude Code can skip local servers in untrusted folders.
 - **OpenCode**. Merge the generated mcp entry in the private user config. The Linux run used `~/.config/opencode/opencode.json`. Run `opencode mcp list`.
-- Disconnect the session and remove or replace the temporary entry when finished. Never commit the entry. Cursor and OpenClaw still need client validation.
+- Disconnect the session and remove or replace the temporary entry when finished. Never commit the entry.
 
 ## The session key, tested
 
@@ -124,8 +124,19 @@ Changed on the way:
 
 The same clients again after the change, no model calls: Claude Code 2.1.358 and OpenCode 1.19.6 [3/3 each](data/agent-auth-clients.csv), Codex CLI 0.180.0 [3/3 with a cancelled request](data/agent-auth-codex.csv), the official Python SDK 1.30.0 [once, with a real XTerm window and a reviewed screenshot](data/agent-auth-sdk.csv). Linux only, approvals pressed by the script. The earlier trials above predate the key.
 
-Still open: Cursor, OpenClaw, the packaged Windows and Mac apps with a real client, and a program that controls the same desktop, which could press the approval itself.
+Still open: the packaged Windows and Mac apps with a real client, and a program that controls the same desktop, which could press the approval itself.
 
 ## Other names for a key
 
 The key driver takes `mod`, `primary` and `cmdorctrl` for Ctrl (Cmd on a Mac) and `windows` for Cmd. The safety gate knew none of them. In a simulated Outlook a model's `ctrl+enter` got the question before sending and `mod+enter` was pressed without it. The gates of v0.1.0, v0.5.0, v0.8.0, v0.9.0, v0.10.0 and v0.11.0, run again on 2026-12-31, all let `mod+enter` through in a mail app where `ctrl+enter` asks. 5d7a0e7 makes the gate read every name as the driver does, in both cores, and a test compares the two for every name the driver knows.
+
+## Cursor and OpenClaw
+
+On 2026-12-31 on Linux, with no account and no model call, [three runs each](data/mcp-clients-openclaw-cursor.csv): OpenClaw 2026.9.2 (`openclaw mcp probe jester`) and the Cursor CLI 2026.12.29 (`cursor-agent mcp list-tools jester`) opened a Jester session with the configuration that **Copy configuration** gives, and listed its four tools. Median 1,902 and 1,237 ms with the client's own start.
+
+This found a mistake: Jester's configuration for OpenClaw had the name `mcpServers`, which OpenClaw refuses as invalid. It now uses OpenClaw's own `mcp.servers`; the version in 0.11.0 and 0.11.1 doesn't work there.
+
+- **OpenClaw**. Merge the entry into `~/.openclaw/openclaw.json`, then `openclaw mcp probe jester`.
+- **Cursor**. Merge it into `~/.cursor/mcp.json`. The CLI asks you to approve a new server once, or `cursor-agent mcp enable jester`.
+
+To repeat it: `python bench/mcp_clients.py --clients OpenClaw Cursor --out new.csv` with both programs installed. Not checked: a task started by their models, which needs their accounts, and the Cursor editor's window.

@@ -60,6 +60,8 @@ def snippet(client, address, token):
     if client == "OpenCode":
         return json.dumps({"mcp": {"jester": {"type": "local", "command": cmd, "enabled": True, "environment": env}}},
                           indent=2, ensure_ascii=False)
+    if client == "OpenClaw":
+        return json.dumps({"mcp": {"servers": {"jester": spec}}}, indent=2, ensure_ascii=False)
     if client == "Custom MCP client":
         return json.dumps(spec, indent=2, ensure_ascii=False)
     return json.dumps({"mcpServers": {"jester": spec}}, indent=2, ensure_ascii=False)

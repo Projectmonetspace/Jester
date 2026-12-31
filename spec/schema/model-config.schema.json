@@ -667,6 +667,10 @@
           "type": "boolean",
           "description": "Ask GitHub once a day for the newest version. Nothing is installed."
         },
+        "update_ready": {
+          "type": "boolean",
+          "description": "With update_check: also download a new version, check who built it and try it. You choose when Jester restarts."
+        },
         "notifications": {
           "type": "boolean"
         }

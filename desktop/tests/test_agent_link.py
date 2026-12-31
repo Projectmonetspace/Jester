@@ -64,6 +64,7 @@ def test_examples_including_windows_path(monkeypatch):
     import tomllib
     assert tomllib.loads(snippet("Codex", "test", "sample"))["mcp_servers"]["jester"]["args"] == args[1:]
     assert json.loads(snippet("OpenCode", "test", "sample"))["mcp"]["jester"]["command"] == args
+    assert json.loads(snippet("OpenClaw", "test", "sample"))["mcp"]["servers"]["jester"]["command"] == args[0]     # it refuses "mcpServers"
     for name in ("Claude Code", "Cursor"):
         assert json.loads(snippet(name, "test", "sample"))["mcpServers"]["jester"]["command"] == args[0]
 

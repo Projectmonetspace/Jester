@@ -829,6 +829,16 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         return f"{extension_version(folder)} in {folder}"
     check("browser extension", extension)
 
+    def update_keys() -> str:   # what a later update is checked with is in this package
+        from . import update_proof
+        from cryptography import x509
+        keys = json.loads(update_proof.KEYS.read_text(encoding="utf-8"))
+        for a in keys["authorities"]:
+            for c in a["chain"]:
+                x509.load_der_x509_certificate(__import__("base64").b64decode(c))
+        return f"{len(keys['logs'])} public logs known"
+    check("update check", update_keys)
+
     def phone_link() -> str:   # keys and certificate, a listening port, a code
         import tempfile
 
@@ -1217,9 +1227,20 @@ def cmd_send(args: argparse.Namespace) -> int:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    """Is there a newer version? Asks GitHub, installs nothing."""
+    """Is there a newer version? Asks GitHub, installs nothing. --back is for a version that doesn't open."""
     from jester_core import updates
 
+    from . import updater
+    if args.swap:                       # started by Jester itself, from the copy that comes in
+        return updater.swap(args.swap)
+    if args.back:
+        try:
+            v = updater.go_back()
+        except updater.UpdateError as e:
+            print(e)
+            return 1
+        print(f"Going back to {v}. It opens in about half a minute.")
+        return 0
     text, page = updates.check()
     print(text + (f"\n{page}" if page else ""))
     return 0
@@ -1618,6 +1639,8 @@ def build_parser() -> argparse.ArgumentParser:
     snd.set_defaults(func=cmd_send)
 
     upd = sub.add_parser("update", help="is there a newer version? (asks GitHub, installs nothing)", parents=[common])
+    upd.add_argument("--back", action="store_true", help="go back to the version before the last update (close Jester first)")
+    upd.add_argument("--swap", metavar="FILE", default="", help=argparse.SUPPRESS)
     upd.set_defaults(func=cmd_update)
 
     skl = sub.add_parser("skills", help="tasks you saved under a name", parents=[common])

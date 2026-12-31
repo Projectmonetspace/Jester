@@ -79,3 +79,19 @@ What each provider allows, read on 2026-12-31: [OpenRouter](https://openrouter.a
 **Not checked:** a sign-in with a real account, for want of one here. OpenAI's public addresses and signing keys were read and match. The larger local models were not downloaded or run, so their memory needs are estimates. The pages were looked at on Linux only.
 
 **To take it out:** revert the commit. The setting `safety.other_company = "always"` gives the old behaviour.
+
+## Updates that are checked, installed and taken back
+
+**To use it:** tray → **Check for updates…**, or *Settings → About*: **Get**, **Restart as …**, **Go back to …**, **Remove …**. *Settings → Behaviour* has *Look for updates* and *Get updates ready*, both off at first. If a new version won't open, `jester-cli update --back` returns to the one before. Nothing restarts without a click, and not while a task runs.
+
+**The proof** ([update_proof.py](../desktop/jester_desktop/update_proof.py)). GitHub signs a statement for every release file through Sigstore. Jester checks it with keys that ship inside it: the certificate comes from Sigstore and is in its public log, it names our `desktop-build.yml` at the tag of exactly that version, on GitHub's own machines, in this repository by its number, and the statement names this file and its SHA-256. Without a valid proof the file isn't even downloaded. This replaces no publisher certificate: Windows and macOS still don't know who made Jester.
+
+**The swap** ([updater.py](../desktop/jester_desktop/updater.py)). The new version first passes its own self-test on your computer, beside the old one. After Jester quits, the new copy puts itself in place and opens. If it hasn't said within 90 seconds that it runs, the old version goes back in and says why. The version before stays on disk (about 320 MB on Linux) until you remove it or update again. Settings, keys and memories are elsewhere and aren't touched. An installation with the Debian package or pip is updated the way it was installed; Jester says so.
+
+**Tests:** [test_update_proof.py](../desktop/tests/test_update_proof.py) checks the real proof of 0.11.1, changes each part of it that counts, and tries 21 false ones from a play authority. [test_updater.py](../desktop/tests/test_updater.py) covers damaged downloads, a stop, files that can't be replaced, a version that doesn't start or hangs, and going back. [try_update.py](../packaging/try_update.py) does the swap, the way back and a broken version with the real packaged programs; every desktop build runs it on Windows, macOS and Linux.
+
+On Linux here, one run each: the real 0.11.1 was found, proven, downloaded (144 MB), unpacked and self-tested in 9.6 s on a fast line, and the swap of the packaged app took 3.1 s until the new one said it runs.
+
+**Not checked:** a click-through from one published version to the next, which needs two versions with this in them. macOS may refuse to let the copy change the app in Applications; then nothing changes and Jester says so. If GitHub moves its proofs to another log format, Jester refuses the update and the download page remains.
+
+**To take it out:** revert the commit; the check for a newer version was there before.

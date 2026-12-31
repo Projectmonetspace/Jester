@@ -63,7 +63,7 @@ DEFAULTS: dict[str, Any] = {
     "workers": {},
     "desktop": {"monitor": "active", "accessibility": True, "theme": "auto", "reduce_motion": "auto",
                 "takeover_deadband_px": 8, "verify_typing": True, "pointer": "share", "stay_open": True,
-                "update_check": False, "notifications": True,
+                "update_check": False, "update_ready": False, "notifications": True,
                 "hotkeys": {"command_bar": "<ctrl>+<alt>+j", "talk": "<ctrl>+<alt>+v", "stop": "<ctrl>+<alt>+x",
                             "panel": "<ctrl>+<alt>+h"}},
     # How the pill and the windows look.
@@ -444,6 +444,8 @@ monitor = "active"     # the monitor under the pointer when a task starts, or 1,
 pointer = "share"      # share: use your mouse while Jester thinks; it waits for you, then puts the pointer back
                        # stay: same, pointer stays where Jester clicked; strict: any input of yours pauses it
 stay_open = true       # after a task the pill waits for the next one (Hide or Esc Esc puts it away)
+# update_check = true   # ask GitHub once a day for the newest version
+# update_ready = true   # also download it, check who built it and try it; you choose when Jester restarts
 # [desktop.hotkeys]
 # command_bar = "<ctrl>+<alt>+j"
 # talk = "<ctrl>+<alt>+v"   # hold to talk
