@@ -240,3 +240,28 @@ c0449b9 remembers the last whole-app match for the current sentence. Changing th
 Run `java -XX:ActiveProcessorCount=2 -Xmx256m -cp "agent.jar:kotlin-stdlib.jar" bench/AppMatch.java before` with the 2c0369b agent JAR, then repeat with c0449b9 and the label `after`. Use the same JDK and Kotlin 2.2.0 standard library. Pair and order are added to the collected rows. The p95 is nearest rank. These are synthetic transcript decisions on a Linux JVM. Microphone, speech recognition, Android runtime and app startup need separate phone testing.
 
 A discarded full index slowed the 1,000-label median from 21.572 to 28.481 ms [under build load](data/android-match.csv). On a [quieter repeat](data/android-match-quiet.csv) its median went from 16.088 to 17.157 ms and p95 from 25.328 to 31.691 ms. Compare each approach with its own baseline.
+
+### The 36-second start on a Mac
+
+The Mac build has failed its 12-second start limit since v0.11.0 made that start measurable. 209d273 adds the time of each part of the start to `jester measure`, and a list of what every thread is doing when a start takes over ten seconds. On GitHub's Apple silicon runner at 72b5a3d that said: 36.44 s from the click to the pill, of which 35.87 s creating the app, stopped in `socket.getfqdn`. Python's `HTTPServer` asks the network for the computer's own name when it opens a port, here the one for the browser extension. Nothing uses the answer.
+
+bd389c4 opens the port without asking. A computer whose network answers at once lost nothing before; one whose network doesn't answer waited for it on every start, on any system. A test fails if the start looks up a name again.
+
+| Apple silicon runner, packaged app | Before, 72b5a3d | After, c0a5562 |
+|---|---:|---:|
+| Start, first run | 36.44 s | 1.45 s |
+| Start, second run | 36.28 s | 1.03 s |
+
+One build each, in Qt's offscreen mode, not on a Mac somebody uses. Both starts after the change are under the 1.5 s goal, the first one barely.
+
+### Everyday orders that are one key press
+
+c0a5562 adds new tab, next and previous tab, reopen a closed tab, reload, volume up and down, next and previous track, in English, Hindi and Hinglish. One list for both cores, [spec/shortcuts.json](../spec/shortcuts.json), with 45 shared cases. The keys go through the same gate, Stop and blocked apps as a model's. Browser orders read the screen first and run only when a browser is in front.
+
+Before this, `open a new tab` and `naya tab kholo` looked for an app called "a new tab", and the others each cost a model call.
+
+[24 orders in a real Chromium](data/phase1-shortcuts.csv) on Linux, Xvfb and Openbox, four rounds of six: 24 right by the browser's own account (tab count, tab in front, page loads), zero model calls. Median 116 ms from the words to the key press, p95 156 ms, with reading the screen. Median 636 ms to the end of the task, which includes the wait to see what the key did. This misses the goal of 50 ms for local dispatch: reading the browser's screen is most of it. No speech recognition is in these numbers.
+
+Run `python bench/shortcuts.py --browser /path/to/chromium --out timings.csv` on a display of its own; it presses real keys.
+
+Open: Windows and Mac timings; whether the volume and media keys reach a player on real computers (only the key presses themselves are tested); `go back` on a Mac still presses Option+Left, which Mac browsers don't take for back.

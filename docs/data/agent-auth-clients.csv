@@ -1,0 +1,7 @@
+revision,client,version,round,exit_code,listed,connected,initialized,tools,calls,wall_ms
+2ccbb79d7be8fc3101b36ccad5d0d83dc7717a28,Claude Code,2.1.358,1,0,1,1,1,4,0,510.846
+2ccbb79d7be8fc3101b36ccad5d0d83dc7717a28,OpenCode,1.19.6,1,0,1,1,1,4,0,1282.133
+2ccbb79d7be8fc3101b36ccad5d0d83dc7717a28,Claude Code,2.1.358,2,0,1,1,1,4,0,528.064
+2ccbb79d7be8fc3101b36ccad5d0d83dc7717a28,OpenCode,1.19.6,2,0,1,1,1,4,0,1358.881
+2ccbb79d7be8fc3101b36ccad5d0d83dc7717a28,Claude Code,2.1.358,3,0,1,1,1,4,0,431.309
+2ccbb79d7be8fc3101b36ccad5d0d83dc7717a28,OpenCode,1.19.6,3,0,1,1,1,4,0,1382.9

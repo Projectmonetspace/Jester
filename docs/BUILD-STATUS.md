@@ -179,3 +179,26 @@ The user restated all seven phases after reviewing the shipped UI. The new [deli
 - Linux full core and desktop suite started at bacf041 passed 3,743 with 45 skips in 308.16 seconds. 9fa502c PyInstaller development self-tests passed for the Linux app and CLI after restoring the local wake-model build input. Desktop speech matching then passed 293 focused tests and 10,000 generated equivalence checks. [App matching performance](PHASE-1.md#installed-app-matching-during-speech).
 - [Direct Tools startup](TRY-1.0.md#launch-directly-into-tools-on-windows-macos-or-linux) passed all 27 CLI and desktop app tests, including external access off, setup first and a fallback command bar with neither tray nor global hotkeys. Tested on Linux with Qt offscreen.
 - c0449b9 [Android app lookup](PHASE-1.md#android-app-matching-during-speech) passed 1,875 agent tests including the native Vosk fixture. feb4630 [local public comparisons](PHASE-2.md#public-product-comparisons-across-languages) passed 245 focused Python tests in 10.59 s and 1,909 Kotlin agent tests. Added 34 shared cases including 19 exclusions.
+
+## 2026-12-31 UTC — After v0.11.0
+
+Branch `claude/trusting-rubin-a5kfqg` from ea8cea0 (v0.11.0). No release, tag or merge.
+
+**v0.11.0 has no Android APK and no Mac download.** Its Android and Mac builds failed, so their files were never attached. Windows, Linux and the wheels are there. A published tag is not moved, so this needs a follow-up version. The six files that are there match SHA256SUMS-desktop.txt by GitHub's own digests, and each has an attestation (its signature was not checked).
+
+| Failure in the v0.11.0 builds | Cause | Fixed in |
+|---|---|---|
+| Android `LoopTest` | The test spoke before the loop was waiting | 9b3d7f4 |
+| Android `TogetherTest` with the desktop peer | Qt's system libraries missing on the runner | 9b3d7f4 |
+| Mac `test_require_local_launcher` | python.org's Python hands over to Python.app | 9b3d7f4, bd389c4 for Windows |
+| Mac start over 12 s | [A name lookup before the pill](PHASE-1.md#the-36-second-start-on-a-mac) | 209d273 finds it, bd389c4 |
+
+- 2ccbb79, 72b5a3d [session key tested and hardened](PHASE-6.md#the-session-key-tested). 2ccbb79 by itself crashed the suite on all three systems; 72b5a3d is the fix.
+- 5d7a0e7 [safety: other names for a key](PHASE-6.md#other-names-for-a-key).
+- c0a5562 [everyday orders without a model](PHASE-1.md#everyday-orders-that-are-one-key-press).
+
+Local Linux checks on the tree of c0a5562: core 2,929 passed, 3 skipped, and Kotlin agent 1,958, 0 failed, 8 skipped, both before the lookup fix, whose own 27 tests then passed. Desktop in parts, no failures. One of those parts hung once in `test_extension.py` on an X11 reply that never came, while other parts ran beside it. The file then passed 3/3 and the part passed again. Cause unknown; look here first if it comes back. Android app tests ran only in CI. No paid model calls.
+
+CI at c0a5562: Android, Windows, Linux with Python 3.11 and the Mac app build passed. Two jobs had one failure each, both fixed after it: the Mac tests (the new key test asked for Insert, which a Mac doesn't have; the driver now says so clearly too) and Linux with 3.13 (`test_beside.py` allowed 100 ms where a busy runner took 117; its simulated models are now slower, so the same proof has room).
+
+**Next** — 1A: read less of the screen for a browser order (goal 50 ms, now 116 ms), `go back` on a Mac, partial speech for these orders. 6: Cursor and OpenClaw, and the packaged apps with a real client.

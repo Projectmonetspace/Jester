@@ -99,3 +99,33 @@ With both CLIs on PATH, run `python bench/mcp_clients.py --out fresh.csv`. Each 
 - **Claude Code**. Use the user scope of the CLI's MCP configuration. With Jester's session enabled, open a trusted working directory and run `claude mcp list`. Current Claude Code can skip local servers in untrusted folders.
 - **OpenCode**. Merge the generated mcp entry in the private user config. The Linux run used `~/.config/opencode/opencode.json`. Run `opencode mcp list`.
 - Disconnect the session and remove or replace the temporary entry when finished. Never commit the entry. Cursor and OpenClaw still need client validation.
+
+## The session key, tested
+
+v0.11.0 went out with the key check of 14d5ef0 untested. At 2ccbb79 and 72b5a3d it is tested, with the real relay as a client starts it and with raw sockets:
+
+| Case | What happens |
+|---|---|
+| Key missing, too short or malformed | The relay stops before it connects, exit code 2, and says to copy a fresh configuration |
+| Wrong key, or the key of an ended session | Refused, exit code 1, nothing is answered and no session starts |
+| Anything sent before the proof, a recorded proof, Jester's own proof sent back | The connection is closed |
+| Never proves it | Closed after five seconds |
+| Four programs without the key | They have places of their own and never take a client's |
+| A client goes in the middle of proving it | Its place is free again |
+
+The key is not in the command line, in what the relay prints or in the window's preview. Tests check each.
+
+Changed on the way:
+
+- **The hour is by the clock.** The timer stood still while a computer slept, so a session could outlive its hour. It now ends at the first contact after that, and an approval given after it starts nothing.
+- **The clipboard.** The copied configuration is marked so that Windows' clipboard history and cloud clipboard and KDE's Klipper don't keep it, and it leaves the clipboard when the session ends, unless you copied something else since. The Windows marks were not checked on a real Windows clipboard history. Mac clipboard managers get no mark: Qt can't write the one they look for.
+- **Clear refusals.** The relay says on stderr why it was refused. It used to say nothing about a wrong key.
+- **A crash** when the session object went right after it dropped a client (72b5a3d). The app keeps that object until it exits, so this showed only in the test suite.
+
+The same clients again after the change, no model calls: Claude Code 2.1.358 and OpenCode 1.19.6 [3/3 each](data/agent-auth-clients.csv), Codex CLI 0.180.0 [3/3 with a cancelled request](data/agent-auth-codex.csv), the official Python SDK 1.30.0 [once, with a real XTerm window and a reviewed screenshot](data/agent-auth-sdk.csv). Linux only, approvals pressed by the script. The earlier trials above predate the key.
+
+Still open: Cursor, OpenClaw, the packaged Windows and Mac apps with a real client, and a program that controls the same desktop, which could press the approval itself.
+
+## Other names for a key
+
+The key driver takes `mod`, `primary` and `cmdorctrl` for Ctrl (Cmd on a Mac) and `windows` for Cmd. The safety gate knew none of them. In a simulated Outlook a model's `ctrl+enter` got the question before sending and `mod+enter` was pressed without it. This is in v0.10.0 and v0.11.0. 5d7a0e7 makes the gate read every name as the driver does, in both cores, and a test compares the two for every name the driver knows.
