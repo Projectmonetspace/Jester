@@ -87,24 +87,62 @@ def _median(xs: list[float]) -> float:
     return sorted(xs)[len(xs) // 2]
 
 
+SLOW_START_S = 10.0       # a start that takes longer says where it is stuck
+
+
+def _where_if_slow() -> Any:
+    """Print what every thread is doing if the start takes far too long: file, line and function names, nothing you wrote.
+    A C thread does it, so it also works while something holds Python up. Returns what calls it off."""
+    import faulthandler
+    try:
+        faulthandler.dump_traceback_later(SLOW_START_S, file=sys.stderr)
+    except (AttributeError, OSError, RuntimeError, ValueError):        # a program without a console has no stderr
+        return lambda: None
+    return faulthandler.cancel_dump_traceback_later
+
+
 def run(cfg: Any, idle_s: float = 15.0, say: Any = print) -> dict[str, float]:
     """The app as you would start it, without the microphone, hotkeys and connections (they would act on your computer)."""
-    from .app import DesktopApp
-
     out: dict[str, float] = {}
+    parts: list[tuple[str, float]] = []
+    began = since_start()                # Python itself, unpacking and the settings
+    if began is not None:
+        parts.append(("load", began))
+    last = time.perf_counter()
+
+    def part(name: str) -> None:
+        nonlocal last
+        now = time.perf_counter()
+        parts.append((name, now - last))
+        last = now
+    call_off = _where_if_slow()
+    try:
+        from .app import DesktopApp
+        part("import")
+        app = DesktopApp(cfg, resident=True)
+        part("app")
+    except BaseException:
+        call_off()
+        raise
 
     def show(name: str, value: float | None, text: str) -> None:
         if value is not None:
             out[name] = round(value, 3)
             say(text)
-    app = DesktopApp(cfg, resident=True)
     try:
-        app.add_tray()
-        app.session.show_ready()
-        for _ in range(5):
-            app.qapp.processEvents()
-        ready = since_start()
+        try:
+            app.add_tray()
+            part("tray")
+            app.session.show_ready()
+            for _ in range(5):
+                app.qapp.processEvents()
+            part("pill")
+            ready = since_start()
+        finally:
+            call_off()
         show("ready_s", ready, f"start        {ready or 0:.2f} s from the click to the pill")
+        say("  of that    " + ", ".join(f"{name} {s:.2f} s" for name, s in parts))
+        out.update((f"start_{name}_s", round(s, 3)) for name, s in parts)
         t = time.perf_counter()
         app.bar.open()
         app.qapp.processEvents()
