@@ -31,6 +31,7 @@ from collections import deque
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -234,7 +235,10 @@ class Link:
             def server_bind(self) -> None:
                 if sys.platform == "win32":
                     self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                super().server_bind()
+                # Not HTTPServer's own: that also looks up this computer's name, which nothing here uses. Where the network
+                # doesn't answer that, Jester hung for 35 seconds before it appeared.
+                TCPServer.server_bind(self)
+                self.server_name, self.server_port = self.server_address[:2]
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"

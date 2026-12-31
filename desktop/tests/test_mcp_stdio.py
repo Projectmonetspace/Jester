@@ -94,8 +94,9 @@ def test_require_local_launcher(tmp_path, matching):
 
     from jester_desktop.mcp_launch import _image
 
-    # The program that really runs: python.org's Python on a Mac hands over to Python.app, so sys.executable isn't it.
-    pin = _image(os.getpid()) if matching else str(tmp_path / "missing")
+    # The program that starts the relay. On a Mac python.org's Python hands over to Python.app, so there sys.executable isn't it.
+    # On Windows a virtual environment's python.exe stays, and starts the real one: sys.executable is what the relay sees.
+    pin = str(tmp_path / "missing") if not matching else sys.executable if sys.platform == "win32" else _image(os.getpid())
     result = subprocess.run([sys.executable, "-m", "jester_desktop.cli", "mcp-stdio", "--require-launcher", pin],
                             input=b'{"jsonrpc":"2.0","method":"ping","id":1}\n',
                             capture_output=True, timeout=20)

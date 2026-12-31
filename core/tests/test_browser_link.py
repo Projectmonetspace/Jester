@@ -179,6 +179,21 @@ def test_late_browser_open_only_closes_an_abandoned_new_tab(link, stop, existing
     assert e.next(hello=True) == {}
 
 
+def test_the_start_waits_for_no_name_lookup(tmp_path, monkeypatch):
+    """HTTPServer asks the network for this computer's name. On a Mac without an answer that took 35 seconds, before Jester appeared."""
+    def asked(*_):
+        raise AssertionError("looked up a name")
+    for name in ("getfqdn", "gethostbyaddr"):
+        monkeypatch.setattr(socket, name, asked)
+    s = Link(0, store=tmp_path / "browser.json", poll_s=0.5)
+    assert s.start() and s.port
+    try:
+        Ext(s).next(hello=True)
+        assert s.connected
+    finally:
+        s.stop()
+
+
 def test_a_stopped_link_hangs_up(link, tmp_path):
     e = Ext(link)
     e.next(hello=True)
