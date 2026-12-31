@@ -25,3 +25,14 @@ def offline_model_list(monkeypatch, tmp_path):
     for _, name in KEY_PREFIXES:
         monkeypatch.setenv(name, "x")
         monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
+def no_changes_left_behind():
+    """A settings window that a test leaves open with changes would ask about them when a later test quits the app, and wait for ever."""
+    yield
+    import sys
+    if (widgets := sys.modules.get("PySide6.QtWidgets")) and widgets.QApplication.instance():
+        for w in widgets.QApplication.topLevelWidgets():
+            if (edits := getattr(w, "edits", None)) is not None:
+                edits.pending.clear()

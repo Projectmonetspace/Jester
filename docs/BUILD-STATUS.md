@@ -203,6 +203,10 @@ CI at c0a5562: Android, Windows, Linux with Python 3.11 and the Mac app build pa
 
 The Android app built at 040ef43 or before has the signing certificate of the v0.10.0 APK (compared by hash), and 0.11.1 has a higher version code, so it should update in place. Not tried on a phone.
 
+Release candidate a67c644, version 0.11.1: the Windows, Linux, Mac and Android downloads built in CI and passed their self-tests. Locally the core has 2,930 passed, 3 skipped, and the two Python packages install into an empty environment and report 0.11.1.
+
+One local part hung in `test_measure.py`. A settings window that another test had left open with a change asked whether to save it when the app quit. It happened every time in that order of files, never in CI's order; the tests now clear such changes, and that order and the whole part pass. The older hang in `test_extension.py` is another one: the virtual screen never answered a mouse move. 21 more runs under load passed, so it stays unexplained.
+
 **To publish 0.11.1** — fast-forward `main` to the release commit once its CI is green, then push the tag `v0.11.1` on it. The tag starts the Windows, Linux, Mac and Android builds, and each adds its files to the release. Afterwards check that all nine downloads and three checksum files are there. If a job fails, run that job again; don't move the tag.
 
 **Next** — 1A: read less of the screen for a browser order (goal 50 ms, now 116 ms), `go back` on a Mac, partial speech for these orders. 6: Cursor and OpenClaw, and the packaged apps with a real client.
