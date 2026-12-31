@@ -51,13 +51,13 @@ def run(monkeypatch):
     monkeypatch.setattr("jester_desktop.listen.clouds", lambda cfg: ["OpenRouter"])
     made = []
 
-    def go(ears: Ears, cloud: Cloud, sentences: int = 1, *, engaged=False, busy=False, wake_word="jester", mic=None, shortcuts=()):
+    def go(ears: Ears, cloud: Cloud, sentences: int = 1, *, engaged=False, busy=False, wake_word="jester", mic=None, shortcuts=(), orders=()):
         from jester_desktop.listen import HandsFree
         cfg = load(None)
         cfg.voice = {**cfg.voice, "wake_word": wake_word}
         ev: queue.Queue = queue.Queue()
         blocks = _blocks(0.3, 0) + sum((_sentence_blocks() for _ in range(sentences)), [])
-        hf = HandsFree(cfg, shortcuts=shortcuts, on_command=lambda t: ev.put(("command", t)), on_ignored=lambda t: ev.put(("ignored", t)),
+        hf = HandsFree(cfg, shortcuts=shortcuts, orders=orders, on_command=lambda t: ev.put(("command", t)), on_ignored=lambda t: ev.put(("ignored", t)),
                        on_wake=lambda: ev.put(("wake", "")), on_error=lambda m: ev.put(("error", m)),
                        on_sending=lambda: ev.put(("sending", "")),
                        engaged=lambda: engaged, busy=busy if callable(busy) else lambda: busy, mic=mic or _FakeMic(blocks), transcriber=cloud, ears=ears)
@@ -391,3 +391,41 @@ def test_named_windows_shortcut_skips_online_transcription(run, target):
     hf = run(Ears(Heard("wake", 0, True, shortcut="jester " + cmd)), cloud, shortcuts=(cmd,))
     assert hf.events.get(timeout=5) == ("command", cmd)
     assert cloud.sent == []
+
+
+@pytest.mark.parametrize("order", ["new tab", "scroll down", "volume up"])
+def test_an_everyday_order_skips_online_transcription(run, order):
+    cloud = Cloud()
+    hf = run(Ears(Heard("wake", 0, True, shortcut="jester " + order)), cloud, orders=wake.ORDERS)
+    assert hf.events.get(timeout=5) == ("command", order)
+    assert cloud.sent == [] and hf.events.empty()             # and nothing said that it was being sent
+
+
+def test_while_a_task_runs_an_order_goes_the_usual_way(run):
+    cloud = Cloud("Jester, scroll down.")
+    hf = run(Ears(Heard("wake", 0, True, shortcut="jester scroll down")), cloud, orders=wake.ORDERS, busy=True)
+    assert [hf.events.get(timeout=5) for _ in range(2)] == [("sending", ""), ("command", "scroll down.")]
+    assert len(cloud.sent) == 1
+
+
+def test_only_a_mode_that_may_act_listens_for_orders():
+    from jester_desktop.app import DesktopApp, ensure_qapp
+    ensure_qapp()
+    for mode, orders in (("act", tuple(wake.ORDERS)), ("guide", ())):
+        cfg = load(None)
+        cfg.mode = mode
+        assert DesktopApp(cfg).handsfree.orders == orders
+
+
+@pytest.mark.skipif(not os.environ.get("JESTER_TEST_WAKE_MODEL") or wake.lib_path() is None,
+                    reason="needs vosk and JESTER_TEST_WAKE_MODEL (a folder made by packaging/fetch_wake_model.py)")
+def test_orders_leave_waking_and_stopping_as_they_were():
+    """Recorded speech, with and without the orders: the same answer, and none of it is an order."""
+    shutil.copytree(os.environ["JESTER_TEST_WAKE_MODEL"], wake.data_dir() / "wake-model")
+    plain, more = wake.LocalEars(), wake.LocalEars(orders=wake.ORDERS)
+    for name in ("talk", "stop", "wake"):
+        with wave.open(str(Path(__file__).parent / "data" / f"{name}.wav")) as w:
+            pcm = w.readframes(w.getnframes())
+        assert more.hear(pcm) == plain.hear(pcm)
+    plain.close()
+    more.close()

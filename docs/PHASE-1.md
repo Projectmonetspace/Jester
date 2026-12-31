@@ -279,3 +279,43 @@ A task that was cut off and goes on later doesn't press such a key again by itse
 Run `python bench/shortcuts.py --browser /path/to/chromium --out timings.csv` on a display of its own; it presses real keys. `--bar` gives the orders through the command bar.
 
 Open: Windows and Mac timings, and the new look at the window with the keyboard on a real Windows PC or Mac; `go back` in a real Mac browser, above all with a keyboard that has no `[` key of its own; whether the volume and media keys reach a player on real computers (only the key presses themselves are tested).
+
+### Everyday orders by voice, without sending the sound
+
+With hands-free on and an online speech model, "Jester, new tab" used to be sent away as sound, come back as text, and only then be known as [one key press](#everyday-orders-that-are-one-key-press). Now a small recogniser on the computer listens for twelve such orders. When it is sure that one of them is the whole sentence, nothing is sent. The word lists are in [spec/wake.json](../spec/wake.json).
+
+It is meant to give up rather than guess:
+
+- Only orders that do no harm when heard wrongly. `reload the page` and `go back` can lose what you typed, and `previous tab` was heard for "previous step", so they wait for the full text.
+- The recogniser must tell each order from the same order with one word changed for one that sounds like it (36 for each word, picked by [near_words.py](../bench/near_words.py) from a pronunciation dictionary). The order has to be clearly ahead of all of them.
+- The recogniser for the wake word has a say too: a "don't", "and" or "wait" in it ends the matter.
+- Only in Act mode, in English, right after "Jester", in up to 4 seconds of sound, and while no task runs. Not with hold-to-talk, and not in the follow-up time without "Jester".
+
+All the sound came from speech programs. The neural voices are made from recordings of many people, but no person has tried this. "Wrong" is any order carried out that wasn't said.
+
+| Speech | Orders understood here | Wrong |
+|---|---:|---:|
+| First version, robotic voices it had not been made with | 89/120 | 78 in 864 clips |
+| Rules as they are now, [other robotic voices](data/phase1-orders-voice.csv) | 39/108 | 5 in 1,449 |
+| Neural voices of 40 people | 307/480 | 4 in 1,920 |
+| 40 others | 304/480 | 10 in 1,920 |
+| "next song" repaired, [40 others](data/phase1-orders-voice-people.csv) | 336/480 | 5 in 1,920 |
+
+The first version took "load the page" for a reload and "call back" for going back. That is why the risky orders are gone and the words that sound alike came in. In the first 40 people "turn off the volume" was once heard as "turn up the volume"; it now knows that sentence too. "next song" was understood once in 40 times, then not at all in the next 40, because said in one go it is the same sound as "neck song", which was one of the words to tell it from. Without that it works in 31 of 40.
+
+The mistakes in the last row are "volume app" for "volume up" (2), "reopen the clothes tab" for "reopen the closed tab" (2) and "new job" for "new tab" (1). They do happen; that is why every order must be harmless. The last row is the one to go by: none of its voices had been heard before.
+
+How well it works depends on the voice: 3 to 12 of the 12 orders in the last 40 people. `turn up the volume` was understood by all 40, `scroll up` from 13. After a miss the sentence is sent as before, some 60 ms later.
+
+| End of speech to the command, [whole listener at the speed of speech](data/phase1-orders-voice-live.csv) | Orders | Median | p95 |
+|---|---:|---:|---:|
+| Understood here | 60 | 832 ms | 897 ms |
+| Sent, with a stand-in for the speech service that answers at once | 36 | 824 ms | 911 ms |
+
+**The goal of 500 ms from the end of speech to the action is not met.** 700 ms of this is the pause that tells Jester you have finished. What is gained is the whole time the speech service takes, which the second row leaves out, and that nothing leaves the computer. The next step is to end the sentence sooner once it can only be one of these orders.
+
+Listening for the orders costs 0.5 to 0.8 MB of memory, and nothing while you don't say Jester's name. The last look at a sentence for Jester takes about twice as long, median 69 → 132 ms with four of them at once on four cores. Waking and stopping were the same with and without the orders in all 1,920 clips of the last row, and different in 1 of 1,449 with the robotic voices; the detector without the orders also disagreed with itself, in 8 of 2,144.
+
+Run `python bench/orders_voice.py --compare`; `--piper` adds the neural voices and `--live 8` the times.
+
+Open: a real person, a real microphone, a noisy room, accents and a slow Windows PC; other languages; Android.

@@ -68,6 +68,7 @@ _EVERYDAY: list[str] = _EN["everyday"].split()      # so that ordinary speech ha
 _PHRASES: list[str] = _EN["phrases"]
 _SOUNDS: list[str] = _EN["hindi_sounds"]            # Hindi stop words, spelled the way the English model hears them
 _SOUND_SET = set(_SOUNDS)
+ORDERS: list[str] = _EN["orders"]                   # "Jester, new tab": understood here, word for word
 _HI = SPEC["hindi"]                                 # for the Hindi model: stop words, and everyday words to tell them from
 _SURE = set(_HI["sure"])
 
@@ -333,6 +334,8 @@ def _native_path(p: Path) -> bytes:
 # A stop is short. Longer than STOP_S (the pause around it included) isn't one, and only in a GUESS_S one do the
 # engine's second guesses count: for a word as short as "bas" its first guess is often "nothing".
 STOP_S, GUESS_S = 4.0, 2.0
+ORDER_S, ORDER_LEAD = 4.0, 2.0        # an order from ORDERS is short too, and this far ahead of everything else it may have been
+_TURNED = {"don't", "not", "never", "no", "and", "then", "or", "wait", "cancel", "stop"}      # with one of these it is more than the order
 NAMED_WORDS, NAMED_LEAD = 3, 1.5       # "Jester, stop" heard as "Jester, talk": this few words, this close to the first guess
 EN_LEAD, HI_LEAD = 2.0, 3.0                          # how far behind the first guess a second one may be
 
@@ -361,10 +364,11 @@ class LocalEars:
     """Listens for the wake word and stop words in one sentence of 16 kHz mono audio. Nothing leaves the computer.
 
     hindi: also listen for stop words with the Hindi model ("I also speak Hindi"). early: use the model that can also take
-    dictation, for commands that begin while you speak."""
+    dictation, for commands that begin while you speak. orders: what needs no speech model when it is all you say after the
+    wake word. They have a recogniser of their own, asked last, so they change nothing about waking and stopping."""
 
     def __init__(self, word: str = "jester", *, hindi: bool = False, engine: Any = None, hindi_engine: Any = None,
-                 stops: Iterable[str] = (), early: bool = False, shortcuts: Iterable[str] = ()) -> None:
+                 stops: Iterable[str] = (), early: bool = False, shortcuts: Iterable[str] = (), orders: Iterable[str] = ()) -> None:
         self.word = " ".join(re.findall(r"[a-z']+", word.lower())) or "jester"
         self._lock = threading.Lock()
         self._recs: list[tuple[Any, Any]] = []         # (engine, recogniser), to close
@@ -405,6 +409,8 @@ class LocalEars:
         # Keep custom wake names and user-defined stop vocabularies unchanged.
         alternatives = sorted(self.shortcuts) if self.word == "jester" and not own else []
         self._stop_rec = self._open(engine, [*phrases, *_SOUNDS, *alternatives], guesses=10)
+        self.orders = {" ".join(o.split()) for o in orders}
+        self._orders_rec = self._open(engine, _order_phrases(self.word, sorted(self.orders)), guesses=6) if self.orders else None
         self._spot_rec = self._open(engine, phrases)
         self._spot_lock = threading.Lock()             # it runs while an earlier sentence may still be in hear()
         self.hindi = self._hindi_rec = None
@@ -440,7 +446,22 @@ class LocalEars:
                 text = " ".join(w for w, _ in words)
                 if text in self.shortcuts:
                     return Heard("wake", heard.start, True, shortcut=text)
+            if heard.kind == "wake" and heard.named and (order := self._order([w for w, _ in words], pcm16)):
+                return Heard("wake", heard.start, True, shortcut=f"{self.word} {order}")
             return heard
+
+    def _order(self, words: list[str], pcm16: bytes) -> str:
+        """The order that is all of this sentence after the wake word, or "". Both recognisers have a say: the first one may
+        hear a "don't" or an "and" that the other missed."""
+        if self._orders_rec is None or len(pcm16) / 2 / SAMPLE_RATE > ORDER_S or not _TURNED.isdisjoint(words):
+            return ""
+        got = self.engine.guesses(self._orders_rec, pcm16)
+        if not got or any(t != got[0][0] and got[0][1] - c < ORDER_LEAD for t, c in got[1:]):
+            return ""
+        texts = got[0][0].split()
+        n = named_at(texts, self.word)
+        said = " ".join(texts[n:]) if n is not None else ""
+        return said if said in self.orders else ""
 
     def spot(self, pcm16: bytes) -> bool:
         """Does the sentence you are still saying, as far as it goes, begin with the wake word?
@@ -519,6 +540,14 @@ def guessed(guesses: list[tuple[str, float]], is_stop: Callable[[list[str]], boo
         return False
     best = guesses[0][1]
     return is_stop(guesses[0][0].split()) or (lead > 0 and any(t in sure and best - c <= lead for t, c in guesses))
+
+
+def _order_phrases(word: str, orders: list[str]) -> list[str]:
+    """The orders, and what they must be told from: among it each order with one word changed for one that sounds like it."""
+    other, near, verbs = _EN["orders_told_from"], {w: n.split() for w, n in _EN["orders_near"].items()}, sorted({o.split()[0] for o in orders})
+    changed = [" ".join([*ws[:i], n, *ws[i + 1:]]) for ws in map(str.split, orders) for i, w in enumerate(ws) for n in near.get(w, [])]
+    return [word, *(f"{g} {word}" for g in ("hey", "okay", "hello")), *(f"{word} {o}" for o in [*orders, *other["whole"], *changed]),
+            *(f"{word} {n} {v}" for n in _EN["orders_not"] for v in verbs), *other["words"], *(n for ns in near.values() for n in ns), *_EVERYDAY]
 
 
 def _load(lang: str) -> _Vosk:

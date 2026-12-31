@@ -351,6 +351,81 @@ def test_only_confident_complete_named_shortcuts(words, sure, expected):
     assert ears.hear(b"").shortcut == (words if expected else "")
 
 
+class _Two(_Engine):
+    """An engine whose first recogniser and whose one for orders hear different things."""
+
+    def __init__(self, first: str, *orders: tuple[str, float]) -> None:
+        super().__init__()
+        self.first, self.orders, self.grammars = first, list(orders), []
+
+    def recognizer(self, phrases, guesses=0):
+        self.grammars.append(set(phrases))
+        return "orders" if any(p.endswith(" new tab") for p in phrases) else "rec"
+
+    def words(self, rec, pcm):
+        return [(w, 0.1) for w in self.first.split()]
+
+    def guesses(self, rec, pcm):
+        return self.orders if rec == "orders" else list(self.said)
+
+
+@pytest.mark.parametrize("first,guesses,seconds,expected", [
+    ("jester new", [("jester new tab", 20)], 2, "new tab"),
+    ("hey jester new", [("hey jester new tab", 20)], 2, "new tab"),
+    ("jester new", [("jester new tab", 20), ("jester new job", 17)], 2, "new tab"),
+    ("jester new", [("jester new tab", 20), ("jester new job", 18.5)], 2, ""),      # it may as well have been the other
+    ("jester new", [("jester new job", 20), ("jester new tab", 10)], 2, ""),
+    ("jester new", [], 2, ""),
+    ("jester new", [("jester new tab", 20)], 4.5, ""),                              # too long to be only that
+    ("jester don't new", [("jester new tab", 20)], 2, ""),                          # the other recogniser heard a "don't"
+    ("jester new and find", [("jester new tab", 20)], 2, ""),                       # … or that you went on
+    ("jester new", [("jester new tab and find", 20)], 2, ""),
+    ("jester new", [("jester next step", 20)], 2, ""),                              # a rival, not an order
+    ("jester new", [("new tab", 20)], 2, ""),                                       # not after the wake word
+    ("jester new", [("tester new tab", 20)], 2, ""),                                # only something like it
+    ("they said new", [("jester new tab", 20)], 2, ""),                             # not for Jester at all
+])
+def test_an_everyday_order_only_when_it_is_all_you_said(first, guesses, seconds, expected):
+    ears = wake.LocalEars(engine=_Two(first, *guesses), orders=wake.ORDERS)
+    heard = ears.hear(b"\0\0" * int(seconds * wake.SAMPLE_RATE))
+    assert heard.shortcut == (f"jester {expected}" if expected else "")
+    assert (heard.kind, heard.named) == (("", False) if first.startswith("they") else ("wake", True))
+
+
+def test_a_stop_is_never_an_order():
+    engine = _Two("jester new", ("jester new tab", 20))
+    engine.said = [("jester stop", 20)]
+    heard = wake.LocalEars(engine=engine, orders=wake.ORDERS).hear(b"")
+    assert heard.kind == "stop" and not heard.shortcut
+
+
+def test_the_orders_have_a_recogniser_of_their_own():
+    """So waking and stopping stay what they were, and with none there is no extra work."""
+    plain, more = _Two("jester new"), _Two("jester new")
+    wake.LocalEars(engine=plain)
+    ears = wake.LocalEars(engine=more, orders=wake.ORDERS)
+    own = [g for g in more.grammars if "jester new tab" in g]
+    assert len(own) == 1 and [g for g in more.grammars if g is not own[0]] == plain.grammars
+    assert {"jester next step", "jester don't new", "jester do not turn", "and", "jester new top", "jester open a new cab",
+            "jester turn off the volume"} <= own[0]          # the opposite of an order was once heard for it
+    ears.close()
+    maria = _Two("maria new", ("maria new tab", 20))
+    assert wake.LocalEars("Maria", engine=maria, orders=wake.ORDERS).hear(b"").shortcut == "maria new tab"
+
+
+def test_every_order_needs_no_model_and_does_no_harm():
+    """What the recogniser may hear is what the rules know, word for word; otherwise it would go to the planner after all.
+    None of them may be one that can't be taken back, such as a reload or a step back: they wait for the whole text."""
+    from jester_core import fastpath
+    harmless = {"mod+t", "ctrl+tab", "mod+shift+t", "volumeup", "volumedown", "nexttrack", "previoustrack"}
+    for order in wake.ORDERS:
+        first = (fastpath.page_keys(order, "desktop") or fastpath.match(order, "desktop"))[0]
+        assert first["action"] == "scroll" or "+".join(first["keys"]) in harmless, order
+    english = wake.SPEC["english"]
+    assert set(english["orders_near"]) == {w for o in wake.ORDERS for w in o.split()} - {"a", "the"}
+    assert not set(english["orders_told_from"]["whole"]) & set(wake.ORDERS)
+
+
 def test_shortcut_grammar_competes_with_full_negative_phrases_and_similar_verbs():
     engine = _Engine()
     grammars = []

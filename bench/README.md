@@ -152,6 +152,10 @@ to compare the same simulated command with tools ready and with a controlled con
 fresh desktop sessions and command-bar opens. The [voice check](windows_voice.py) also accepts
 `--out voice.csv` for clip IDs, shortcut outcomes and decode timings.
 
+[orders_voice.py](orders_voice.py) checks the everyday orders that are understood without sending the sound, such as
+"Jester, new tab": how many are, and whether anything else sets one off. `--live 8` times the whole listener at the speed of
+speech. [near_words.py](near_words.py) makes the list of words they must be told from. [Results](../docs/PHASE-1.md#everyday-orders-by-voice-without-sending-the-sound).
+
 ## The dry run
 
 `--dry-run` replaces the model with each task's `dry_script`, a hand-written sequence of model answers,

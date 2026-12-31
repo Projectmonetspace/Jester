@@ -341,7 +341,7 @@ class HandsFree:
                  said: Callable[[], str] = lambda: "", speaking: Callable[[], bool] = lambda: False,
                  engaged: Callable[[], bool] = lambda: False, busy: Callable[[], bool] = lambda: False,
                  mic: Any = None, transcriber: Transcriber | None = None, ears: Any = None,
-                 clock: Callable[[], float] = time.monotonic, shortcuts: Sequence[str] = ()) -> None:
+                 clock: Callable[[], float] = time.monotonic, shortcuts: Sequence[str] = (), orders: Sequence[str] = ()) -> None:
         v = dict(cfg.voice or {})
         self.cfg = cfg
         self.wake_word = str(v.get("wake_word", "jester") or "").strip()
@@ -350,7 +350,7 @@ class HandsFree:
             self.wake_word = "jester"  # "every sentence counts" would send every sentence away
         self.ears = ears
         self._own_ears = ears is None
-        self.shortcuts = tuple(shortcuts)
+        self.shortcuts, self.orders = tuple(shortcuts), tuple(orders)     # understood here: window commands, everyday orders
         self.hindi = _yes(v.get("hindi") or False)
         self.early = EarlyListener(apps, on_early) if on_early is not None and _yes(v.get("early") or False) else None
         self.follow_s = _cfg_float(v, "follow_s", 20.0)
@@ -418,7 +418,7 @@ class HandsFree:
         """The on-device detector, with the Hindi stop words if you speak Hindi and early commands if you want them, as far as
         their files are here."""
         want = [k for k, on in (("hindi", self.hindi), ("early", self.early is not None and model_dir("early") is not None)) if on]
-        options = {"shortcuts": self.shortcuts} if self.shortcuts else {}
+        options = {k: v for k, v in (("shortcuts", self.shortcuts), ("orders", self.orders)) if v}
         problem: WakeUnavailable | None = None
         for use in (want, *([k] for k in want if len(want) > 1)):
             if use:
@@ -628,7 +628,7 @@ class HandsFree:
                     self._calls += 1
                     self.open_window()                    # you may go on talking right after "Jester"
                     pcm = pcm[int(local.start * SAMPLE_RATE) * 2:]
-            shortcut = getattr(local, "shortcut", "") if self.shortcuts and not self.busy() and not this.over else ""
+            shortcut = getattr(local, "shortcut", "") if (self.shortcuts or self.orders) and not self.busy() and not this.over else ""
             if self.clouds and not free and not shortcut:
                 self.on_sending()
             seconds = len(pcm) / 2 / SAMPLE_RATE

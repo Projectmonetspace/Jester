@@ -89,6 +89,12 @@ On a computer these are one key press, and need no model either:
 `Mute`, `pause` and `close the tab` go to the model: the first two may do the opposite when it already is so, and closing a tab can
 lose what you wrote. The list is [spec/shortcuts.json](../spec/shortcuts.json).
 
+**Out loud, some of these aren't even sent to your speech model.** With hands-free on and an online speech model, "Jester, …" followed by exactly
+one of these is understood on your computer: `new tab`, `open a new tab`, `next tab`, `reopen the closed tab`, `volume up`, `volume down`,
+`turn up the volume`, `turn down the volume`, `next song`, `previous song`, `scroll down`, `scroll up`. Only in English and in Act mode, and only
+when Jester is sure; otherwise the sentence goes to your speech model as before. Orders that can lose something, such as `go back` and
+`reload the page`, always wait for the full text. [What we measured](PHASE-1.md#everyday-orders-by-voice-without-sending-the-sound)
+
 Anything longer, such as `Sam ko message bhejo` or `Mom ka message kholo`, or an app name it can't
 spell, goes to the model as usual. Any model can take tasks in Hindi; this fast path only skips the model
 for the trivial ones.

@@ -182,7 +182,9 @@ The user restated all seven phases after reviewing the shipped UI. The new [deli
 
 ## 2026-12-31 UTC — After v0.11.0
 
-Branch `claude/trusting-rubin-a5kfqg` from ea8cea0 (v0.11.0). `main` is at 7802bf5, the release commit of 0.11.1. There is no tag and no release yet: this session's access to GitHub takes branches but refuses tags (HTTP 403). The commits after 7802bf5 are on the branch only and not part of 0.11.1.
+Branch `claude/trusting-rubin-a5kfqg` from ea8cea0 (v0.11.0). `main` is at 7802bf5, which is [v0.11.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.11.1). The commits after 7802bf5 are on the branch only and not part of 0.11.1.
+
+**v0.11.1 is out**, published by hand on 2026-12-31 because this session's access to GitHub refuses tags (HTTP 403). All its builds passed and self-tested: Windows installer and zip, Linux tar.gz and deb, Mac dmg and zip, Android APK, two wheels. All nine match the three checksum files by GitHub's own digests, and each has an attestation (its signature was not checked). It brings back the Mac download, missing since v0.8.0, and the Android one. Nobody has reported installing them yet: no run on a real Mac, Windows PC or phone is known here.
 
 **v0.11.0 has no Android APK and no Mac download.** Its Android and Mac builds failed, so their files were never attached. Windows, Linux and the wheels are there. The Mac download has been missing since v0.8.0, the last one that had it. A published tag is not moved, so this needs a follow-up version. The six files that are there match SHA256SUMS-desktop.txt by GitHub's own digests, and each has an attestation (its signature was not checked).
 
@@ -213,8 +215,10 @@ The Mac tests then failed once at 9e7ecc8, in `test_admission.py`, and it was a 
 
 The hang in `test_extension.py` came back once and was looked at while it hung. The X server (Xvfb 21.1.12) had read the mouse move and the question after it, 40 bytes, and never answered; it did answer a new program, and it was listening on that connection. Two more requests sent on it were read and not answered either. Letting another program take and release the server changed nothing. So Jester and python-xlib waited rightly, and the fault is in the server or on its side of the connection. Not fixed: Jester would wait for ever if a real X server did this. Seen twice in some 30 runs of that part, always with other parts beside it.
 
+The second Windows run on `main` hung for 25 minutes in `test_measure.py`, until it was stopped. Its log showed the event loop of `jester measure`. Two timers, of 3 and 3.1 s, could come in the wrong order, and then nothing ended the loop: Qt did that in 48 of 400 pairs here, and forced into that order the old code never came back. b02792f fixes it. The run passed when it was started again. v0.11.1 has the fault, but only with a very short `--idle`; the default of 15 s is safe. The Python workflow now stops after 30 minutes.
+
 be61f53 [browser orders without reading the screen](PHASE-1.md#everyday-orders-that-are-one-key-press). Local Linux checks on it: core 2,947 passed, 3 skipped; desktop 947 passed, 38 skipped; Kotlin agent 1,958, 0 failed.
 
-**To publish 0.11.1** — `main` is there already. Make the tag `v0.11.1` on it, by hand on GitHub's page for a new release (target `main`, no text: the build fills it in). Don't push anything else to `main` before. The tag starts the Windows, Linux, Mac and Android builds, and each adds its files to the release. Afterwards check that all nine downloads and three checksum files are there. If a job fails, run that job again; don't move the tag.
+[Everyday orders by voice, without sending the sound](PHASE-1.md#everyday-orders-by-voice-without-sending-the-sound): twelve harmless orders after "Jester" are understood on the computer. 336/480 with the voices of 40 people not heard before, 5 wrong in 1,920 clips, all synthetic. End of speech to the command 832 ms, of which 700 ms is the pause that ends a sentence, so the 500 ms goal is open. To take it out again, pass no `orders` in `app.py`. Local Linux checks with it: core 2,964 passed, 3 skipped; desktop 953 passed, 39 skipped; the two voice test files with the real recogniser 179 passed, none skipped; Kotlin agent 1,958, 0 failed, 8 skipped.
 
-**Next** — 1A: partial speech for the everyday orders. 6: Cursor and OpenClaw, and the packaged apps with a real client.
+**Next** — 1A: end the sentence sooner once it can only be one of the everyday orders, and a try with a real voice. 6: Cursor and OpenClaw, and the packaged apps with a real client.

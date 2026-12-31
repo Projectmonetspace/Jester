@@ -20,7 +20,8 @@ Paths below are relative to [desktop](../desktop/jester_desktop/) or [core](../c
 1. **Capture and wake.** Desktop `listen.py` receives 30 ms chunks. The spotter checks at 0.9, 1.4 and 2.0 seconds of
    buffered speech. Final hands-free processing normally waits for 0.7 s of quiet, rounded to whole audio blocks.
    Core `wake.py` can recognize a complete, high-confidence named minimize command in that final wake check.
-   For this shortcut there is no remote transcription or planner request. Connection warm-up may still occur.
+   The same goes for twelve harmless everyday orders, such as “new tab” ([how, and how well](PHASE-1.md#everyday-orders-by-voice-without-sending-the-sound)).
+   For these there is no remote transcription or planner request. Connection warm-up may still occur.
    An uncertain match follows normal transcription. A clear final Windows command can still bypass the planner.
 2. **Early path.** Desktop `early.py` feeds up to 120 ms at a time to local grammar and dictation streams for at most
    six seconds. Core `clauses.py` checks agreement, app identity, stability (100 ms) and a join such as “and” or “then”.
