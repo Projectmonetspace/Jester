@@ -953,9 +953,11 @@ class Background:
         waiting = False
         try:
             while not control.stopped and not control.paused:
-                other, ui = first.control, first.ui
-                if (not first.current or not other or other.stopped or other.paused
-                        or (ui and ui.card is not None)):
+                with first._lock:
+                    other, ui = first.control, first.ui
+                    starting = not first.current and bool(first.queue) and first._thread is not None
+                if not starting and (not first.current or not other or other.stopped or other.paused
+                                     or (ui and ui.card is not None)):
                     return
                 policy = self.session.cfg.browser.get("capacity", "auto")
                 reason = self.admission.check(policy, active=True)

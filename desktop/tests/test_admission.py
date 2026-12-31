@@ -269,6 +269,34 @@ def test_second_lane_waits_before_first_model_call_and_recovers(rig, monkeypatch
     assert len(seen) == 2
 
 
+def test_second_lane_waits_for_a_first_one_that_is_still_starting(rig, monkeypatch):
+    import threading
+    from test_background import PAIR, DONE, reply, until
+    pc(monkeypatch)
+    primary = rig.background
+    start, work, seen = threading.Event(), primary._work, []
+    pressure = [True]
+
+    def late():
+        assert start.wait(6)
+        work()
+
+    def respond(req):
+        seen.append(req.messages[-1].text)
+        return reply(DONE)
+    monkeypatch.setattr(primary, "_work", late)
+    monkeypatch.setattr(primary.admission, "check", lambda policy, *, active=False: "Low available memory." if active and pressure[0] else "")
+    rig.router.provider("fake").responder = respond
+    try:
+        rig.submit(PAIR)
+        until(lambda: primary.second and "Waiting for resources" in primary.second.doing)
+        assert not seen and not primary.current
+    finally:
+        start.set()
+    until(lambda: len(rig.told) == 2)                    # the first one ends, so the second goes on, short of memory or not
+    assert "check mail" in seen[0] and "read news" in seen[1]
+
+
 def test_second_lane_wait_keeps_pause_stop_and_time_limit(rig, monkeypatch):
     import threading
     import time

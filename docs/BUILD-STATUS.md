@@ -207,6 +207,8 @@ Release candidate a67c644, version 0.11.1: the Windows, Linux, Mac and Android d
 
 One local part hung in `test_measure.py`. A settings window that another test had left open with a change asked whether to save it when the app quit. It happened every time in that order of files, never in CI's order; the tests now clear such changes, and that order and the whole part pass. The older hang in `test_extension.py` is another one: the virtual screen never answered a mouse move. 21 more runs under load passed, so it stays unexplained.
 
+The Mac tests then failed once at 9e7ecc8, in `test_admission.py`, and it was a race in the app: the second swarm task could start before the first had registered, and so take a step although memory was short. v0.11.0 has it too. A test that holds the first task back failed before the fix and passes now. Desktop suite after it: 941 passed, 38 skipped, all three parts at once.
+
 **To publish 0.11.1** — fast-forward `main` to the release commit once its CI is green, then push the tag `v0.11.1` on it. The tag starts the Windows, Linux, Mac and Android builds, and each adds its files to the release. Afterwards check that all nine downloads and three checksum files are there. If a job fails, run that job again; don't move the tag.
 
 **Next** — 1A: read less of the screen for a browser order (goal 50 ms, now 116 ms), `go back` on a Mac, partial speech for these orders. 6: Cursor and OpenClaw, and the packaged apps with a real client.
