@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal, Qt
+from PySide6.QtCore import QCoreApplication, QMimeData, QObject, QTimer, Signal, Qt
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QMessageBox
 
@@ -42,6 +42,11 @@ def command(address):
 
 
 SESSION_ENV = "JESTER_MCP_SESSION"
+SESSION_S = 60 * 60
+PROVE_MS = 5000
+MAX_CLIENTS = 4         # that proved they hold the key
+MAX_UNPROVEN = 4        # still to prove it: these never take a client's place
+FRESH = "Open Tools → External agents in Jester, start a session and use Copy configuration."
 
 
 def snippet(client, address, token):
@@ -91,17 +96,18 @@ def relay(address):
         return 2
     token = os.environ.pop(SESSION_ENV, "")
     if not re.fullmatch(r"[a-f0-9]{64}", token):
-        print("Copy a fresh configuration from Tools → External agents.", file=sys.stderr)
+        print("Jester: the session key is missing or incomplete. " + FRESH, file=sys.stderr)
         return 2
     _app = QCoreApplication.instance() or QCoreApplication(["jester-mcp"])
     pipe = QLocalSocket()
     pipe.setReadBufferSize(256)
     pipe.connectToServer(address)
     if not pipe.waitForConnected(2500):
-        print("Open Tools → External agents and copy a fresh session configuration.", file=sys.stderr)
+        print("Jester: this session has ended, or Jester isn't running. " + FRESH, file=sys.stderr)
         return 1
     try:
         if not _authenticate(pipe, token):
+            print("Jester: this session didn't accept the key, or already has as many clients as it takes. " + FRESH, file=sys.stderr)
             return 1
         del token
         pipe.setReadBufferSize(0)
@@ -127,6 +133,20 @@ def relay(address):
         return 1
     finally:
         pipe.abort()
+
+
+def private_text(text):
+    """For the clipboard: a key. Windows' clipboard history and cloud clipboard don't keep what is marked so, nor does KDE's
+    Klipper. A Mac has a mark too, but Qt can't write it under the name other programs look for."""
+    data = QMimeData()
+    data.setText(text)
+    if sys.platform == "win32":
+        for name, value in (("ExcludeClipboardContentFromMonitorProcessing", b"1"),
+                            ("CanIncludeInClipboardHistory", bytes(4)), ("CanUploadToCloudClipboard", bytes(4))):
+            data.setData(f'application/x-qt-windows-mime;value="{name}"', value)
+    elif sys.platform != "darwin":
+        data.setData("x-kde-passwordManagerHint", b"secret")
+    return data
 
 
 class DesktopSession(Session):
@@ -235,6 +255,7 @@ class AgentLink(QObject):
         self.session = self.box = None
         self.address = ""
         self.token = ""
+        self.ends = 0.0         # by the clock on the wall: the timer stands still while the computer sleeps
         self.expiry = QTimer(self)
         self.expiry.setSingleShot(True)
         self.expiry.timeout.connect(self.disable)
@@ -253,7 +274,8 @@ class AgentLink(QObject):
             self.phone = phone
             self.token = secrets.token_hex(32)
             self.address = address
-            self.expiry.start(60 * 60 * 1000)
+            self.ends = time.time() + SESSION_S
+            self.expiry.start(SESSION_S * 1000)
             self.changed.emit("Waiting for a local client")
         return self.address
 
@@ -269,6 +291,13 @@ class AgentLink(QObject):
             self.session.close()
             self.session = None
         self.changed.emit("Off")
+
+    def _over(self):
+        """The hour is up, though the timer doesn't know it yet: end the session. Also when the clock was put back (more than the
+        minute by which a computer may correct it)."""
+        if self.address and not 0 <= self.ends - time.time() <= SESSION_S + 60:
+            self.disable()
+        return not self.address
 
     @property
     def pipe(self):
@@ -294,7 +323,7 @@ class AgentLink(QObject):
     def _accept(self):
         while self.server.hasPendingConnections():
             pipe = self.server.nextPendingConnection()
-            if len(self.peers) + len(self.pending) >= 4 or not self.address:
+            if len(self.pending) >= MAX_UNPROVEN or self._over():
                 pipe.abort()
                 pipe.deleteLater()
                 continue
@@ -303,7 +332,7 @@ class AgentLink(QObject):
             pipe.setReadBufferSize(130)
             pipe.disconnected.connect(lambda p=pipe: self._drop(p))
             pipe.readyRead.connect(lambda p=pipe: self._read(p))
-            QTimer.singleShot(5000, pipe, lambda p=pipe: self._expire_pending(p))
+            QTimer.singleShot(PROVE_MS, pipe, lambda p=pipe: self._expire_pending(p))
             pipe.write(challenge + b"\n")
             self._read(pipe)
 
@@ -312,6 +341,8 @@ class AgentLink(QObject):
             self._drop(pipe)
 
     def _read(self, pipe):
+        if self._over():
+            return
         if pipe in self.pending:
             if not pipe.canReadLine():
                 if pipe.bytesAvailable() >= 129:
@@ -320,7 +351,8 @@ class AgentLink(QObject):
             response = bytes(pipe.readLine())
             both = self.pending[pipe] + response[:64]
             if (not re.fullmatch(rb"[a-f0-9]{128}\n", response)
-                    or not hmac.compare_digest(response[64:-1], _proof(self.token, b"relay", both))):
+                    or not hmac.compare_digest(response[64:-1], _proof(self.token, b"relay", both))
+                    or len(self.peers) >= MAX_CLIENTS):
                 self._drop(pipe)
                 return
             del self.pending[pipe]
@@ -381,7 +413,7 @@ class AgentLink(QObject):
         def done(value):
             if self.box is box:
                 self.box = None
-                callback(value == QMessageBox.StandardButton.Yes)
+                callback(not self._over() and value == QMessageBox.StandardButton.Yes)
             box.deleteLater()
 
         box.finished.connect(done)

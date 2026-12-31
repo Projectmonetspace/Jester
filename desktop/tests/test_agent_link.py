@@ -11,7 +11,8 @@ from PySide6.QtWidgets import QMessageBox
 from jester_core.loop import AgentControl, TaskResult
 from jester_core.tools.mcp import Server
 from jester_core.usage import UsageTracker
-from jester_desktop.agent_link import AgentLink, DesktopSession, command, snippet
+from jester_desktop.agent_link import (MAX_CLIENTS, MAX_UNPROVEN, SESSION_ENV, AgentLink, DesktopSession, _proof, command,
+                                       private_text, snippet)
 from jester_desktop.app import ensure_qapp
 
 
@@ -248,3 +249,177 @@ def test_stop_during_review_disallows_summary(link):
     link.runner._cancel_epoch += 1
     decide(link, True)
     assert "summary" not in status(s, ticket)
+
+
+# ---------------------------------------------------------------- the key
+
+PING = b'{"jsonrpc":"2.0","method":"ping","id":1}\n'
+
+
+def relayed(address, key):
+    """The real relay, as a client starts it: how it ended, what the client was sent and what it says on stderr."""
+    import os
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k != SESSION_ENV}
+    if key is not None:
+        env[SESSION_ENV] = key
+    cmd = command(address)
+    assert not key or key not in " ".join(cmd)          # others on this computer can read a command line
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    with ThreadPoolExecutor(1) as pool:
+        ended = pool.submit(proc.communicate, PING, 20)
+        until(ended.done)
+        out, err = ended.result()
+    assert not key or key.encode() not in out + err
+    return proc.returncode, out, err.decode()
+
+
+def raw(link):
+    """A program that found the address but has no key. Returns its socket and the challenge it was sent."""
+    from PySide6.QtNetwork import QLocalSocket
+    pipe = QLocalSocket()
+    pipe.connectToServer(link.address)
+    until(pipe.canReadLine)
+    return pipe, bytes(pipe.readLine())[:-1]
+
+
+def closed(pipe):
+    from PySide6.QtNetwork import QLocalSocket
+    return pipe.state() == QLocalSocket.LocalSocketState.UnconnectedState
+
+
+def prove(link, pipe, challenge, key=None):
+    nonce = b"1" * 64
+    pipe.write(nonce + _proof(key or link.token, b"relay", challenge + nonce) + b"\n")
+
+
+@pytest.mark.parametrize("key", [None, "", "abc", "z" * 64, "A" * 64])
+def test_a_missing_or_malformed_key_never_reaches_jester(link, key):
+    code, out, err = relayed(link.address, key)
+    assert code == 2 and not out and "Copy configuration" in err
+    assert not link.peers and not link.pending
+
+
+def test_a_wrong_key_and_the_right_one(link):
+    code, out, err = relayed(link.address, "0" * 64)
+    assert code == 1 and not out and "didn't accept the key" in err
+    until(lambda: not link.pending)
+    assert not link.peers and link.session is None
+    code, out, err = relayed(link.address, link.token)
+    assert code == 0 and json.loads(out)["result"] == {} and not err
+
+
+def test_an_ended_sessions_key_and_address_are_worth_nothing(link):
+    address, key = link.address, link.token
+    link.disable()
+    code, out, err = relayed(address, key)
+    assert code == 1 and not out and "has ended" in err
+    link.enable()
+    assert link.address != address and link.token != key
+    code, out, err = relayed(link.address, key)          # the old key at the new address
+    assert code == 1 and not out and not link.peers
+
+
+@pytest.mark.parametrize("answer", [b"\n", b"x" * 128 + b"\n", b"0" * 128 + b"\n", b"0" * 5000, PING])
+def test_nothing_is_answered_before_the_key_is_proven(link, answer):
+    pipe, challenge = raw(link)
+    assert len(challenge) == 64
+    pipe.write(answer)
+    until(lambda: closed(pipe))
+    assert not bytes(pipe.readAll()) and not link.peers and not link.pending
+
+
+def test_a_proof_cannot_be_used_again_or_turned_around(link):
+    first, challenge = raw(link)
+    nonce = b"1" * 64
+    proof = nonce + _proof(link.token, b"relay", challenge + nonce) + b"\n"
+    first.write(proof)
+    until(first.canReadLine)
+    assert bytes(first.readLine())[:-1] == _proof(link.token, b"desktop", challenge + nonce)
+    other, fresh = raw(link)
+    assert fresh != challenge
+    other.write(proof)                                                                      # recorded from the first
+    until(lambda: closed(other))
+    other, fresh = raw(link)
+    other.write(nonce + _proof(link.token, b"desktop", fresh + nonce) + b"\n")              # Jester's own kind of proof
+    until(lambda: closed(other))
+    assert len(link.peers) == 1
+
+
+def test_programs_without_the_key_dont_take_a_clients_place(link):
+    clients = []
+    for n in range(MAX_CLIENTS - 1):
+        pipe, challenge = raw(link)
+        prove(link, pipe, challenge)
+        until(lambda: len(link.peers) == n + 1)
+        clients.append(pipe)
+    waiting = [raw(link)[0] for _ in range(MAX_UNPROVEN - 1)]
+    pipe, challenge = raw(link)                      # as many as may be waiting, this one with the key
+    from PySide6.QtNetwork import QLocalSocket
+    extra = QLocalSocket()
+    extra.connectToServer(link.address)
+    until(lambda: closed(extra))
+    prove(link, pipe, challenge)
+    until(lambda: len(link.peers) == MAX_CLIENTS)
+    waiting[0].abort()                               # gone in the middle of it: its place is free again
+    until(lambda: len(link.pending) == MAX_UNPROVEN - 2)
+    late, challenge = raw(link)
+    prove(link, late, challenge)                     # the key is right, but there is no place
+    until(lambda: closed(late))
+    assert len(link.peers) == MAX_CLIENTS and all(not s.closed for s in link.peers.values())
+
+
+def test_who_never_proves_it_is_let_go(link, monkeypatch):
+    from jester_desktop import agent_link
+    monkeypatch.setattr(agent_link, "PROVE_MS", 30)
+    pipe, _ = raw(link)
+    until(lambda: closed(pipe))
+    assert not link.pending
+
+
+@pytest.mark.parametrize("by", [2 * 3600, -7200])
+def test_the_hour_is_up_though_the_timer_stood_still(link, monkeypatch, by):
+    """A laptop that slept: the timer didn't count, the clock did. Or somebody put the clock back."""
+    from jester_desktop import agent_link
+    pipe, challenge = raw(link)
+    prove(link, pipe, challenge)
+    until(lambda: len(link.peers) == 1)
+    session, = link.peers.values()
+    ticket = task(session)
+    assert link.box
+    now = time.time()
+    monkeypatch.setattr(agent_link, "time", SimpleNamespace(time=lambda: now + by, monotonic=time.monotonic))
+    pipe.write(PING)
+    until(lambda: closed(pipe))
+    assert not link.address and not link.token and session.closed and link.box is None
+    assert not link.runner.actions and ticket["state"] == "pending"
+
+
+def test_a_corrected_clock_does_not_end_the_session(link, monkeypatch):
+    from jester_desktop import agent_link
+    now = time.time()
+    monkeypatch.setattr(agent_link, "time", SimpleNamespace(time=lambda: now - 5, monotonic=time.monotonic))
+    pipe, challenge = raw(link)
+    prove(link, pipe, challenge)
+    until(lambda: len(link.peers) == 1)
+    assert link.address
+
+
+def test_an_approval_after_the_hour_starts_nothing(link, monkeypatch):
+    from jester_desktop import agent_link
+    s = link.session = DesktopSession(link)
+    task(s)
+    now = time.time()
+    monkeypatch.setattr(agent_link, "time", SimpleNamespace(time=lambda: now + 2 * 3600, monotonic=time.monotonic))
+    decide(link, True)
+    assert not link.runner.actions and s.closed and not link.address
+
+
+def test_the_copied_key_is_marked_private():
+    data = private_text("a key")
+    assert data.text() == "a key"
+    if sys.platform.startswith("linux"):
+        assert bytes(data.data("x-kde-passwordManagerHint")) == b"secret"
+    if sys.platform == "win32":
+        kinds = " ".join(data.formats())
+        assert "ExcludeClipboardContentFromMonitorProcessing" in kinds and "CanUploadToCloudClipboard" in kinds

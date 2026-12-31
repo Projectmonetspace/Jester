@@ -343,6 +343,22 @@ def test_external_agent_page_can_test_and_revoke_a_live_session(win, qapp):
     assert not win.agent_link.address and not win.agent_text.toPlainText()
 
 
+@pytest.mark.parametrize("since", ["", "my own words"])
+def test_the_copied_key_leaves_the_clipboard_with_the_session(win, qapp, since):
+    from PySide6.QtGui import QGuiApplication
+    win.runner = object()
+    win.agent_enable.click()
+    key = win.agent_link.token
+    assert key not in win.agent_text.toPlainText()
+    win.agent_copy.click()
+    clipboard = QGuiApplication.clipboard()
+    assert key in clipboard.text() and key not in win.agent_note.text()
+    if since:
+        clipboard.setText(since)
+    win.agent_disable.click()
+    assert clipboard.text() == since
+
+
 def test_profiles_show_the_effective_limit_and_explain_the_ceiling(win, monkeypatch):
     from test_background import pc
     pc(monkeypatch, "Core", 12, 32, 10)

@@ -84,6 +84,7 @@ class ToolsWindow(QDialog):
         self.together = together
         self.runner = runner
         self.agent_link = None
+        self._agent_copied = ""         # the address of the session whose key you copied, to clear it when that one ends
         self.admission = admission or capacity.Admission()
         self._filling = False
         self._adding: dict[str, dict[str, Any]] = {}
@@ -571,6 +572,7 @@ class ToolsWindow(QDialog):
     def _agent_state(self, state):
         if state != "Off":
             return
+        self._forget_copied_key()
         self.agent_disable.setEnabled(False)
         self.agent_phone.setEnabled(True)
         self.agent_phone.setChecked(False)
@@ -581,10 +583,19 @@ class ToolsWindow(QDialog):
 
     def copy_agents(self):
         if self.agent_link and self.agent_link.address:
-            from .agent_link import snippet
+            from .agent_link import private_text, snippet
             client = self.agent_client.currentText()
-            QGuiApplication.clipboard().setText(snippet(client, self.agent_link.address, self.agent_link.token))
-            self.agent_note.setText("Copied with a temporary key. Paste only in private settings and clear clipboard history.")
+            QGuiApplication.clipboard().setMimeData(private_text(snippet(client, self.agent_link.address, self.agent_link.token)))
+            self._agent_copied = self.agent_link.address
+            self.agent_note.setText("Copied with a temporary key. Paste only in private settings. "
+                                    "It leaves the clipboard when the session ends.")
+
+    def _forget_copied_key(self):
+        """The session is over: take its key off the clipboard, unless you copied something else since."""
+        copied, self._agent_copied = self._agent_copied, ""
+        clipboard = QGuiApplication.clipboard()
+        if copied and copied in clipboard.text():
+            clipboard.clear()
 
     def test_agents(self):
         from .agent_link import SESSION_ENV, command
