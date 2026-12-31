@@ -109,6 +109,7 @@ class ToolBox:
     def __init__(self, tools: Iterable[Tool] = ()) -> None:
         self._fixed = {t.name: t for t in tools}
         self._sources: list[Callable[[], Iterable[Tool]]] = []
+        self.release: Callable[[], None] = lambda: None      # the task is over: its files are free for others (claims.py)
 
     def add(self, *tools: Tool) -> None:
         self._fixed.update((t.name, t) for t in tools)

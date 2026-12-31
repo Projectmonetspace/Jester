@@ -154,7 +154,8 @@
       "platforms": [
         "desktop",
         "browser",
-        "window"
+        "window",
+        "files"
       ],
       "kind": "act",
       "expects_change": false,
@@ -178,7 +179,8 @@
         "desktop",
         "browser",
         "window",
-        "android"
+        "android",
+        "files"
       ],
       "kind": "control",
       "expects_change": false,
@@ -190,7 +192,8 @@
         "desktop",
         "browser",
         "window",
-        "android"
+        "android",
+        "files"
       ],
       "kind": "control",
       "expects_change": false,

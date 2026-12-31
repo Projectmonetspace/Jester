@@ -37,6 +37,7 @@ from .together import RemoteAsk, also
 
 if TYPE_CHECKING:
     from jester_core.providers.router import Router
+    from .crew import Crew
     from .orchestrator import Orchestrator
     from .runner import Session
 
@@ -219,6 +220,24 @@ class BackgroundDevice:
             pass
 
 
+class FilesDevice:
+    """A task that only makes or changes documents: it has tools and no screen at all."""
+
+    platform = "files"
+
+    def observe(self) -> Observation:
+        return Observation("files", 0, 0, [], time.time(), "", "")
+
+    def line_breaks(self, action: dict[str, Any]) -> str:
+        return "text"
+
+    def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+        return ActionResult(False, "there is no screen here; use a tool")
+
+    def close(self) -> None:
+        pass
+
+
 # ------------------------------------------------------------------------------ asking you
 
 class BackgroundInteraction:
@@ -387,10 +406,12 @@ class Job:
     window_pid: int = 0  # bind an explicitly targeted window to its process at submission
     isolated: bool = False  # UI Automation only, no file or connection tools
     browser_only: bool = False
+    files_only: bool = False  # documents and connections, no screen (crew.py)
+    crew: bool = False        # one of several tasks from one request (crew.py)
     lane: int = 0  # 1 or 2 for an explicitly requested pair of independent web tasks
     remote: RemoteAsk | None = None                                      # it came from the phone, which may answer
     replies: SwarmReplies | None = None
-    team: Orchestrator | None = None
+    team: Orchestrator | Crew | None = None
     external: bool = False  # MCP phone requests cannot be saved, resumed or sent after reconnection
     phone_stage: str = ""
     source: str = ""  # explicit comparison page from the user
@@ -515,7 +536,16 @@ class Background:
             self._enqueue(job)
             return ""
 
-    def _team(self) -> Orchestrator | None:
+    def start_crew(self, text: str, crew: Crew, remote: RemoteAsk | None = None) -> str:
+        """Several tasks from one request. Why not, or an empty string."""
+        with self._lock:
+            if any(bg._thread is not None for bg in self._lanes()):
+                return "Background work is still running."
+            self.last_report, self.last_pages, self.last_listings = "", (), None
+            self._enqueue(Job(text, team=crew, remote=remote))
+            return ""
+
+    def _team(self) -> Orchestrator | Crew | None:
         with self._lock:
             job = self.current or next(iter(self.queue), None)
             return job.team if job else None
@@ -639,8 +669,8 @@ class Background:
         if self._draft and time.monotonic() >= self._draft[0]:
             self._draft = None
         key = text.casefold()
-        if m := re.fullmatch(r"(pause|resume) (?:swarm )?task (one|two|three|[123])", key):
-            number = {"one": 1, "two": 2, "three": 3}.get(m[2]) or int(m[2])
+        if m := re.fullmatch(r"(pause|resume) (?:swarm )?task (one|two|three|four|five|[1-5])", key):
+            number = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}.get(m[2]) or int(m[2])
             team = self._team()
             if team and team.finished(number):
                 return "No matching task is running."
@@ -659,8 +689,9 @@ class Background:
             number = {"one": 1, "two": 2, "three": 3}.get(m[1]) or int(m[1])
             pages = self.last_pages
             return pages[number - 1] if 1 <= number <= len(pages) else "No such research page."
-        if key in ("orchestrator status", "swarm status", "stop orchestrator", "cancel orchestrator", "orchestrator results"):
-            if key == "orchestrator results":
+        if key in ("orchestrator status", "swarm status", "stop orchestrator", "cancel orchestrator", "orchestrator results",
+                   "task results"):
+            if key in ("orchestrator results", "task results"):
                 return self.last_report or "No research report yet."
             team = self._team()
             if key in ("stop orchestrator", "cancel orchestrator"):
@@ -708,12 +739,12 @@ class Background:
         if re.fullmatch(r"(?:parallel tasks?|parallel mode)", text, re.I):
             return self.web_problem(False, mode) or (
                 "Say “in the background” followed by a web task. You can give me a desktop task while it runs.")
-        if m := re.fullmatch(r"(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|three|[123]))", text, re.I):
-            number = {"one": "1", "two": "2", "three": "3"}.get((m[1] or "").lower(), m[1])
+        if m := re.fullmatch(r"(?:stop|cancel) (?:swarm|(?:swarm )?task (one|two|three|four|five|[1-5]))", text, re.I):
+            number = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}.get((m[1] or "").lower(), m[1])
             if team := self._team():
                 if not team.stop(int(number or 0)):
                     return "No matching research task is running."
-                return f"Stopping task {number}" if number else "Stopping research."
+                return f"Stopping task {number}" if number else "Stopping these tasks." if hasattr(team, "parts") else "Stopping research."
             stopped = []
             for bg in self._lanes():
                 with bg._lock:
@@ -921,6 +952,8 @@ class Background:
     def _tab(self, _job: Job) -> tuple[Any, ToolBox | None]:
         kit = self.session.kit
         assert kit is not None
+        if _job.files_only:
+            return FilesDevice(), kit.worker_box(files=True)
         dev = BackgroundDevice(kit.browser)
         if _job.lane or _job.browser_only:
             # Independent browser tabs only: no file writes or shared MCP connections.
@@ -984,11 +1017,11 @@ class Background:
         device, box = self._worker(job, control) if job.where else self._tab(job)
         if isinstance(device, BackgroundDevice):
             device.cancel = control.stop_event
-            if research:
+            if research and not job.crew:
                 device.research_only = True
         ui = self.ui = BackgroundInteraction(self, control, device)
         if job.lane:
-            ui.place = f"In {job.where}" if job.window else f"In browser task {job.lane}"
+            ui.place = f"In {job.where}" if job.window else f"In task {job.lane}" if job.crew else f"In browser task {job.lane}"
         ui.remote = job.remote or (s.together.ask_away(job.text) if s.together is not None else None)
         agent = Agent(research.cfg if research else s.cfg, device, ui, research or s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
@@ -1019,6 +1052,8 @@ class Background:
                 self._tidy(device, res)
             return res
         finally:
+            if box is not None:
+                box.release()
             if s.router is None and research is None:
                 agent.router.close()
             if not isinstance(device, BackgroundDevice):

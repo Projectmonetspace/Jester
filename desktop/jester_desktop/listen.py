@@ -710,7 +710,7 @@ class HandsFree:
             self.close_window()
             self.on_command(spoken)
             return "stop" if scope == "all" else "command"
-        if (rest is not None or free) and re.fullmatch(r"(?:pause|resume) (?:swarm )?task (?:one|two|three|[123])[.!?]?", spoken, re.I):
+        if (rest is not None or free) and re.fullmatch(r"(?:pause|resume) (?:swarm )?task (?:one|two|three|four|five|[1-5])[.!?]?", spoken, re.I):
             self.close_window()
             self.on_command(spoken)
             return "command"

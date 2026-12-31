@@ -7,6 +7,7 @@ from typing import Any
 
 from ..config import Config
 from . import Tool, ToolBox, browser
+from .claims import Claims, View
 from .files import BIN_DAYS, Files
 from .mcp import CALL_S, Connections, Server
 
@@ -21,7 +22,8 @@ class Kit:
         self.box = ToolBox()
         self.files = Files(list(cfg.files.get("folders") or []) if self.on else [],
                            keep_days=int(cfg.files.get("keep_deleted_days") or BIN_DAYS))
-        self.box.add(*self.files.tools())
+        self.claims = Claims()
+        self._own_files(self.box, self.files.tools())
         Server.call_s = float(cfg.tools.get("timeout_s") or CALL_S)
         self.mcp = connections if connections is not None else Connections(None if self.on else {})
         self.box.add_source(self._mcp_tools)
@@ -35,9 +37,15 @@ class Kit:
         self._never = [str(a) for a in cfg.safety.get("blocked_apps") or []]
         self.box.add_source(lambda: browser.tools(self.browser, self._never) if self.browser else [])
 
+    def _own_files(self, box: ToolBox, tools: Iterable[Tool]) -> None:
+        view = View(self.claims, self.files)
+        box.add(*view.tools(tools))
+        box.release = view.release
+
     def background_box(self, ask: Any) -> ToolBox:
         """The tools of a background task: files (but nothing that opens a window), connections, its own browser tab."""
-        box = ToolBox(t for t in self.files.tools() if t.name != "files.open")
+        box = ToolBox()
+        self._own_files(box, (t for t in self.files.tools() if t.name != "files.open"))
         box.add_source(self._mcp_tools)
         box.add_source(lambda: self.extra())
         box.add_source(lambda: browser.own_tab_tools(ask, self._never) if self.browser and self.browser.connected else [])
@@ -45,7 +53,8 @@ class Kit:
 
     def worker_box(self, files: bool) -> ToolBox:
         """The tools of a task on another screen: your connections, and your files if that screen is on this computer."""
-        box = ToolBox(t for t in self.files.tools() if files and t.name != "files.open")
+        box = ToolBox()
+        self._own_files(box, (t for t in self.files.tools() if files and t.name != "files.open"))
         box.add_source(self._mcp_tools)
         return box
 

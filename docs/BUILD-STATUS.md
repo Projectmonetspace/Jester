@@ -221,4 +221,8 @@ be61f53 [browser orders without reading the screen](PHASE-1.md#everyday-orders-t
 
 [Everyday orders by voice, without sending the sound](PHASE-1.md#everyday-orders-by-voice-without-sending-the-sound): twelve harmless orders after "Jester" are understood on the computer. 336/480 with the voices of 40 people not heard before, 5 wrong in 1,920 clips, all synthetic. End of speech to the command 832 ms, of which 700 ms is the pause that ends a sentence, so the 500 ms goal is open. To take it out again, pass no `orders` in `app.py`. Local Linux checks with it: core 2,964 passed, 3 skipped; desktop 953 passed, 39 skipped; the two voice test files with the real recogniser 179 passed, none skipped; Kotlin agent 1,958, 0 failed, 8 skipped.
 
-**Next** — 1A: end the sentence sooner once it can only be one of the everyday orders, and a try with a real voice. 6: Cursor and OpenClaw, and the packaged apps with a real client.
+On 2026-12-31 the order of work changed: first build the missing parts of every phase and make them work, then tune. So the measuring of 1A stops here for now.
+
+[One request, several tasks](PHASE-2.md#one-request-several-tasks) (2A, 3A). Local Linux checks with it: core 3,007 passed, 3 skipped; desktop 976 passed, 39 skipped. The Windows run of f2407b0 failed one live check: with Edge already open, the page of a search had no title after 10 s. The next run shows whether it comes back.
+
+**Next** — 2B business lists checked on their own websites, then 1A, 1B, 4, 5, 6 and 7 as listed in the roadmap.

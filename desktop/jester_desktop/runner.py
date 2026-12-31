@@ -368,6 +368,11 @@ class Session:
             if epoch != self._cancel_epoch:
                 return ""
             if not self.running and not self.queue:
+                if self.resident and self._early is None and not self.background.running and self.cfg.browser.get("split"):
+                    from . import crew
+                    if crew.allowed(self, text, mode):
+                        self._split(text, mode, epoch)
+                        return "start"
                 self.start(text, mode)
                 return "start"
         window = getattr(self.device, "window_command", None)
@@ -382,6 +387,51 @@ class Session:
         self._toast(f"Got it: {text}")
         threading.Thread(target=self._route, args=(text, mode, epoch, gen), name="jester-conductor", daemon=True).start()
         return "routing"
+
+    def _split(self, text: str, mode: str | None, epoch: int) -> None:
+        """Your request may hold several tasks. Ask, for at most a few seconds; without a plan it is done as one task.
+        This counts as the running task meanwhile: Stop ends it, and what you say next waits or corrects it."""
+        from . import crew
+        control, until = AgentControl(), time.monotonic() + crew.PLAN_S
+
+        class Enough:
+            @staticmethod
+            def is_set() -> bool:
+                return control.stopped or time.monotonic() > until
+
+        def work() -> None:
+            made = None
+            try:
+                made = crew.Crew(*crew.plan(self, text, Enough()))
+            except crew.NotSplit as e:
+                log.info("not split: %s", e)
+            except Exception:  # noqa: BLE001 - the request itself must not be lost
+                log.exception("couldn't plan the tasks")
+            with self._lock:
+                if self.thread is threading.current_thread():
+                    self.thread = None
+                self.current = ""
+                if control.stopped or epoch != self._cancel_epoch:
+                    self.hud.post({"state": "hidden"})
+                    self._start_next()
+                    return
+                more = control.take_steering()
+                if made is None or more or self.background.start_crew(text, made):
+                    self._launch(text, mode)
+                    for note in more:
+                        self.control.steer(note)  # type: ignore[union-attr]
+                    return
+            self._answer(f"Working on {len(made.parts)} tasks:\n{made.status()}")
+            with self._lock:
+                self._start_next()
+
+        self.control, self.current = control, text
+        self._soft_stop = False
+        self._gen += 1
+        self.hud.post({"state": "thinking", "text": "Looking at what can be done at once…", "task": text, "clear_notes": True, "steps": [],
+                       "queue": self.queued_texts()})
+        self.thread = threading.Thread(target=work, name="jester-split", daemon=True)
+        self.thread.start()
 
     def begin_early(self, app: Said, have: Sequence[str]) -> bool:
         """You are still speaking, and began with "open <app> and …" (jester_core.clauses): open it now. Any thread; returns at
@@ -583,7 +633,8 @@ class Session:
         if res is None or (res.status == "stopped" and res.summary == "Stopped by you"):
             return
         if job.team:
-            self.tell("Research complete" if res.success else "Research incomplete", res.summary)
+            title = getattr(job.team, "title", None)
+            self.tell(title(res.success) if title else "Research complete" if res.success else "Research incomplete", res.summary)
             return
         if job.phone:
             self.tell(f"Done on {job.where}" if res.success else f"It didn't finish on {job.where}", res.summary or job.text, False)
@@ -885,6 +936,8 @@ class Session:
             finally:
                 self.guard.disarm()
                 self.device.end_task()
+                if self.kit is not None and (free := getattr(self.kit.box, "release", None)):
+                    free()
                 if self.router is None:
                     agent.router.close()
                 if store is not None:

@@ -222,6 +222,7 @@ class TaskResult:
     moments: Moments = field(default_factory=Moments)  # from your last word to the first action
     took_ms: float = 0.0
     silences: int = 0        # how often a model didn't answer at all
+    kept: dict[str, str] = field(default_factory=dict)   # the exact values it kept (kept.py), for a task that needs its result
 
     def where_the_time_went(self) -> str:
         """For the log, when somebody says it was slow. No names and no words in it."""
@@ -603,7 +604,7 @@ class Agent:
             models = slots.ran_lines(rows) or ["No model was needed for this one."]
             res = TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage, str(logger.dir) if logger.enabled else "", st.history,
                              [{"step": s, **t} for s, t in sorted(self._timing.items())], st.chooser_steps, f.verified, f.evidence, models, moments,
-                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0))
+                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept))
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
                          action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms(),

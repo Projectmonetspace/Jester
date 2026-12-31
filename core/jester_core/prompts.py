@@ -11,7 +11,7 @@ from . import tools as toolbox
 from .datatypes import Observation
 from .grounding import som
 
-PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "window": "computer", "android": "Android phone"}
+PLATFORM_NAMES = {"desktop": "computer", "browser": "computer", "window": "computer", "files": "computer", "android": "Android phone"}
 # A background task: its "screen" is one browser tab nobody is looking at (see desktop/background.py).
 BACKGROUND_RULES = (
     "11. You work in the background, in a browser tab of your own, while the user does something else. The screen is that "
@@ -26,6 +26,11 @@ WINDOW_RULES = (
     "are no other apps, no keyboard shortcuts, no double or right clicks and no dragging: use its buttons, menus and fields. type adds "
     "to the end of a field; with clear it replaces what is there. If a step can only be done with the mouse or keyboard, stop and say "
     "so in the summary. Ask the user only when you really can't go on. The user sees nothing but your summary.")
+
+FILE_RULES = (
+    "11. You work in the background and have no screen: use only the tools listed below. There are no apps, no clicks and no typing. "
+    "What earlier tasks found is in Tool results: use it as it stands and invent nothing that isn't there. Ask the user only when "
+    "you really can't go on. The user sees nothing but your summary, so name the file you made or changed.")
 
 THOUGHTS = 5  # how many of its own last thoughts the model is shown
 DESKTOP_RULES = (
@@ -179,7 +184,7 @@ def system_prompt(ctx: PromptContext) -> str:
     own = str(ctx.own_prompts.get("planner") or "").strip()
     v = {"platform_name": PLATFORM_NAMES.get(ctx.platform, ctx.platform),
          "mode_rules": _show_me(ctx) if ctx.mode == "point" else
-         BACKGROUND_RULES if ctx.platform == "browser" else WINDOW_RULES if ctx.platform == "window" else DESKTOP_RULES if ctx.platform == "desktop" else "",
+         BACKGROUND_RULES if ctx.platform == "browser" else WINDOW_RULES if ctx.platform == "window" else FILE_RULES if ctx.platform == "files" else DESKTOP_RULES if ctx.platform == "desktop" else "",
          "actions": actions_block(ctx.platform, ctx.mode) + toolbox.block(ctx.tools).rstrip(),
          "max_batch": str(max(1, ctx.max_batch))}
     text = _with_own(own) if own else spec.load_text("prompts/system.md")
@@ -238,7 +243,7 @@ def actor_prompt(ctx: PromptContext) -> str:
     v = _common(ctx)
     if ctx.image_attached:
         v["image_note"] = "A screenshot of the screen is attached."
-    elif ctx.platform == "browser":
+    elif ctx.platform in ("browser", "files"):
         v["image_note"] = ""
     else:
         v["image_note"] = "(No screenshot: decide from the element list, or use look if it is not enough.)"

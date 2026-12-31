@@ -38,7 +38,8 @@ class Entry:
     @property
     def status(self):
         if self.complete:
-            return "Finished"
+            outcome = getattr(self.team, "outcome", None)
+            return outcome(self.number) if outcome else "Finished"
         if self.control.stopped:
             return "Stopping"
         if self.control.paused:
@@ -119,13 +120,15 @@ def entries(session):
             if not job or not lane.control:
                 continue
             team = job.team
-            target = "Coordinator" if team else job.where or f"Browser {index}"
+            named = getattr(team, "label", None)
+            target = "All tasks" if named else "Coordinator" if team else job.where or f"Browser {index}"
             rows.append(Entry(lane, lane.control, job, job.text, target, lane.doing, lane.active_usage, team))
             if team:
                 for n, child in enumerate(team.children, 1):
                     sub = child.current
+                    n = sub.lane if named else n      # of several tasks, only those that have started are here
                     rows.append(Entry(child, child.control, sub, sub.text.removeprefix(RESEARCH),
-                                      f"Research {n}", child.doing, child.active_usage, team, n, team.finding(n)))
+                                      named(n) if named else f"Research {n}", child.doing, child.active_usage, team, n, team.finding(n)))
     return rows, waiting
 
 

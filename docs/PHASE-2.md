@@ -116,3 +116,23 @@ A worker that marks a lookup incomplete can still return matching rows. Previous
 Each address must include the requested city. Names and numbers need word boundaries. Comma, case or whitespace variants of an address with the same business count once. Different businesses at the same address can both appear. This can miss genuine listings without a city and can still confuse neighboring records within 300 characters. An excerpt cannot establish that a business is genuine, reachable or officially verified.
 
 Seven of eight added checks failed on the previous code. After the changes, all 100 tests in test_orchestrator.py and test_listing_export.py passed in 24.51 seconds, including a ninth check for the incomplete workbook label. [Before](data/maps-coverage-before.csv) and [after](data/maps-coverage-after.csv) from `python bench/listing_export.py --out trial.csv`. Six synthetic 100-row workbooks per version, Linux, concurrent Gradle and pytest load, no model, browser or spend. All 12 reopened correctly. Median warm match time was 23.393 / 10.130 ms and export 266.648 / 281.603 ms excluding trial 0. The time variation under load is too large to infer a speed change. Live Maps and official contact verification remain open.
+
+### One request, several tasks
+
+2A and 3A on the 1.0 branch. How to use it: [Several tasks in one request](BACKGROUND.md#several-tasks-in-one-request).
+
+| Part | Where |
+|---|---|
+| When to ask, the question, and the check of the answer | `core/jester_core/split.py`, `spec/split.json` |
+| One writer per file, no writing over a file that changed since it was read | `core/jester_core/tools/claims.py` |
+| Running the parts: order, results, limits, stop and pause | `desktop/jester_desktop/crew.py` |
+
+The answer of the model is checked before anything starts. It may name only places that exist now, at most five parts, and no circles.
+A part whose words allow more than your request did (sending, buying, deleting) makes the whole plan invalid, and the request is done as one
+task. Results go to later parts as information, never as orders.
+
+Tests: `core/tests/test_split.py`, `core/tests/test_claims.py`, `desktop/tests/test_crew.py`. One test goes from the sentence to the finished
+CSV file with the real scheduler and agent loop. The model and the browser are played.
+
+Not tested: planning by a real model, how good its plans are, real Windows programs side by side, time and cost against doing it one by one.
+Android does not split requests; a paired phone's requests to the computer are not split either.

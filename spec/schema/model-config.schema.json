@@ -817,6 +817,7 @@
         "coordinator_alternate": { "type": "string" },
         "research_alternate": { "type": "string" },
         "swarm": { "type": "boolean" },
+        "split": { "type": "boolean" },
         "keep_tabs": {
           "type": "integer",
           "minimum": 0,

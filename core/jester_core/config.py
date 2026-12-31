@@ -45,7 +45,7 @@ DEFAULTS: dict[str, Any] = {
     "tools": {"enabled": True, "timeout_s": 90},
     "files": {"folders": [], "keep_deleted_days": 30},
     "skills": {"enabled": True},
-    "browser": {"enabled": True, "port": 47831, "keep_tabs": 3, "swarm": False,
+    "browser": {"enabled": True, "port": 47831, "keep_tabs": 3, "swarm": False, "split": False,
                 "capacity": "auto", "parallel_windows": False, "orchestrator": False, "coordinator_model": "", "research_model": "",
                 "coordinator_alternate": "", "research_alternate": ""},
     # Tasks and reminders for later. countdown_s: how long the pill warns you before a scheduled task takes the screen.
@@ -474,6 +474,7 @@ folders = []           # e.g. ["~/Documents", "~/Downloads"]: Jester may read an
 
 # [browser]
 # orchestrator = true  # also needs swarm and supported hardware
+# split = true        # a request with several tasks in it: do them at once where that works. Also needs swarm
 # coordinator_model = ""  # provider:model for splitting and comparing, empty uses the planner
 # research_model = ""     # provider:model for web workers, empty uses the planner
 # research_alternate = ""  # optional faster same-provider model for a pinned reader

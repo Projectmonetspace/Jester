@@ -1,0 +1,14 @@
+{
+  "_about": "When one request holds several tasks (core/jester_core/split.py). joins only decides whether a model is asked at all; the model decides, in any language.",
+  "joins": ["and", "then", "also", "plus", "meanwhile", "while", "after that", "afterwards", "at the same time",
+            "aur", "phir", "uske baad", "saath mein", "और", "फिर", "उसके बाद", "साथ में", "आणि", "नंतर", "এবং", "তারপর", "மற்றும்", "మరియు",
+            "y", "e", "luego", "después", "mientras", "et", "puis", "ensuite", "pendant que", "und", "dann", "danach", "während",
+            "e poi", "poi", "depois", "enquanto", "en", "daarna", "i", "potem", "и", "затем", "потом", "ve", "sonra", "dan", "lalu", "kemudian",
+            "và", "sau đó", "و", "ثم", "بعد ذلك", "そして", "それから", "その後", "然后", "同时", "并且", "接着", "그리고", "다음에"],
+  "min_parts": 2,
+  "min_words": 9,
+  "min_letters_without_spaces": 18,
+  "max_tasks": 5,
+  "max_task_chars": 1500,
+  "prompt": "One request may hold several separate tasks. Split it only if at least two of them can be done at the same time by different workers. One continuous job in one place, steps of a single form or app, a question, a chat remark, or a list of details for one task is NOT split: reply {\"tasks\":[]}.\nPlaces where a worker can do a task:\n{places}\nReply with JSON only: {\"tasks\":[{\"do\":\"the task in the user's own language, complete in itself\",\"in\":\"one of the places, copied exactly\",\"after\":[numbers of the tasks whose result it needs],\"only_reads\":true or false,\"files\":[\"file names it creates or changes\"]}]}.\nRules: 2 to {most} tasks, in the order the user gave them, numbered from 1. Keep every condition, name, number and address the user gave with the task it belongs to. Add nothing the user didn't ask for. A task that uses what another one finds lists it in after. only_reads is false as soon as anything is written, sent, clicked to submit, bought or changed."
+}

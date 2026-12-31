@@ -178,6 +178,16 @@ class ToolsWindow(QDialog):
         lay.addWidget(self.allow_windows)
         self.windows_state = _label("", "status")
         lay.addWidget(self.windows_state)
+        lay.addWidget(_label("Several tasks in one request", "title"))
+        self.allow_split = QCheckBox("Do the parts of one request at the same time")
+        self.allow_split.clicked.connect(lambda on: self._permission("split", on))
+        lay.addWidget(self.allow_split)
+        lay.addWidget(_label("“Find three flights to Goa, check the weather there and put both into trip.xlsx”: two browser tabs at once, "
+                             "then the workbook, with what they found. Works in any language. One short model call decides whether a request "
+                             "can be split; if not, it is done as always. Parts never share a program, a file they change or your screen, "
+                             "and each asks you before anything risky. Say “swarm status”, “stop task 2”, or “task results” afterwards.", "dim"))
+        self.split_state = _label("", "status")
+        lay.addWidget(self.split_state)
         lay.addWidget(_label("Orchestrator", "title"))
         self.allow_team = QCheckBox("Allow automatic Orchestrator research")
         self.allow_team.clicked.connect(lambda on: self._permission("orchestrator", on))
@@ -360,6 +370,10 @@ class ToolsWindow(QDialog):
             "Say “in the background, in Notepad, …” for each open program. Same-process requests queue. "
             "Clicks, scrolling and typing in that program pause its task when input monitoring is available. "
             "Resume in Active tasks. No file or MCP tools. Each job can use model calls.")
+        split = cfg.browser.get("split", False)
+        self.allow_split.setChecked(split)
+        self.allow_split.setEnabled(split or (allowed and not self._hardware))
+        self.split_state.setText("Disabled. " + why if why else "Requests are split when that saves time." if split else "Off.")
         team = cfg.browser.get("orchestrator", False)
         self.allow_team.setChecked(team)
         self.allow_team.setEnabled(team or (allowed and not self._team_hardware))

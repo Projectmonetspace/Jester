@@ -114,6 +114,26 @@ background work running, type `swarm: find bike shops in Pune | compare train ti
 On [Android](ANDROID.md), open **Your computer → Parallel tasks**. The paired computer runs these browser
 tasks and rechecks its hardware before starting a pair. Update both devices first.
 
+### Several tasks in one request
+
+**On the development branch, not in 0.11.1.** Say one request with several tasks in it, in any language, without a special word:
+“Find three flights to Goa, check the weather there and put both into trip.xlsx.” Jester opens two browser tabs at once, then writes
+the workbook with what they found. Turn on **Allow Swarm on request** and **Do the parts of one request at the same time** in
+**Tools → Parallel tasks**. Both are off by default.
+
+- One short model call decides whether the request can be split. If it can't, or no answer comes within 8 seconds, Jester does it as
+  one task, the way it always did. Short requests are not asked about.
+- Each part works in a browser tab of its own, in your files, in one open Windows program (if **Parallel Windows programs** is on)
+  or on your screen. The screen is used by one part at a time, and your own tasks go first.
+- A part that needs another one waits for it and is given its results. If the first fails, the ones that need it are not started, and
+  the report says so.
+- Two parts never share a program, a file they change or the screen. A file that you have open in Office is left alone.
+- The parts have one spending limit together. Each still asks you before anything risky.
+- `swarm status`, `pause task 2`, `stop task 2` and `task results` work here too. Esc twice stops everything.
+
+It needs the same hardware as Swarm. Tested with scripted models and real files on Linux. Open Windows programs are tested with stand-ins
+only, and no paid model has planned real requests yet, so how often it splits well is not known.
+
 ### Orchestrator
 
 For one goal that needs several sources, enable **Allow automatic Orchestrator research** under **Tools → Parallel tasks**.

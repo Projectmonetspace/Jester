@@ -54,7 +54,7 @@ def new_task(message: str) -> str | None:
 
 
 _GLOBAL_STOP = re.compile(r"(?:please )?(?:stop|cancel|abort) (?:it )?(?:everything|every thing|all(?: (?:the )?tasks)?)", re.I)
-_TARGET_STOP = re.compile(r"(?:stop|cancel) (?:swarm|orchestrator|(?:swarm )?task (?:one|two|three|[123]))"
+_TARGET_STOP = re.compile(r"(?:stop|cancel) (?:swarm|orchestrator|(?:swarm )?task (?:one|two|three|four|five|[1-5]))"
                           r"|(?:stop|cancel|end) (?:the |that |my |all )*background (?:tasks?|jobs?|work)", re.I)
 
 

@@ -87,7 +87,7 @@ def page_keys(command: str, platform: str) -> list[dict[str, Any]] | None:
 
 def match(command: str, platform: str) -> list[dict[str, Any]] | None:
     """Return the actions for a trivial command (ending with done), or None when the model is needed."""
-    if platform in ("browser", "window"):
+    if platform in ("browser", "window", "files"):
         return None  # a background task has one tab or window: no apps to open, no keys to press
     actions = _match(command, platform)
     if actions and actions[-1]["action"] != "done":
