@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sys
 
 import pytest
@@ -91,7 +92,10 @@ def test_require_local_launcher(tmp_path, matching):
     import subprocess
     from pathlib import Path
 
-    pin = sys.executable if matching else str(tmp_path / "missing")
+    from jester_desktop.mcp_launch import _image
+
+    # The program that really runs: python.org's Python on a Mac hands over to Python.app, so sys.executable isn't it.
+    pin = _image(os.getpid()) if matching else str(tmp_path / "missing")
     result = subprocess.run([sys.executable, "-m", "jester_desktop.cli", "mcp-stdio", "--require-launcher", pin],
                             input=b'{"jsonrpc":"2.0","method":"ping","id":1}\n',
                             capture_output=True, timeout=20)

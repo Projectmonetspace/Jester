@@ -181,8 +181,10 @@ class LoopTest {
             """{"actions": [{"action": "done", "summary": "ok", "success": true}]}""" })
         val cfg = AgentConfig.load(mapOf("roles" to mapOf("planner" to listOf("fake:demo"))))
         val dev = SimDevice("android")
-        val a = Agent(cfg, dev, UI(), Router(cfg, providers = mapOf("fake" to fake)), settleS = 0.0, logDir = tmp)
-        thread(isDaemon = true) { asked.await(); a.control.steer(words) }
+        val router = Router(cfg, providers = mapOf("fake" to fake))
+        val a = Agent(cfg, dev, UI(), router, settleS = 0.0, logDir = tmp)
+        // Not before the task stands waiting for that model: the time it waited is checked too.
+        thread(isDaemon = true) { asked.await(); while (router.waitedMs == 0.0) Thread.sleep(1); a.control.steer(words) }
         val t0 = System.nanoTime()
         val r = a.run("look around in the settings")
         val took = (System.nanoTime() - t0) / 1e9

@@ -13,7 +13,8 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths: ["android/**", "spec/**", "core/jester_core/__init__.py", "desktop/jester_desktop/peer.py", "desktop/jester_desktop/together.py", ".github/workflows/android.yml"]
+    paths: ["android/**", "spec/**", "core/jester_core/__init__.py", "desktop/jester_desktop/peer.py", "desktop/jester_desktop/together.py",
+            "desktop/jester_desktop/agent_link.py", "desktop/tests/whole_computer.py", ".github/workflows/android.yml"]
   pull_request:
     paths: ["android/**", "spec/**"]
 
@@ -44,6 +45,7 @@ jobs:
       - name: Set up the computer to test with
         working-directory: .
         run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
           uv sync --all-packages --locked
           echo "JESTER_PEER_SERVER=$PWD/.venv/bin/python $PWD/desktop/tests/peer_server.py" >> "$GITHUB_ENV"
           echo "QT_QPA_PLATFORM=offscreen" >> "$GITHUB_ENV"
