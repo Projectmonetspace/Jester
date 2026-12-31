@@ -17,6 +17,7 @@ from .hud.platform import capture_exclusion_supported
 from .input import InjectionLog, InputDriver
 from .link import ScreenLink
 from .page import PREFIX, UNSURE, PageLink, Unsure
+from .seen import Seen
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,9 @@ class DesktopDevice:
     _beside: ThreadPoolExecutor | None = None         # takes the picture while the controls are read, during a task
     _refs: dict[int, str] = {}        # element id → its place in the page, for the last look (replaced, never changed)
 
+    seen = Seen(lambda: None, lambda: float("inf"))       # what the last look found, if it may be used again; this one never is
+    hears: Any = staticmethod(lambda: False)              # set by the runner: is it told when you use the mouse or keyboard?
+
     def __init__(self, cfg: dict[str, Any] | None = None, link: ScreenLink | None = None,
                  injected: InjectionLog | None = None, max_elements: int = 150) -> None:
         cfg = cfg or {}
@@ -54,6 +58,7 @@ class DesktopDevice:
         # stay: wait, but leave the pointer where Jester clicked. strict: no waiting (any input pauses Jester).
         self.pointer = str(cfg.get("pointer", "share"))
         self.on_wait: Any = None  # set by the runner: shows "waiting for you" text on the HUD
+        self.seen = Seen(self._typed_into, lambda: self.injected.user_at if self.hears() else float("inf"))
 
     # ---------------------------------------------------------------- task lifecycle
 
@@ -63,6 +68,7 @@ class DesktopDevice:
             self.link.publish_map(ScreenMap(mon, mon.width, mon.height))
 
     def end_task(self) -> None:
+        self.seen.clear()
         self.capturer.unlock()
         self.input.release_all()
         if self._beside is not None:
@@ -150,6 +156,7 @@ class DesktopDevice:
         masked = False
         page = self.page.begin() if self.page is not None else None
         coming: Future[tuple[Frame, float]] | None = None
+        known = self.seen.ready()                    # the picture may show that the controls needn't be read again
         if self.link is not None and not capture_exclusion_supported():
             t0 = time.monotonic()
             with self.link.hidden_for_capture() as gone:
@@ -158,17 +165,23 @@ class DesktopDevice:
                 frame.image = mask_rects(frame.image, self.link.mask_rects_px(frame.map))
                 masked = True
             grab_ms = (time.monotonic() - t0) * 1000
-        elif sys.platform == "win32":                # both mostly wait for other programs: at the same time, not in turn
+        elif sys.platform == "win32" and not known:  # both mostly wait for other programs: at the same time, not in turn
             if self._beside is None:
                 self._beside = ThreadPoolExecutor(1, "jester-picture")
             coming = self._beside.submit(self._picture)
         else:
             frame, grab_ms = self._picture()
         t1 = time.monotonic()
-        snap = self.a11y.snapshot()
+        snap = self.seen.get(frame) if known else None
+        again = snap is not None
+        if snap is None:
+            t1 = time.monotonic()
+            snap = self.a11y.snapshot()
         a11y_ms = (time.monotonic() - t1) * 1000
         if coming is not None:
             frame, grab_ms = coming.result()
+        if not again and self.hears():
+            self.seen.keep(frame, snap, t1)
         self.map = frame.map
         if self.link is not None:
             self.link.publish_map(frame.map)
@@ -177,13 +190,19 @@ class DesktopDevice:
         elements = a11y.to_elements(snap, frame.map, self.max_elements) if snap else []
         self._menus = [e.bounds for e in elements if e.role in ("menu_item", "combo_box")]
         self._refs = {e.id: e.native_id[len(PREFIX):] for e in elements if e.native_id.startswith(PREFIX)}
-        self.timings = {"grab_ms": grab_ms, "a11y_ms": a11y_ms}
+        self.timings = {"grab_ms": grab_ms, "a11y_ms": a11y_ms, "again": float(again)}
         if masked:
             log.debug("HUD painted over in the screenshot")
         return Observation(
             platform="desktop", width=frame.image.width, height=frame.image.height, elements=elements,
             timestamp=frame.timestamp, app=(snap.app if snap else ""), window_title=(snap.title if snap else ""),
             a11y_available=bool(snap and elements), image=frame.image, scale=frame.map.sx)
+
+    @staticmethod
+    def _typed_into() -> Any:
+        """The window that has the keyboard. None: this system doesn't say, or it is Jester's own."""
+        now = launcher.with_keyboard()
+        return now if now is not None and (now.app or now.title) else None
 
     def _picture(self) -> tuple[Frame, float]:
         t0 = time.monotonic()
@@ -293,6 +312,7 @@ class DesktopDevice:
         return time.monotonic() - t0 > 0.03
 
     def perform(self, action: dict[str, Any], points: dict[str, tuple[int, int]]) -> ActionResult:
+        self.seen.clear()                    # whatever it does, the screen is read again after it
         name = action["action"]
         target = action.get("target")
         ref = self._refs.get(target.get("element", -1)) if isinstance(target, dict) else None

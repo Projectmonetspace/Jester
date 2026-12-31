@@ -340,3 +340,18 @@ ask you something first, or after 30 seconds.
 
 Checked with stand-ins and with real windows on X11 (openbox, xterm). On Windows the same steps are written and were not run on a real screen.
 On a Mac Jester can't tell windows apart this way, so the app stays open and you are told.
+
+### A screen that hasn't changed is read once
+
+On the 1.0 branch, not in 0.11.1. Each look at the screen takes a picture and asks the program in front for its buttons and texts. The picture
+is still taken every time. The list of buttons is used again only if all of this holds: the picture is the same to the last pixel, the same
+window has the keyboard, neither you nor Jester used the mouse or keyboard, and the list is under 8 seconds old. A list also has to be
+complete first: it was read twice with the same result, or after the picture stood still for 1.5 seconds. Any action, a new task or
+a system that can't say which window has the keyboard means that it is read again.
+
+This helps where Jester looks several times without doing anything: checking that a task is done, looking once more after a click that changed
+nothing, waiting for you. In an ordinary step it saves nothing, because the screen changes. The rules are tested one by one with stand-ins,
+in the order of Linux and of Windows. No time was measured yet. A blinking cursor counts as a change.
+
+Connections to your providers were already kept for a minute and opened while you speak, and loading the app list, the window reader, the rules,
+schedules and the update check already waits until the window is up, so nothing was added there.

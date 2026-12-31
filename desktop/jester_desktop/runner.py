@@ -222,6 +222,7 @@ class Session:
         if not strict:  # while Jester works through the page, you can go on using the mouse without pausing it
             self.device.on_hands = lambda using: self.guard.arm(_pointer()) if using else self.guard.disarm()
         self.device.on_wait = lambda text: hud.post({"state": "acting", "text": text})
+        self.device.hears = lambda: self.guard.listening
         self.control: AgentControl | None = None
         self.thread: threading.Thread | None = None
         self.on_finished = on_finished or (lambda res: None)
