@@ -154,11 +154,18 @@ def serve(session: Session, source: Any, sink: Any) -> None:
 
 
 def run(args: Any) -> int:
-    if getattr(args, "desktop_session", None) is not None:
+    if getattr(args, "keep_key", None) is not None:
+        from .agent_home import keep_key
+        return keep_key(args.keep_key, sys.stdin.readline().strip())
+    if getattr(args, "client", None) is not None:
         if args.allow_window_requests or args.require_launcher:
             return 2
-        from .agent_link import relay
-        return relay(args.desktop_session)
+        from .agent_bridge import run as bridge
+        return bridge(args.client, args.at)
+    if getattr(args, "desktop_session", None) is not None:
+        print("This is a temporary configuration of an older Jester. Open Tools → External agents in Jester and press Connect or Repair: "
+              "that makes one that stays.", file=sys.stderr)
+        return 1
     if args.allow_window_requests or args.require_launcher is not None:
         from .mcp_launch import Launcher
         launcher = Launcher.current(args.require_launcher)

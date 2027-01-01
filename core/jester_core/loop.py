@@ -235,6 +235,7 @@ class TaskResult:
     spans: dict[str, float] = field(default_factory=dict)       # seconds: start (a program until it can be used), input, verify; of work without a model
     cards: list[tuple[str, float]] = field(default_factory=list)        # every question on the way: its category, how many seconds it was open
     places: frozenset[str] = frozenset()        # the programs, window titles and tools it saw or used. Only for deciding what you review; never written down
+    seen: Any = None         # the screen as the last step of a program's own work left it. In memory only
 
     def where_the_time_went(self) -> str:
         """For the log, when somebody says it was slow. No names and no words in it."""
@@ -411,6 +412,7 @@ class _Finish:
     plain: bool = False           # see TaskResult.plain
 
 
+SHOWS_S = 0.5        # how long the screen is watched for what a program's last step does
 FIELD_S = 1.5        # how long text waits for a field that has the keyboard. Some programs never say that they have one
 _DOES = {"click", "tap", "long_press", "double_tap", "type", "hotkey", "drag", "open_app"}      # not: scrolling, going back, waiting
 
@@ -611,6 +613,7 @@ class Agent:
             self._facts = []
         self._tools = {}
         self._timing, self.spans, self.cards, self.places = {}, {}, [], set()
+        self._left: Observation | None = None
         moments, self.moments = self.moments or Moments(), None
         moments.mark("text")
         self._moments = moments
@@ -641,7 +644,7 @@ class Agent:
             models = slots.ran_lines(rows) or ["No model was needed for this one."]
             res = TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage, str(logger.dir) if logger.enabled else "", st.history,
                              [{"step": s, **t} for s, t in sorted(self._timing.items())], st.chooser_steps, f.verified, f.evidence, models, moments,
-                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept), f.plain, dict(self.spans), list(self.cards), frozenset(self.places))
+                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept), f.plain, dict(self.spans), list(self.cards), frozenset(self.places), self._left)
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
                          action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms(),
@@ -931,6 +934,8 @@ class Agent:
             return self._window(st, d)
         if d.kind == "control":
             return self._control(st, d)
+        if d.kind == "hands":
+            return self._hands(st, d)
         return self._file_work(st, d)
 
     def _own_tool(self, st: _State, name: str, args: dict[str, Any], why: str, tool: tools.Tool | None = None) -> tools.Result | _Finish | None:
@@ -1196,8 +1201,73 @@ class Agent:
                 return fail(str(e)[:200])  # type: ignore[func-returns-value]
             if (ok := self._step(st, action, obs)) is not True:
                 return ok or None
-        self._wait_for(st, lambda o: True, 0)
+        self._left = self._after(st, obs)
         return _Finish("done", "Done", True, None, plain=True)
+
+    def _after(self, st: _State, before: Observation) -> Observation:
+        """The screen once the last step shows on it and nothing moves any more, or after a short while if nothing does."""
+        obs, moved = self._wait_for(st, lambda o: _changed(before, o, self.frames.threshold), SHOWS_S, 0.06)
+        end = time.monotonic() + SHOWS_S
+        while moved and time.monotonic() < end and not self.control.stopped:
+            last = obs
+            obs, _ = self._wait_for(st, lambda o: True, 0)
+            moved = _changed(last, obs, self.frames.threshold)
+        return obs
+
+    def _hands(self, st: _State, d: direct.Direct) -> _Finish | None:
+        """Steps an external agent planned on a look at the screen. Each is done only where that look still holds: the same program in
+        front, the same control, the same spot. The first that isn't ends it, and how many were done is said."""
+        seen, app, done, began = d.args.get("seen"), d.app, 0, False
+        mine = getattr(self.device, "own_window_in_front", lambda: False)
+        before: Observation | None = None
+
+        def end(why: str) -> _Finish:
+            left = f"{done} of {len(d.steps)} steps done. " if len(d.steps) > 1 else ""
+            return _Finish("failed", f"{left}Not done: {why}"[:400], False, plain=True)
+        for raw in d.steps:
+            if stop := self._between_steps(st):
+                return stop
+            action = dict(raw)
+            if action["action"] == "wait":
+                if not self.control.sleep(action["ms"] / 1000):
+                    continue
+                done += 1
+                continue
+            if action["action"] == "open_app":
+                obs, _ = self._observe(st)
+                if (ok := self._step(st, {**action, "reason": f"Opening {action['name']}"[:60]}, obs)) is not True:
+                    return ok or end(self._why(st))
+                app, seen = action["name"], None                        # what was seen before says nothing about this program
+                obs, _ = self._wait_for(st, lambda o, app=app: direct.is_front(o, app), 3.0, 0.1)  # type: ignore[misc]
+                before, done = None, done + 1
+                self._left = obs
+                continue
+            obs, there = self._wait_for(st, lambda o, app=app, seen=seen: o.app == seen.app if seen is not None else direct.is_front(o, app), 0.6)  # type: ignore[misc]
+            self._left = obs
+            if mine():
+                return end("Jester's own window is in front, and that is only for the user")
+            if not there:
+                return end(f"{app} isn't the program in front any more, {obs.app or 'another one'} is. Look again")
+            before = before or obs
+            # Where the keyboard is after a step of its own is where that step put it. Escape only closes what is open.
+            free = action["action"] in again.KEYS and "target" not in action and (began or action.get("keys") in (["escape"], ["esc"]))
+            if seen is not None and not free:
+                found, why = again.find(action, seen, obs)
+                if found is None:
+                    return end(again.WHY.get(why, "the screen changed") + ". Look again")
+                action = found
+            if action["action"] == "type" and "target" not in action:
+                obs, _ = self._wait_for(st, lambda o: (f := o.focused()) is not None and f.editable, 0.5)
+            if (ok := self._step(st, action, obs)) is not True:
+                return ok or end(self._why(st))
+            done, began = done + 1, True
+        self._left = self._after(st, before) if before is not None else self._left
+        return _Finish("done", f"{done} step{'' if done == 1 else 's'} done", True, None, plain=True)
+
+    @staticmethod
+    def _why(st: _State) -> str:
+        said = st.history[-1].outcome if st.history else ""
+        return said.removeprefix("failed: ") or "it didn't work"
 
     def _app_names(self) -> list[str]:
         try:

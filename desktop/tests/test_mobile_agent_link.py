@@ -1,9 +1,8 @@
 """Resident MCP to a paired protocol peer. Task and share decisions use simulated clicks."""
 import pytest
 
-from jester_desktop.agent_link import AgentLink, DesktopSession
 from jester_desktop.app import ensure_qapp
-from test_agent_link import decide, until
+from test_agent_link import decide, linked, session, until
 from test_background import rig  # noqa: F401
 from test_together import pair  # noqa: F401
 
@@ -13,7 +12,7 @@ def mobile(pair):
     app = ensure_qapp()
     link = AgentLink(pair)
     link.enable(phone=pair.t.peers.pick())
-    session = DesktopSession(link)
+    session = session(link)
     yield session
     link.disable()
     app.processEvents()
@@ -63,13 +62,13 @@ def test_phone_never_uses_generic_queue(pair, mobile):
     link = mobile.host
     link.disable()
     link.enable()
-    other = DesktopSession(link)
+    other = session(link)
     assert "jester_android_task" not in {t["name"] for t in other.tools()}
     with pytest.raises(ValueError):
         submit(other)
     link.disable()
     link.enable(phone="gone")
-    assert submit(DesktopSession(link))["state"] == "unavailable"
+    assert submit(session(link))["state"] == "unavailable"
     assert not pair.background.running and not pair.background.queue
 
 

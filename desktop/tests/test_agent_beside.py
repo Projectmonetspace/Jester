@@ -3,19 +3,17 @@ import threading
 
 import pytest
 
-from jester_desktop.agent_link import AgentLink, DesktopSession
 from jester_desktop.app import ensure_qapp
-from test_agent_link import decide, until
+from test_agent_link import decide, linked, session, until
 from test_background import busy, rig  # noqa: F401
 
 
 @pytest.fixture
 def link(rig):
     app = ensure_qapp()
-    server = AgentLink(rig)
-    server.enable()
+    server = linked(rig)
     yield server
-    server.disable()
+    server.close()
     app.processEvents()
 
 
@@ -28,9 +26,9 @@ def over(s, t):
 
 
 def test_a_web_task_runs_while_the_screen_is_in_use(link, rig, busy):
-    link.set_policy("auto")
+    link.set_policy(link.p, "auto")
     rig.script[:] = [DONE]
-    s = DesktopSession(link)
+    s = session(link)
     waits = s.call("jester_open_app", {"app": "Calculator"})
     t = s.call("jester_task", {"task": "Find the first flight to Goa", "background": True})
     assert waits["state"] == "queued" and t["state"] == "running"        # what needs the screen waits for its turn, this doesn't
@@ -45,7 +43,7 @@ def test_one_question_in_ask_mode_and_cancel_ends_only_this_one(link, rig):
     rig.script[:] = [DONE]
     real = rig.background._one
     rig.background._one = lambda *a, **k: (hold.wait(5), real(*a, **k))[1]
-    s = DesktopSession(link)
+    s = session(link)
     t = s.call("jester_task", {"task": "Find the first flight to Goa", "background": True})
     assert t["state"] == "pending"
     with rig.background._lock:                                           # its worker can't have picked it up yet
@@ -63,6 +61,6 @@ def test_one_question_in_ask_mode_and_cancel_ends_only_this_one(link, rig):
 
 def test_without_the_extension_it_says_why(link, rig):
     rig.kit.browser.connected = False
-    s = DesktopSession(link)
+    s = session(link)
     got = s.call("jester_task", {"task": "Find the first flight to Goa", "background": True})
     assert got["state"] == "unavailable" and "extension" in got["reason"] and not link.box

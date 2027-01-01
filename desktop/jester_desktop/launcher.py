@@ -451,6 +451,62 @@ def _list() -> list[Window] | None:
     return _win_windows() if sys.platform == "win32" else _mac_windows() if sys.platform == "darwin" else _x_windows()
 
 
+def bounds(ids: list[int]) -> dict[int, tuple[float, float, float, float]]:
+    """Where these windows are (x, y, width, height, as the mouse counts). One that isn't to be seen now, or that can't be told, is left out."""
+    try:
+        return (_win_bounds if sys.platform == "win32" else _mac_bounds if sys.platform == "darwin" else _x_bounds)(ids)
+    except Exception:
+        log.debug("couldn't tell where the windows are", exc_info=True)
+        return {}
+
+
+def _win_bounds(ids: list[int]) -> dict[int, tuple[float, float, float, float]]:
+    import ctypes
+
+    from . import native
+    dwm, out = ctypes.WinDLL("dwmapi"), {}  # type: ignore[attr-defined]
+    for hwnd in ids:
+        if native._win()[0].IsIconic(hwnd):
+            continue
+        r = (ctypes.c_long * 4)()           # without the invisible border for resizing, in which another window shows
+        if dwm.DwmGetWindowAttribute(ctypes.c_void_p(hwnd), 9, ctypes.byref(r), 16):
+            r = native._rect(hwnd)
+        if r[2] > r[0] and r[3] > r[1]:
+            out[hwnd] = (float(r[0]), float(r[1]), float(r[2] - r[0]), float(r[3] - r[1]))
+    return out
+
+
+def _mac_bounds(ids: list[int]) -> dict[int, tuple[float, float, float, float]]:
+    import Quartz
+    got = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, 0) or []
+    return {int(w["kCGWindowNumber"]): (float(b["X"]), float(b["Y"]), float(b["Width"]), float(b["Height"]))
+            for w in got if int(w["kCGWindowNumber"]) in ids and (b := w.get("kCGWindowBounds"))}
+
+
+def _x_bounds(ids: list[int]) -> dict[int, tuple[float, float, float, float]]:
+    from Xlib import X
+    from Xlib.display import Display
+    from Xlib.error import XError
+    d, out = Display(), {}
+    try:
+        root, extents = d.screen().root, d.intern_atom("_NET_FRAME_EXTENTS")
+        for wid in ids:
+            try:
+                w = d.create_resource_object("window", wid)
+                if w.get_attributes().map_state != X.IsViewable:
+                    continue
+                g, at = w.get_geometry(), w.translate_coords(root, 0, 0)
+                edge = w.get_full_property(extents, X.AnyPropertyType)
+                left, right, top, bottom = edge.value[:4] if edge is not None and len(edge.value) >= 4 else (0, 0, 0, 0)
+                # translate_coords gives the root's origin as the window sees it
+                out[wid] = (float(-at.x - left), float(-at.y - top), float(g.width + left + right), float(g.height + top + bottom))
+            except XError:
+                continue                    # it just closed
+    finally:
+        d.close()
+    return out
+
+
 def _to_front(w: Window) -> None:
     if sys.platform == "win32":
         _front_windows(w.id)

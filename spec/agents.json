@@ -14,6 +14,7 @@
     "installiere", "mot de passe", "paramètres", "installer", "senha", "configurações", "पासवर्ड", "सेटिंग"],
   "vaults": ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "nordpass", "proton pass", "enpass", "roboform", "keeper", "credential manager",
     "keychain access", "passwords", "seahorse", "kwalletmanager", "authenticator", "ledger live", "metamask"],
+  "vault_titles": ["online banking", "onlinebanking", "internet banking", "netbanking", "net banking", "banca en línea", "online-banking"],
   "reading_tools": ["tool:files.list", "tool:files.find", "tool:files.read", "tool:browser.tabs"],
   "routine": ["=submit", "=apply", "=ok"]
 }

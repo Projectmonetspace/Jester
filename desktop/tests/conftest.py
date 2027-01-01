@@ -11,6 +11,8 @@ def offline_model_list(monkeypatch, tmp_path):
         raise RuntimeError("no keychain in tests")
     for name, value in (("_keychain_get", none), ("_keychain_set", none), ("_key", None), ("_asked", False), ("_on", False), ("_off", False), ("_left", False)):
         monkeypatch.setattr(vault, name, value)
+    from jester_desktop import agent_home
+    monkeypatch.setattr(agent_home, "_keychain", none)
     from jester_core import sign_in
     monkeypatch.setattr(sign_in, "_mem", None)
     monkeypatch.setattr(sign_in, "_stamp", None)

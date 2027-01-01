@@ -1514,7 +1514,10 @@ def build_parser() -> argparse.ArgumentParser:
     inbound = sub.add_parser("mcp-stdio", help="local MCP server over private pipes, session information only by default")
     inbound.add_argument("--allow-window-requests", action="store_true", help="show a local confirmation for each minimize request")
     inbound.add_argument("--require-launcher", metavar="PATH", help="require the direct parent to run this executable (absolute path)")
-    inbound.add_argument("--desktop-session", help="temporary connection from Tools → External agents")
+    inbound.add_argument("--client", metavar="NAME", help="a program connected in Tools → External agents; that is what its configuration starts")
+    inbound.add_argument("--at", metavar="FOLDER", help="with --client: where that Jester keeps its connected programs, if not in the usual place")
+    inbound.add_argument("--keep-key", metavar="REF", help=argparse.SUPPRESS)        # macOS: Jester itself calls this, with the key on the standard input
+    inbound.add_argument("--desktop-session", help=argparse.SUPPRESS)               # until 0.13
     inbound.set_defaults(func=cmd_inbound)
 
     run = sub.add_parser("run", help="run a task", parents=[common])
