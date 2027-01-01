@@ -52,4 +52,15 @@ class MinimizeTest {
         assertNull(Minimize.targets("minimize chrome, minimize this"))
         assertTrue(Minimize.matches(Minimize.targets("minimise Chat GPT")!!, "com.openai.chatgpt", ""))
     }
+
+    @Test fun aSumNeedsNoModelAndNoScreen() {
+        for (mode in listOf("act", "point")) {
+            val got = Agent(AgentConfig.load(), Phone()).run("What is 847 × 36?", mode)
+            assertEquals("847 × 36 = 30,492", got.summary)
+            assertTrue(got.success && got.usage.calls == 0)
+        }
+        assertNull(Direct.value("1/0")); assertNull(Direct.value("2^999")); assertNull(Direct.value("(1+2"))
+        assertEquals("1/10" to "0.1", "1/10" to Direct.value("0.3-0.2")!!.places().first)
+        assertEquals("1E-15" to false, Direct.value("1/10^15")!!.places())
+    }
 }

@@ -109,6 +109,16 @@ class ConformanceTest {
         }
     }
 
+    /** The sums of direct.json. What else is done directly there (addresses, files) is for computers. */
+    @TestFactory
+    fun sums(): List<DynamicTest> = cases("direct").map { c ->
+        dynamicTest(c.str("command")) {
+            val got = Direct.sum(c.str("command"), c.str("opened"))
+            if (c["kind"] !in listOf("sum", "calculator")) { assertNull(got); return@dynamicTest }
+            assertEquals(listOf<Any?>(c["sum"], c["answer"], c["kind"] == "calculator"), got?.let { listOf<Any?>(it.sum, it.answer(), it.inApp) })
+        }
+    }
+
     @TestFactory
     fun pageKeys(): List<DynamicTest> = Spec.loadJson("fixtures/fastpath.json").list("page").map { it.asMap()!! }.map { c ->
         dynamicTest("${c["platform"]}:${c["command"]}") {

@@ -368,6 +368,9 @@ class Agent(
             })
         }
 
+        // A sum is worked out here, without a model and without looking at the screen.
+        if (skill == null && early == null && words == task0) Direct.sum(task)?.takeIf { !it.inApp }?.let { return finish(Finish("done", it.answer(), true, true)) }
+
         var queued = if (m == "act") Fastpath.match(task, platform) else null
         val opened = early?.app ?: ""
         var web = if (m == "act" && queued == null) Search.match(task, opened) else null
