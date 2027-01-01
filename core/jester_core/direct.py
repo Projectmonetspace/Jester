@@ -305,6 +305,13 @@ def clear_key(o: Observation) -> Element | None:
     return next((e for e in o.elements if e.native_id in _S["clear_keys"]), None)
 
 
+def number_keys(o: Observation, press: str) -> list[Element] | None:
+    """The calculator's own keys for this sum and "=", one after the other. None: one of them isn't there."""
+    have = {e.native_id: e for e in o.elements if e.native_id}
+    found = [have.get(_S["number_keys"].get(k, "")) for k in press + "="]
+    return None if None in found else found  # type: ignore[return-value]
+
+
 def is_front(o: Observation, app: str) -> bool:
     """Is this the program? By its own name, or by what it writes behind the last dash of its title. A web page writes its title
     itself, so a browser's never counts."""

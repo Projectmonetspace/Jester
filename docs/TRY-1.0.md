@@ -35,7 +35,7 @@ If Jester needs initial setup or voice preferences, close that window to continu
 
 1. From the tray, open **Tools → Connections → External agents · Let an MCP client use Jester…**. The **External agents** sidebar item goes to the same page. Access starts off.
 2. In Act mode choose **Start session**. Leave the optional screen and phone permissions off for the first test. Choose your client, test the relay and use the generated entry in the client's private configuration. Reconnect the client.
-3. Ask the client to call `jester_info`, then request “Open Calculator” with `jester_task`. Review the local prompt. Have the client poll `jester_status` for the returned ticket on the same connection. Denying the prompt should leave Calculator closed.
+3. Choose how often you are asked: **Ask for approval**, **Approve for me** or **Full access** ([what each means](PHASE-6.md#how-often-you-are-asked)). Ask the client: “Use Jester to open Calculator and calculate 847 × 36.” In *Ask for approval* one question appears; denying it leaves Calculator closed.
 4. Choose **Disconnect** when finished. Closing the window leaves the session active until disconnected, expired or Jester exits.
 
 Treat the temporary address as a credential. The client selector formats configuration. It cannot prove which process made a request. Use a trusted account, check every prompt and review results before sharing. Screen tasks may send data to your selected provider and incur charges. [Permissions, phone setup and client test evidence](PHASE-6.md).

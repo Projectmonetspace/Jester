@@ -303,6 +303,7 @@ class Lab:
                     ctypes.windll.user32.PostMessageW(w.id, 0x0010, 0, 0)
         else:
             subprocess.run(["pkill", "-x", "gnome-calculato"], check=False)
+            subprocess.run(["pkill", "-x", "mousepad"], check=False)
         self.wait(1.5)
 
     def shown(self, want="30492"):
@@ -420,6 +421,15 @@ class Lab:
         titles = [str(getattr(w, "title", w)) for w in launcher._list() or []]
         print("   windows:", len(titles), any(name in t.lower() for t in titles), flush=True)
         return any(name in t.lower() for t in titles)
+
+    def model(self):
+        """A longer task in words that Jester's own models work out (needs a key of theirs). Who asks what on the way?"""
+        say = f"Open {EDITOR}, write a short poem of four lines about rain there, then maximize its window."
+        for mode in ("ask", "auto", "full"):
+            self.close_calculator()
+            self.mode("ask")
+            self.mode(mode)
+            self.turn("a task for Jester's models", say, [[("jester_task", {"task": say})], *([("jester_status", {"task_id": "last"})] for _ in range(4))])
 
     def real(self):
         for mode in ("auto", "ask", "full"):

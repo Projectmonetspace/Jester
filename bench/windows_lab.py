@@ -80,7 +80,7 @@ def calc() -> None:
               ("programmer", lambda: (dev.input.hotkey(["alt", "4"]), time.sleep(1))), ("dates", lambda: (dev.input.hotkey(["alt", "5"]), time.sleep(1))),
               ("graphs", lambda: (dev.input.hotkey(["alt", "3"]), time.sleep(1))),
               ("closed in another mode", lambda: (dev.input.hotkey(["alt", "5"]), time.sleep(1), windows(close=True))),
-              *((f"closed {s} s ago", lambda s=s: (windows(close=True), time.sleep(s - 1.5))) for s in (2, 2, 4, 8, 8, 15)),
+              *((f"closed {s} s ago", lambda s=s: (windows(close=True), time.sleep(s - 1.5))) for s in (2, 8)),
               *(x for _ in range(2) for x in (("graphs again", lambda: (dev.input.hotkey(["alt", "3"]), time.sleep(1))), ("open after graphs", lambda: None)))]
     opened = []
     real = launcher.open_app

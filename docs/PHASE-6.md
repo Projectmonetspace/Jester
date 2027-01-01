@@ -4,8 +4,8 @@
 
 1. Open **Tools → External agents**, or use Settings → External agents or the tray shortcut. Start a session in Act mode. Leave preview sharing unchecked unless you need it.
 2. Select the local client. Use **Copy configuration** to include the temporary key hidden in the preview. Paste the generated entry into its private configuration and reconnect. Keep the address private. Never paste it into a project, commit or forward it over the network. Test connection checks the local relay when no client is connected.
-3. Tell the client what you want done. It picks one of the tools below. Nothing has to be asked twice: the answer of a single step is its result, and `jester_status` waits up to 20 s at a time for the end of a longer one.
-4. Status includes steps, model calls and cost on completion. If the price of a call isn't known, the cost is that of the others and `calls_without_a_price` counts the rest. For tasks that a model worked out, and for what is in your files, a local review determines whether the result leaves Jester. Such tasks use the normal desktop models and spending controls. These models may receive screen contents and incur charges even with preview sharing off.
+3. Tell the client what you want done. It picks one of the tools below. The answer of a single step is its result, and `jester_status` waits up to 20 s at a time for the end of a longer one.
+4. Status includes steps, model calls and cost on completion, and `measured`: how long it waited, worked and was asked, and which questions there were. If the price of a call isn't known, the cost is that of the others and `calls_without_a_price` counts the rest. Tasks that need a model use your normal models and spending controls. These models may receive screen contents and cost money, even with preview sharing off.
 5. Optional `jester_inspect` and `jester_screenshot` require separate permission to capture and then share the exact preview. The image is returned once, with the status. Review carefully. A monitor can include unrelated windows. Masking can miss sensitive content, particularly without accessibility data. Configured blocked apps disable previews entirely. The screenshot setting “never” blocks images. Turning off accessibility blocks control labels.
 6. Closing Tools keeps the session open. Disconnect, quit or let the one-hour timer expire to revoke access. Reconnecting after revocation requires a fresh configuration. Stopping cannot undo actions already sent.
 
@@ -15,35 +15,50 @@ New on the development branch, not in 0.12.2.
 
 | Tool | What it does, without a model |
 |---|---|
-| `jester_calculate` | A sum; with `show_in`, typed into that calculator program and read back from it. A sum alone is never asked about |
+| `jester_calculate` | A sum; with `show_in`, typed into that calculator program and read back from its display. A sum alone is never asked about |
 | `jester_open_app` | Opens a program or brings it to the front |
-| `jester_window` | Minimize, maximize, restore, focus or close a window |
+| `jester_window` | Minimize, maximize, restore or focus a window |
+| `jester_close` | Close a window. Asked every time |
 | `jester_click`, `jester_type`, `jester_hotkey` | One control by its exact name, text, or keys, in one named program |
 | `jester_browser` | Open an address, go back or forward, reload, new tab |
 | `jester_files` | One file operation in the folders you allowed in Jester |
-| `jester_task` | Anything in words. What is exactly one of the above needs no model either |
+| `jester_task` | Anything in words. What is exactly one of the above needs no model either. `background` does research in a tab of its own |
 | `jester_tasks`, `jester_status`, `jester_cancel` | This program's own requests, by number |
-| `jester_start`, `jester_finish` | Only in *Ask once per task* |
+| `jester_start`, `jester_finish` | Only in *Ask for approval*, and never needed: one question for a job in several programs |
+
+Every tool says whether it only reads, can destroy something or reaches the internet, so that a program such as Codex can tell them apart. Jester also tells the program once, when it connects, to use the single steps when it knows what to do.
+
+**If a step without a model fails**, for example because something else came to the front, it fails and says so. Jester doesn't send the screen to a paid model instead. The program can ask for that with `use_model`, and then it counts as a task for your models.
 
 ### How often you are asked
 
-Choose it beside **Questions** in the same window. Every session begins with *Ask every time*, and no tool can change it.
+Three buttons at the top of **Tools → External agents**. They hold for everything a program sends: words, single steps, background work, and handing back the answer. No tool can change them.
 
 | | What is asked | Ends |
 |---|---|---|
-| **Ask every time** | Every request, except a plain sum | |
-| **Ask once per task** | The program says its goal, what it needs and in which programs. One yes covers it | After 10 minutes, 40 steps, or when it is done |
-| **Trust for this session** | Nothing for the abilities and programs you tick. It holds for one connected program | After 15, 30 or 60 minutes |
+| **Ask for approval** | One question per task. Your yes also covers the same kind of simple step in that program, and the answer | 10 minutes or 40 steps |
+| **Approve for me** | Nothing for low-risk work. Jester asks when something is risky, private or leads out of the program | With the session |
+| **Full access** | You allow it once, for the kinds of work and programs you leave ticked. Then nothing for ordinary work | After 15, 30 or 60 minutes |
 
-**Revoke**, Stop, a disconnect, another choice and the end of the session end it at once. What is done without a question is shown on the screen.
+The window shows what is allowed now and how long it still holds. **Revoke access** ends it at once. **Stop everything now**, there and in the tray menu, also stops what is running and throws away what waits. A new session, quitting and the end of the hour go back to *Ask for approval*.
 
-**Always asked, whatever you chose:** replacing or deleting a file, closing a window, keys that lead out of the program or close it, addresses in your own network or that carry a lot of data, and everything Jester's safety rules ask about in your own tasks: sending, buying, submitting, settings. Passwords, PINs and card numbers are never typed. What is in your files or on your screen is shown to you before it is given away. Blocked apps stay blocked.
+**In every mode you are asked about**, once each, where it happens:
+
+- deleting or replacing a file, closing a window or tab, keys that leave or close the program
+- sending, paying, buying, calling, and everything else Jester's safety rules ask about in your own tasks
+- commands in a terminal, programs for passwords or money, addresses in your own network or that carry a lot of data
+- handing over an answer that may be private: what is in your files, mail or messages, and anything that looks like a key. With *Full access* you can tick this too; keys are still hidden
+- screenshots and control names, which also need their own tick
+
+Passwords, PINs and card numbers are never typed, and blocked apps stay blocked. What decides are fixed words, program names and where an answer came from ([the list](../spec/agents.json)), never a model. So it can ask once too often, and it can't know that a harmless-looking answer is private to you.
+
+**Programs ask too.** Codex and Claude Code have questions of their own for every tool. The configuration for Codex and the start command for Claude Code switch those off for Jester's tools only, so you aren't asked twice; the page says how to keep them. Questions of Windows itself, such as for administrator rights, are never answered by Jester.
 
 ### Several requests
 
-Each has its own number. One has the mouse and the keyboard; the others wait their turn, up to ten minutes, and the answer says at which place. Sums and files are done beside it, as many at once as the computer takes: one on a Pentium or a busy computer, up to four on a strong one. A program can have eight requests open, and four programs can be connected. None can see or stop another's. Nothing looks for work while nothing waits.
+Each has its own number. One has the mouse and the keyboard; the others wait their turn, up to ten minutes, and the answer says at which place. Sums and files are done beside it, as many at once as the computer takes: one on a Pentium or a busy computer, up to four on a strong one. A program can have eight requests open, and four programs can be connected. None can see or stop another's. *Full access* holds for all programs of the session. Nothing looks for work while nothing waits.
 
-Only use on a trusted computer. The MCP relay starts no network listener. Optional phone pairing uses the existing device link. The relay and desktop check a session key using fresh challenges before exchanging requests. The generated entry supplies it through the relay environment. Protect the clipboard, client configuration and process environment. A selected client name changes the example configuration only. It does not authenticate the calling application. Another program with access under your user account could submit requests. Deny unexpected prompts. The local confirmation dialog defaults to No and expires in 60 seconds. A program capable of controlling the same desktop could operate dialogs. There is no verified protection against that threat. So *Trust for this session* is for programs whose work you would also let happen while you look away.
+Only use on a trusted computer. The MCP relay starts no network listener. Optional phone pairing uses the existing device link. The relay and desktop check a session key using fresh challenges before exchanging requests. The generated entry supplies it through the relay environment. Protect the clipboard, client configuration and process environment. A selected client name changes the example configuration only. It does not authenticate the calling application. Another program with access under your user account could submit requests. Deny unexpected prompts. The local confirmation dialog defaults to No and expires in 60 seconds. A program capable of controlling the same desktop could operate dialogs. There is no verified protection against that threat. So *Full access* is for programs whose work you would also let happen while you look away.
 
 [What it does to speed, and how it was measured](V0.13.md).
 

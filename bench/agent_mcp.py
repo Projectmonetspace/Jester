@@ -295,6 +295,7 @@ def main() -> int:
         told("two clients, each with its own task ids", ids[0] != ids[1] and mine == [ids[0]] and strange == ["refused"] * 2 and there("a1") and there("b1"), t0)
 
         t0, person["here"] = time.monotonic(), False
+        agent.revoke()                          # the first yes covered more of the same
         a, c = write(one, "a2"), write(two, "b2")
         pump(question, 10)
         had = len(agent.peers)
@@ -306,6 +307,7 @@ def main() -> int:
 
         one, t0 = client(), time.monotonic()
         person["here"] = False
+        agent.revoke()                          # the first yes covered more of the same
         a, c = write(one, "a3"), write(two, "b3")
         pump(question, 10)
         app.session.submit("stop everything")
@@ -323,7 +325,7 @@ def main() -> int:
         agent.trust.until = time.monotonic() + 0.5              # its thirty minutes are nearly up
         pump(lambda: False, 0.7)
         over(write(one, "a5"))
-        told("trust that ran out: asked again", first == 0 and len(asked) == 1 and there("a4") and there("a5") and not agent.grants(), t0)
+        told("trust that ran out: asked again", first == 0 and len(asked) == 1 and there("a4") and there("a5") and agent.mode == "ask", t0)
 
         t0 = time.monotonic()
         agent.set_policy("full", 30, CAPS, PROGRAMS)
@@ -338,7 +340,9 @@ def main() -> int:
         asked.clear()
         over(write(one, "a8"))
         over(write(two, "b8"))
-        told("trust is for one client: the other is asked", len(asked) == 1 and there("a8") and there("b8"), t0)
+        told("full access holds for every program of the session, not for deleting", not asked and there("a8") and there("b8"), t0)
+        over(start(one, "jester_files", action="delete", path="Work/a8.txt"))
+        told("deleting with full access: asked once", len(asked) == 1, t0)
 
         t0, most = time.monotonic(), []
         agent.set_policy("full", 30, CAPS, PROGRAMS)

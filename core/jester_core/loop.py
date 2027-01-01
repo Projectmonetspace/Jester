@@ -1066,7 +1066,7 @@ class Agent:
         for again in range(3):
             if again and not known:
                 break
-            began = time.monotonic()
+            began, own = time.monotonic(), None
             clear: list[dict[str, Any]] = [{"action": "hotkey", "keys": ["escape"], "reason": "Clearing the calculator"}]
             if again:
                 # Another mode, or nothing in the window has the keyboard (after the graphs): then its own C key gives it back.
@@ -1076,6 +1076,7 @@ class Agent:
                 obs, _ = self._wait_for(st, lambda o: front(o) and direct.display(o) is not None, 2.0)
                 if c := direct.clear_key(obs):
                     clear = [{"action": "click", "target": {"element": c.id}, "reason": "Clearing the calculator"}]
+                own = direct.number_keys(obs, press)
             for action in clear:
                 if (stop := self._key_in(st, action, obs, front)) is not None:
                     return stop or None
@@ -1089,8 +1090,12 @@ class Agent:
                 why = "the calculator didn't take the keys"
                 continue
             before = 0 if known else found(obs)
-            if (stop := self._key_in(st, {"action": "type", "text": typed, "reason": direct.reason(d)}, obs, front)) is not None:
-                return stop or None
+            # After its graphs the Calculator of Windows takes no numbers from the keyboard until it is closed. Its own keys still work.
+            enter: list[dict[str, Any]] = [{"action": "type", "text": typed, "reason": direct.reason(d)}] if own is None else [
+                {"action": "click", "target": {"element": e.id}, "reason": direct.reason(d)} for e in own[:-1]]
+            for action in enter:
+                if (stop := self._key_in(st, action, obs, front)) is not None:
+                    return stop or None
             if known:
                 obs, there = self._wait_for(st, lambda o: front(o) and says(o, last), 1.5)
                 if not there:
@@ -1098,7 +1103,11 @@ class Agent:
                     if not front(obs) or self.control.disturbed or self.control.paused:
                         return fail("something else came to the front")  # type: ignore[func-returns-value]
                     continue
-            if (stop := self._key_in(st, {"action": "hotkey", "keys": ["enter"], "reason": "Equals"}, obs, front)) is not None:
+            equals: dict[str, Any] = {"action": "hotkey", "keys": ["enter"], "reason": "Equals"}
+            if own is not None:
+                c = next((e for e in obs.elements if e.native_id == own[-1].native_id), own[-1])
+                equals = {"action": "click", "target": {"element": c.id}, "reason": "Equals"}
+            if (stop := self._key_in(st, equals, obs, front)) is not None:
                 return stop or None
             self._span("input", began)
             began = time.monotonic()
