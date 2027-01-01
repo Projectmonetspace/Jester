@@ -57,7 +57,7 @@ def mobile_client(session):
 
         req = call("jester_android_task", task="Check the screen")
         end = time.monotonic() + 25
-        while req["state"] in ("pending", "running", "review") and time.monotonic() < end:
+        while req["state"] in ("queued", "pending", "running", "review") and time.monotonic() < end:
             time.sleep(0.04)
             req = call("jester_status", task_id=req["task_id"])
         say(event="mobile_result", status=req["state"], summary=req.get("summary"), calls=req.get("calls"),

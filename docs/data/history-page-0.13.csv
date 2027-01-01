@@ -1,0 +1,5 @@
+version,entries,window,seconds,cpu_s,cpu_percent,delay_p95_ms,delay_max_ms
+0.12.2,500,open,15,1.301,8.67,58.0,76.9
+0.13,500,open,15,0.042,0.28,0.7,2.4
+0.12.2,500,closed,15,0.029,0.19,0.3,0.5
+0.13,500,closed,15,0.028,0.19,0.3,1.3

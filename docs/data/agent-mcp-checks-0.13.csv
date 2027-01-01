@@ -1,0 +1,9 @@
+version,check,right,seconds,note
+0.13,"two clients, each with its own task ids",1,1.57,
+0.13,a client that leaves during its question takes only its own request along,1,1.85,
+0.13,Stop during a question: nothing of what waited is done,1,1.85,cancelled/denied
+0.13,trust that ran out: asked again,1,1.6,
+0.13,trust you took back: asked again,1,0.97,
+0.13,trust is for one client: the other is asked,1,0.86,
+0.13,"three steps with the mouse one after the other, a sum at once",1,0.82,
+0.13,after the session's hour nothing is done,1,1.08,KeyError

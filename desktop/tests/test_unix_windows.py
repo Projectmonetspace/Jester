@@ -121,6 +121,7 @@ def test_x11_window_state(monkeypatch):
             w = root.create_window(0, 0, 120, 80, 0, X.CopyFromParent, X.InputOutput, X.CopyFromParent)
             w.set_wm_class(name.lower(), name)
             w.set_wm_name(name)
+            w.set_wm_protocols([d.intern_atom("WM_DELETE_WINDOW")])
             w.map()
             handles.append(w)
         d.sync()
@@ -151,6 +152,27 @@ def test_x11_window_state(monkeypatch):
             assert result.data.get("already", False) == repeat
             assert [w.get_wm_state().state for w in handles] == [
                 Xutil.IconicState, Xutil.NormalState, Xutil.IconicState]
+
+        def told(op, name, ok=True, **data):
+            got = uw.run((op, name), [], lambda: False)
+            assert got.ok == ok and got.data.get("already", False) == data.get("already", False), got
+            return got
+
+        def size():
+            return d.create_resource_object("window", handles[1].id).get_geometry().width
+
+        told("maximize", "jestertestbrowser")
+        d.sync()
+        assert size() > 600
+        told("maximize", "jestertestbrowser", already=True)
+        told("focus", "jestertestfiles")                    # it was minimized: now it is there and in front
+        front = root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType).value[0]
+        assert front == handles[0].id and handles[0].get_wm_state().state == Xutil.NormalState
+        told("focus", "jestertestfiles", already=True)
+        monkeypatch.setattr(uw, "CLOSE_S", 0.3)
+        # These windows never answer a polite request to close, as a program that asks "Save changes?" doesn't.
+        assert "still open" in told("close", "jestertestfiles", ok=False).error
+        told("close", "nothinglikethis", ok=False)
     finally:
         d.close()
         wm.terminate()
