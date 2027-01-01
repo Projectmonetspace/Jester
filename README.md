@@ -56,6 +56,14 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
 
+### Jester 0.13.0 · Simple work without a model, and three buttons for how often it asks
+
+Sums, also shown in Calculator, opening programs, moving windows, going to one web address and plain file work no longer need an AI model when that is all you ask for. Programs such as Codex and Claude Code can use these as single steps, several at once.
+
+Three buttons under Tools → External agents decide how often Jester asks you: Ask for approval, Approve for me, Full access. Deleting, sending, paying, passwords and the like are asked about in every one. The version also fixes what the audit of 0.12.1 found. On one real Windows PC with Codex it took 7 s without a model (26 s and 5 model calls before), but only on the second try: the single-step tool gave up because Calculator didn’t come to the front.
+
+[Everything in 0.13.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/CHANGELOG.md)
+
 ### Jester 0.12.2 · "Close the tab" closes one tab, and steps to connect other agents
 
 With earlier versions, "close the tab" could close every tab in your browser: after one was closed, the next came to the front, and the AI model took that for the one you meant. Jester now closes the tab in front itself, and counts: it closes no more tabs or windows than your words ask for, and asks first where they don't say how many. Please update.

@@ -313,7 +313,7 @@ The published Linux program, with four tabs in a real Chromium: "close the tab" 
 
 Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
 
-## 2027-01-01 UTC — 0.13 prepared on its branch, not released
+## 2027-01-01 UTC — 0.13, first round
 
 Asked for: no model for simple work, direct tools for external agents with three ways of asking, several requests at once, every finding of the audit of 0.12.1, and splitting only where it pays. [What was done, measured, what failed and what is open](V0.13.md). The version number is still 0.12.2. Nothing was merged, tagged or published: that waits for the user's word.
 
@@ -321,13 +321,15 @@ Local checks on Linux: Python 4,665 passed, 43 skipped, none failed. Android's s
 
 At ca8c782 every check on GitHub's machines passed: Python on Windows 4,586 and 33 more on its real desktop, Linux 4,650 (Python 3.11 and 3.13), Mac 4,601; Android's tests, wake word and emulator. The programs for Windows, Linux and Mac were built as test files, passed their self-test, and each went through an update, an interrupted one and the way back (`packaging/try_update.py`). Nothing was attached to a release.
 
-## 2027-01-01 UTC — 0.13, second round: approvals and Calculator on Windows, not released
+## 2027-01-01 UTC — 0.13, second round: approvals and Calculator on Windows
 
 The user tried the test build with Codex on Windows: 50 s, 26 s of it Jester's work, 5 model calls, far too many questions. The 1.5 s claimed before had been measured on Linux only. Now there are three buttons for how often Jester asks, one place that decides for every way in, no model unless the agent asks for one, and the Calculator of Windows is waited for and read at its display. [All measurements, failures and what is open](V0.13.md).
 
 - **Real Windows 11 and Server 2025 on GitHub's machines, real Codex program with a played model:** a sum took 0.6 to 0.7 s with Calculator open and 1.3 to 1.4 s from closed (Server 2.2 to 2.7 s), no model call, at most one question. Runs 53152492370, 53153087619, 53153813849 and 53154555744.
 - **Linux:** the same, and Codex and Claude Code with a real model.
 - **Local checks:** Python 4,763 passed, 43 skipped, none failed.
-- **Not checked:** the user's own PC, a Pentium, Codex with its own model on Windows.
+- **GitHub's machines** at 898f5df: Python on Windows and Linux passed, Mac 4,699 passed, none failed, and its app was built. Android passed at bc36ed2, the last commit with a change for it.
+- **The user's own Windows PC, with Codex and its own model:** the single-step tool failed once after 28.19 s, because Calculator didn't come to the front. In words it then worked: 7.05 s of work, no model call, $0. Two tasks at once, cancelling and a question worked. The user asked for the release and for no more work on this.
+- **Not checked:** a Pentium, and why Calculator stayed behind on that PC.
 
-The version number is still 0.12.2. Nothing was merged, tagged or published.
+**0.13.0 is prepared.** Version numbers, changelog and release notes are in.

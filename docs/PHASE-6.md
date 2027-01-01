@@ -1,4 +1,4 @@
-# External agents on the development branch
+# External agents
 
 **v0.10.0** has the separate [command-line server](#standalone-server) below. Tools → Connections lets Jester call other MCP servers. The following desktop page is included in 0.11.0 and later.
 
@@ -11,7 +11,7 @@
 
 ### The tools
 
-New on the development branch, not in 0.12.2.
+New in 0.13.0.
 
 | Tool | What it does, without a model |
 |---|---|

@@ -91,7 +91,7 @@ you have finished speaking. If you name another one ("close the YouTube tab") or
 windows than your words ask for, and asks you first where they don't say how many. A tab closed by mistake comes back with
 `reopen the closed tab`. The list is [spec/shortcuts.json](../spec/shortcuts.json).
 
-New on the development branch, not in 0.12.2. These need no model either, if your request is exactly one of them:
+New in 0.13.0. These need no model either, if your request is exactly one of them:
 
 | Say | Does |
 |---|---|

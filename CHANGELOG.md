@@ -3,9 +3,9 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## Not released yet: 0.13.0
+## [0.13.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.13.0) (2027-01-01)
 
-Simple work without an AI model, external agents that don't wait, and the findings of the last audit. [How it was measured, with all failures](docs/V0.13.md).
+Simple work without an AI model, external agents that don't wait, and the findings of the last audit. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/V0.13.md).
 
 **Simple work is done without a model**
 
@@ -39,7 +39,9 @@ Simple work without an AI model, external agents that don't wait, and the findin
 - **Voice:** "new job" and the like are no longer taken for "new tab" (37 of 402 such sentences before, none now, synthetic voices).
 - An open History page uses 0.3% of a processor core, before it 8.7%. Weak computers read fewer websites at once.
 
-**Not checked** — Your own Windows PC or a slow one, a Mac or phone by hand, Codex with its own model on Windows, people answering the questions, a real microphone.
+**On a real Windows PC**, with Codex and its own model: Calculator and a sum took 7 s of Jester's work, no model and no cost (26 s and 5 model calls before). That was the second try. In the first, the single-step tool stopped after 28 s because Calculator didn't come to the front; it did no sum and cost nothing. Two tasks at once, cancelling and a question also worked there.
+
+**Not checked** — Why Calculator didn't come to the front on that PC: it is not fixed. A Pentium, a Mac or phone by hand, a real microphone, and an update between two releases on a real PC.
 
 ## [0.12.2](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.2) (2027-01-01)
 

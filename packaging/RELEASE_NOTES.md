@@ -1,23 +1,56 @@
-Jester 0.12.2 fixes “close the tab”, which could close every tab in your browser, and shows how to connect Claude Code and other agents. Please update.
+Jester 0.13.0 does simple work without an AI model, lets you choose how often it asks when programs such as Codex use it, and fixes what the audit of 0.12.1 found.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/docs/SETUP.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/SETUP.md)
 
-## What’s new in 0.12.2
+## What’s new in 0.13.0
 
-- **"Close the tab" closed every tab in the browser.** After one was closed, the next came to the front, and the AI model took that for the tab you meant, and closed it too. Now:
-  - "Close the tab", "tab band karo" and the like close the tab in front with one key press, without a model, and that is the end of it.
-  - Whatever a model does, Jester counts. It closes as many tabs or windows as your words ask for. One more is refused, or you are asked first if your words don't say how many. "Close all tabs" still closes all.
-  - Jester no longer sends a finished task back to work because the model described what it saw as `tab "Mail" (selected)`. That could start the chain.
-- **External agents** shows the steps for each program: Claude Code, Codex, Cursor, OpenCode, OpenClaw and others. For Claude Code and OpenCode there is **Copy start command**: paste it in PowerShell or a terminal and the program starts connected to Jester. Its own settings stay as they are, and the file with the temporary key is deleted when the session ends.
-- **Going back after an update:** if no key is saved, setup opens by itself after an update, and its About page didn't show "Go back" until you pressed "Check for updates". It does now.
+Simple work without an AI model, external agents that don't wait, and the findings of the last audit. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/V0.13.md).
 
-**Not checked** — The tab fault was found on a real Windows PC with Chrome; the fix was tried in Chromium on Linux, and on GitHub's Windows and Mac machines only by the automatic tests. Nor were the PowerShell commands tried on Windows. A close button that has no name, isn't on a tab and isn't called one by the model isn't counted. What 0.12.1 lists as not checked is still open. [All runs](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/docs/BUILD-STATUS.md#2027-01-01-utc--close-the-tab-closed-them-all).
+**Simple work is done without a model**
 
-**From 0.12.0 or 0.12.1:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay. Tabs closed by mistake come back with Ctrl+Shift+T.
+- **Sums**, also shown in the calculator program, **opening programs, windows, one web address and plain file work** no longer ask an AI model when your request is exactly that. "Open Calculator and calculate 847 × 36" from Codex on a real Windows 11: 0.7 s with Calculator open, 1.4 s from closed, no model call (GitHub's machine, without the time for your answer and without Codex's own thinking). On the phone this holds for sums.
+- **On Windows, what Jester typed could be lost** while Calculator was still opening, and the task then went to a paid model without a word. Jester now waits for its display, looks only at that display and not at the list of earlier sums, and tries again. Ordinary ways to say it are understood too.
+- A wrong answer is less likely: Jester reads the calculator's display and compares it with its own result.
+
+**External agents**
+
+- **Single steps as tools:** sum, program, window, click, text, keys, browser, files. The agent gets the result in the same call.
+- **Three buttons decide how often you are asked**, for everything a program sends:
+  - **Ask for approval:** one question per task. It covers the simple steps that belong to it, and the answer.
+  - **Approve for me:** low-risk work begins by itself. You are asked about what is risky or private.
+  - **Full access:** you allow it once, for 15, 30 or 60 minutes. Then no routine questions.
+- Deleting, replacing, closing, sending, paying, passwords, terminal commands and what may be private are still asked, once each, in every mode. The page shows what is allowed and for how long, with **Revoke access** and **Stop everything now**, which is in the tray menu too.
+- **Codex and Claude Code no longer ask a second time.** What Jester gives you to connect them leaves the questions about its tools to Jester. **Copy the configuration again** for that.
+- **Nothing goes to a paid model by itself.** If a simple step fails, the program is told so, and only it can ask for a model.
+- **Several requests at once**, from up to four programs, each with its own number. One has the mouse; the others wait, and sums and files are done beside it. A weak computer does fewer at once.
+- Each answer says where the time went, how often you were asked and by which part of Jester.
+- The cost is always a number. Calls whose price isn't known are counted beside it.
+
+**From the audit of 0.12.1**
+
+- One request has **one spending limit**: planning, its parts, retries and another company's model share it.
+- **History:** too old is never shown, kept or shared, also while the page is open. Nothing is sent before both devices said yes; **both need this version for it**. Without a keychain nothing is kept unless you allow an unencrypted file.
+- **Updates:** a swap that was interrupted, also by a power cut, is put right at the next start.
+- **Files:** a file that another program made meanwhile is never overwritten.
+- **Lists of businesses** read no more websites than you allowed, need two signs that a website is the right one, and say for every contact where it is from.
+- **Several tasks from one request:** pausing and stopping hold for all parts, also for one that is just starting. A request is split only if you ask for it or if it should be clearly faster.
+- **The phone's own model** gets the whole request. A place trigger that Android refuses is said and tried again.
+- **Voice:** "new job" and the like are no longer taken for "new tab" (37 of 402 such sentences before, none now, synthetic voices).
+- An open History page uses 0.3% of a processor core, before it 8.7%. Weak computers read fewer websites at once.
+
+**On a real Windows PC**, with Codex and its own model: Calculator and a sum took 7 s of Jester's work, no model and no cost (26 s and 5 model calls before). That was the second try. In the first, the single-step tool stopped after 28 s because Calculator didn't come to the front; it did no sum and cost nothing. Two tasks at once, cancelling and a question also worked there.
+
+**Not checked** — Why Calculator didn't come to the front on that PC: it is not fixed. A Pentium, a Mac or phone by hand, a real microphone, and an update between two releases on a real PC.
+
+**From 0.12:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay. To share history between phone and computer, update both. If you use Codex or Claude Code with Jester, copy the configuration or start command again.
+
+### New in 0.12.2
+
+"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/CHANGELOG.md).
 
 ### New in 0.12.1
 
-0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/CHANGELOG.md).
+0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/CHANGELOG.md).
 
 ### New in 0.12.0
 
@@ -25,7 +58,7 @@ Jester 0.12.2 fixes “close the tab”, which could close every tab in your bro
 - **On the computer:** several tasks from one request, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start.
 - **On both:** a history that you can share and delete, and a question before another company gets your work.
 
-Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/CHANGELOG.md).
+Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/CHANGELOG.md).
 
 **Coming from 0.11.0 or older?** 0.11.1 closed another gap, in the question Jester asks before it sends or deletes.
 
