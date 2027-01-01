@@ -101,6 +101,21 @@ def test_controls_are_enough_and_the_rest_of_the_screen_isnt_told(link):
     assert got["controls"] == ["[1] button “Save”", "[2] text field “Name” = “Sam”"] and "mail" not in json.dumps(got).lower()
 
 
+def test_an_answer_with_a_picture_has_no_second_form_that_hides_it(link):
+    """Real Codex 0.180.0 gives its model only structuredContent where there is one: no picture ever arrived."""
+    s = session(link)
+    s.initialized = s.ready = True
+
+    def answer(**args):
+        t = s.call("jester_observe", args)
+        until(lambda: s.tickets[t["task_id"]].over)
+        return s.rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "jester_status", "arguments": {"task_id": t["task_id"]}}})["result"]
+    got = answer(detail="both")
+    assert [c["type"] for c in got["content"]] == ["text", "image"] and "structuredContent" not in got and json.loads(got["content"][0]["text"])["controls"]
+    got = answer(detail="elements")
+    assert [c["type"] for c in got["content"]] == ["text"] and got["structuredContent"]["state"] == "done"
+
+
 def test_a_picture_is_only_of_the_window_in_front(link, screen):
     _, image = see(session(link), detail="image")
     assert image.size == (400, 300) and all(near(image.getpixel(p), (255, 255, 255)) for p in ((2, 2), (397, 2), (200, 297)))

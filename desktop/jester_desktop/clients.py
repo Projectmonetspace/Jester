@@ -39,24 +39,23 @@ class Client:
     table: tuple[str, ...]                  # where in the file the servers stand
     toml: bool = False
     again: str = ""                         # what makes an open one notice, in words for you
-    check: str = ""                         # what its own check shows without a model: "called", "listed" or nothing
     asks: str = ""                          # what its own first question about Jester's tools looks like
 
 
 CLIENTS = {c.id: c for c in (
-    Client("codex", "Codex", ("codex",), ("/Applications/Codex.app", "/Applications/ChatGPT.app"), ("mcp_servers",), toml=True, check="called",
+    Client("codex", "Codex", ("codex",), ("/Applications/Codex.app", "/Applications/ChatGPT.app"), ("mcp_servers",), toml=True,
            again="Codex reads its configuration when it starts. If it is open now, finish what it is doing and start it again; “codex resume” goes on with the same "
                  "conversation. In the app, start a new one."),
-    Client("claude-code", "Claude Code", ("claude",), (), ("mcpServers",), check="listed",
+    Client("claude-code", "Claude Code", ("claude",), (), ("mcpServers",),
            again="Claude Code reads its servers when it starts. If it is open now, leave it with /exit when it suits you and go on with “claude --continue”: "
                  "the conversation stays.", asks="Claude Code may ask about each of Jester's tools the first time. “Yes, don't ask again” is enough."),
     Client("cursor", "Cursor", ("cursor-agent", "cursor"), ("/Applications/Cursor.app", r"%LOCALAPPDATA%\Programs\cursor\Cursor.exe",
                                                             r"%ProgramFiles%\cursor\Cursor.exe"), ("mcpServers",),
            again="In Cursor, open Settings → Tools & MCP. If “jester” isn't there or is off, switch it on. Only if it doesn't appear, start Cursor again "
                  "when it suits you."),
-    Client("opencode", "OpenCode", ("opencode",), ("/Applications/OpenCode.app",), ("mcp",), check="listed",
+    Client("opencode", "OpenCode", ("opencode",), ("/Applications/OpenCode.app",), ("mcp",),
            again="OpenCode reads its servers when it starts. If it is open now, leave it when it suits you; “opencode --continue” goes on with the same conversation."),
-    Client("openclaw", "OpenClaw", ("openclaw",), ("/Applications/OpenClaw.app",), ("mcp", "servers"), check="listed",
+    Client("openclaw", "OpenClaw", ("openclaw",), ("/Applications/OpenClaw.app",), ("mcp", "servers"),
            again="OpenClaw takes it with its next answer."),
     Client("custom", "Custom MCP client", (), (), (), again="Start the program again, or let it read its servers anew."))}
 
@@ -438,7 +437,8 @@ def probe(client: str, exe: str, cancelled: Callable[[], bool] = lambda: False) 
     try:
         if client == "codex":
             return _codex(exe, name, [n for n in _servers("codex", _read("codex", client_files.text_of(client_files.load(s.path)))) if n != name], cancelled)  # type: ignore[arg-type]
-        args = {"claude-code": ["mcp", "get", name], "opencode": ["mcp", "list"], "openclaw": ["mcp", "probe", name]}.get(client)
+        args = {"claude-code": ["mcp", "get", name], "opencode": ["mcp", "list"], "openclaw": ["mcp", "probe", name],
+                **({"cursor": ["mcp", "list-tools", name]} if "cursor-agent" in exe else {})}.get(client)
         if args is None:
             return ""
         got = _run([exe, *args], str(Path.home()), 90)

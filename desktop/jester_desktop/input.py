@@ -121,6 +121,7 @@ class InjectionLog:
 class InputDriver:
     GLIDE_STEPS = 6
     GLIDE_S = 0.06
+    HOLD_S = 0.03       # a program that is busy misses a button pressed and let go in the same moment: up to one click in four was lost
 
     still_full: Callable[[], bool] = staticmethod(lambda: False)     # does the box show text after it was cleared?
     cancelled: Callable[[], bool] = staticmethod(lambda: False)      # checked while a long text is typed
@@ -161,7 +162,18 @@ class InputDriver:
         self.log.mark(hold_s=0.3)
         n = max(1, min(3, int(count)))
         self._announce(x, y, 2 * n)  # each press and release
-        self.mouse.click(self._buttons.get(button, self._buttons["left"]), n)
+        b = self._buttons.get(button, self._buttons["left"])
+        with self.mouse:                    # on a Mac this is what makes two clicks a double click
+            for i in range(n):
+                if i:
+                    time.sleep(self.HOLD_S)
+                self._held_buttons.add(b)
+                self.mouse.press(b)
+                try:
+                    time.sleep(self.HOLD_S)
+                finally:
+                    self.mouse.release(b)
+                    self._held_buttons.discard(b)
 
     def _announce(self, x: float, y: float, n: int = 1) -> None:
         if sys.platform.startswith("linux"):

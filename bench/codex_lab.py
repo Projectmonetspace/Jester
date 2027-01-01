@@ -1,10 +1,10 @@
 """The real Codex client, over its real MCP connection, giving work to the real Jester on a real desktop: who waits for whom, and who asks.
 
-python bench/codex_lab.py --codex <path of codex> --place "Windows 11, GitHub machine" --out lab [--cases sums,phrases,long,parallel,cancel,revoke,unsafe,defaults]
+python bench/codex_lab.py --codex <path of codex> --place "Windows 11, GitHub machine" --out lab [--cases sums,phrases,eyes,long,parallel,cancel,revoke,unsafe,defaults]
 (on Linux: xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- python bench/codex_lab.py …, with openbox, gnome-calculator, mousepad)
 
-What is real: Codex (its app-server, the part its own windows talk to), `jester-cli mcp-stdio`, Jester with its windows, the programs, the clicks and
-keys. What is played: Codex's model. A server on this computer answers in its place with the tool calls a case names, at once, because a
+What is real: Codex (its app-server, the part its own windows talk to), connected once by Jester's own button into its own configuration file, Jester's
+bridge, Jester with its windows, the programs, the clicks and keys. What is played: Codex's model. A server on this computer answers in its place with the tool calls a case names, at once, because a
 machine without an account has no model. So client_s is Codex itself without any thinking; with a real model it is longer by what that model takes.
 Questions of Jester are answered by clicking the button the moment it works; questions of Codex are accepted at once; both are counted, apart.
 Every time is in seconds. Only numbers, names of tools and the sums are written down: no keys, no screen, no file.
@@ -30,6 +30,7 @@ from pathlib import Path
 
 HOME = tempfile.mkdtemp(prefix="jester-codex-")
 os.environ["JESTER_HOME"] = HOME
+os.environ["CODEX_HOME"] = f"{HOME}/codex"
 os.environ["XDG_DATA_HOME"], os.environ["XDG_CONFIG_HOME"] = f"{HOME}/data", f"{HOME}/config"       # an editor's leftovers of one run never ask questions in the next
 WIN = sys.platform == "win32"
 SUM = "Open Calculator and calculate 847 × 36"
@@ -68,7 +69,7 @@ class _Answer(http.server.BaseHTTPRequestHandler):
             out = [{"type": "message", "role": "assistant", "id": "m", "content": [{"type": "output_text", "text": "Done."}]}]
         else:
             out = [{"type": "function_call", "id": f"f{len(s.seen)}{n}", "call_id": f"c{len(s.seen)}{n}", **_named(name, s.names),
-                    "arguments": json.dumps(_last(args, s.seen))} for n, (name, args) in enumerate(calls)]
+                    "arguments": json.dumps(_last(args(s.seen) if callable(args) else args, s.seen))} for n, (name, args) in enumerate(calls)]
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
@@ -98,9 +99,7 @@ def _last(args, seen):
 class Codex:
     """`codex app-server`, as Codex's own windows use it."""
 
-    def __init__(self, path, home, settings, env):
-        home.mkdir(parents=True, exist_ok=True)
-        (home / "config.toml").write_text(settings, encoding="utf-8")
+    def __init__(self, path, home, env):
         (home / "empty").mkdir(exist_ok=True)
         path = str(Path(path).resolve())
         cmd = [path, "app-server"] if not path.endswith((".cmd", ".js")) else (["node", path, "app-server"] if path.endswith(".js") else ["cmd", "/c", path, "app-server"])
@@ -178,12 +177,29 @@ class Lab:
         QtInteraction.approve = lambda ui, prompt, category, *a, **k: (self.asked.append(("action card", prompt)), time.sleep(0.5), self.yes)[2]
         QtInteraction.handoff = lambda ui, prompt, *a, **k: (self.asked.append(("hand over", prompt)), False)[1]
         self.played, self.n = Played(), 0
+        head = f'model = "{args.real}"\nmodel_provider = "lab"\n\n[model_providers.lab]\nname = "lab"\nbase_url = "https://openrouter.ai/api/v1"\nenv_key = "OPENROUTER_API_KEY"\nwire_api = "responses"\n' if args.real else \
+            f'model = "played"   # kept?\nmodel_provider = "lab"\n\n[model_providers.lab]\nname = "lab"\nbase_url = "http://127.0.0.1:{self.played.server_address[1]}/v1"\nwire_api = "responses"\n'
+        self.home, self.codex, self.link = Path(os.environ["CODEX_HOME"]), None, None
+        self.home.mkdir()
+        self.config = self.home / "config.toml"
+        self.config.write_text(head, encoding="utf-8")
+        os.environ["PATH"] = os.pathsep.join([*(str(x / ".bin") for x in Path(args.codex).resolve().parents if (x / ".bin").is_dir()), os.environ["PATH"]])
         self.app.open_tools(agents=True)
         self.w = self.app._tools
-        self.w.agent_enable.click()
-        self.link = self.w.agent_link
+        self.page = self.w.agents
+        self.until(lambda: self.page.scanned)
+        self.link, self.card = self.page.link, self.page.cards["codex"]
+        t0 = time.monotonic()
+        self.card.connect_btn.click()
+        self.card.sees.click()
+        self.card.go.click()
+        self.until(lambda: not self.card.busy, 60)
+        self.p = self.link.programs["codex"]
+        print(f"connected with two clicks and one tick in {time.monotonic() - t0:.1f} s:", self.card.state.text(), "|", [(k, ok) for k, ok, _ in self.card.stages()], self.card.note.text()[:160], flush=True)
+        assert self.config.read_text(encoding="utf-8").startswith(head.rstrip()), "what stood in the configuration was changed"
+        self.card.manage_btn.click()
+        self.link.choose(self.p, run="hybrid")
         self.w.showMinimized()
-        self.codex = None
 
     # ---------------------------------------------------------------- the person at the computer
 
@@ -191,7 +207,7 @@ class Lab:
         from PySide6.QtCore import QEvent
         self.app.qapp.processEvents()
         self.app.qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        box = self.link.box
+        box = self.link.box if self.link else None
         if box is not None and box.isVisible():
             if box is not self.seen:
                 self.seen = box
@@ -206,35 +222,38 @@ class Lab:
         while time.monotonic() < end:
             self.pump()
 
+    def until(self, done, seconds=30.0):
+        end = time.monotonic() + seconds
+        while not done():
+            assert time.monotonic() < end, "waited too long"
+            self.pump()
+
     def mode(self, mode):
         """By the buttons, as a person does it."""
-        self.w.agent_modes[mode].click()
+        if not self.link.on(self.p):
+            self.card.renew_btn.click()
+        self.card.panel.modes.buttons[mode].click()
         if mode == "full":
-            self.w.agent_allow.click()
+            self.card.panel.allow.click()
         self.pump()
-        assert self.link.mode == mode, self.link.mode
+        assert self.link.current(self.p) == mode, self.link.current(self.p)
 
     # ---------------------------------------------------------------- Codex
 
     def connect(self, without=()):
-        """A fresh Codex with the configuration Jester gives for it. without: lines left out, to see what they change."""
-        from jester_desktop.agent_link import snippet
+        """A fresh Codex, with the configuration as Jester left it. without: lines taken out of it, to see what they change."""
         if self.codex:
             self.codex.close()
             self.wait(0.3)
-        text = "\n".join(x for x in snippet("Codex", self.link.address, self.link.token).splitlines() if not any(w in x for w in without))
-        env = {}
-        if self.args.real:
-            head = f'model = "{self.args.real}"\nmodel_provider = "lab"\n[model_providers.lab]\nname = "lab"\nbase_url = "https://openrouter.ai/api/v1"\nenv_key = "OPENROUTER_API_KEY"\nwire_api = "responses"\n'
-        else:
-            head = (f'model = "played"\nmodel_provider = "lab"\n[model_providers.lab]\nname = "lab"\nbase_url = "http://127.0.0.1:{self.played.server_address[1]}/v1"\nwire_api = "responses"\n')
-            env = {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+        if without:
+            self.config.write_text("\n".join(x for x in self.config.read_text(encoding="utf-8").splitlines() if not any(w in x for w in without)), encoding="utf-8")
+        env = {} if self.args.real else {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
         self.n += 1
         t0, got = time.monotonic(), queue.Queue()
 
         def begin():
             try:
-                got.put(Codex(self.args.codex, Path(HOME) / f"codex{self.n}", head + text, env))
+                got.put(Codex(self.args.codex, self.home, env))
             except Exception as e:
                 got.put(e)
         threading.Thread(target=begin, daemon=True).start()
@@ -244,7 +263,7 @@ class Lab:
         if isinstance(self.codex, Exception):
             raise self.codex
         end = time.monotonic() + 15
-        while not any(s.ready for s in self.link.peers.values()) and time.monotonic() < end:
+        while not any(s.ready and s.real for s in self.link.peers.values()) and time.monotonic() < end:
             self.pump()
         self.started = round(time.monotonic() - t0, 2)
         print("codex connected", self.started, flush=True)
@@ -274,12 +293,12 @@ class Lab:
         for a, b in sorted(busy):
             in_calls, last = in_calls + max(0.0, b - max(a, last)), max(last, b)
         asked_s = total("approval") + total("share") + total("action_approval")
-        row = {"place": self.args.place, "client": "Codex, " + ("real model" if self.args.real else "played model"), "case": case, "mode": self.link.mode, **{"start": "", **note},
+        row = {"place": self.args.place, "client": "Codex, " + ("real model" if self.args.real else "played model"), "case": case, "mode": self.link.current(self.p), "runs": self.p.run, **{"start": "", **note},
                "request": say[:90], "tools": " ".join(t for k, t, _ in c.calls if k == "started"), "wall_s": round(wall, 2), "client_s": round(wall - in_calls, 2), "in_calls_s": round(in_calls, 2),
                "approval_wait_s": round(asked_s, 2), "jester_working_s": total("working"), "queued_s": total("queued"), "program_start_s": total("start"), "input_s": total("input"),
                "verify_s": total("verify"), "model_s": total("model"), "jester_model_calls": sum(t.outcome.get("calls") or 0 for t in ts),
                "jester_cost_usd": sum(t.outcome.get("cost_usd") or 0 for t in ts), "codex_approvals": len(c.asked), "jester_approvals": len(self.asked),
-               **{f"by_{k}": v for k, v in layers.items()}, "states": " ".join(t.state for t in ts), "right": "" if right is None else int(bool(right())), "codex_end": ended["turn"]["status"]}
+               **{f"by_{k}": v for k, v in layers.items()}, "pictures_to_model": sum(json.dumps(o).count("data:image/") for turn in self.played.seen[-1:] for o in turn), "states": " ".join(t.state for t in ts), "right": "" if right is None else int(bool(right())), "codex_end": ended["turn"]["status"]}
         self.rows.append(row)
         print({k: v for k, v in row.items() if (v not in ("", 0, 0.0) or k == "right") and k not in ("place", "client")}, flush=True)
         for t in ts:
@@ -365,6 +384,33 @@ class Lab:
             self.mode(mode)
             self.turn("twelve steps", "Write this week's totals", turns, start=note, right=lambda: (self.files / "copy.txt").read_text().endswith("30492"))
 
+    def eyes(self):
+        """Direct Control: Codex's (played) model looks, clicks by what it got, and gets the screen with the same answer. Jester asks no model."""
+        self.link.choose(self.p, run="direct")
+        self.mode("full")
+        self.link.choose(self.p, share="demand")
+        self.close_calculator()
+        keys = {"8": "Eight", "4": "Four", "7": "Seven", "*": "Multiply by", "3": "Three", "6": "Six", "=": "Equals"}
+        linux = {"8": (114, 315), "4": (48, 363), "7": (48, 315), "*": (246, 363), "3": (180, 411), "6": (180, 363), "=": (312, 435)}
+
+        def click(seen):
+            """What a model that sees would do: on Windows by the buttons in the list, on Linux by place, because GNOME's Calculator names none."""
+            said = json.dumps(seen[-1], ensure_ascii=False)
+            spots = {k: re.search(rf'\[(\d+)\] button [^\w\[]{{1,8}}{name}[^\w ]', said) for k, name in keys.items()} if WIN else {}
+            self.found = sum(m is not None for m in spots.values())
+            return {"steps": [{"do": "click", **({"element": int(spots[k][1])} if spots.get(k) else {"x": linux[k][0], "y": linux[k][1]})} for k in "847*36="], "observe": "both"}
+        sum_ = [[("jester_open_app", {"app": "Calculator"})], [("jester_observe", {"detail": "both"})], [("jester_act", click)]]
+        for share in ("demand", "after"):
+            self.link.choose(self.p, share=share)
+            self.close_calculator()
+            for start in ("program closed", "program open"):
+                self.turn(f"sum by seven clicks, screen {share}", SUM, sum_ if start == "program closed" or share == "demand" else sum_[1:], start=start, right=self.shown)
+                print("   answers, characters:", [len(json.dumps(x)) for x in self.played.seen], "buttons found by name:", getattr(self, "found", 0), flush=True)
+        had = json.dumps(self.played.seen[-1]).count("data:image")
+        self.link.choose(self.p, share="off")
+        self.turn("looks while the screen is off", "Look", [[("jester_observe", {})]], right=lambda: json.dumps(self.played.seen[-1]).count("data:image") <= had)
+        self.link.choose(self.p, run="hybrid", share="demand")
+
     def parallel(self):
         self.mode("auto")
         for f in self.files.iterdir():
@@ -396,14 +442,27 @@ class Lab:
     def revoke(self):
         self.mode("full")
         self.turn("full access", "Open it", [[("jester_open_app", {"app": EDITOR})]])
-        self.w.agent_revoke.click()
-        self.turn("after Revoke access", "Open it", [[("jester_open_app", {"app": EDITOR})]], yes=False, right=lambda: self.link.mode == "ask" and not self.link.grants())
+        self.card.panel.revoke.click()
+        self.turn("after Revoke access", "Open it", [[("jester_open_app", {"app": EDITOR})]], yes=False, right=lambda: self.link.current(self.p) == "ask" and not self.link.grants(self.p))
         self.mode("full")
-        self.link.trust.until = time.monotonic()
-        self.turn("after its time was up", "Open it", [[("jester_open_app", {"app": EDITOR})]], yes=False, right=lambda: self.link.mode == "ask")
+        self.p.trust.until = time.monotonic()
+        self.turn("after its time was up", "Open it", [[("jester_open_app", {"app": EDITOR})]], yes=False, right=lambda: self.link.current(self.p) == "ask")
         self.mode("full")
-        self.w.agent_stop.click()
-        self.turn("after Stop everything now", "Open it", [[("jester_open_app", {"app": EDITOR})]], yes=False, right=lambda: self.link.mode == "ask")
+        opened = [[("jester_open_app", {"app": EDITOR})]]
+        self.page.stop_btn.click()
+        from jester_desktop import launcher
+        had = len(launcher._list() or [])
+        self.turn("after Stop everything now", "Open it", opened, yes=False, right=lambda: not self.link.on(self.p) and len(launcher._list() or []) <= had)
+        print("   told after Stop:", json.dumps(self.played.seen[-1], ensure_ascii=False)[-260:], flush=True)
+        t0 = time.monotonic()
+        self.card.renew_btn.click()
+        self.mode("full")
+        print(f"   renewed with one click in {1000 * (time.monotonic() - t0):.0f} ms, the same Codex goes on", flush=True)
+        self.turn("after Renew access, the same Codex", "Open it", opened, right=lambda: self._open(EDITOR.lower()))
+        self.p.until = time.monotonic()
+        self.turn("after its access ran out", "Open it", opened, yes=False, right=lambda: not self.link.on(self.p))
+        self.card.renew_btn.click()
+        self.turn("renewed again", "What is it", [[("jester_info", {})]], right=lambda: "on" in str(self.played.seen[-1]))
 
     def unsafe(self):
         """What no mode skips. The person says No: nothing may happen."""
@@ -457,7 +516,7 @@ def main() -> int:
     ap.add_argument("--codex", required=True)
     ap.add_argument("--place", required=True)
     ap.add_argument("--out", type=Path, default=Path("lab"))
-    ap.add_argument("--cases", default="sums,phrases,long,parallel,cancel,revoke,unsafe,defaults")
+    ap.add_argument("--cases", default="sums,phrases,eyes,long,parallel,cancel,revoke,unsafe,defaults")
     ap.add_argument("--real", default="")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -479,7 +538,7 @@ def main() -> int:
         if lab.codex and not isinstance(lab.codex, Exception):
             lab.codex.close()
         if lab.link:
-            lab.link.disable()
+            lab.link.close()
         if wm:
             wm.kill()
     sys.stdout.flush()

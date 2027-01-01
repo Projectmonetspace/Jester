@@ -583,6 +583,26 @@ def test_interaction_arms_guard_only_while_working():
     assert not g.armed                                              # your click on Approve is not a takeover
 
 
+def test_a_click_holds_the_button_for_a_moment(monkeypatch):
+    """Pressed and let go at once, a busy program missed up to one click in four."""
+    pytest.importorskip("pynput.mouse")
+    from jester_desktop import input as inp
+    from jester_desktop.input import InjectionLog, InputDriver
+    done = []
+
+    class Mouse:
+        position = (0, 0)
+        def __enter__(self): done.append("one gesture")
+        def __exit__(self, *a): done.append("over")
+        def press(self, b): done.append("press")
+        def release(self, b): done.append("release")
+    d = InputDriver(InjectionLog())
+    d.mouse = Mouse()
+    monkeypatch.setattr(inp.time, "sleep", lambda s: done and done.append(s))
+    d.click(5, 5, count=2)
+    assert done == ["one gesture", "press", d.HOLD_S, "release", d.HOLD_S, "press", d.HOLD_S, "release", "over"] and not d._held_buttons
+
+
 def test_share_mode_lets_you_use_the_mouse_while_jester_thinks():
     from jester_desktop.runner import SHARE_WATCH_STATES, QtInteraction
     g, log, calls = _guard()

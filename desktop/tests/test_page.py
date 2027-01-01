@@ -1,4 +1,5 @@
 """Joining a web page (from the browser extension) into the accessibility snapshot, and acting through it."""
+import contextlib
 import time
 
 import pytest
@@ -216,7 +217,6 @@ def test_takeover_while_checking_a_page_keeps_the_pointer():
 
 
 def test_verified_click_does_not_move_again_and_rejects_displacement():
-    from types import SimpleNamespace
     from jester_desktop.input import InjectionLog, InputDriver
 
     calls = []
@@ -224,12 +224,18 @@ def test_verified_click_does_not_move_again_and_rejects_displacement():
     driver.log = InjectionLog()
     driver._buttons = {"left": 1}
     driver.move = lambda *_: pytest.fail("second movement")
-    driver.mouse = SimpleNamespace(position=(120, 150), click=lambda *a: calls.append(a))
+    driver._held_buttons = set()
+
+    class Mouse(contextlib.nullcontext):
+        position = (120, 150)
+        def press(self, b): calls.append(("press", b))
+        def release(self, b): calls.append(("release", b))
+    driver.mouse = Mouse()
     driver.click(120, 150, verified=True)
     driver.mouse.position = (150, 160)
     with pytest.raises(ValueError, match="pointer"):
         driver.click(120, 150, verified=True)
-    assert calls == [(1, 1)]
+    assert calls == [("press", 1), ("release", 1)]
 
 
 @pytest.mark.parametrize("reply", [True, "silent", "tab closed", None])

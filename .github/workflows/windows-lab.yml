@@ -1,10 +1,11 @@
-# The everyday tasks of external agents on a real Windows 11 desktop (GitHub's), with the real Calculator. Measurements only.
+# External agents on real Windows and Mac desktops (GitHub's): everyday tasks with the real Calculator, seeing and using the screen, and the real
+# programs (Codex, Claude Code, Cursor, OpenCode, OpenClaw) connected by Jester's own buttons. Measurements only; no key and no account.
 name: windows-lab
 
 on:
   push:
     branches: ["claude/**"]
-    paths: [".github/workflows/windows-lab.yml", "bench/windows_lab.py", "bench/codex_lab.py"]
+    paths: [".github/workflows/windows-lab.yml", "bench/windows_lab.py", "bench/codex_lab.py", "bench/agent_eyes.py", "bench/clients_lab.py"]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +49,46 @@ jobs:
         run: |
           mkdir codexcli; cd codexcli; npm init -y | Out-Null; npm i "@openai/codex@0.180.0" --no-audit --no-fund; cd ..
           uv run python bench/codex_lab.py --codex codexcli/node_modules/@openai/codex/bin/codex.js --place "${{ matrix.os }}, GitHub machine" --out lab
+      - name: Seeing and using the screen over the real bridge, without a model
+        if: always()
+        shell: pwsh
+        run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "lab-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}
+
+  clients:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "24"}
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        shell: pwsh
+        run: |
+          if ($IsWindows) { uv sync --all-packages --locked --python cpython-3.13-windows-x86_64-none } else { uv sync --all-packages --locked --python 3.13 }
+          foreach ($one in "@openai/codex@0.180.0", "@anthropic-ai/claude-code", "opencode-ai", "openclaw") { npm i -g $one --no-audit --no-fund --loglevel error; "$one ended with $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+      - name: Install Cursor's program
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if ($IsWindows) { irm 'https://cursor.com/install?win32=true' | iex; "$env:LOCALAPPDATA\cursor-agent" >> $env:GITHUB_PATH }
+          else { bash -c 'curl -fsS https://cursor.com/install | bash'; "$HOME/.local/bin" >> $env:GITHUB_PATH }
+      - name: Connect, restart, repair and remove each of them
+        shell: pwsh
+        run: uv run python bench/clients_lab.py --place "${{ matrix.os }}, GitHub machine" --out lab
+      - name: Seeing and using the screen on a Mac
+        if: always() && runner.os == 'macOS'
+        run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "clients-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}

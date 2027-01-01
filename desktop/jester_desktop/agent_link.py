@@ -230,6 +230,7 @@ class DesktopSession(Session):
                     kind, data = t.image
                     result["content"].append({"type": "image", "mimeType": kind, "data": base64.b64encode(data).decode("ascii")})
                     t.image = None
+                    del result["structuredContent"]         # the text says the same. Codex shows its model only this where both are there: no picture
             elif self.why:
                 result["content"][0]["text"] = self.why
         return reply
