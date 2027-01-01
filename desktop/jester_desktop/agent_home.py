@@ -181,7 +181,25 @@ def _drop_key(client: str, have: dict[str, Any]) -> None:
 
 # ------------------------------------------------------------------------------------------ where a running Jester is
 
+def leave() -> None:
+    """Jester is being uninstalled. Its bridges run from its folder: they end, and the link to that folder goes."""
+    write(folder() / "leaving", "")
+    try:
+        link = _link()
+        if sys.platform == "win32":
+            os.rmdir(link)                  # a junction goes, never what it shows; a real folder with something in it refuses
+        elif link.is_symlink():
+            link.unlink()
+    except OSError:
+        pass
+
+
+def leaving(at: Path) -> bool:
+    return (at / "leaving").exists()
+
+
 def here(server: str) -> None:
+    (folder() / "leaving").unlink(missing_ok=True)
     write(folder() / "desktop.json", json.dumps({"pipe": server, "pid": os.getpid()}))
 
 

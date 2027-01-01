@@ -25,6 +25,8 @@ from jester_core import __version__
 from jester_core.tools.mcp import LEGACY, LEGACY_OK
 
 from . import agent_home
+from .agent_tools import HOW, away          # all of it now: an update may put other files in their place while this runs
+from .mcp_launch import Launcher
 
 MAX_LINE = 65_536           # what a program may send in one message
 TOO_LONG = 4_000_000        # then it isn't speaking MCP
@@ -98,7 +100,7 @@ class Bridge(QObject):
         self.soon.timeout.connect(self.back)
         self.files = QFileSystemWatcher(self)
         self.files.addPath(str(at))
-        self.files.directoryChanged.connect(lambda _: None if self.pipe or self.soon.isActive() else self.soon.start())
+        self.files.directoryChanged.connect(lambda _: None if self.soon.isActive() else self.soon.start())
         self.said.connect(self.take, Qt.ConnectionType.QueuedConnection)
         self.look()
 
@@ -182,7 +184,6 @@ class Bridge(QObject):
             self.pipe.write(line if line.endswith(b"\n") else line + b"\n")
             return self.beat()
         if method == "tools/list":
-            from .agent_tools import away
             return self.tell({"jsonrpc": "2.0", "id": number, "result": {"tools": away()}})
         if method == "tools/call":
             return self.fail(number, self.why)
@@ -190,7 +191,6 @@ class Bridge(QObject):
 
     def begin(self, msg):
         self.hello = msg
-        from .agent_tools import HOW
         params = msg.get("params")
         version = params.get("protocolVersion") if isinstance(params, dict) else None
         self.tell({"jsonrpc": "2.0", "id": msg["id"], "result": {
@@ -231,7 +231,6 @@ class Bridge(QObject):
             return False
         pipe.setReadBufferSize(0)
         self.pipe = pipe
-        from .mcp_launch import Launcher
         by = Launcher.current()
         about = {"protocol": agent_home.PROTOCOL, "version": __version__, "pid": os.getpid(), **({"program": by.image.name, "program_pid": by.pid} if by else {})}
         for doc in ({"jsonrpc": "2.0", "method": "bridge/hello", "params": about}, {**self.hello, "id": "bridge"},
@@ -242,7 +241,9 @@ class Bridge(QObject):
         return True
 
     def back(self):
-        """Jester has written its address, or taken it away."""
+        """Jester has written its address, or taken it away, or is being uninstalled."""
+        if agent_home.leaving(self.at):
+            return self.end()
         if self.ready and self.pipe is None and agent_home.desktop(self.at):
             if not self.key and self.keyed.is_set():
                 self.look()

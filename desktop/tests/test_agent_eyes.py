@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import sys
 import time
 from types import SimpleNamespace
 
@@ -342,7 +343,7 @@ def test_what_is_asked_about_steps(link, screen):
     assert s.call("jester_act", {"steps": [{"do": "type", "text": "more"}]})["state"] == "running"
     link.runner.finished(TaskResult("", "done", "1 step done", True, 1, UsageTracker(), plain=True), False)
     until(lambda: s.latest.over)
-    for steps in ([{"do": "keys", "keys": ["ctrl", "w"]}], [{"do": "keys", "keys": ["super", "r"]}], [{"do": "open_app", "app": "Terminal"}, {"do": "type", "text": "ls"}]):
+    for steps in ([{"do": "keys", "keys": ["cmd" if sys.platform == "darwin" else "ctrl", "w"]}], [{"do": "keys", "keys": ["super", "r"]}], [{"do": "open_app", "app": "Terminal"}, {"do": "type", "text": "ls"}]):
         assert s.call("jester_act", {"steps": steps})["state"] == "pending", steps
         decide(link, False)
 

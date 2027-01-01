@@ -45,7 +45,7 @@ from jester_core.secrets import (
 )
 from jester_core.tools.kit import Kit
 
-COMMANDS = {"fetch-model", "mcp-stdio", "run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
+COMMANDS = {"fetch-model", "mcp-stdio", "run", "app", "worker", "schedule", "autostart", "setup", "selftest", "doctor", "models", "keys", "memory", "tools", "browser", "phone", "send", "agents", "update", "skills", "config", "log", "measure", "bench", "-h", "--help", "--version"}
 ICONS = {"ok": "✓", "warn": "!", "fail": "✗", "skip": "–", "?": "?"}
 
 
@@ -1235,6 +1235,38 @@ def cmd_send(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_agents(args: argparse.Namespace) -> int:
+    """The programs connected in Tools → External agents. Nothing can be connected or given access from here: that takes your click."""
+    from . import agent_home, clients
+    have = agent_home.programs()
+    if args.action == "list":
+        for client in have:
+            s = clients.status(client)
+            print(f"{client}: {s.why or clients.STATES[s.state]}")
+        if not have:
+            print("No program is connected. Connect one in Jester: Tools → External agents.")
+        return 0
+    if not args.names and not args.all:
+        print("Say which one: jester agents remove codex, or --all.")
+        return 2
+    bad = 0
+    for client in list(have) if args.all else args.names:
+        if client not in have:
+            print(f"{client}: not connected")
+            bad = 1
+            continue
+        try:
+            clients.remove(client).apply()
+            print(f"{client}: taken out of its configuration")
+        except (clients.Trouble, OSError) as e:             # without its key the entry opens nothing
+            print(f"{client}: its key is gone, but its configuration couldn't be changed: {e}")
+            bad = 1
+        agent_home.forget(client)
+    if args.leaving:                    # Jester is being uninstalled: its bridges end, the programs that started them go on
+        agent_home.leave()
+    return bad
+
+
 def cmd_update(args: argparse.Namespace) -> int:
     """Is there a newer version? Asks GitHub, installs nothing. --back is for a version that doesn't open."""
     from jester_core import updates
@@ -1651,6 +1683,13 @@ def build_parser() -> argparse.ArgumentParser:
     snd.add_argument("files", nargs="+")
     snd.add_argument("--to", default="", help="which phone, by name")
     snd.set_defaults(func=cmd_send)
+
+    agt = sub.add_parser("agents", help="the programs connected in Tools → External agents: list, or remove", parents=[common])
+    agt.add_argument("action", choices=["list", "remove"], nargs="?", default="list")
+    agt.add_argument("names", nargs="*", help="remove: codex, claude-code, cursor, opencode, openclaw, or a name you gave")
+    agt.add_argument("--all", action="store_true", help="remove: every one")
+    agt.add_argument("--leaving", action="store_true", help=argparse.SUPPRESS)      # the uninstaller
+    agt.set_defaults(func=cmd_agents)
 
     upd = sub.add_parser("update", help="is there a newer version? (asks GitHub, installs nothing)", parents=[common])
     upd.add_argument("--back", action="store_true", help="go back to the version before the last update (close Jester first)")

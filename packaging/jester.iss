@@ -45,6 +45,10 @@ Name: "{autodesktop}\Jester"; Filename: "{app}\Jester.exe"; Tasks: desktopicon
 [Run]
 Filename: "{app}\Jester.exe"; Description: "Start Jester"; Flags: nowait postinstall skipifsilent
 
+[UninstallRun]
+; Out of the configurations of the programs you connected (Codex, Claude Code …), only Jester's own entries. Those programs themselves go on.
+Filename: "{app}\jester-cli.exe"; Parameters: "agents remove --all --leaving"; Flags: runhidden waituntilterminated; RunOnceId: "agents"
+
 [UninstallDelete]
 ; What an update from inside Jester put here (updater.py), and the version before it. Your settings and memories stay.
 Type: filesandordirs; Name: "{app}\_internal"

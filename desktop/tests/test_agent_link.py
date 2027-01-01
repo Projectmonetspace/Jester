@@ -183,7 +183,10 @@ def test_access_ends_and_is_renewed_and_jester_starts_again_while_the_program_st
         # Jester is closed: a sentence that says so, at once.
         link.close()
         link.p.until = 0
-        assert "isn't running" in said(c.call("jester_calculate", expression="1+1"))
+        text = said(c.call("jester_calculate", expression="1+1"))
+    if "was closed while" in text:              # it was asked in the same moment in which Jester went
+        text = said(c.call("jester_calculate", expression="1+1"))
+    assert "isn't running" in text
         assert "jester_open_app" in c.tools() and "jester_task" not in c.tools()
         # Jester is there again under another address, and the program hears of it.
         c.notes.clear()
@@ -624,3 +627,28 @@ def test_the_packaged_app_moves_and_the_command_stays(monkeypatch, tmp_path):
     assert agent_home.command("codex")[0] == str(tmp_path / "two" / "jester-cli")       # until the link is set right
     assert agent_home.point() == "moved" and agent_home.command("codex") == first and open(first[0]).read() == "two"
     assert agent_home.point() == ""
+
+
+def test_uninstalling_takes_out_the_entries_and_ends_the_bridges_but_nothing_else(link, tmp_path, monkeypatch, capsys):
+    """What the Windows uninstaller runs. The program that started the bridge only hears that this one server is gone."""
+    from jester_desktop import cli, clients
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    clients.connect("codex").apply()
+    path = clients.config("codex")
+    path.write_text("# mine\nmodel = 'x'\n" + path.read_text(encoding="utf-8") + "\n[mcp_servers.other]\ncommand = 'node'\n", encoding="utf-8")
+    c = Client()
+    until(lambda: link.here(link.p))
+    assert cli.main(["agents", "list"]) == 0 and "codex: Registered" in capsys.readouterr().out
+    assert cli.main(["agents", "remove", "--all", "--leaving"]) == 0
+    until(lambda: c.proc.poll() is not None)
+    assert c.close() == (0, "")
+    left = path.read_text(encoding="utf-8")
+    assert "jester" not in left and "# mine" in left and "[mcp_servers.other]" in left
+    assert not agent_home.programs() and not agent_home.key_of("codex")
+
+
+def test_a_bridge_needs_nothing_more_from_its_files_once_it_runs(tmp_path):
+    """An update puts other files in their place under a running bridge."""
+    code = ("import sys, jester_desktop.agent_bridge as b; before = {m for m in sys.modules if m.startswith('jester')}; b.HOW, b.away(), b.Launcher.current(); "
+            "print({m for m in sys.modules if m.startswith('jester')} - before)")
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60).stdout.strip() == "set()"

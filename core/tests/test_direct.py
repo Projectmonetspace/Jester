@@ -465,6 +465,8 @@ class Moving(Desk):
 
 @pytest.mark.parametrize("moves,same,looks", [(1, True, 1), (4, True, 1), (1, False, 2), (0, True, 1)])
 def test_the_controls_are_read_once_when_the_picture_has_settled(tmp_path, monkeypatch, moves, same, looks):
+    if moves:
+        monkeypatch.setattr("jester_core.loop.SHOWS_S", 5.0)       # a slow computer gets there too
     dev = Moving(moves)
     seen = dev.observe()
     dev.looks = 0

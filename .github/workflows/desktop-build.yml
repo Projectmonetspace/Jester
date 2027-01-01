@@ -152,9 +152,28 @@ jobs:
           & "$dir\jester-cli.exe" selftest --out selftest-installed.txt
           Get-Content selftest-installed.txt
           if (-not (Select-String -Quiet '^PASS$' selftest-installed.txt)) { exit 1 }
+          # Codex is connected and has a bridge open: installing again and uninstalling must work, and leave everything of Codex but Jester's entry.
+          $env:CODEX_HOME = "$env:RUNNER_TEMP\codex-installed"
+          New-Item -ItemType Directory -Force $env:CODEX_HOME | Out-Null
+          Set-Content "$env:CODEX_HOME\config.toml" "# mine`nmodel = 'x'`n`n[mcp_servers.other]`ncommand = 'node'`n"
+          uv run python packaging/try_bridge.py connect "$dir\jester-cli.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          $hold = Start-Process uv -ArgumentList 'run','python','packaging/try_bridge.py','hold',"$dir\jester-cli.exe" -PassThru -NoNewWindow
+          Start-Sleep 15
+          $again = Start-Process "out\jester-$env:VERSION-windows-x64-setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=setup-again.txt' -Wait -PassThru
+          "installed again over an open bridge: code $($again.ExitCode); the program that holds it ended: $($hold.HasExited)"
+          if ($again.ExitCode) { Get-Content setup-again.txt -Tail 60; exit 1 }
+          & "$dir\jester-cli.exe" selftest --out selftest-again.txt
+          if (-not (Select-String -Quiet '^PASS$' selftest-again.txt)) { Write-Error "broken after installing again"; exit 1 }
+          Stop-Process $hold -Force -ErrorAction SilentlyContinue
+          $hold = Start-Process uv -ArgumentList 'run','python','packaging/try_bridge.py','hold',"$dir\jester-cli.exe" -PassThru -NoNewWindow
+          Start-Sleep 15
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path "$dir\Jester.exe"); $i++) { Start-Sleep 1 }
           if (Test-Path "$dir\Jester.exe") { Write-Error "still there after uninstalling"; exit 1 }
+          "left in its folder: $((Get-ChildItem -Recurse -File $dir -ErrorAction SilentlyContinue | Measure-Object).Count) files"
+          $left = Get-Content -Raw "$env:CODEX_HOME\config.toml"; $left
+          if ($left -match 'jester' -or $left -notmatch '# mine' -or $left -notmatch 'mcp_servers.other') { Write-Error "Codex's configuration is not as it should be"; exit 1 }
 
       - name: Disk image (macOS), opened once
         if: runner.os == 'macOS'
