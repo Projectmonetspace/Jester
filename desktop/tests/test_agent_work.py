@@ -243,7 +243,7 @@ def test_some_things_are_asked_every_time(link):
     trust(link, *agent_work.CAPABILITIES)
     (link.work / "old.txt").write_text("keep")
     s = DesktopSession(link)
-    for name, args in (("jester_close", {"app": "Notepad"}), ("jester_hotkey", {"app": "Notepad", "keys": ["ctrl", "w"]}), ("jester_type", {"app": "KeePassXC", "text": "x"}),
+    for name, args in (("jester_close", {"app": "Notepad"}), ("jester_hotkey", {"app": "Notepad", "keys": ["cmd" if sys.platform == "darwin" else "ctrl", "w"]}), ("jester_type", {"app": "KeePassXC", "text": "x"}),
                        ("jester_browser", {"action": "go_to", "url": "http://10.0.0.1/"}), ("jester_files", {"action": "delete", "path": "old.txt"}),
                        ("jester_files", {"action": "write", "path": "old.txt", "text": "new"}), ("jester_files", {"action": "write", "path": "x.bat", "text": "dir"})):
         assert s.call(name, args)["state"] == "pending", (name, args)

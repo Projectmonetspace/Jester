@@ -13,12 +13,14 @@ Every time is in seconds. Only numbers, names of tools and the sums are written 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import http.server
 import json
 import os
 import queue
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -302,8 +304,11 @@ class Lab:
                 if "calculator" in w.title.lower() or w.title.lower() == f"untitled - {EDITOR.lower()}":
                     ctypes.windll.user32.PostMessageW(w.id, 0x0010, 0, 0)
         else:
-            subprocess.run(["pkill", "-x", "gnome-calculato"], check=False)
-            subprocess.run(["pkill", "-x", "mousepad"], check=False)
+            here = f"DISPLAY={os.environ['DISPLAY']}".encode()
+            for p in Path("/proc").glob("[0-9]*"):              # only those on this screen: another run may be beside it
+                with contextlib.suppress(OSError):
+                    if (p / "comm").read_text().strip() in ("gnome-calculato", "mousepad") and here in (p / "environ").read_bytes().split(b"\0"):
+                        os.kill(int(p.name), signal.SIGTERM)
         self.wait(1.5)
 
     def shown(self, want="30492"):

@@ -360,15 +360,20 @@ class AfterGraphs(Windows):
     def observe(self):
         o = super().observe()
         if o.elements and self.mode == "Standard":
-            o.elements += [Element(60 + i, "button", (i * 40, 300, 30, 30), name=f"key {k}", native_id=n, clickable=True) for i, (k, n) in enumerate(self.KEYS.items())]
+            more = self.shown != "0"                                # the line above the display: everything after it has another number then
+            o.elements += [Element(60 + i + more, "button", (i * 40, 300, 30, 30), name=f"key {k}", native_id=n, clickable=True) for i, (k, n) in enumerate(self.KEYS.items())]
         return o
 
     def perform(self, action, points):
-        if action["action"] != "click" or action["target"]["element"] < 60:
+        x, y = points.get("target", (0, 0))
+        if action["action"] != "click" or y < 300:
+            was = self.shown, self.mode
             got = super().perform(action, points)
             self.deaf = True
+            if action.get("keys") == ["alt", "1"] and was[1] == "Standard":
+                self.shown = was[0]                                 # it was in that mode already: nothing is cleared
             return got
-        k = list(self.KEYS)[action["target"]["element"] - 60]
+        k = list(self.KEYS)[int(x) // 40]
         self.did.append(k)
         if k == "=":
             self.shown = f"{eval(self.line):,}"                     # noqa: S307
@@ -378,13 +383,15 @@ class AfterGraphs(Windows):
         return ActionResult(True)
 
 
-def test_the_calculators_own_keys_when_it_takes_none_from_the_keyboard(tmp_path, monkeypatch):
-    d = AfterGraphs("Calculator", mode="Date", deaf=True)
+@pytest.mark.parametrize("mode,shown,first", [("Date", "0", ["alt+1"]), ("Standard", "9,584", [])])
+def test_the_calculators_own_keys_when_it_takes_none_from_the_keyboard(tmp_path, monkeypatch, mode, shown, first):
+    d = AfterGraphs("Calculator", mode=mode, deaf=True)
+    d.shown = shown
     a = agent(tmp_path, monkeypatch, d)
     a.direct = direct.match("Open Calculator and calculate 847 × 36")
     r = a.run("calculate")
     assert (r.status, r.verified, r.usage.calls, a.asked) == ("done", True, 0, []), r.summary
-    assert d.did == ["alt+1", "escape", "type", "alt+1", "click", *"847*36="] and d.shown == "30,492"
+    assert d.did == [*first, "escape", "type", "alt+1", "click", *"847*36="] and d.shown == "30,492"
 
 
 def test_the_history_is_never_taken_for_the_display(tmp_path, monkeypatch):

@@ -1066,7 +1066,7 @@ class Agent:
         for again in range(3):
             if again and not known:
                 break
-            began, own = time.monotonic(), None
+            began = time.monotonic()
             clear: list[dict[str, Any]] = [{"action": "hotkey", "keys": ["escape"], "reason": "Clearing the calculator"}]
             if again:
                 # Another mode, or nothing in the window has the keyboard (after the graphs): then its own C key gives it back.
@@ -1076,7 +1076,6 @@ class Agent:
                 obs, _ = self._wait_for(st, lambda o: front(o) and direct.display(o) is not None, 2.0)
                 if c := direct.clear_key(obs):
                     clear = [{"action": "click", "target": {"element": c.id}, "reason": "Clearing the calculator"}]
-                own = direct.number_keys(obs, press)
             for action in clear:
                 if (stop := self._key_in(st, action, obs, front)) is not None:
                     return stop or None
@@ -1091,6 +1090,7 @@ class Agent:
                 continue
             before = 0 if known else found(obs)
             # After its graphs the Calculator of Windows takes no numbers from the keyboard until it is closed. Its own keys still work.
+            own = direct.number_keys(obs, press) if again else None        # as they are numbered now, after clearing
             enter: list[dict[str, Any]] = [{"action": "type", "text": typed, "reason": direct.reason(d)}] if own is None else [
                 {"action": "click", "target": {"element": e.id}, "reason": direct.reason(d)} for e in own[:-1]]
             for action in enter:
