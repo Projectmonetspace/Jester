@@ -15,6 +15,7 @@ itself has no GUI and no OS code, so it runs the same on desktop, over ADB, and 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import queue
@@ -1205,13 +1206,25 @@ class Agent:
         return _Finish("done", "Done", True, None, plain=True)
 
     def _after(self, st: _State, before: Observation) -> Observation:
-        """The screen once the last step shows on it and nothing moves any more, or after a short while if nothing does."""
+        """The screen once the last step shows on it and nothing moves any more, or after a short while if nothing does. Where the device can
+        give the picture alone, that is what is watched: the controls are then read once, at the end."""
+        watch = getattr(self.device, "watch", None)
+        if watch is not None and before.image is not None:
+            with getattr(self.device, "watching", contextlib.nullcontext)():
+                moved, began, seen, looked = watch(before.image), time.monotonic(), 0.0, 0.0
+                while time.monotonic() - began < (SHOWS_S if seen else 0.2) and self.control.sleep(max(0.03, 0.1 - looked)) and not self.control.stopped:
+                    t0 = time.monotonic()
+                    if moved():
+                        seen = time.monotonic()
+                    elif seen:
+                        return self._wait_for(st, lambda o: True, 0)[0]
+                    looked = time.monotonic() - t0
         obs, moved = self._wait_for(st, lambda o: _changed(before, o, self.frames.threshold), SHOWS_S, 0.06)
         end = time.monotonic() + SHOWS_S
         while moved and time.monotonic() < end and not self.control.stopped:
-            last = obs
+            last_seen = obs
             obs, _ = self._wait_for(st, lambda o: True, 0)
-            moved = _changed(last, obs, self.frames.threshold)
+            moved = _changed(last_seen, obs, self.frames.threshold)
         return obs
 
     def _hands(self, st: _State, d: direct.Direct) -> _Finish | None:
@@ -1242,7 +1255,10 @@ class Agent:
                 before, done = None, done + 1
                 self._left = obs
                 continue
-            obs, there = self._wait_for(st, lambda o, app=app, seen=seen: o.app == seen.app if seen is not None else direct.is_front(o, app), 0.6)  # type: ignore[misc]
+            if seen is not None and not began and not done and (same := getattr(self.device, "unchanged", None)) is not None and same(seen):
+                obs, there = seen, True                         # dot for dot what the program saw: nothing to read again
+            else:
+                obs, there = self._wait_for(st, lambda o, app=app, seen=seen: o.app == seen.app if seen is not None else direct.is_front(o, app), 0.6)  # type: ignore[misc]
             self._left = obs
             if mine():
                 return end("Jester's own window is in front, and that is only for the user")

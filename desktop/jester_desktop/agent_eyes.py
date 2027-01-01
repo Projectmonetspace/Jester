@@ -33,7 +33,6 @@ KEEP = 2                    # looks a program can still point at. Each holds a p
 PARTS = {"economy": (1024, 58, 0.5, 4.0), "balanced": (1280, 68, 0.25, 1.5)}      # longest edge, quality, seconds between looks while waiting, and live
 BEST = (1568, 75, 0.15, 1.0)
 HEAVY = 260_000             # bytes of a picture; above it, it is made smaller
-SETTLE_S = 0.35
 
 
 @dataclass
@@ -71,8 +70,10 @@ class Look:
         if self.view is not None:
             views = t.session.phone_views if t.kind == "phone" else t.session.views
             views[self.view.name] = self.view
+            shown = next((k for k, v in reversed(views.items()) if v.size is not None), None)      # its last picture, for places in it
             for old in list(views)[:-KEEP]:
-                del views[old]
+                if old != shown:
+                    del views[old]
 
     def withhold(self, t: Any) -> None:
         t.outcome |= {"screen": "The user kept this view to themselves."}
@@ -468,7 +469,9 @@ def request(session: Any, name: str, args: dict[str, Any], epoch: int, Ticket: A
     p, share = session.program, session.host.shares(session.program)
     after = {"detail": "auto", "area": "screen" if p.whole else "window"}
     if name == "jester_act":
-        view = session.view(args.get("view"))
+        steps = args.get("steps")
+        view = session.view(args.get("view"), spots=isinstance(steps, list) and any(isinstance(s, dict) and "x" in s for s in steps)
+                            and not any(isinstance(s, dict) and "element" in s for s in steps))
         t = Ticket(session, "work", agent_tools.act(args, view), epoch)
         observe = args.get("observe", "auto" if share in ("after", "live") else "none")
         if observe != "none":

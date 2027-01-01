@@ -284,11 +284,14 @@ class DesktopSession(Session):
         self.host.add(t)
         return self.report(t)
 
-    def view(self, name, phone=False):
+    def view(self, name, phone=False, spots=False):
         """The look its numbers and places are about: the one it names, or the last."""
         views = self.phone_views if phone else self.views
         if name is None:
-            return next(reversed(views.values()), None)
+            last = next(reversed(views.values()), None)
+            if spots and last is not None and last.size is None:        # places in a picture: the last picture of this same window
+                last = next((v for v in reversed(views.values()) if v.size is not None and v.seen.app == last.seen.app and v.area == last.area), last)
+            return last
         if name not in views:
             raise ValueError("That view is too old. Look again.")
         return views[name]

@@ -176,6 +176,22 @@ def test_places_in_a_picture_are_places_on_the_screen(link):
     assert link.runner.direct.steps[0]["target"] == {"x": pytest.approx(200 / 800, abs=0.001), "y": pytest.approx(200 / 600, abs=0.001)}
 
 
+def test_places_still_mean_the_last_picture_after_answers_without_one(link, screen):
+    s = session(link)
+    see(s, detail="image")
+    for i in range(4):
+        screen.controls[0].name = f"Save {i}"
+        assert "controls" in see(s, detail="elements")[0]
+    link.set_policy(link.p, "full", 15, ["control"])
+    assert s.call("jester_act", {"steps": [{"do": "click", "x": 200, "y": 150}], "observe": "none"})["state"] == "running"
+    link.runner.finished(TaskResult("", "done", "1 step done", True, 1, UsageTracker(), plain=True), False)
+    until(lambda: s.latest.over)
+    screen.places[1] = (120, 100, 400, 300)                     # the window was moved: that picture says nothing about it any more
+    see(s, detail="elements")
+    with pytest.raises(ValueError, match="get one first"):
+        s.call("jester_act", {"steps": [{"do": "click", "x": 200, "y": 150}]})
+
+
 def test_an_action_answers_with_the_screen_when_you_share_that(link, screen):
     link.choose(link.p, share="after")
     link.set_policy(link.p, "full", 15, ["apps"])

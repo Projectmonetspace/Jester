@@ -1,5 +1,6 @@
 """Whole requests that need no model. Shared with the phone: fixtures/direct.json."""
 import os
+import time
 
 import pytest
 
@@ -429,3 +430,48 @@ def test_a_calculator_gets_the_decimal_point_of_its_computer(tmp_path, monkeypat
     a = agent(tmp_path, monkeypatch, d)
     a.direct = direct.match("Open Calculator and calculate 1.5 × 4")
     assert a.run("calculate").success and d.shown == "6.0"
+
+
+class Moving(Desk):
+    """A click starts something that takes some looks to finish."""
+
+    def __init__(self, moves=1):
+        super().__init__("Notes")
+        self.moves, self.stage, self.looks = moves, 0, 0
+
+    def picture(self):
+        from PIL import Image
+        return Image.new("RGB", (80, 60), (40 * self.stage, 0, 0))
+
+    def observe(self):
+        self.looks += 1
+        if self.did and self.stage < self.moves:
+            self.stage += 1
+        return Observation("desktop", 80, 60, [Element(1, "button", (10, 10, 20, 10), "Go", clickable=True)], time.time(), "Notes", "Notes", True, self.picture())
+
+    def watch(self, image):
+        last = [image.tobytes()]
+
+        def moved():
+            if self.did and self.stage < self.moves:
+                self.stage += 1
+            was, last[0] = last[0], self.picture().tobytes()
+            return was != last[0]
+        return moved
+
+    def unchanged(self, seen):
+        return seen.image.tobytes() == self.picture().tobytes()
+
+
+@pytest.mark.parametrize("moves,same,looks", [(1, True, 1), (4, True, 1), (1, False, 2), (0, True, 1)])
+def test_the_controls_are_read_once_when_the_picture_has_settled(tmp_path, monkeypatch, moves, same, looks):
+    dev = Moving(moves)
+    seen = dev.observe()
+    dev.looks = 0
+    if not same:
+        seen.image.putpixel((70, 50), (255, 255, 255))         # something far from the button is different now
+    a = agent(tmp_path, monkeypatch, dev)
+    a.direct = direct.Direct("hands", app="Notes", steps=({"action": "click", "target": {"element": 1}},), args={"seen": seen})
+    r = a.run("click Go")
+    assert r.success and a._left.image.getpixel((0, 0))[0] == 40 * moves
+    assert dev.looks == looks or not moves and dev.looks > 1    # nothing moved: the controls are asked until the time is up

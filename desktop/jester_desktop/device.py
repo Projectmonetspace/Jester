@@ -1,15 +1,18 @@
 """DesktopDevice: the real screen, accessibility tree, mouse and keyboard behind core's Device protocol."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
 from jester_core.datatypes import ActionResult, Observation
 from jester_core.tools import ToolError
+from PIL import Image, ImageChops
 
 from . import a11y, launcher
 from .capture import Capturer, Frame, ScreenMap, mask_rects
@@ -27,6 +30,14 @@ POINTER_ACTIONS = {"click", "drag", "scroll", "type"}
 _ADDRESS_BAR = re.compile(r"\b(address (and search )?bar|enter address|location bar)\b", re.I)
 BAR_CLOSES_S = 0.25          # the longest wait for the window you were in to get the keyboard back
 INPUT_ACTIONS = POINTER_ACTIONS | {"hotkey", "open_app"}
+
+
+def _same(a: Image.Image, b: Image.Image) -> bool:
+    """Dot for dot the same picture, apart from a blinking cursor."""
+    if a.size != b.size or a.mode != b.mode:
+        return False
+    box = ImageChops.difference(a, b).getbbox()
+    return box is None or box[2] - box[0] <= 3 and box[3] - box[1] <= 40
 
 
 class DesktopDevice:
@@ -230,6 +241,43 @@ class DesktopDevice:
         """Jester's own window, or none, gets what is typed now."""
         now = launcher.with_keyboard()
         return now is not None and not now.app and not now.title
+
+    def _glance(self) -> tuple[Image.Image, bool]:
+        """Only the picture, without reading the controls again; and whether something of Jester's is painted over in it."""
+        if self.link is None or capture_exclusion_supported():
+            frame, over = self._picture()[0], False
+        else:
+            with self.link.hidden_for_capture() as gone:
+                frame = self.capturer.grab()
+            over = not gone
+            if over:
+                frame.image = mask_rects(frame.image, self.link.mask_rects_px(frame.map))
+        self.map = frame.map
+        if self.link is not None:
+            self.link.publish_map(frame.map)
+        return frame.image, over
+
+    def watching(self) -> Any:
+        """While the screen is watched, Jester's bar is taken off it once, not for every picture."""
+        return contextlib.nullcontext() if self.link is None or capture_exclusion_supported() else self.link.hidden_for_capture()
+
+    def watch(self, image: Image.Image) -> Callable[[], bool]:
+        """Ask it again and again: has the picture changed since the last time (the first time: since `image`)?"""
+        last = image
+
+        def moved() -> bool:
+            nonlocal last
+            before, last = last, self._glance()[0]
+            return not _same(before, last)
+        return moved
+
+    def unchanged(self, seen: Observation) -> bool:
+        """Is the screen still, dot for dot, what that look saw? Then its controls needn't be read again. In a web page (its clicks go
+        through the browser), or when anything moved: no."""
+        if seen.image is None or any(e.native_id.startswith(PREFIX) for e in seen.elements):
+            return False
+        now, over = self._glance()
+        return not over and _same(seen.image, now)
 
     def _picture(self) -> tuple[Frame, float]:
         t0 = time.monotonic()

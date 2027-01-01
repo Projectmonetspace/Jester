@@ -32,6 +32,7 @@ class ScreenLink:
         # on_pass_through(on, done): let clicks go through the HUD (hide its pill) or take them again
         self.on_pass_through: Callable[[bool, threading.Event], None] | None = None
         self._through = False
+        self._out = threading.local()                # .of_picture: this thread has taken the HUD off the screen
         self.on_capture_hide: Callable[[bool, threading.Event], None] | None = None
 
     # ---------------------------------------------------------------- device side
@@ -85,6 +86,9 @@ class ScreenLink:
     @contextmanager
     def hidden_for_capture(self, timeout_s: float = 0.15) -> Any:
         """Yields True if the HUD is out of the picture, False if the caller must mask it."""
+        if getattr(self._out, "of_picture", False):          # a look within a look: it is gone already
+            yield True
+            return
         hide = self.on_capture_hide
         if hide is None:
             yield False
@@ -92,9 +96,11 @@ class ScreenLink:
         ev = threading.Event()
         hide(True, ev)
         ok = ev.wait(timeout_s)
+        self._out.of_picture = ok
         try:
             yield ok
         finally:
+            self._out.of_picture = False
             hide(False, threading.Event())
 
     def mask_rects_px(self, smap: ScreenMap) -> list[Rect]:
