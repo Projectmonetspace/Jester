@@ -1,6 +1,6 @@
 """The task people try first, from an agent with a model of its own: OpenCode is told to have Jester open Calculator and work out 847 × 36.
 
-xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- python bench/agent_sum.py --label 0.13 --out new.csv [--mode ask|task|session]
+xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- python bench/agent_sum.py --label 0.13 --out new.csv [--mode ask|auto|full]
 (about 20 s a round, a fraction of a cent)
 
 Needs opencode, openbox, gnome-calculator and OPENROUTER_API_KEY; empty homes. Times apart: client_s is OpenCode's own start, its model and its

@@ -80,7 +80,16 @@ def calc() -> None:
               ("programmer", lambda: (dev.input.hotkey(["alt", "4"]), time.sleep(1))), ("dates", lambda: (dev.input.hotkey(["alt", "5"]), time.sleep(1))),
               ("graphs", lambda: (dev.input.hotkey(["alt", "3"]), time.sleep(1))),
               ("closed in another mode", lambda: (dev.input.hotkey(["alt", "5"]), time.sleep(1), windows(close=True))),
-              ("closed again", lambda: windows(close=True))]
+              *((f"closed {s} s ago", lambda s=s: (windows(close=True), time.sleep(s - 1.5))) for s in (2, 2, 4, 8, 8, 15)),
+              *(x for _ in range(2) for x in (("graphs again", lambda: (dev.input.hotkey(["alt", "3"]), time.sleep(1))), ("open after graphs", lambda: None)))]
+    opened = []
+    real = launcher.open_app
+
+    def open_app(name, *a, **k):
+        t = time.monotonic()
+        got = real(name, *a, **k)
+        opened.append(round(time.monotonic() - t, 2))
+        return got
     for what, prepare in states:
         try:
             prepare()
@@ -88,14 +97,17 @@ def calc() -> None:
             print("prepare", what, e)
         agent = Agent(cfg, dev, UI(), Router(cfg, providers={}))
         agent.local_only = True
+        opened.clear()
+        launcher.open_app = open_app
         t0 = time.monotonic()
         r = agent.run("Open Calculator and calculate 847 × 36 and tell me the result")
         took = time.monotonic() - t0
+        launcher.open_app = real
         o = dev.observe()
         o.image.save(OUT / ("calc-" + what.replace(" ", "-").replace(",", "") + ".png"))
-        shown = [e.name or e.value for e in o.elements if e.native_id in ("CalculatorResults", "150")]
+        shown = [f"{e.name} {e.value}".strip() for e in o.elements if e.native_id in ("CalculatorResults", "150")]
         rows.append({"state": what, "done": r.success, "said": r.summary, "display": " ".join(shown), "total_s": round(took, 2), "model_calls": r.usage.calls,
-                     **{f"{k}_s": round(r.spans.get(k, 0), 2) for k in ("start", "input", "verify")}, "steps": r.steps})
+                     **{f"{k}_s": round(r.spans.get(k, 0), 2) for k in ("start", "input", "verify")}, "window_after_s": opened[0] if opened else "", "steps": r.steps})
         print(rows[-1])
     with open(OUT / "calc.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, rows[0])

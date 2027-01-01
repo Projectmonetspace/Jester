@@ -33,6 +33,9 @@ jobs:
           Get-StartApps | Where-Object Name -match 'calc|notepad|edge' | Format-Table
           query session
           node --version; npm --version
+          # A fresh machine shows its own setup screen over everything a minute after it started. Nobody is here to answer it.
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+          Get-Process CloudExperienceHost*, WWAHost*, UserOOBEBroker* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
       - uses: astral-sh/setup-uv@v6
       - name: Install
         run: uv sync --all-packages --locked --python cpython-${{ matrix.python }}-windows-x86_64-none

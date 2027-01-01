@@ -285,6 +285,8 @@ class Lab:
                 print("   failed:", t.outcome.get("summary"), t.outcome.get("reason"), flush=True)
         for who, q in self.asked:
             print("   asked:", who, "|", " ".join(q.split())[:110], flush=True)
+        if len(c.calls) > 8:
+            print("   each call:", [(t, round(b - a, 2)) for (_, t, a), (_, _, b) in zip([x for x in c.calls if x[0] == "started"], [x for x in c.calls if x[0] == "completed"])], flush=True)
         if self.args.real:
             print("   codex said:", c.said[:200].replace("\n", " "), flush=True)
         return ts
@@ -308,7 +310,7 @@ class Lab:
         from jester_core import direct
         from jester_desktop.device import DesktopDevice
         o = DesktopDevice().observe()
-        got = [e.name or e.value for e in o.elements if e.native_id in ("CalculatorResults", "150")] if WIN else \
+        got = [f"{e.name} {e.value}" for e in o.elements if e.native_id in ("CalculatorResults", "150")] if WIN else \
             [x for e in o.elements for x in (e.name, e.value)] if direct.calculator_in_front(o) else []         # GNOME's shows it among its lines
         o.image.save(self.args.out / f"{len(self.rows) + 1:02}.png")
         return want in re.sub(r"[^0-9]", "", " ".join(got))
@@ -423,7 +425,9 @@ class Lab:
         for mode in ("auto", "ask", "full"):
             self.mode("ask")
             self.mode(mode)
-            self.turn("sum, a real model decides", f"Use the jester tools: {SUM} on this computer, and tell me the result.", right=self.shown)
+            for say in (f"Use the jester tools: {SUM} on this computer, and tell me the result.", SUM + " on my computer."):
+                self.connect()                          # a new conversation: what an earlier one worked out doesn't count
+                self.turn("sum, a real model decides", say, right=self.shown)
 
     def save(self):
         if self.rows:

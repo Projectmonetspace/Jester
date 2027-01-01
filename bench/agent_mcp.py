@@ -1,6 +1,6 @@
 """What an external program waits for when it gives Jester simple work over the real connection (`jester mcp-stdio`).
 
-xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- python bench/agent_mcp.py --label before --out new.csv [--rounds 3] [--direct] [--mode ask|task|session]
+xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- python bench/agent_mcp.py --label before --out new.csv [--rounds 3] [--direct] [--mode ask|auto|full]
 
 Needs openbox, gnome-calculator, mousepad, Node with Playwright, and OPENROUTER_API_KEY for the rows that ask a model. An empty home; a page of its
 own on this computer; real programs on a virtual screen. The client is a script that sends what Codex sends: a tool call, then jester_status until
@@ -316,7 +316,7 @@ def main() -> int:
              "/".join(sorted({a["got"]["state"], c["got"]["state"]})))
 
         t0 = time.monotonic()
-        agent.set_policy("session", 30, CAPS, PROGRAMS)
+        agent.set_policy("full", 30, CAPS, PROGRAMS)
         asked.clear()
         over(write(one, "a4"))
         first = len(asked)
@@ -326,7 +326,7 @@ def main() -> int:
         told("trust that ran out: asked again", first == 0 and len(asked) == 1 and there("a4") and there("a5") and not agent.grants(), t0)
 
         t0 = time.monotonic()
-        agent.set_policy("session", 30, CAPS, PROGRAMS)
+        agent.set_policy("full", 30, CAPS, PROGRAMS)
         asked.clear()
         over(write(one, "a6"))
         agent.revoke()
@@ -334,14 +334,14 @@ def main() -> int:
         told("trust you took back: asked again", len(asked) == 1 and there("a6") and there("a7"), t0)
 
         t0 = time.monotonic()
-        agent.set_policy("session", 30, CAPS, PROGRAMS)
+        agent.set_policy("full", 30, CAPS, PROGRAMS)
         asked.clear()
         over(write(one, "a8"))
         over(write(two, "b8"))
         told("trust is for one client: the other is asked", len(asked) == 1 and there("a8") and there("b8"), t0)
 
         t0, most = time.monotonic(), []
-        agent.set_policy("session", 30, CAPS, PROGRAMS)
+        agent.set_policy("full", 30, CAPS, PROGRAMS)
         outs = [start(one, "jester_open_app", app="Mousepad"), start(one, "jester_window", action="minimize", app="Mousepad"), start(two, "jester_calculate", expression="2+2"),
                 start(one, "jester_window", action="restore", app="Mousepad")]
         while not all("end" in o for o in outs) and time.monotonic() < t0 + 40:
@@ -377,8 +377,8 @@ def main() -> int:
         w.agent_enable.click()
         agent = w.agent_link
         w.close()
-        if args.mode == "task":
-            agent.set_policy("task")
+        if args.mode == "auto":
+            agent.set_policy("auto")
         command = agent_link.command(agent.address)
 
         def client():
@@ -388,11 +388,11 @@ def main() -> int:
             return box[0]
 
         one = client()
-        if args.mode == "session":                  # it holds for one program: this one
-            agent.set_policy("session", 30, CAPS, PROGRAMS)
+        if args.mode == "full":                  # it holds for one program: this one
+            agent.set_policy("full", 30, CAPS, PROGRAMS)
         two = client()
         begin = {}
-        if args.mode == "task":
+        if args.mode == "auto":
             for c in (one, two):
                 begin.clear()
                 threading.Thread(target=c.work, args=("jester_start", {"goal": "Everyday steps", "capabilities": list(CAPS), "apps": list(PROGRAMS)}, begin), daemon=True).start()
