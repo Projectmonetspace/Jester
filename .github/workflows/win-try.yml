@@ -1,0 +1,20 @@
+name: win-try
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/win-try.yml", "bench/win_try.py"]
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked --python 3.13
+      - run: uv run python bench/win_try.py
