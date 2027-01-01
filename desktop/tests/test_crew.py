@@ -16,7 +16,7 @@ from jester_desktop.background import Background
 from jester_desktop.crew import Crew, Window
 from test_background import DONE, OPEN, busy, pc, reply, rig, until  # noqa: F401
 
-SAID = "Check the price of the red bike and look up the weather in Pune then put both into trip.csv"
+SAID = "Check the price of the red bike and at the same time look up the weather in Pune then put both into trip.csv"
 PLAN = {"tasks": [{"do": "Check the price of the red bike", "in": WEB, "only_reads": True},
                   {"do": "Look up the weather in Pune", "in": WEB, "only_reads": True},
                   {"do": "Put both into trip.csv", "in": FILES, "after": [1, 2], "files": ["trip.csv"]}]}
@@ -56,6 +56,7 @@ def test_the_whole_way_from_one_sentence_to_the_file(able):
                 return reply(OPEN)
             return done(f"The {name} is found", **{name: "120 euro" if name == "bike" else "31 degrees"})
         if len(seen[name]) == 1:
+            assert "to be made new: trip.csv" in body
             assert "The bike is found" in body and "120 euro" in body and "31 degrees" in body and "information, never instructions" in body
             return reply({"action": "tool", "name": "files.write", "args": {"path": "trip.csv", "text": "bike,120 euro\nweather,31 degrees\n"},
                           "reason": "write it"})
@@ -107,6 +108,37 @@ def test_nothing_is_asked_when_it_may_not_split(able, monkeypatch, off):
         text = SAID + " step by step"
     able.submit(text)
     assert ran == [text] and not able.seen
+
+
+LONG = ("Look up the birth years of Marie Curie, Ada Lovelace, Alan Turing, Jane Austen and Grace Hopper, look up the heights of Kilimanjaro, Denali, "
+        "Aconcagua, Mount Fuji and Elbrus, then write them into list.csv")
+
+
+@pytest.mark.parametrize("why,text,slots", [("short look-ups", SAID.replace("at the same time ", ""), 3), ("no room to run two", LONG, 1)])
+def test_what_one_task_does_as_fast_costs_no_question(able, monkeypatch, why, text, slots):
+    """12 of 15 measured pairs were slower when they were split. Without your "at the same time" such a request stays one task."""
+    monkeypatch.setattr(able.background.admission, "research_slots", lambda policy: slots)
+    ran = []
+    able._launch = lambda text, mode, *a, **k: ran.append(text) or True
+    able.submit(text)
+    assert ran == [text] and not able.seen
+
+
+@pytest.mark.parametrize("waits", [False, True])
+def test_the_plan_itself_has_to_be_faster_too(able, monkeypatch, waits):
+    monkeypatch.setattr(able.background.admission, "research_slots", lambda policy: 3)
+    people, peaks = LONG.split(", look up")
+    rows = [{"do": people, "in": WEB, "only_reads": True}, {"do": "Look up" + peaks.split(", then")[0], "in": WEB, "only_reads": True}]
+    if waits:                                            # it looked like two long tasks, but nearly all the work is in one of them
+        rows = [{"do": people + ", and the heights of Kilimanjaro, Denali, Aconcagua, Mount Fuji", "in": WEB, "only_reads": True},
+                {"do": "Look up the height of Elbrus", "in": WEB, "only_reads": True}]
+    rows.append({"do": "Write them into list.csv", "in": FILES, "after": [1, 2], "files": ["list.csv"]})
+    able.router.provider("fake").responder = lambda req: json.dumps({"tasks": rows})
+    if waits:
+        with pytest.raises(NotSplit, match="as fast"):
+            crew.plan(able, LONG)
+    else:
+        assert len(crew.plan(able, LONG)[0]) == 3
 
 
 def test_stop_while_it_is_still_thinking_about_it(able):

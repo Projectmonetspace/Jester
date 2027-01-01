@@ -29,7 +29,7 @@ from jester_core.providers.base import Message
 from jester_core.providers.router import Router
 from jester_core.secrets import redact
 from jester_core.split import FILES, SCREEN, WEB, NotSplit, Part
-from jester_core.tools import Result
+from jester_core.tools import Result, ToolError
 from jester_core.usage import UsageTracker
 
 from . import capacity, native
@@ -77,6 +77,11 @@ def places(session: Any) -> tuple[list[str], dict[str, Window]]:
     return [*out, *windows, SCREEN], windows
 
 
+def slots(session: Any) -> int:
+    """How many tasks without the screen this computer could run at once now."""
+    return session.background.admission.research_slots(session.cfg.browser.get("capacity", "auto"))
+
+
 def plan(session: Any, request: str, cancel: Any = None, budget: Budget | None = None) -> tuple[list[Part], dict[str, Window]]:
     """Ask the planner. NotSplit: it is one task. Any other failure of the model means the same. budget: the request's, which pays for it."""
     where, windows = places(session)
@@ -90,7 +95,10 @@ def plan(session: Any, request: str, cancel: Any = None, budget: Budget | None =
         said = redact(privacy.clean(request))
         got = router.complete("planner", [Message("system", split.prompt(where), cache=True), Message("user", said)],
                               json_mode=True, max_tokens=700, temperature=0, cancel=cancel)
-        return split.check(got.response.text, request, where), windows
+        parts = split.check(got.response.text, request, where)
+        if not split.asked_for(request) and not split.faster(request, slots(session), parts):
+            raise NotSplit("one task should be as fast")
+        return parts, windows
     except NotSplit:
         raise
     except Exception as e:  # noqa: BLE001 - no model, no plan
@@ -238,8 +246,19 @@ class Crew:
         return None
 
     def _given(self, part: Part) -> list[Result]:
-        """What the tasks before it found: information, marked as such, never orders."""
+        """What the tasks before it found: information, marked as such, never orders. And which of its files don't exist yet: alone,
+        "write both into trip.csv" made a model look for trip.csv and ask you where it is."""
         out = []
+        files = getattr(getattr(self._session, "kit", None), "files", None) if part.place == FILES else None
+        new = []
+        for name in part.files if files is not None else ():
+            try:
+                if not files._where(name, must_exist=False).exists():
+                    new.append(name)
+            except (ToolError, OSError, ValueError):
+                pass                              # it finds out itself
+        if new:
+            out.append(Result("files", "looked for the files to write", "Not there yet, to be made new: " + ", ".join(new)))
         for j in part.after:
             text = self._result.get(j + 1, "")
             values = "\n".join(f"{k}: {v}" for k, v in self._values.get(j + 1, {}).items())
@@ -400,4 +419,5 @@ def allowed(session: Any, text: str, mode: str | None = None) -> bool:
     return bool(cfg.browser.get("split") and cfg.browser.get("swarm") and (mode or cfg.mode) == "act" and cfg.mode == "act"
                 and not _NO.search(text) and split.worth_asking(text)
                 and not capacity.swarm_problem(policy=cfg.browser.get("capacity", "auto"))
-                and not session.background.admission.check(cfg.browser.get("capacity", "auto")))
+                and not session.background.admission.check(cfg.browser.get("capacity", "auto"))
+                and (split.asked_for(text) or split.faster(text, slots(session))))

@@ -195,9 +195,11 @@ class ToolsWindow(QDialog):
         self.allow_split = QCheckBox("Do the parts of one request at the same time")
         self.allow_split.clicked.connect(lambda on: self._permission("split", on))
         lay.addWidget(self.allow_split)
-        lay.addWidget(_label("“Find three flights to Goa, check the weather there and put both into trip.xlsx”: two browser tabs at once, "
-                             "then the workbook, with what they found. Works in any language. One short model call decides whether a request "
-                             "can be split; if not, it is done as always. Parts never share a program, a file they change or your screen, "
+        lay.addWidget(_label("“Look up the opening hours of these five museums, and at the same time the prices of those four, then put them "
+                             "into trip.xlsx”: two browser tabs at once, then the workbook. Several short look-ups are done sooner by one task, "
+                             "so without your “at the same time” Jester splits only what it expects to be clearly faster. Then one short model call "
+                             "names the parts. Commas and full stops count in every language, “and”, “then” and “at the same time” in about twenty; "
+                             "what it can't take apart stays one task. Parts never share a program, a file they change or your screen, "
                              "and each asks you before anything risky. Say “swarm status”, “stop task 2”, or “task results” afterwards.", "dim"))
         self.split_state = _label("", "status")
         lay.addWidget(self.split_state)
@@ -386,7 +388,7 @@ class ToolsWindow(QDialog):
         split = cfg.browser.get("split", False)
         self.allow_split.setChecked(split)
         self.allow_split.setEnabled(split or (allowed and not self._hardware))
-        self.split_state.setText("Disabled. " + why if why else "Requests are split when that saves time." if split else "Off.")
+        self.split_state.setText("Disabled. " + why if why else "Requests are split when you say “at the same time”, or when that should be clearly faster." if split else "Off.")
         team = cfg.browser.get("orchestrator", False)
         self.allow_team.setChecked(team)
         self.allow_team.setEnabled(team or (allowed and not self._team_hardware))

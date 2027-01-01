@@ -1,6 +1,10 @@
 """One request with several tasks in it: "find three flights to Goa, look up the weather there, then put both in an Excel file".
 
-- worth_asking() is a free look at the shape of the sentence, in any language. It never decides that something is split.
+- worth_asking() is a free look at the shape of the sentence. It knows the joining words of the languages in spec/split.json, and the
+  commas and full stops of any; a request it can't take apart stays one task. It never decides that something is split.
+- faster() is a forecast: planning, starting a task and reporting back cost time too, so several short look-ups are done sooner by one
+  task. Only what should clearly be faster is split by itself, and that is known before a model is asked. asked_for(): you said
+  "at the same time", so it is done that way without a forecast.
 - A model (one short text call, no screenshot) names the tasks, where each can be done, and what each one needs first.
 - check() holds its answer against the rules: known places only, no address, e-mail or file you didn't name, and at least two
   tasks that can really run side by side. Anything else, and the request stays one task, done the usual way.
@@ -24,6 +28,8 @@ SCREEN = "the screen"
 FILES = "files"
 
 _ADDRESS = re.compile(r"https?://[^\s\"'<>]+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[\w-]+\.(?:xlsx|docx|pptx|pdf|csv|txt|md|html?)\b", re.I)
+
+_DOCUMENT = re.compile(r"[\w-]\.(?:xlsx|docx|pptx|csv|txt|md)\b", re.I)         # a PDF or a page may well be on the web
 
 
 class NotSplit(ValueError):
@@ -61,14 +67,68 @@ def _unspaced(text: str) -> bool:
     return bool(re.search(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]", text))
 
 
+def asked_for(text: str) -> bool:
+    """You said "at the same time", in one of the languages that are listed."""
+    said = " ".join(text.casefold().split())
+    return any(w in said if _unspaced(w) else re.search(rf"(?<!\w){re.escape(w)}(?!\w)", said) for w in rules()["at_once"])
+
+
+def _pieces(text: str) -> list[str]:
+    return [p.strip() for p in _cut().split(" ".join(text.split())) if p and p.strip()]
+
+
 def worth_asking(text: str) -> bool:
     """Its shape allows for two tasks: long enough, and made of several pieces that could each be an order."""
     r, text = rules(), " ".join(text.split())
-    close = _unspaced(text)
-    if len(text) > 4000 or (len(text) < r["min_letters_without_spaces"] if close else len(text.split()) < r["min_words"]):
+    close, asked = _unspaced(text), "_asked" if asked_for(text) else ""
+    least = r["min_letters" + (asked or "_without_spaces")] if close else r["min_words" + asked]
+    if len(text) > 4000 or (len(text) if close else len(text.split())) < least:
         return False
-    pieces = [p.strip() for p in _cut().split(text) if p and p.strip()]
-    return sum(len(p) >= 4 if close else len(p.split()) >= 2 for p in pieces) >= r["min_parts"]
+    return sum(len(p) >= 4 if close else len(p.split()) >= 2 for p in _pieces(text)) >= r["min_parts"]
+
+
+def amounts(text: str) -> list[int]:
+    """How many things each order in the text names: "find the birth years of Curie, Lovelace and Turing, then …" is [3, 1]. A short
+    piece goes on with the list before it, a longer one is an order of its own."""
+    r, out = rules(), []
+    for p in _pieces(text):
+        short = len(p) <= r["item_letters"] if _unspaced(p) else len(p.split()) <= r["item_words"]
+        if short and out:
+            out[-1] += 1
+        elif not short:
+            out.append(1)
+    return out or [1]
+
+
+def _length(jobs: Sequence[tuple[float, Sequence[int], bool]], slots: int) -> float:
+    """How long the tasks take, in model calls, when up to `slots` run at once (and one on the screen). jobs: (calls, after, screen)."""
+    ends: dict[int, float] = {}
+    now, running = 0.0, {}
+    while len(ends) < len(jobs):
+        for n, (calls, after, screen) in enumerate(jobs):
+            if n in ends or n in running or any(a not in ends for a in after):
+                continue
+            if any(jobs[m][2] for m in running) if screen else sum(not jobs[m][2] for m in running) >= slots:
+                continue
+            running[n] = now + calls
+        n = min(running, key=running.__getitem__)
+        now = ends[n] = running.pop(n)
+    return now
+
+
+def faster(request: str, slots: int, parts: Sequence[Part] = ()) -> bool:
+    """Should several tasks clearly be done sooner than one? With no parts yet, as if none had to wait for another."""
+    r = rules()
+    c = r["costs"]
+    if slots < 2:
+        return False
+    if parts:
+        work = [c["file"] if p.place == FILES else float(sum(amounts(p.text))) for p in parts]
+        jobs = [(w + c["start"] + c["report"], p.after, p.place == SCREEN) for w, p in zip(work, parts, strict=True)]
+    else:
+        work = [float(n) for n in amounts(request)]
+        jobs = [(w + c["start"] + c["report"], (), False) for w in work]
+    return c["plan"] + _length(jobs, slots) <= r["gain"] * (sum(work) + c["report"])
 
 
 def prompt(places: Sequence[str]) -> str:
@@ -130,6 +190,8 @@ def check(reply: str, request: str, places: Sequence[str]) -> list[Part]:
         for found in _ADDRESS.findall(text):
             if found.rstrip(".,;:!?)").casefold() not in said:
                 raise NotSplit("an address or a file you didn't name")
+        if place == WEB and (any(files) or _DOCUMENT.search(text)):
+            raise NotSplit("a browser tab can't write a file")
         more = wider(text, request)
         if more and not (more == "submit" and place == FILES):       # "create a chart": in files there is no form to submit
             raise NotSplit(f"more than you asked for ({more})")

@@ -1,0 +1,52 @@
+run,round,request,how,seconds,plan_s,tasks,at_once,said,facts_right,facts,calls,usd,unpriced
+k1,1,1,one,7.7,0.0,0,0,Done in the background,2,2,5,0.00062,0
+k1,1,1,auto,5.9,0.0,0,0,Done in the background,2,2,5,0.00063,0
+k1,1,1,split,6.7,0.9,3,2,All tasks done,2,2,8,0.00052,0
+k1,1,2,auto,8.9,0.0,0,0,Done in the background,2,2,6,0.00106,0
+k1,1,2,split,7.0,1.1,3,2,All tasks done,2,2,8,0.00064,0
+k1,1,2,one,13.4,0.0,0,0,Done in the background,2,2,6,0.00169,0
+k1,1,3,split,9.2,2.0,3,2,All tasks done,2,2,8,0.00098,0
+k1,1,3,one,6.9,0.0,0,0,Done in the background,2,2,5,0.00121,0
+k1,1,3,auto,9.2,0.0,0,0,Done in the background,2,2,6,0.00126,0
+k2,1,5,auto,22.1,0.0,0,0,Done in the background,8,8,13,0.00316,0
+k2,1,5,split,15.3,0.8,3,2,All tasks done,8,8,17,0.00189,0
+k2,1,5,one,19.6,0.0,0,0,Done in the background,8,8,13,0.00318,0
+k2,2,5,split,14.5,1.2,3,2,Jester needs you,0,8,15,0.00279,1
+k2,2,5,one,19.7,0.0,0,0,Done in the background,8,8,13,0.00303,0
+k2,2,5,auto,20.4,0.0,0,0,Done in the background,8,8,14,0.00317,0
+k2,1,6,split,21.6,1.7,3,2,All tasks done,10,10,23,0.00348,0
+k2,1,6,one,28.4,0.0,0,0,Done in the background,10,10,17,0.00463,0
+k2,1,6,auto,19.3,1.0,3,2,All tasks done,10,10,21,0.00285,0
+k2,2,6,one,26.2,0.0,0,0,Done in the background,10,10,15,0.00405,0
+k2,2,6,auto,21.3,1.1,3,2,All tasks done,10,10,21,0.00418,1
+k2,2,6,split,18.4,1.1,3,2,All tasks done,10,10,18,0.00239,0
+k2,1,7,one,23.8,0.0,0,0,Done in the background,8,8,14,0.00386,0
+k2,1,7,auto,14.7,1.2,4,2,All tasks done,8,8,20,0.00313,0
+k2,1,7,split,14.0,1.3,4,2,All tasks done,8,8,20,0.00281,0
+k2,2,7,auto,13.5,1.4,4,2,All tasks done,8,8,18,0.00246,0
+k2,2,7,split,14.4,1.3,4,2,All tasks done,8,8,20,0.00302,0
+k2,2,7,one,22.6,0.0,0,0,Done in the background,8,8,14,0.00384,0
+k3,1,4,one,16.0,0.0,0,0,Done in the background,4,4,10,0.00229,0
+k3,1,4,auto,11.3,0.0,0,0,Done in the background,4,4,8,0.00192,0
+k3,1,4,split,9.0,1.0,5,3,All tasks done,4,4,15,0.0014,0
+k4,1,1,one,8.2,0.0,0,0,Done in the background,2,2,5,0.00062,0
+k4,1,1,auto,5.8,0.0,0,0,Done in the background,2,2,5,0.00062,0
+k4,1,1,split,6.3,0.8,3,2,All tasks done,2,2,8,0.00046,0
+k4,1,2,auto,8.3,0.0,0,0,Done in the background,2,2,5,0.00085,0
+k4,1,2,split,6.1,1.1,3,2,All tasks done,2,2,8,0.00056,0
+k4,1,2,one,5.6,0.0,0,0,Jester needs you,2,2,5,0.00195,1
+k4,1,3,split,8.8,1.7,3,2,All tasks done,2,2,8,0.00092,0
+k4,1,3,one,9.7,0.0,0,0,Done in the background,2,2,7,0.00154,0
+k4,1,3,auto,6.6,0.0,0,0,Done in the background,2,2,5,0.00123,0
+h3,1,5,split,19.7,1.8,3,2,All tasks done,8,8,18,0.00214,0
+h3,1,5,one,19.9,0.0,0,0,Done in the background,8,8,15,0.003,0
+h3,2,5,one,18.2,0.0,0,0,Done in the background,8,8,13,0.00328,0
+h3,2,5,split,14.2,0.9,3,2,All tasks done,8,8,18,0.00196,0
+h3,1,6,one,25.9,0.0,0,0,Done in the background,10,10,15,0.00403,0
+h3,1,6,split,14.1,1.1,3,2,Jester needs you,0,10,17,0.0037,1
+h3,2,6,split,19.2,1.3,3,2,All tasks done,10,10,21,0.00309,0
+h3,2,6,one,23.9,0.0,0,0,Done in the background,10,10,15,0.00403,0
+h3,1,7,split,15.6,2.2,4,2,All tasks done,8,8,18,0.00278,0
+h3,1,7,one,22.6,0.0,0,0,Done in the background,8,8,14,0.0039,0
+h3,2,7,one,19.3,0.0,0,0,Done in the background,8,8,13,0.00352,0
+h3,2,7,split,13.6,1.3,4,2,All tasks done,8,8,20,0.00306,0

@@ -37,6 +37,62 @@ def test_short_orders_never_cost_a_call(text):
     assert not worth_asking(text)
 
 
+@pytest.mark.parametrize("text", [
+    "check my mail and look up the weather at the same time", "Mail kholo aur saath mein mausam dekho", "abre el correo y mira el tiempo a la vez",
+    "öffne die Mail und prüfe gleichzeitig das Wetter", "打开邮件，同时查一下天气", "メールを開いて、同時に天気を調べて"])
+def test_a_short_request_is_split_when_you_say_at_the_same_time(text):
+    assert split.asked_for(text) and worth_asking(text)
+
+
+def test_at_the_same_time_has_to_be_there_in_whole_words():
+    for text in ("open Chrome at the same size", "park in parallels", "remind me at once a week"[:-7]):
+        assert split.asked_for(text) is (text == "remind me at once")
+    assert not worth_asking("open Chrome at the same time")              # one order, however it is said
+
+
+@pytest.mark.parametrize("text", [
+    "Tafuta ndege tatu za kwenda Goa kisha angalia hali ya hewa huko Goa halafu uandike yote",       # Swahili, no commas
+    "Βρες τρεις πτήσεις για Γκόα και δες τον καιρό εκεί και γράψε τα σε ένα αρχείο",                 # Greek
+    "ค้นหาเที่ยวบินไปกัวสามเที่ยวแล้วดูสภาพอากาศที่นั่นแล้วเขียนลงไฟล์"])                                   # Thai, no spaces
+def test_joining_words_it_doesnt_know_leave_one_task(text):
+    assert not worth_asking(text) and not split.asked_for(text)
+
+
+@pytest.mark.parametrize("text", ["Tafuta ndege tatu za kwenda Goa, angalia hali ya hewa huko, andika yote kwenye faili",
+                                  "Βρες τρεις πτήσεις για Γκόα, δες τον καιρό εκεί, γράψε τα σε ένα αρχείο"])
+def test_commas_work_in_every_language(text):
+    assert worth_asking(text)
+
+
+PEOPLE = "Look up the birth years of Marie Curie, Ada Lovelace, Alan Turing, Jane Austen and Grace Hopper"
+PEAKS = "look up the heights of Kilimanjaro, Denali, Aconcagua, Mount Fuji and Elbrus"
+
+
+def test_the_forecast_counts_what_each_order_names():
+    assert split.amounts(f"{PEOPLE}, {PEAKS}, then write them all into table.csv") == [5, 5, 1]
+    assert split.amounts("查一下北京的天气，上海，广州，然后把结果写进一个文档") == [3, 1]
+    assert split.amounts("") == [1]
+
+
+def test_only_what_should_clearly_be_faster_is_split_by_itself():
+    short, long = "Look up how high Mount Kenya is, look up how high Mont Blanc is, then write both into heights.csv", f"{PEOPLE}, and {PEAKS}"
+    assert not split.faster(short, 3) and split.faster(long, 3) and split.faster(long, 2)
+    assert not split.faster(long, 1)                                     # nothing would run at once
+    both = [Part(PEOPLE, WEB, (), True), Part(PEAKS, WEB, (), True)]
+    assert split.faster(long, 3, both) and split.faster(long, 3, [*both, Part("Write them down", FILES, (0, 1))])
+    assert not split.faster(long, 3, [both[0], Part(PEAKS, WEB, (0,), True)])                  # one has to wait for the other
+    assert not split.faster(long, 3, [Part(f"{PEOPLE}, {PEAKS}", WEB), Part("Look up Elbrus", WEB)])   # all the work is in one
+    assert not split.faster(long, 3, [Part(PEOPLE, SCREEN), Part(PEAKS, SCREEN)])              # one screen
+
+
+def test_a_browser_tab_is_not_told_to_write_a_file():
+    """Two real plans said "… and write them into people.txt" to a tab, which can't: 0 of 2 tasks done."""
+    said = "Look up three birth years and write them into people.txt, and look up three rivers and write them into rivers.txt"
+    for row in ({"do": "Look up three birth years and write them into people.txt", "in": WEB}, {"do": "Look up three birth years", "in": WEB, "files": ["people.txt"]}):
+        with pytest.raises(NotSplit, match="can't write"):
+            check(plan(row, {"do": "Look up three rivers", "in": WEB}), said, PLACES)
+
+
 def test_a_plan_with_a_task_that_waits():
     parts = check("Here: " + plan(FLIGHTS, WEATHER, SHEET), SAID, PLACES)
     assert parts == [Part(FLIGHTS["do"], WEB, (), True), Part(WEATHER["do"], WEB, (), True),
