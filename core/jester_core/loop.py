@@ -1144,6 +1144,8 @@ class Agent:
 
     def _open(self, st: _State, d: direct.Direct) -> _Finish | None:
         obs, _ = self._observe(st)
+        keys = self.device.with_keyboard if hasattr(self.device, "with_keyboard") else lambda: None
+        was = keys()
         began = time.monotonic()
         if (ok := self._step(st, {"action": "open_app", "name": d.app, "reason": f"Opening {d.app}"[:60]}, obs)) is not True:
             return ok or None
@@ -1151,7 +1153,11 @@ class Agent:
         began = time.monotonic()
         _, there = self._wait_for(st, lambda o: direct.is_front(o, d.app), 1.5)
         self._span("verify", began)
-        return _Finish("done", f"Opened {d.app}", True, True if there else None, plain=True)      # some are called otherwise than their window
+        said = f"Opened {d.app}"
+        if not there and was is not None and was.app and (now := keys()) is not None and (now.app, now.window_title) == (was.app, was.window_title) \
+                and not direct.is_front(now, d.app):
+            said += f". Still in front: {was.app}"
+        return _Finish("done", said, True, True if there else None, plain=True)      # some are called otherwise than their window
 
     def _window(self, st: _State, d: direct.Direct) -> _Finish | None:
         work = getattr(self.device, "window", None)

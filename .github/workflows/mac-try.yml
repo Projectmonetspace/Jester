@@ -1,5 +1,6 @@
-# Temporary: one real program and the looks on a Mac, without the long rest. Goes before the branch is finished.
+# Temporary: who has the keyboard, and the looks, on a Mac. Goes before the branch is finished.
 name: mac-try
+
 
 on:
   push:

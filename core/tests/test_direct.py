@@ -277,6 +277,23 @@ def test_windows_and_programs_by_their_name(tmp_path, monkeypatch):
     assert (r.status, r.summary, r.verified, d.front) == ("done", "Opened Calculator", True, "Calculator")
 
 
+def test_it_says_what_stayed_in_front(tmp_path, monkeypatch):
+    """Windows can keep its own window there, such as the one that sets the computer up."""
+    d = Desk()
+    d.with_keyboard = d.observe
+    real = d.perform
+
+    def behind(action, points):
+        was, got = d.front, real(action, points)
+        d.front = was
+        return got
+    d.perform = behind
+    a = agent(tmp_path, monkeypatch, d)
+    a.direct = direct.Direct("app", app="Calculator")
+    r = a.run("external request")
+    assert (r.status, r.summary, r.verified) == ("done", "Opened Calculator. Still in front: Files", None)
+
+
 def test_a_question_of_jesters_own_is_never_answered_by_a_program(tmp_path, monkeypatch):
     d = Desk()
     d.own_window_in_front = lambda: True

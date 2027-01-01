@@ -4,6 +4,7 @@
     2. back to the one before, with the program's own `update --back`
     3. a version whose program is broken: it is taken out again and the old one opens
     4. one that was cut off in the middle, as by a power cut: what the next sign-in starts puts it right
+    5. the folder is moved, as people do with a portable copy: after one start there, what the configuration names leads to it again
 The whole time a program that was connected before (Codex, say) keeps its bridge open, which runs from the folder that is replaced: it has to go on.
 On Windows the programs are really in use here, which play programs in a test can't show."""
 from __future__ import annotations
@@ -59,9 +60,9 @@ def main(build: Path, work: Path) -> int:
     slot = lambda v: home / "updates" / v / name  # noqa: E731
     class Bridge:
         """What a connected program starts, as its configuration says, and keeps for hours."""
-        def __init__(self) -> None:
+        def __init__(self, command: Path | None = None) -> None:
             self.n, self.got = 0, queue.Queue()
-            self.p = subprocess.Popen([str(updater.program(place, "jester-cli")), "mcp-stdio", "--client", "codex", "--at", str(home / "external-agents")], env=updater.child_env(), cwd=home,
+            self.p = subprocess.Popen([str(command or updater.program(place, "jester-cli")), "mcp-stdio", "--client", "codex", "--at", str(home / "external-agents")], env=updater.child_env(), cwd=home,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             threading.Thread(target=lambda: [self.got.put(json.loads(line)) for line in self.p.stdout], daemon=True).start()
             self.ask("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "try", "version": "1"})
@@ -142,6 +143,30 @@ def main(build: Path, work: Path) -> int:
     left = sorted(p.name for p in inside.parent.iterdir()) if sys.platform == "darwin" else sorted(p.name for p in place.iterdir())
     assert not [n for n in left if n.endswith((".old", ".new"))], left
     assert (home / "config.toml").read_text(encoding="utf-8") == MINE
+
+    from jester_desktop import agent_home
+    agent_home.remember("codex", name="Codex")
+    named = agent_home._link() / updater.program(place, "jester-cli").name      # what a configuration holds
+
+    def opened(at: Path) -> None:
+        subprocess.Popen([str(updater.program(at, "Jester"))], env=updater.child_env(), cwd=home, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.monotonic() + 90
+        while not (named.exists() and named.samefile(updater.program(at, "jester-cli"))):
+            assert time.monotonic() < end, f"the link doesn't lead to {at.parent.name}"
+            time.sleep(0.5)
+        b = Bridge(named)
+        b.goes_on(f"by the name in the configuration, from {at.parent.name!r}")
+        b.p.stdin.close()
+        assert b.p.wait(20) == 0
+        nonlocal place
+        place = at
+        close()
+    opened(place)
+    elsewhere = work / "moved here" / name
+    elsewhere.parent.mkdir()
+    os.rename(place, elsewhere)
+    assert not named.exists()           # until Jester was started there once
+    opened(elsewhere)
     print("PASS")
     return 0
 

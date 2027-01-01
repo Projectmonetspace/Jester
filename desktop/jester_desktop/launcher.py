@@ -541,12 +541,14 @@ def _front_mac(w: Window) -> None:
                 return False
             time.sleep(0.02)
         return True
-    if there(0.1):
-        return
-    AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost", True)
-    if not there(0.3) and (app := NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)) is not None:
-        app.activateWithOptions_(2)
-        log.info("the program in front didn't give its place away at first; now: %s", there(0.3))
+    end = time.monotonic() + 2
+    while not there(0.1):                  # one that has only just started doesn't take it yet
+        if time.monotonic() > end:
+            log.info("the program in front didn't give its place away")
+            return
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost", True)
+        if not there(0.15) and (app := NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)) is not None:
+            app.activateWithOptions_(2)
 
 
 def _to_front(w: Window) -> None:
