@@ -303,6 +303,10 @@ class _Vosk:
             return str(json.loads(self.c.vosk_recognizer_result(rec)).get("text", "")), True
         return str(json.loads(self.c.vosk_recognizer_partial_result(rec)).get("partial", "")), False
 
+    def rest(self, rec: Any) -> str:
+        """The end of what more() was given."""
+        return str(json.loads(self.c.vosk_recognizer_final_result(rec)).get("text", ""))
+
     def guesses(self, rec: Any, pcm16: bytes) -> list[tuple[str, float]]:
         """What it may have been, best first, with a score each."""
         return [(a["text"], float(a["confidence"])) for a in self._final(rec, pcm16).get("alternatives", [])]
@@ -354,6 +358,10 @@ class Stream:
         if over:
             self._done = so_far
         return so_far
+
+    def end(self) -> str:
+        """Nothing more comes: what it was."""
+        return f"{self._done} {self.engine.rest(self._rec)}".strip()
 
     def close(self) -> None:
         rec, self._rec = self._rec, None
@@ -556,6 +564,11 @@ def _load(lang: str) -> _Vosk:
     if lib is None:
         raise WakeUnavailable(INSTALL_HINT)
     return _Vosk(lib, checked_model(lang))
+
+
+def dictation() -> _Vosk:
+    """An engine that can write down English, for voice.LocalDictation."""
+    return _load("early")
 
 
 def decide(words: list[tuple[str, float]], word: str = "jester", near: Iterable[str] = (), stops: Iterable[str] = ()) -> Heard:

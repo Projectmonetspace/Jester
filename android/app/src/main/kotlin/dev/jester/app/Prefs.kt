@@ -270,6 +270,9 @@ class Prefs(context: Context) {
 
     private fun section(table: String, vararg names: String) = names.associateWith { value("$table.$it") }
 
+    /** One provider does everything: then speech may not go to Google's online service either. */
+    val onlyOne: String get() = value("safety.only_company") as? String ?: ""
+
     /** The model on this phone you chose, or "". */
     var phoneModel: String
         get() = p.getString("phone_model", "")!!
@@ -300,6 +303,7 @@ class Prefs(context: Context) {
             "prompts" to section("prompts", "planner", "show_me"),
             "safety" to mapOf("approval_timeout_s" to (approvalS ?: value("safety.approval_timeout_s")), "never" to value("safety.never"),
                 "blocked_apps" to value("safety.blocked_apps"), "out_of_scope" to value("safety.out_of_scope"), "other_company" to value("safety.other_company"),
+                "only_company" to value("safety.only_company"),
                 "extra_risk_words" to mapOf("other" to value("safety.extra_risk_words.other"))),
         )
         val facts = facts

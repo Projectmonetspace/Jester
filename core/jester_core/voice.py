@@ -163,6 +163,49 @@ class LocalWhisper:
         return Transcript(text, "faster-whisper", info.language or "", len(pcm16) / 2 / SAMPLE_RATE)
 
 
+DICTATION = "local:vosk-en"          # Vosk's small English model: in every download, light enough for an old laptop
+
+
+class LocalDictation:
+    """Vosk's small English model, which Jester can also hear "open …" early with (wake.py). No Python package is needed, so it
+    works in the packaged app. It knows everyday English; names, other languages and noise it gets wrong more often than an online
+    model does."""
+
+    name = DICTATION
+    _PIECE = SAMPLE_RATE // 2            # bytes: a quarter of a second
+
+    def __init__(self, engine: Any = None) -> None:
+        from . import wake
+        try:
+            self._engine = engine or wake.dictation()
+        except wake.WakeUnavailable as e:
+            raise VoiceSetupError(str(e)) from e
+        self._lock = threading.Lock()
+
+    def transcribe(self, pcm16: bytes, *, partial: Callable[[str], None] | None = None) -> Transcript:
+        from .wake import Stream
+        text = ""
+        with self._lock:
+            s = Stream(self._engine, self._engine.dictation())
+            try:
+                for i in range(0, len(pcm16), self._PIECE):
+                    now = s.feed(pcm16[i:i + self._PIECE])
+                    if partial and now and now != text:
+                        partial(now)
+                    text = now
+                text = s.end()
+            finally:
+                s.close()
+        note_use("stt", "local", "vosk-en")
+        return Transcript(text, "vosk", "en", len(pcm16) / 2 / SAMPLE_RATE)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._engine is not None:
+                self._engine.close(None)
+                self._engine = None
+
+
 class OpenAIAudioTranscriber:
     """OpenAI-compatible /audio/transcriptions (Groq whisper-large-v3-turbo)."""
 
@@ -411,10 +454,20 @@ def local_available() -> bool:
     return True
 
 
+def local_ready(ref: str) -> bool:
+    """Can this computer write down speech with that model now?"""
+    if ref != DICTATION:
+        return local_available()
+    from . import wake
+    return wake.lib_path() is not None and wake.model_dir("early") is not None
+
+
 def _usable(cfg: Config, ref: str) -> bool:
     pid = ref.split(":", 1)[0]
+    if not cfg.allows(pid):
+        return False
     if pid == "local":
-        return local_available()
+        return local_ready(ref)
     p = cfg.providers.get(pid)
     return p is not None and (not p.get("key_env") or bool(get_secret(p["key_env"])))
 
@@ -442,12 +495,12 @@ def engine_for(cfg: Config) -> str:
     if refs is not None:
         return next((r.split(":", 1)[0] for r in refs if _usable(cfg, r)), "")
     engine = (cfg.voice or {}).get("engine", "auto")
-    if engine != "auto":
+    if engine != "auto" and cfg.allows(engine) and cfg.allows(split_ref((cfg.voice or {}).get("cloud_model") or "local:")[0]):
         return engine
     if local_available():
         return "local"
     for pid in ("openrouter", "gemini", "groq"):
-        if get_secret((cfg.providers.get(pid) or {}).get("key_env")):
+        if cfg.allows(pid) and get_secret((cfg.providers.get(pid) or {}).get("key_env")):
             return pid
     return ""
 
@@ -523,7 +576,7 @@ class ChainTranscriber:
 
 def make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transcriber:
     t = _from_roles(cfg, client) if cfg.roles.get("stt") is not None else _make_transcriber(cfg, client)
-    if isinstance(t, LocalWhisper):
+    if isinstance(t, (LocalWhisper, LocalDictation)):
         return t
     pid = str(getattr(t, "provider_id", "") or getattr(t, "name", "").split(":", 1)[0])
     if (cfg.providers.get(pid) or {}).get("billing") == "free":
@@ -549,8 +602,17 @@ def _from_roles(cfg: Config, client: httpx.Client | None = None) -> Transcriber:
     refs = [r for r in chain(cfg) if _usable(cfg, r)]
     if not refs:
         raise VoiceSetupError(NO_VOICE if cfg.roles.get("stt") else "Voice is off: choose a speech-to-text model.")
+    refs = _same_company(cfg, refs)
     links = [(ref, lambda ref=ref: _one(cfg, ref, client)) for ref in refs]
     return links[0][1]() if len(links) == 1 else ChainTranscriber(links)
+
+
+def _same_company(cfg: Config, refs: list[str]) -> list[str]:
+    """Your speech doesn't go from one company to the next by itself. While you speak nobody can ask you, so that takes your "always"."""
+    if (cfg.safety or {}).get("other_company", "ask") == "always":
+        return refs
+    home = next((p for r in refs if (p := r.split(":", 1)[0]) != "local" and not _on_this_computer(cfg, p)), "")
+    return [r for r in refs if (p := r.split(":", 1)[0]) in ("local", home) or _on_this_computer(cfg, p)]
 
 
 def _one(cfg: Config, ref: str, client: httpx.Client | None = None) -> Transcriber:
@@ -559,6 +621,10 @@ def _one(cfg: Config, ref: str, client: httpx.Client | None = None) -> Transcrib
     v = cfg.voice or {}
     pid, model = split_ref(ref)
     lang = v.get("language", "")
+    if not cfg.allows(pid):
+        raise ProviderError(f"{pid}: you chose one provider for everything, and this isn't it", pid)
+    if ref == DICTATION:
+        return LocalDictation()
     if pid == "local":
         return LocalWhisper(model, v.get("compute_type", "int8"), v.get("device", "cpu"), v.get("vad", "silero"), lang)
     p = cfg.providers.get(pid)
@@ -604,7 +670,7 @@ def _make_transcriber(cfg: Config, client: httpx.Client | None = None) -> Transc
 def clouds(cfg: Config) -> list[str]:
     """The online services your speech can be sent to with these settings, by name ([] = it stays on this computer)."""
     from . import catalogue
-    refs = [r for r in chain(cfg) if _usable(cfg, r)] if engine_for(cfg) else []
+    refs = _same_company(cfg, [r for r in chain(cfg) if _usable(cfg, r)]) if engine_for(cfg) else []
     pids = dict.fromkeys(r.split(":", 1)[0] for r in refs)
     return [catalogue.provider_name(p, cfg.providers.get(p)) for p in pids if p != "local" and not _on_this_computer(cfg, p)]
 

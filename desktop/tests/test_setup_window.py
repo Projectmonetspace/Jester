@@ -461,6 +461,9 @@ def test_the_chatgpt_plan_from_sign_in_to_sign_out(net, monkeypatch):
     p.guide.choice.setCurrentIndex(p.guide.choice.findData("subscription"))
     p.guide.next.click()
     assert "OpenAI then gets what you ask" in w.status.text()
+    from PySide6.QtWidgets import QDialog
+    assert pump(lambda: any(d.isVisible() for d in p.findChildren(QDialog)))       # everything with ChatGPT? Not now: only what it can do best
+    next(d for d in p.findChildren(QDialog) if d.isVisible()).reject()
     assert pump(lambda: "using your ChatGPT plan" in w.status.text())
     assert slots.now(w.cfg, "planner").ref == "chatgpt:gpt-x" and "chatgpt.com/settings/usage" in w.status.text()
     row = p.provider_rows["chatgpt"]

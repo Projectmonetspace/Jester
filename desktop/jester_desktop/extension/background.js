@@ -229,6 +229,7 @@ const OPS = {
   scroll: (args) => onElement("scroll", args),
   hovered: (args) => onElement("hovered", args),
   async text() { return inPage((await front(false)).id, "text", {}); },
+  async outline() { return inPage((await front(false)).id, "outline", {}); },
   async tabs() {
     const win = await chrome.windows.getLastFocused({ windowTypes: ["normal", "popup"] });
     return (await chrome.tabs.query({})).filter((t) => !t.incognito).map((t) => ({

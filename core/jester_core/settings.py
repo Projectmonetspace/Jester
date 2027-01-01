@@ -275,7 +275,7 @@ def export(cfg: jconfig.Config) -> dict[str, Any]:
     here = ("folder",)
     out = {s["key"]: value(cfg, s["key"]) for s in all_settings()
            if changed(cfg, s["key"]) and not s.get("external") and s["type"] not in here
-           and s.get("dynamic") not in ("microphones", "speakers", "voices", "monitors")}
+           and s.get("dynamic") not in ("microphones", "speakers", "voices", "monitors", "provider")}
     return {"jester_settings": EXPORT_VERSION, "settings": out}
 
 

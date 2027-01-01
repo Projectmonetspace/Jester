@@ -148,8 +148,12 @@ class AgentConfig(
         return info
     }
 
+    /** May anything be sent there at all? With one provider chosen for everything, only it and what runs on this phone. */
+    fun allows(pid: String): Boolean = allows(safety.str("only_company"), pid, providers)
+
     /** Build a provider client from the catalogue entry. Throws AuthError when its key is missing. */
     fun buildProvider(providerId: String, client: okhttp3.OkHttpClient? = null): Provider {
+        if (!allows(providerId)) throw AuthError("$providerId: you chose one provider for everything, and this isn't it", providerId)
         val p = providers[providerId] ?: throw ProviderError("unknown provider '$providerId'", providerId)
         val keyEnv = p["key_env"] as? String
         val key = keyEnv?.let { keys(it) }?.ifEmpty { null }
@@ -182,7 +186,7 @@ class AgentConfig(
             "observation" to mapOf("max_edge" to 1280L, "format" to "jpeg", "quality" to 70L, "change_threshold" to 6L,
                 "max_elements" to 150L, "send_image" to "auto", "hide_sensitive" to true),
             "planner" to mapOf("max_batch" to 5L, "stream" to true, "second_model" to true, "side_by_side" to true),
-            "safety" to mapOf("approval_timeout_s" to 10L, "approval_default" to "cancel", "other_company" to "ask", "extra_risk_words" to emptyMap<String, Any?>()),
+            "safety" to mapOf("approval_timeout_s" to 10L, "approval_default" to "cancel", "only_company" to "", "other_company" to "ask", "extra_risk_words" to emptyMap<String, Any?>()),
         )
 
         fun profiles(): Map<String, Any?> = Spec.catalog().map("profiles")
@@ -214,8 +218,26 @@ class AgentConfig(
                 providers[pid] = base + pover.filterKeys { it != "models" } + ("models" to models.values.toList())
             }
             fun section(k: String) = merge(DEFAULTS.map(k), user.map(k))
+            val only = section("safety").str("only_company")
+            if (only.isNotEmpty()) {
+                roles.replaceAll { _, refs -> refs.filter { allows(only, splitRef(it).first, providers) } }
+                if (roles["planner"].isNullOrEmpty()) roles["planner"] = ownPlanner(only, providers)
+            }
             return AgentConfig(providers, roles, section("limits"), section("observation"), section("safety"), section("planner"),
                 user.map("instructions"), user.map("prompts"), user["mode"] as? String ?: "act", name, modelCache, keys)
+        }
+
+        internal fun allows(only: String, pid: String, providers: Map<String, Map<String, Any?>>): Boolean =
+            only.isEmpty() || pid in setOf(only, "local", "system", "phone") || providers[pid]?.str("kind") == "fake" ||
+                runCatching { java.net.URI(providers[pid]?.str("base_url") ?: "").host }.getOrNull() in setOf("localhost", "127.0.0.1", "[::1]")
+
+        /** What plans when your list has nothing from the one provider you chose: what Jester's own profiles use there, else its first model. */
+        private fun ownPlanner(pid: String, providers: Map<String, Map<String, Any?>>): List<String> {
+            for (prof in profiles().values) {
+                val mine = prof.asMap()?.map("roles")?.list("planner").orEmpty().map { it.toString() }.filter { splitRef(it).first == pid }
+                if (mine.isNotEmpty()) return mine
+            }
+            return providers[pid]?.list("models").orEmpty().mapNotNull { it.asMap() }.sortedBy { it["vision"] != true }.take(1).map { "$pid:${it.str("id")}" }
         }
 
         fun splitRef(ref: String): Pair<String, String> {

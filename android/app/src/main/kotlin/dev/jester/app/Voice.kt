@@ -42,7 +42,7 @@ interface Voice {
     companion object {
         fun create(context: Context): Voice {
             val app = JesterApp.instance
-            if (app.prefs.voiceEngine == "groq" && app.keys.has("GROQ_API_KEY")) return GroqVoice(context)
+            if (app.prefs.voiceEngine == "groq" && app.prefs.onlyOne in setOf("", "groq") && app.keys.has("GROQ_API_KEY")) return GroqVoice(context)
             // Phones without a working recogniser for your language (Xiaomi: "failed (12)") fall back to the
             // cloud speech model your key already pays for, the same one hands-free uses.
             val cloud = runCatching { app.prefs.agentConfig(app.keys).let { CloudSpeech(it, budget = app.speechBudget(it)) } }.getOrNull()?.takeIf { it.engine != null }
@@ -50,6 +50,9 @@ interface Voice {
         }
     }
 }
+
+/** With one provider for everything, Google's online recogniser would be another company. */
+internal const val ONLY_HERE = "This phone can't write down your language by itself, and with one provider for everything your voice goes nowhere else. Type, or change it in Settings → Privacy"
 
 /** Android's SpeechRecognizer; on-device when the phone offers it (Android 12+), so audio stays on the phone. */
 class SystemVoice(private val context: Context, private val fallback: (() -> Voice)? = null) : Voice {
@@ -73,6 +76,10 @@ class SystemVoice(private val context: Context, private val fallback: (() -> Voi
             return
         }
         val local = onDevice && android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        if (!local && JesterApp.instance.prefs.onlyOne.isNotEmpty()) {
+            if (!useFallback(onPartial, onFinal, onError)) onError(ONLY_HERE)
+            return
+        }
         val r = if (local) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
         rec = r
         heard = false

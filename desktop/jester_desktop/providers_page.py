@@ -5,12 +5,13 @@ provider whose row you put it in; if its prefix belongs to another one, the page
 """
 from __future__ import annotations
 
+import contextlib
 import html
 import threading
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import catalogue, keys, onboard, sign_in, slots
+from jester_core import catalogue, keys, onboard, one, sign_in, slots
 from jester_core import config as jconfig
 from jester_core.secrets import redact
 from PySide6.QtCore import Qt, QUrl
@@ -118,6 +119,9 @@ class ProvidersPage(QWidget):
         self.browse = lambda kind: None
         content = QVBoxLayout(inner)
         content.setContentsMargins(0, 0, 0, 0)
+        from .one_provider import OneCard
+        self.everything = OneCard(self)
+        content.addWidget(self.everything)
         self.guide = Guide(self, onboard.needs_setup(self.cfg()))
         content.addWidget(self.guide)
         self.lay = QVBoxLayout()
@@ -134,6 +138,7 @@ class ProvidersPage(QWidget):
         typed = self.field.text() if self.field is not None else ""
         self.field = None
         clear(self.lay)
+        self.everything.reload()
         main, more = keys.rows(self.cfg())
         self.provider_rows = {}
         for r in main:
@@ -181,6 +186,8 @@ class ProvidersPage(QWidget):
             acts.append(("Replace" if r.source else "Add key", lambda: self.edit(r.id)))
         if (r.source or not r.key_env) and not waiting:
             acts.append(("Test", lambda: self.test(r.id)))
+        if r.source and not waiting and one.active(self.cfg()) != r.id and one.able(self.cfg(), r.id):
+            acts.append(("Use for everything", lambda: self.for_everything(r.id)))
         if r.source and r.signs_in:
             acts.append(("Manage usage", lambda: self.open_url(sign_in.USAGE)))
         if (r.source or r.custom) and not waiting:
@@ -311,6 +318,18 @@ class ProvidersPage(QWidget):
         self._run(pid, run, done)
         self.say(f"Waiting for your browser. {BEFORE}" if pid == "chatgpt" else
                  "Waiting for your browser. OpenRouter's page opens and makes a key for Jester; you can give it a spending limit there.", "info")
+
+    def for_everything(self, pid: str) -> Any:
+        """Show what this provider can do for Jester, and let you hand it every job."""
+        from .one_provider import offer
+        return offer(self, pid)
+
+    def in_background(self, fn: Callable[[], Any], done: Callable[[Any], None]) -> None:
+        def run() -> None:
+            got = fn()
+            with contextlib.suppress(RuntimeError):          # the window was closed meanwhile
+                self._later.call.emit(lambda: done(got))
+        threading.Thread(target=run, name="jester-provider", daemon=True).start()
 
     def stop_waiting(self) -> None:
         if self.waiting is not None:

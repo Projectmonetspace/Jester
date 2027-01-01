@@ -312,7 +312,8 @@ def choices(s: dict[str, Any], now: Any) -> list[tuple[Any, str]]:
         from PySide6.QtGui import QGuiApplication
         out = [out[0]] + [(i + 1, f"Screen {i + 1}") for i in range(len(QGuiApplication.screens()))]
     if all(v != now for v, _ in out):
-        out.append((now, f"{now} (not connected)" if what in ("microphones", "speakers") else str(now)))
+        from jester_core import catalogue
+        out.append((now, f"Only {catalogue.provider_name(now, None)}" if what == "provider" else f"{now} (not connected)" if what in ("microphones", "speakers") else str(now)))
     return out
 
 
@@ -667,7 +668,7 @@ def where_it_goes(cfg: jconfig.Config) -> list[tuple[str, str]]:
         if not ref:
             return ""
         pid = ref.split(":", 1)[0]
-        return "stays on this computer" if (cfg.providers.get(pid) or {}).get("local") or pid in ("local", "system") else \
+        return "stays on this computer" if pid in ("local", "system") or jconfig.here(cfg.providers.get(pid)) else \
             catalogue.provider_name(pid, cfg.providers.get(pid))
 
     look_at = {"never": "never sent", "always": "with every step", "on_change": "when the screen changed"}.get(
@@ -691,6 +692,21 @@ def where_it_goes(cfg: jconfig.Config) -> list[tuple[str, str]]:
     out.append(("What stays on this computer", here))
     if cfg.roles.get("tts"):
         out.insert(3, ("Replies read aloud", to("tts") or "the system's voice"))
+    from jester_core import one
+
+    def names(slots_: tuple[str, ...]) -> list[str]:
+        ids = [r.split(":", 1)[0] for s in slots_ for r in slots.chain(cfg, s) if slots.reachable(cfg, r)]
+        return [p for p in dict.fromkeys(ids) if p not in ("local", "system") and not jconfig.here(cfg.providers.get(p))]
+    asked = names(("planner", "clicker", "grounder"))
+    first = {slots.now(cfg, s).ref.split(":", 1)[0] for s in ("planner", "clicker", "grounder")}
+    others = " or ".join(catalogue.provider_name(p, cfg.providers.get(p)) for p in asked if p not in first)
+    rule = cfg.safety.get("other_company", "ask")
+    out.insert(len(out) - 1, ("If that company can't answer",
+               f"nobody else: you chose {catalogue.provider_name(only, cfg.providers.get(only))} for everything" if (only := one.active(cfg)) else
+               "nobody else" if not others or rule == "never" else f"{others}, without asking, as you chose" if rule == "always" else f"{others}, only after you say yes"))
+    paid = dict.fromkeys(one.charges(cfg, p) for p in [*asked, *names(("stt", "tts"))])
+    out.insert(len(out) - 1, ("What it may cost", " ".join(paid) or "Nothing."))
+    out.insert(len(out) - 1, ("Websites you or Jester open", "they get your connection's address, as with any browser. Connected programs get what you allow them under Tools, External agents"))
     return out
 
 

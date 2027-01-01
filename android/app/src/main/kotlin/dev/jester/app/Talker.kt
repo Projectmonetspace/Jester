@@ -42,6 +42,9 @@ object Talker : TextToSpeech.OnInitListener {
             if (hindi) return false
             e.setLanguage(Locale.US)
         }
+        if (JesterApp.instance.prefs.onlyOne.isNotEmpty() && e.voice?.isNetworkConnectionRequired == true) {     // that voice is made online, by another company
+            e.voice = e.voices.orEmpty().firstOrNull { it.locale.language == want.language && !it.isNetworkConnectionRequired } ?: return false
+        }
         e.setSpeechRate(1.0f + JesterApp.instance.prefs.speakRate / 20f)
         said = t
         until = SystemClock.elapsedRealtime() + (t.length * 1000L / 12) + echoMs()

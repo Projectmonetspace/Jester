@@ -453,7 +453,7 @@ class Eyes:
         if what == "errors":
             return Look({**out, "since": "the page began to load" if got.get("since") == "load" else "this was first asked here. Reload the page to hear of errors while it loads", "errors": [privacy.clean(str(x))[:500] for x in (got.get("errors") or [])[:50]]})
         words = privacy.clean(str(got.get("text") or ""))
-        return Look({**out, "text": words[:20_000], **({"cut": True} if len(words) > 20_000 else {})})
+        return Look({**out, "text": words[:20_000], **({"cut": True} if len(words) > 20_000 or got.get("cut") else {})})
 
 
 def _crop(image: Any, area: tuple[int, int, int, int]) -> Any:

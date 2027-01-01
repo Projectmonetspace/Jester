@@ -10,7 +10,7 @@ import html
 from collections.abc import Callable
 from typing import Any
 
-from jester_core import catalogue, keys, onboard, settings, sign_in, slots
+from jester_core import catalogue, keys, onboard, one, settings, sign_in, slots
 from jester_core import config as jconfig
 from jester_core.secrets import get_secret
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -432,6 +432,13 @@ class SetupWindow(QDialog):
         """You signed in with ChatGPT: say what that means, and use its first model when nothing else can plan yet."""
         def told() -> None:
             mine = [m for m in catalogue.cached().models if m.provider == "chatgpt"]
+            if mine and one.active(self.cfg) != "chatgpt":
+                self.say(f"<b>You're signed in with ChatGPT.</b>{html.escape(note)}", "ok")
+                self.providers.for_everything("chatgpt").rejected.connect(lambda: plain(mine))
+                return
+            plain(mine)
+
+        def plain(mine: list[catalogue.Model]) -> None:
             if mine and not slots.now(self.cfg, "planner").ref:
                 self._saved(slots.choose(self.cfg, "planner", mine[0].ref))
             use = (f"{html.escape(slots.line(self.cfg))}." if slots.now(self.cfg, "planner").ref.startswith("chatgpt:") else

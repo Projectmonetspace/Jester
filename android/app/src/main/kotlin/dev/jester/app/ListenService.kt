@@ -386,6 +386,7 @@ class ListenService : Service() {
             if (muted) { paused = true; return }
             destroy()
             val local = onDevice && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this@ListenService)
+            if (!local && JesterApp.instance.prefs.onlyOne.isNotEmpty()) { event(ONLY_HERE); stopSelf(); return }
             val r = try {
                 if (local) SpeechRecognizer.createOnDeviceSpeechRecognizer(this@ListenService)
                 else SpeechRecognizer.createSpeechRecognizer(this@ListenService)
@@ -453,7 +454,7 @@ class ListenService : Service() {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                         release(false); restart(0) }                       // nobody spoke, or nothing it knew: listen again
                     12, 13, 14 -> {                                          // this language isn't on the phone: use Google's online one
-                        if (local) { onDevice = false; event("On-phone recogniser can't do this language; using the online one") }
+                        if (local) { onDevice = false; if (JesterApp.instance.prefs.onlyOne.isEmpty()) event("On-phone recogniser can't do this language; using the online one") }
                         restart(200) }
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { event("Phone speech recognition needs the microphone permission"); stopSelf() }
                     else -> {
@@ -676,6 +677,8 @@ class ListenService : Service() {
         fun hearsWhere(context: Context): HearsWhere {
             val app = JesterApp.instance
             val how = app.prefs.handsFreeEngine
+            if (how == "phone" && app.prefs.onlyOne.isNotEmpty() && !(Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)))
+                return HearsWhere(Where.NOBODY, why = "Hands-free is off. $ONLY_HERE.")
             if (how == "phone" && SpeechRecognizer.isRecognitionAvailable(context))
                 return HearsWhere(if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) Where.UNTRIED else Where.ONLINE)
             if (how != "jester" && how != "cloud") return HearsWhere(Where.NOBODY)

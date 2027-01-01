@@ -78,6 +78,8 @@ def build_provider(cfg: Config, provider_id: str) -> Provider:
     p = cfg.providers.get(provider_id)
     if p is None:
         raise ProviderError(f"unknown provider {provider_id!r}", provider_id)
+    if not cfg.allows(provider_id):                  # the last door: whatever a list, a profile or a request says
+        raise AuthError(f"{provider_id}: you chose one provider for everything, and this isn't it", provider_id)
     kind = p.get("kind", "openai")
     cls = OllamaProvider if provider_id == "ollama" and kind == "openai" else KINDS.get(kind)
     if cls is None:

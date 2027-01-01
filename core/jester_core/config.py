@@ -11,6 +11,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import spec
 from .grounding.coords import CONVENTIONS
@@ -28,7 +29,7 @@ DEFAULTS: dict[str, Any] = {
                     "max_elements": 150, "send_image": "auto", "zoom": "auto", "hide_sensitive": True, "never_share": []},
     "planner": {"max_batch": 5, "stream": True, "second_model": True, "side_by_side": True, "settle_s": 0.35},
     "safety": {"approval_timeout_s": 10, "background_approval_timeout_s": 600, "approval_default": "cancel", "dual_check_coordinates": False,
-               "extra_risk_words": {}, "other_company": "ask"},
+               "extra_risk_words": {}, "other_company": "ask", "only_company": ""},
     "voice": {"engine": "auto", "local_model": "base", "compute_type": "int8", "device": "cpu", "vad": "silero",
               "language": "", "hotkey": "", "cloud_model": "", "auto_send": True,
               "hands_free": False, "hindi": None, "early": True, "live_words": True, "mine": False, "wake_word": "jester", "follow_s": 20, "pause_s": 0.7, "ready_listen_s": 30,
@@ -188,6 +189,10 @@ class Config:
     instructions: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(DEFAULTS["instructions"]))
     prompts: dict[str, Any] = field(default_factory=lambda: dict(DEFAULTS["prompts"]))
 
+    def allows(self, pid: str) -> bool:
+        """May anything be sent there at all? With one provider chosen for everything, only it and what runs on this computer."""
+        return allows(str((self.safety or {}).get("only_company") or ""), pid, self.providers)
+
     def chain(self, role: str) -> list[tuple[str, str]]:
         if role == "actor":
             role = "planner"
@@ -277,6 +282,27 @@ def split_ref(ref: str) -> tuple[str, str]:
     return provider.strip(), model.strip()
 
 
+def own_planner(pid: str, providers: dict[str, dict[str, Any]]) -> list[str]:
+    """What plans when your list has nothing from the one provider you chose: what Jester's own profiles use there, else its first model."""
+    for prof in profiles().values():
+        if mine := [r for r in (prof.get("roles") or {}).get("planner") or [] if split_ref(r)[0] == pid]:
+            return mine
+    models = (providers.get(pid) or {}).get("models") or []
+    return [f"{pid}:{m['id']}" for m in sorted(models, key=lambda m: not m.get("vision"))[:1]]
+
+
+RESEARCH_KEYS = ("coordinator_model", "research_model", "coordinator_alternate", "research_alternate")
+
+
+def here(p: dict[str, Any] | None) -> bool:
+    """A server on this computer. A "local" one whose address points elsewhere isn't."""
+    return (urlsplit(expand_url(str((p or {}).get("base_url") or ""))).hostname or "") in ("localhost", "127.0.0.1", "::1")
+
+
+def allows(only: str, pid: str, providers: dict[str, dict[str, Any]]) -> bool:
+    return not only or pid in (only, "local", "system", "phone") or (providers.get(pid) or {}).get("kind") == "fake" or here(providers.get(pid))
+
+
 def _heuristics(provider: str, model: str, kind: str) -> dict[str, Any]:
     """Best guesses for models not in the catalogue. Users override in config.toml."""
     m = model.lower()
@@ -359,6 +385,13 @@ def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None
         base = {**base, **{k: v for k, v in pover.items() if k != "models"}, "models": list(models.values())}
         providers[pid] = base
     cache: dict[str, dict[str, Any]] = {}
+    only = str(merged["safety"].get("only_company") or "")
+    if only:
+        roles = {r: [x for x in refs if allows(only, split_ref(x)[0], providers)] for r, refs in roles.items()}
+        roles["planner"] = roles["planner"] or own_planner(only, providers)
+        for k in RESEARCH_KEYS:
+            if merged["browser"].get(k) and not allows(only, split_ref(merged["browser"][k])[0], providers):
+                merged["browser"][k] = ""
     cp = cache_path()
     if cp.is_file():
         try:
@@ -459,6 +492,7 @@ stay_open = true       # after a task the pill waits for the next one (Hide or E
 # blocked_apps = ["netbanking", "1password"]  # no action while one of these is in front (app or window title)
 # out_of_scope = { send = "block", submit = "ask" }  # an action your request never asked for
 
+# only_company = ""                         # e.g. "chatgpt": nothing goes to any other provider, whatever the lists say
 # other_company = "ask"                     # your model's company can't answer: "ask" before the next one in the list gets the task, "always", "never"
 # approval_timeout_s = 10                   # seconds an approval waits (3 or more); no answer means no
 

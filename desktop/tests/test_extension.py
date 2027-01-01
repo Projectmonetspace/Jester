@@ -430,6 +430,22 @@ def test_concurrent_background_tabs_keep_their_own_fields(rig):
             tab.close()
 
 
+def test_the_whole_page_as_a_list(rig):
+    """What jester_page "snapshot" gives a connected program."""
+    b, link, dev, url = rig
+    b.do("goto", url=url)
+    end = time.monotonic() + 8
+    while not link.connected and time.monotonic() < end:
+        time.sleep(0.05)
+    got = dev.page.link.post("outline", {}).result(6)
+    lines = got["text"].split("\n")
+    assert got["url"].startswith(url) and lines[0] == "# Weekly basket" and not got["cut"]
+    assert "[field] Search: old words" in lines and "[field] Password: (filled, not shown)" in lines and "[field] Card number: (filled, not shown)" in lines
+    assert any(x.startswith("[link] ") and " -> http" in x for x in lines) and any(x.startswith("[button] ") for x in lines)
+    assert "hunter2" not in got["text"] and "4111" not in got["text"] and len(lines) == len([x for x in lines if x.strip()])
+    print(got["text"])
+
+
 def test_a_pages_errors_are_only_heard_once_asked_for(rig):
     b, link, dev, url = rig
     b.do("goto", url=url)

@@ -421,6 +421,58 @@
       text: parts.join("\n\n").replace(/[ \t\u00a0]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1_000_000) };
   }
 
+  /** The whole page as a list, also what is scrolled away: headings, text, fields with what is in them, buttons, links with where they go. */
+  function outline() {
+    const end = performance.now() + 400, lines = [];
+    let cut = false;
+    const put = (line) => { if (line && line !== lines[lines.length - 1]) lines.push(line.slice(0, 400)); };
+    const walk = (node) => {
+      if (lines.length >= 600 || performance.now() > end) { cut = true; return; }
+      if (node.nodeType === 3) {  // a label is its field's name already
+        const l = node.parentElement && node.parentElement.closest("label");
+        if (!(l && l.control && shown(l.control))) put(clean(node.textContent));
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const el = node, t = tag(el);
+      if (["script", "style", "noscript", "template"].includes(t)) return;
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" && !el.children.length) return;
+      if (t === "iframe" || t === "frame") {
+        let inner = null;
+        try { inner = el.contentDocument; } catch { /* another site's frame */ }
+        if (inner && inner.body) walk(inner.body); else if (shown(el)) put("[frame of another site]");
+        return;
+      }
+      if (/^h[1-6]$/.test(t)) { if (shown(el)) put("#".repeat(Number(t[1])) + " " + visibleText(el)); return; }
+      if (t === "img") { if (clean(el.alt) && shown(el)) put(`[picture] ${clean(el.alt)}`); return; }
+      const r = shown(el) ? role(el, style) : "";
+      if (r && !(t === "label" && shown(el.control))) {
+        const n = name(el), ctl = t === "label" ? el.control : el;
+        const off = el.disabled || el.getAttribute("aria-disabled") === "true" ? " (disabled)" : "";
+        if (r === "link") { put(`[link] ${n}${el.href ? ` -> ${String(el.href).slice(0, 200)}` : ""}`); return; }
+        if (["checkbox", "radio", "switch"].includes(r)) { put(`[${r}] ${n}: ${(ctl.checked !== undefined ? ctl.checked : el.getAttribute("aria-checked") === "true") ? "on" : "off"}${off}`); return; }
+        if (r === "text_field" || r === "combo_box" && t === "select") {
+          const v = secret(el) ? (el.value ? "(filled, not shown)" : "") : t === "select" ? clean([...el.selectedOptions].map((o) => o.text).join(", ")) : clean(el.value !== undefined ? el.value : el.innerText);
+          put(`[${r === "text_field" ? "field" : "choice"}] ${n}: ${v.slice(0, 200)}${off}`);
+          return;
+        }
+        const whole = visibleText(el).length < 120 && !el.querySelector("a[href],button,input,select,textarea,h1,h2,h3");
+        if (n && whole) { put(`[${r.replace("_", " ")}] ${n}${off}`); return; }
+      }
+      if (["select", "textarea", "input", "svg", "canvas"].includes(t)) return;
+      // A paragraph without anything to press in it is one line; anything else is taken apart.
+      if (t !== "body" && !el.children.length || ["p", "li", "td", "th", "dd", "dt", "label", "blockquote"].includes(t) && !el.querySelector("a[href],button,input,select,textarea,iframe,h1,h2,h3,h4,ul,ol,table,p")) {
+        if (shown(el) && !shadow(el)) { put(visibleText(el).length < 200 ? visibleText(el) : clean(el.innerText).slice(0, 400)); return; }
+      }
+      const root = shadow(el);
+      for (const c of (root || el).childNodes) walk(c);
+      if (root) for (const c of el.children) if (c.assignedSlot) walk(c);
+    };
+    if (document.body) walk(document.body);
+    return { title: document.title, url: location.href, text: lines.join("\n"), cut };
+  }
+
   // X11 may deliver the button release at the new location if we restore the
   // pointer immediately. Synchronize with Chromium without storing event data.
   let release = null;
@@ -451,7 +503,7 @@
     return on;
   }
 
-  const OPS = { page, click, type: write, enter, scroll, text,
+  const OPS = { page, click, type: write, enter, scroll, text, outline,
     back() {  // (the browser's own Back skips pages nobody clicked in)
       if (history.length < 2) throw new Error("there is no page before this one");
       setTimeout(() => history.back(), 0);

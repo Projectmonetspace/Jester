@@ -258,7 +258,7 @@ def load_provider(cfg: Config, pid: str, client: httpx.Client, key: str = "") ->
 
 
 def provider_name(pid: str, p: dict[str, Any] | None = None) -> str:
-    names = {"openrouter": "OpenRouter", "openai": "OpenAI", "xai": "xAI", "deepseek": "DeepSeek", "nvidia": "NVIDIA",
+    names = {"openrouter": "OpenRouter", "chatgpt": "ChatGPT", "openai": "OpenAI", "xai": "xAI", "deepseek": "DeepSeek", "nvidia": "NVIDIA",
              "github": "GitHub Models", "sarvam": "Sarvam", "huggingface": "Hugging Face", "sambanova": "SambaNova", "lmstudio": "LM Studio"}
     return str((p or {}).get("label") or names.get(pid) or pid.replace("-", " ").replace("_", " ").title())
 
@@ -334,6 +334,9 @@ def refresh(cfg: Config, client: httpx.Client | None = None) -> Catalogue:
         if pid.startswith("custom-") or (p.get("key_env") and get_secret(p["key_env"])):
             jobs[pid] = lambda pid=pid: load_provider(cfg, pid, c)  # type: ignore[misc]
     rows: list[Model] = []
+    for pid in [pid for pid in jobs if not cfg.allows(pid)]:      # one provider for everything: the others aren't even asked for a list
+        del jobs[pid]
+        rows += [m for m in old.models if m.provider == pid]
     problems: dict[str, str] = {}
     try:
         with cf.ThreadPoolExecutor(max_workers=4) as pool:

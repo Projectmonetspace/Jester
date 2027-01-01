@@ -324,6 +324,11 @@
             "never"
           ],
           "description": "When the company of your first model can't answer: whether the task may go to another company in the list. A model on your own computer is no company."
+        },
+        "only_company": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "One provider for everything, e.g. \"chatgpt\": nothing is sent to any other, whatever the lists say. Models on your own device still work. Empty: as the lists say."
         }
       }
     },

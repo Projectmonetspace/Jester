@@ -79,6 +79,8 @@ def display(ref: str) -> str:
     pid, mid = split_ref(ref)
     if pid == "system":
         return "System voice"
+    if ref == "local:vosk-en":
+        return "English on this computer"
     if pid == "local":
         return f"Whisper {mid} on this computer"
     return catalogue.name_of(pid, mid)
@@ -87,9 +89,11 @@ def display(ref: str) -> str:
 def reachable(cfg: Config, ref: str) -> bool:
     """Its provider needs no key, or the key is saved."""
     pid, _ = split_ref(ref)
+    if not cfg.allows(pid):
+        return False
     if pid == "local":
         from . import voice
-        return voice.local_available()
+        return voice.local_ready(ref)
     if pid in ("system", "fake"):
         return True
     p = cfg.providers.get(pid)
@@ -161,6 +165,9 @@ def offers(cfg: Config, slot: str, cat: catalogue.Catalogue) -> list[catalogue.M
         for mid in voice.OPENROUTER_VOICE:
             if (m := cat.get(f"openrouter:{mid}")) is not None:
                 out.append(replace(m, kind="stt"))
+        out.append(catalogue.Model("local", "vosk-en", "English on this computer", "Vosk", "stt", local=True, free=True, open=True,
+                                   description="Runs on this computer; your audio never leaves it. English only, and it makes more mistakes "
+                                               "than an online model. Downloads about 40 MB the first time."))
         for size, mb in LOCAL_STT_MB.items():
             out.append(catalogue.Model("local", size, f"Whisper {size}", "OpenAI", "stt", local=True, free=True, open=True,
                                        description=f"Runs on this computer; your audio never leaves it. Downloads about "
@@ -168,7 +175,7 @@ def offers(cfg: Config, slot: str, cat: catalogue.Catalogue) -> list[catalogue.M
     if slot == "tts":
         out.append(catalogue.Model(*SYSTEM_VOICE.split(":"), "System voice", "This computer", "tts",
                                    local=True, free=True, description="Free and instant; nothing is sent anywhere."))
-    return out
+    return [m for m in out if cfg.allows(m.provider)]
 
 
 def replacements(cfg: Config, slot: str, without: str, cat: catalogue.Catalogue) -> list[tuple[str, str]]:
@@ -201,6 +208,8 @@ def _with(ref: str, old: list[str], preset: list[str]) -> list[str]:
 
 def choose(cfg: Config, slot: str, ref: str, path: str | Path | None = None) -> Path:
     """Put a model at the front of a slot and save it. Raises ValueError when it can't do the job."""
+    if not cfg.allows(split_ref(ref)[0]):
+        raise ValueError("You chose one provider for everything. Choose models one by one first, in Settings → Providers.")
     cat = catalogue.cached()
     m = next((x for x in offers(cfg, slot, cat) if x.ref == ref), None) or cat.get(ref)
     if m is not None and (why := accepts(cfg, slot, m)):

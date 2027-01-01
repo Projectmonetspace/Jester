@@ -1,0 +1,85 @@
+{
+ "$comment": "One provider for everything (safety.only_company): which models are left of your lists, and who may be asked at all. Providers \"one\" and \"two\" are companies, \"near\" runs on this device and \"lan\" on another computer of yours. Checked by the configuration in Python and Kotlin.",
+ "cases": [
+  {
+   "name": "off: as the lists say",
+   "only": "",
+   "planner": [
+    "one:a",
+    "two:a"
+   ],
+   "stt": [
+    "two:s"
+   ],
+   "left": [
+    "one:a",
+    "two:a"
+   ],
+   "left_stt": [
+    "two:s"
+   ],
+   "allowed": [
+    "one",
+    "two",
+    "near",
+    "lan"
+   ]
+  },
+  {
+   "name": "another company's models are left out",
+   "only": "one",
+   "planner": [
+    "two:a",
+    "one:b",
+    "near:a",
+    "lan:a"
+   ],
+   "stt": [
+    "two:s"
+   ],
+   "left": [
+    "one:b",
+    "near:a"
+   ],
+   "left_stt": [],
+   "allowed": [
+    "one",
+    "near"
+   ]
+  },
+  {
+   "name": "nothing of it in the list: its first model that sees",
+   "only": "one",
+   "planner": [
+    "two:a"
+   ],
+   "stt": [],
+   "left": [
+    "one:b"
+   ],
+   "left_stt": [],
+   "allowed": [
+    "one",
+    "near"
+   ]
+  },
+  {
+   "name": "your own computer as the one",
+   "only": "lan",
+   "planner": [
+    "one:a"
+   ],
+   "stt": [
+    "one:s"
+   ],
+   "left": [
+    "lan:b"
+   ],
+   "left_stt": [],
+   "allowed": [
+    "lan",
+    "near"
+   ]
+  }
+ ]
+}

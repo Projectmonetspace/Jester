@@ -370,7 +370,7 @@ class CloudSpeech(private val cfg: AgentConfig, private val given: OkHttpClient?
 
     /** The speech models in order: yours, else Jester's. Only the first provider with a key is ever sent anything. */
     val chain: List<String> = (cfg.roles["stt"]?.filter { it.substringBefore(":") in ENGINES }?.ifEmpty { null } ?: DEFAULTS)
-        .map { AgentConfig.splitRef(it) }.map { (p, m) -> "$p:" + cfg.resolveModel(p, m) }
+        .map { AgentConfig.splitRef(it) }.filter { (p, _) -> cfg.allows(p) }.map { (p, m) -> "$p:" + cfg.resolveModel(p, m) }
 
     val engine: String? = chain.map { it.substringBefore(":") }.firstOrNull { pid ->
         val env = cfg.providers[pid]?.get("key_env") as? String

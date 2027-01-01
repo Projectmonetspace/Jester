@@ -222,7 +222,7 @@ class Speaker:
         v = dict((cfg.voice if cfg is not None else voice_cfg) or {})
         self.cfg = cfg
         refs = (cfg.roles.get("tts") if cfg is not None else None) or []
-        self.models = [m for p, m in map(split_ref, refs) if p == "openrouter"]
+        self.models = [m for p, m in map(split_ref, refs) if p == "openrouter" and cfg is not None and cfg.allows(p)]
         self.model_voice = str(((cfg.slots if cfg is not None else {}).get("tts") or {}).get("voice", "") or "")
         try:
             self.rate = int(v.get("speak_rate", 0) or 0)

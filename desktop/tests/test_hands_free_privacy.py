@@ -202,7 +202,10 @@ def test_clouds_names_every_service_that_can_get_the_audio(monkeypatch):
     cfg.roles.pop("stt", None)
     assert voice.clouds(cfg) == ["OpenRouter"]
     cfg.roles["stt"] = ["openrouter:openai/whisper-large-v3-turbo", "groq:whisper-large-v3-turbo", "gemini:@free-flash"]
-    assert voice.clouds(cfg) == ["OpenRouter", "Groq"]             # no Gemini key: it can't get anything
+    assert voice.clouds(cfg) == ["OpenRouter"]                     # no Gemini key: it can't get anything. Groq only once you said so:
+    cfg.safety["other_company"] = "always"
+    assert voice.clouds(cfg) == ["OpenRouter", "Groq"]
+    cfg.safety["other_company"] = "ask"
     monkeypatch.setattr(voice, "local_available", lambda: True)
     cfg.roles["stt"] = ["local:base", "groq:whisper-large-v3-turbo"]
     assert voice.clouds(cfg) == ["Groq"]                            # the fallback counts: audio can go there
