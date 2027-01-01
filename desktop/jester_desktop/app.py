@@ -56,6 +56,7 @@ AFTER_ERROR_S = 8.0   # one-shot runs: how long an error stays up (Retry still w
 
 class Bridge(QObject):
     openBar = Signal()
+    agentsLost = Signal(str)     # programs that still start a Jester that has moved
     tasksChanged = Signal(float)
     talk = Signal(bool)
     finished = Signal(object)
@@ -188,6 +189,9 @@ class DesktopApp:
         self.tray: QSystemTrayIcon | None = None
         self._agents_action: QAction | None = None
         self._agents_said = ""
+        self.bridge.agentsLost.connect(lambda said: self._notice("Jester was moved", said))
+        self._agent_link: Any = None          # made when a program is connected, or the page for it is opened
+        self._share_pill: Any = None
         self._hf_action: QAction | None = None
         self._hf_shown = False      # the pill is showing hands-free "Listening…" (or "Transcribing…")
         self._last_hf_id = 0
@@ -768,7 +772,7 @@ class DesktopApp:
         self._hf_action = hf
         self._agents_action = QAction("", menu)
         self._agents_action.setVisible(False)
-        self._agents_action.triggered.connect(lambda _=False: self._tools.revoke_agents())
+        self._agents_action.triggered.connect(lambda _=False: self._agents_stop())
         menu.addAction(self._agents_action)
         self._audio_action = QAction("Microphone off", menu)      # who gets what you say, right now
         self._audio_action.setEnabled(False)
@@ -922,9 +926,8 @@ class DesktopApp:
 
         if getattr(self, "_tools", None) is None:
             self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together,
-                                      admission=self.session.background.admission, runner=self.session)
+                                      admission=self.session.background.admission, runner=self.session, get_link=self.agents)
             self._tools.setWindowIcon(jester_icon())
-        self._tools.on_agents = self._agents_may
         self._tools.on_task = self._parallel_task if self.session.resident else None
         if agents:
             self._tools.shell.show_page(self._tools.agents_index)
@@ -938,12 +941,57 @@ class DesktopApp:
         self._tools.raise_()
         self._tools.activateWindow()
 
-    def _agents_may(self, said: str) -> None:
-        """What connected programs may do without asking stands in the tray menu, where a click takes it back."""
-        if self._agents_action is not None and said != self._agents_said:
+    # ------------------------------------------------------------ programs that use this Jester
+
+    def agents(self) -> Any:
+        """The one link to them, for the whole app."""
+        if self._agent_link is None:
+            from . import agent_home
+            from .agent_link import AgentLink
+            agent_home.point()              # their configurations name a link that shows here, wherever "here" is now
+            self._agent_link = AgentLink(self.session)
+            self._agent_link.changed.connect(self._agents_changed)
+            self._agent_link.start()
+        return self._agent_link
+
+    def start_agents(self) -> None:
+        """Be there for the programs you connected once. Without any, nothing is loaded."""
+        from . import agent_home
+        if self._closed or self._agent_link is not None or not agent_home.programs():
+            return
+        link = self.agents()
+        if getattr(sys, "frozen", False):
+            names = {c: p.name for c, p in link.programs.items()}
+
+            def look() -> None:
+                from . import clients
+                lost = [name for c, name in names.items() if clients.status(c).state == "moved"]
+                if lost:
+                    self.bridge.agentsLost.emit(f"{' and '.join(lost)} still start{'s' if len(lost) == 1 else ''} Jester from where it was before. Open Tools → External agents and press Repair.")
+            threading.Thread(target=look, name="jester-agents-look", daemon=True).start()
+
+    def _agents_stop(self) -> None:
+        for p in list(self._agent_link.programs.values()):
+            self._agent_link.take(p)
+
+    def _agents_changed(self) -> None:
+        """Who has access stands in the tray menu, and who can see the screen on the screen itself. A click on either ends it."""
+        link = self._agent_link
+        if link is None or self._closed:
+            return
+        on = [p for p in link.programs.values() if link.on(p)]
+        see = [p for p in on if p.share != "off" and p.run != "agent"]
+        if see and self._share_pill is None:
+            from .agent_pill import SharePill
+            self._share_pill = SharePill(self._agents_stop)
+        if self._share_pill is not None:
+            self._share_pill.tell([p.name for p in see], any(s.watching for s in link._sessions()))
+        said = f"{', '.join(p.name for p in on)} {'have' if len(on) > 1 else 'has'} access" if on else ""
+        if said != self._agents_said:
             self._agents_said = said
-            self._agents_action.setText(f"{said}. Revoke")
-            self._agents_action.setVisible(bool(said))
+            if self._agents_action is not None:
+                self._agents_action.setText(f"{said}. Disconnect")
+                self._agents_action.setVisible(bool(said))
             self._sync_tray()
 
     def reload_config(self) -> None:
@@ -1029,8 +1077,10 @@ class DesktopApp:
 
     def quit(self) -> None:
         self._closed = True
-        if getattr(self, "_tools", None) is not None:
-            self._tools.disconnect_agents()
+        if self._agent_link is not None:
+            self._agent_link.close()
+        if self._share_pill is not None:
+            self._share_pill.close()
         for t in self._timers:
             t.stop()
         if self.scheduler is not None:
@@ -1100,6 +1150,7 @@ def run_resident(cfg: Config, *, router: Any = None, theme: str | None = None, r
     app = DesktopApp(cfg, router=router, theme=theme, reduce_motion=reduce_motion, tee=tee, resident=True)
     listening = app.session.start_listening()
     tray = app.add_tray()
+    app.later(1200, app.start_agents)
     from jester_core import onboard
 
     setup_page = None

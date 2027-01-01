@@ -129,6 +129,7 @@ class Program:
     look_first: bool = False            # you look at every picture before it is handed over
     console: bool = False               # what the page's console reports, too
     phone: str = ""                     # the paired phone it may use
+    hours: int = 1                      # for how long Renew access gives it
     mode: str = "ask"                   # agent_work.MODES
     trust: Grant | None = None          # full access
     epoch: int = 0                      # Stop ends what was allowed
@@ -139,7 +140,7 @@ class Program:
     last: dict = field(default_factory=dict)    # the last real connection: name, version, pid, program, connected, listed, called, tool (times)
     unlike: str = ""                    # what connected under this name but calls itself something else
 
-    KEPT = ("run", "share", "whole", "look_first", "console", "mode", "phone")
+    KEPT = ("run", "share", "whole", "look_first", "console", "mode", "phone", "hours")
 
     def on(self) -> bool:
         """Does its access still hold? Also not when the clock was put back, by more than the minute a computer may correct it."""
@@ -438,7 +439,7 @@ class AgentLink(QObject):
     @staticmethod
     def _fits(key, value):
         return value in {"run": agent_tools.RUNS, "share": agent_tools.SHARES, "mode": ("ask", "auto")}[key] if key in ("run", "share", "mode") \
-            else isinstance(value, str) if key == "phone" else isinstance(value, bool)
+            else isinstance(value, str) if key == "phone" else value in HOURS and not isinstance(value, bool) if key == "hours" else isinstance(value, bool)
 
     # ------------------------------------------------------------ which programs there are
 
@@ -474,6 +475,12 @@ class AgentLink(QObject):
         agent_home.remember(client, name=p.name)
         self._listen({client: agent_home.key_of(client)})
         return p
+
+    def forget_seen(self, p):
+        """It is registered anew: what was verified before says nothing about that."""
+        p.last, p.unlike = {}, ""
+        agent_home.remember(p.id, last={})
+        self.changed.emit()
 
     def new_key(self, client):
         """Repair: the old key is worth nothing from now on."""
@@ -553,9 +560,9 @@ class AgentLink(QObject):
 
     # ------------------------------------------------------------ access, for a time
 
-    def give(self, p, hours=1):
+    def give(self, p, hours=None):
         """Renew access: your click, and only that. Full access isn't renewed with it: that is a choice of its own."""
-        seconds = min(max(HOURS), max(0.01, hours)) * 3600
+        seconds = min(max(HOURS), max(0.01, hours or p.hours)) * 3600
         if p.mode == "full":
             p.mode, p.trust = "ask", None
         p.epoch = getattr(self.runner, "_cancel_epoch", 0)
@@ -640,7 +647,7 @@ class AgentLink(QObject):
                 p.quiet = time.monotonic() + QUIET_S
                 self._knocked(p)
 
-        self.confirm(f"Jester · {p.name}", f"{p.name} wants to use Jester. Allow it for 1 hour?", self.terms(p), decide)
+        self.confirm(f"Jester · {p.name}", f"{p.name} wants to use Jester. Allow it for {p.hours} hour{'s' if p.hours > 1 else ''}?", self.terms(p), decide)
 
     def terms(self, p):
         """What access means for this program as you have set it, in words."""

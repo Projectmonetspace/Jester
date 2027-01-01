@@ -221,22 +221,54 @@ def test_a_box_that_ignores_ctrl_a_is_cleared_all_the_same(full, keys):
     assert did == [*keys, "new"]
 
 
-def test_settings_and_tools_find_same_agent_session(cfg):
+def until(done, seconds=10):
+    from PySide6.QtWidgets import QApplication
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.005)
+    return done()
+
+
+def test_settings_and_tools_find_the_same_connected_programs(cfg):
     app = appmod.DesktopApp(cfg, resident=True)
     try:
         app.open_setup()
         app._setup.open_agents()
         w = app._tools
         assert w.shell.pages.currentIndex() == w.agents_index
-        w.agent_enable.click()
-        assert w.agent_link.address
-        address = w.agent_link.address
+        assert until(lambda: w.agents.scanned) and w.agents.link is app.agents() and not app.agents().address      # nothing is open without a program
+        app.agents().connect_program("codex")
+        assert app.agents().address
         w.close()
         app.open_tools(agents=True)
-        assert app._tools.agent_link.address == address
+        assert app._tools.agents.link is app.agents()
     finally:
         app.quit()
-    assert not w.agent_link.address
+    assert not app.agents().address
+
+
+def test_the_programs_you_connected_are_served_from_the_start_and_shown_while_they_see(cfg):
+    from jester_desktop import agent_home
+    app = appmod.DesktopApp(cfg, resident=True)
+    app.start_agents()
+    assert app._agent_link is None                                  # none connected: nothing is loaded
+    agent_home.make_key("codex")
+    agent_home.remember("codex", name="Codex", share="after")
+    try:
+        app.start_agents()
+        link = app._agent_link
+        assert until(lambda: link.address) and app._share_pill is None and not app._agents_said        # there, and allowed nothing
+        p = link.programs["codex"]
+        link.give(p)
+        assert app._agents_said == "Codex has access" and app._share_pill.isVisible() and "Codex can see your screen" in app._share_pill.said.text()
+        link.choose(p, share="off")
+        assert not app._share_pill.isVisible() and app._agents_said
+        link.choose(p, share="demand")
+        app._share_pill.stop.click()
+        assert not link.on(p) and not app._share_pill.isVisible() and not app._agents_said
+    finally:
+        app.quit()
 
 
 def test_settings_search_reveals_tool_controls_without_activating_them(cfg):
@@ -262,7 +294,7 @@ def test_settings_search_reveals_tool_controls_without_activating_them(cfg):
             target = getattr(win, widget)
             assert pane.isAncestorOf(target) and target.isVisible()
             assert pane.viewport().rect().contains(target.mapTo(pane.viewport(), target.rect().center())), title
-        assert not win.agent_link and not win.allow_team.isChecked() and not win.learn.isChecked()
+        assert not (win.agent_link and win.agent_link.address) and not win.allow_team.isChecked() and not win.learn.isChecked()
         assert not setup.edits.pending and not win.estimate_note.text()
     finally:
         app.quit()
@@ -287,7 +319,7 @@ def test_launch_a_tools_page_without_grant_or_losing_command_bar(cfg, monkeypatc
                 tools = app._tools
                 expected = tools.agents_index if page == "external-agents" else tools.parallel_index
                 results.append(tools.isVisible() and tools.shell.pages.currentIndex() == expected)
-                results.append(not app.bar.isVisible() and not tools.agent_link and not tools.allow_team.isChecked())
+                results.append(not app.bar.isVisible() and not (tools.agent_link and tools.agent_link.address) and not tools.allow_team.isChecked())
                 tools.close()
                 results.append(app.bar.isVisible())
                 app.bar.close_bar()

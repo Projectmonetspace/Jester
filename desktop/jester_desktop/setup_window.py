@@ -116,8 +116,8 @@ class SetupWindow(QDialog):
             pane = self.panes[info["id"]] = SettingsPane(info["id"], self.edits, **extra.get(info["id"], {}))
             self.shell.add_page(info["title"], info["icon"], scrolled(pane))
             self.page_ids.append(info["id"])
-        from .agent_link import CLIENTS
-        self.agent_clients = CLIENTS[:-1]
+        from .clients import CLIENTS
+        self.agent_clients = [c.name for c in CLIENTS.values() if c.id != "custom"]
         self.on_agents = None
         self.on_tool_link = None
         agents = QWidget()
@@ -125,7 +125,7 @@ class SetupWindow(QDialog):
         panel = QVBoxLayout(agents)
         panel.addWidget(label("External agents", "big"))
         panel.addWidget(label(f"Use Jester from {', '.join(self.agent_clients)} or another local MCP client. "
-                              "You approve tasks here on the computer. Access starts off."))
+                              "Connect each once, and choose here on the computer what it may do and see. Access starts off."))
         panel.addWidget(button("Open external agent setup", self.open_agents, "primary"))
         panel.addWidget(label("To give Jester tools from another MCP server, use Tools → Connections instead.", "dim"))
         panel.addStretch()

@@ -25,7 +25,7 @@ DEFAULTS: dict[str, Any] = {
                "max_daily_usd": 1.0, "unknown_price_per_m": [5.0, 15.0],
                "max_consecutive_failures": 4, "model_timeout_s": 60},
     "observation": {"max_edge": 1280, "format": "jpeg", "quality": 70, "change_threshold": 6,
-                    "max_elements": 150, "send_image": "auto", "zoom": "auto", "hide_sensitive": True},
+                    "max_elements": 150, "send_image": "auto", "zoom": "auto", "hide_sensitive": True, "never_share": []},
     "planner": {"max_batch": 5, "stream": True, "second_model": True, "side_by_side": True, "settle_s": 0.35},
     "safety": {"approval_timeout_s": 10, "background_approval_timeout_s": 600, "approval_default": "cancel", "dual_check_coordinates": False,
                "extra_risk_words": {}, "other_company": "ask"},

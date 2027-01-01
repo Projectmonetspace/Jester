@@ -10,11 +10,10 @@ from test_together import pair  # noqa: F401
 @pytest.fixture
 def mobile(pair):
     app = ensure_qapp()
-    link = AgentLink(pair)
-    link.enable(phone=pair.t.peers.pick())
-    session = session(link)
-    yield session
-    link.disable()
+    link = linked(pair)
+    link.choose(link.p, phone=pair.t.peers.pick())
+    yield session(link)
+    link.close()
     app.processEvents()
 
 
@@ -50,24 +49,22 @@ def test_phone_revocation_and_late_approval(pair, mobile):
     submit(mobile)
     tid = pair.phone.get("external_request")["id"]
     pair.phone.say(dict(t="external_state", id=tid, state="pending"))
-    mobile.host.disable()
+    mobile.host.take(mobile.program)
     assert pair.phone.get("external_stop")["id"] == tid
     pair.phone.say(dict(t="external_state", id=tid, state="approved"))
     until(lambda: not pair.background.running)
-    assert mobile.closed and not pair.seen
+    assert not mobile.host.on(mobile.program) and not pair.seen
     assert not any(m["t"] in ("external_start", "task") for m in list(pair.phone.inbox.queue))
 
 
 def test_phone_never_uses_generic_queue(pair, mobile):
     link = mobile.host
-    link.disable()
-    link.enable()
+    link.choose(link.p, phone="")
     other = session(link)
     assert "jester_android_task" not in {t["name"] for t in other.tools()}
     with pytest.raises(ValueError):
         submit(other)
-    link.disable()
-    link.enable(phone="gone")
+    link.choose(link.p, phone="gone")
     assert submit(session(link))["state"] == "unavailable"
     assert not pair.background.running and not pair.background.queue
 

@@ -241,6 +241,13 @@
           ],
           "description": "Second, zoomed-in look when a target is found from pixels. auto: when the screenshot was shrunk to half size or less, or the planner asks for the same target again (the first try likely missed). Costs one more grounder call."
         },
+        "never_share": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Apps or window titles (a part is enough) that a program connected under Tools, External agents never sees, whatever you share with it."
+        },
         "hide_sensitive": {
           "type": "boolean",
           "description": "Take card and ID numbers, one-time codes, written passwords and keys out of the words on the screen before they go to a model."

@@ -796,21 +796,30 @@ def cmd_selftest(args: argparse.Namespace) -> int:
                 tools = app._tools
                 if tools.shell.pages.currentIndex() != tools.agents_index:
                     raise RuntimeError("Settings did not open External agents")
+                # A program connected once reaches this Jester through the command its configuration would hold.
+                import threading
+
+                from . import clients
+                link = app.agents()
                 try:
-                    tools.agent_enable.click()
-                    if not tools.agent_test.isEnabled() or tools.agent_text.toPlainText().strip() == "":
-                        raise RuntimeError("External agent setup did not create a session")
-                    tools.agent_test.click()
-                    deadline = time.monotonic() + 20
-                    while not tools.agent_test.isEnabled() and time.monotonic() < deadline:
+                    link.connect_program("x-selftest", "Self-test")
+                    deadline = time.monotonic() + 10
+                    while not link.address and time.monotonic() < deadline:
                         app.qapp.processEvents()
                         time.sleep(.01)
-                    if not tools.agent_note.text().startswith("Connected."):
-                        raise RuntimeError("The packaged MCP relay could not answer a capability query")
+                    said: list[str] = []
+                    asking = threading.Thread(target=lambda: said.append(clients.bridge("x-selftest")), daemon=True)
+                    asking.start()
+                    deadline = time.monotonic() + 30
+                    while asking.is_alive() and time.monotonic() < deadline:
+                        app.qapp.processEvents()
+                        time.sleep(.01)
+                    if said != [""]:
+                        raise RuntimeError(f"the packaged connector for programs didn't answer: {said}")
                 finally:
-                    tools.disconnect_agents()
-                if tools.agent_text.toPlainText():
-                    raise RuntimeError("External agent configuration remained visible after disconnection")
+                    link.remove_program("x-selftest")
+                if link.address:
+                    raise RuntimeError("the connection for programs stayed open without any program")
                 app._tools.close()
                 app._setup.close()
                 app.kit.close()

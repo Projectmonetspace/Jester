@@ -4,9 +4,7 @@ Everything here is off until you turn it on, and applies from the next task.
 """
 from __future__ import annotations
 
-import json
 import logging
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -20,9 +18,7 @@ from jester_core.tools.kit import Kit
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QCheckBox,
-    QComboBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -80,14 +76,14 @@ def plain_command(server: dict[str, Any]) -> str:
 class ToolsWindow(QDialog):
     def __init__(self, cfg: Callable[[], Config], kit: Callable[[], Kit], reload: Callable[[], None],
                  parent: QWidget | None = None, together: Together | None = None,
-                 admission: capacity.Admission | None = None, runner: Any = None) -> None:
+                 admission: capacity.Admission | None = None, runner: Any = None, get_link: Callable[[], Any] | None = None) -> None:
         """cfg and kit give the current ones (they change when something is saved); reload applies what was saved."""
         super().__init__(parent)
         self.cfg, self.kit, self.reload = cfg, kit, reload
         self.together = together
         self.runner = runner
-        self.agent_link = None
-        self._agent_copied = ""         # the address of the session whose key you copied, to clear it when that one ends
+        self.agent_link: Any = None
+        self.get_link = get_link
         self.admission = admission or capacity.Admission()
         self._filling = False
         self._adding: dict[str, dict[str, Any]] = {}
@@ -127,7 +123,6 @@ class ToolsWindow(QDialog):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.shell)
         self.refresh()
-        self.on_agents: Callable[[str], None] = lambda said: None      # what connected programs may do now, for the tray
         self._timer = QTimer(self)  # browsers and servers come and go by themselves
         self._timer.setInterval(700)
         self._timer.timeout.connect(self.refresh)
@@ -513,284 +508,17 @@ class ToolsWindow(QDialog):
 
     # ------------------------------------------------------------ connections (MCP)
 
-    def _agents_tab(self, lay):
-        from .agent_link import CLIENTS
-        lay.setSpacing(8)
-        from .agent_work import CAPABILITIES, KEPT, MINUTES, MODES
-        lay.addWidget(_label("Let a program on this computer, such as Codex or Claude Code, use this Jester. Your models and spending limits apply."))
-        self.agent_status = _label("Off", "status")
-        self.agent_enable = _button("Start session", self.enable_agents, True)
-        self.agent_disable = _button("Disconnect", self.disconnect_agents)
-        self.agent_disable.setEnabled(False)
-        lay.addLayout(_row(self.agent_status, None, self.agent_enable, self.agent_disable))
-        lay.addWidget(_label("When does Jester ask you?", "name"))
-        self.agent_modes, group, modes = {}, QButtonGroup(self), QHBoxLayout()
-        modes.setSpacing(8)
-        for key, name in MODES.items():
-            self.agent_modes[key] = b = _button(name, lambda key=key: self._agent_mode_chosen(key))
-            b.setObjectName("choice")
-            b.setCheckable(True)
-            group.addButton(b)
-            modes.addWidget(b, 1)
-        lay.addLayout(modes)
-        self.agent_about = _label("")
-        lay.addWidget(self.agent_about)
-        self.agent_trust = QWidget()
-        box = QVBoxLayout(self.agent_trust)
-        box.setContentsMargins(12, 0, 0, 0)
-        box.setSpacing(4)
-        box.addWidget(_label("It holds for every program connected in this session.", "dim"))
-        self.agent_caps = {}
-        for key, name in CAPABILITIES.items():
-            self.agent_caps[key] = tick = QCheckBox(name)
-            tick.setChecked(key != "read")
-            box.addWidget(tick)
-        self.agent_apps = QLineEdit()
-        self.agent_apps.setPlaceholderText("In every program. To limit it, name them: Notepad, Excel")
-        self.agent_apps.setToolTip("With names here, whole tasks for your models are asked about: where they work can’t be told beforehand.")
-        self.agent_apps.setAccessibleName("Only in these programs, separated by commas")
-        box.addWidget(self.agent_apps)
-        self.agent_minutes = QComboBox()
-        self.agent_minutes.setAccessibleName("For how long")
-        for n in MINUTES:
-            self.agent_minutes.addItem(f"For {n} minutes", n)
-        self.agent_minutes.setCurrentIndex(1)
-        self.agent_allow = _button("Give full access", self.trust_agent, True)
-        box.addLayout(_row(self.agent_minutes, self.agent_allow, None))
-        self.agent_trust.hide()
-        lay.addWidget(self.agent_trust)
-        self.agent_allowed = _label("", "status")
-        self.agent_allowed.setTextFormat(Qt.TextFormat.PlainText)
-        self.agent_allowed.setAccessibleName("What is allowed now")
-        self.agent_allowed.hide()
-        lay.addWidget(self.agent_allowed)
-        self.agent_revoke = _button("Revoke access", self.revoke_agents)
-        self.agent_revoke.setToolTip("Nothing more without asking. What runs now goes on.")
-        self.agent_revoke.hide()
-        self.agent_stop = _button("Stop everything now", self.stop_agents)
-        self.agent_stop.setObjectName("danger")
-        self.agent_stop.setToolTip("Ends what runs and what waits, and takes back what you allowed. Esc twice stops too, from anywhere.")
-        self.agent_stop.setEnabled(False)
-        lay.addLayout(_row(self.agent_revoke, self.agent_stop, None))
-        lay.addWidget(_label(KEPT, "dim"))
-        self.agent_preview = QCheckBox("Allow screenshots and control names, shown to you first")
-        lay.addWidget(self.agent_preview)
-        lay.addWidget(_label("Blocked apps disable previews. Your screenshot privacy setting also applies.", "dim"))
-        self.agent_phone = QCheckBox("Allow requests on one connected Android phone")
-        self.agent_phone.setToolTip("Connect exactly one phone under Tools → Phone. Each task is asked on that phone, and not here as well.")
-        lay.addWidget(self.agent_phone)
-        lay.addWidget(_label("MCP client", "dim"))
-        self.agent_client = QComboBox()
-        self.agent_client.setAccessibleName("MCP client")
-        self.agent_client.addItems(CLIENTS)
-        self.agent_client.currentTextChanged.connect(self.agent_config)
-        lay.addWidget(self.agent_client)
-        self.agent_hint = _label("")
-        self.agent_hint.setTextFormat(Qt.TextFormat.PlainText)
-        self.agent_hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.agent_hint.setAccessibleName("How to connect it")
-        lay.addWidget(self.agent_hint)
-        self.agent_text = QPlainTextEdit()
-        self.agent_text.setReadOnly(True)
-        self.agent_text.setAccessibleName("External client configuration")
-        self.agent_text.setFixedHeight(112)
-        self.agent_text.setPlaceholderText("Start a session to generate a temporary configuration.")
-        lay.addWidget(self.agent_text, 1)
-        self.agent_start = _button("Copy start command", self.copy_agent_start)
-        self.agent_copy = _button("Copy configuration", self.copy_agents)
-        self.agent_test = _button("Test connection", self.test_agents)
-        lay.addLayout(_row(self.agent_start, self.agent_copy, self.agent_test, None))
-        self.agent_note = _label("", "dim")
-        lay.addWidget(self.agent_note)
-        lay.addWidget(_label("Copy configuration includes a private key hidden above. Sessions expire in one hour. Disconnect or quit "
-                             "Jester to revoke access. Each session needs a fresh configuration.", "dim"))
-        self._agent_mode_chosen("ask")
-        self.agent_config()
+    def _agents_tab(self, lay: QVBoxLayout) -> None:
+        from .agents_page import AgentsPage
+        self.agents = AgentsPage(self.cfg, self.reload, self._link)
+        lay.addWidget(self.agents, 1)
 
-    def agent_config(self):
-        from .agent_link import FILES, snippet, steps
-        client = self.agent_client.currentText()
-        self.agent_hint.setText("\n".join(f"{n}. {step}" for n, step in enumerate(steps(client), 1)) + (
-            "\nThis is for Claude Code on this computer. Claude in a browser tab can’t reach Jester." if client == "Claude Code" else ""))
-        address = self.agent_link.address if self.agent_link else ""
-        self.agent_text.setPlainText(snippet(client, address, "<hidden>") if address else "")
-        self.agent_start.setVisible(client in FILES)
-        self.agent_start.setEnabled(bool(address))
-        self.agent_copy.setEnabled(bool(address))
-        self.agent_test.setEnabled(bool(address))
-        self.agent_note.clear()
-
-    def enable_agents(self):
-        from .agent_link import AgentLink
-        if self.runner is None:
-            self.agent_note.setText("Open Tools from the running Jester desktop app.")
-            return
-        if not self.agent_link:
-            self.agent_link = AgentLink(self.runner, self)
-            self.agent_link.changed.connect(self.agent_status.setText)
-            self.agent_link.changed.connect(self._agent_state)
-            self.agent_link.granted.connect(self._agent_grants)
-        phone = ""
-        if self.agent_phone.isChecked():
-            t = self.runner.together
-            connected = [who for who in t.peers.phones if t.peers.connected(who)] if t else []
-            if len(connected) != 1 or not self.cfg().devices.get("enabled", True):
-                self.agent_note.setText("Connect exactly one phone under Tools → Phone, then start a new session.")
-                return
-            phone = connected[0]
-        try:
-            self.agent_link.enable(self.agent_preview.isChecked(), phone)
-        except OSError as e:
-            self.agent_note.setText(str(e))
-            return
-        self.agent_phone.setEnabled(False)
-        self.agent_preview.setEnabled(False)
-        self.agent_enable.setEnabled(False)
-        self.agent_disable.setEnabled(True)
-        self.agent_stop.setEnabled(True)
-        if self.agent_modes["auto"].isChecked():        # chosen before the session began
-            self.agent_link.set_policy("auto")
-        self.agent_config()
-
-    def _agent_mode_chosen(self, mode):
-        """Full access begins only with a click of its own, which says what, where and how long. The others begin at once."""
-        from .agent_work import ABOUT
-        self.agent_trust.setVisible(mode == "full")
-        self.agent_modes[mode].setChecked(True)
-        self.agent_note.clear()
-        if self.agent_link and self.agent_link.address and not (mode == "full" == self.agent_link.mode):
-            self.agent_link.set_policy("ask" if mode == "full" else mode)
-        self.agent_about.setText(ABOUT[mode] + (" It begins with “Give full access”." if mode == "full" else ""))
-
-    def trust_agent(self):
-        caps = [key for key, tick in self.agent_caps.items() if tick.isChecked()]
-        names = [a.strip() for a in self.agent_apps.text().split(",") if a.strip()]
-        if not caps:
-            self.agent_note.setText("Tick at least one thing it may do.")
-            return
-        if not (self.agent_link and self.agent_link.address):
-            self.enable_agents()                # one click for both
-            if not (self.agent_link and self.agent_link.address):
-                return
-        try:
-            self.agent_link.set_policy("full", self.agent_minutes.currentData(), caps, names)
-        except ValueError:
-            self.agent_note.setText("One of these programs' names can't be read.")
-            return
-        self.agent_note.clear()
-
-    def revoke_agents(self):
-        if self.agent_link:
-            self.agent_link.revoke()
-
-    def stop_agents(self):
-        if self.agent_link:
-            self.agent_link.stop_all()
-            self.agent_note.setText("Stopped. Nothing is allowed without asking.")
-
-    def _agent_grants(self):
-        """What is allowed now, and for how long still."""
-        from .agent_work import ABOUT, MODES
-        link = self.agent_link
-        on = bool(link and link.address)
-        now = link.grants() if on else []
-        mode = link.mode if on else "ask"
-        self.agent_allowed.setText("\n".join(f"Active now: {what}. {left // 60}:{left % 60:02} left." + (
-            f" Last: {last[-1]}" if last else "") for what, left, last in now))
-        self.agent_revoke.setVisible(bool(now))
-        self.agent_allowed.setVisible(bool(now))
-        self.on_agents(f"{MODES[mode]} for connected programs, {max(1, now[0][1] // 60)} min left" if mode != "ask" and now else "")
-        if on and not (mode == "ask" and self.agent_trust.isVisibleTo(self)):       # not while you are still choosing
-            self.agent_modes[mode].setChecked(True)
-            self.agent_about.setText(ABOUT[mode])
-            self.agent_trust.hide()
-
-    def disconnect_agents(self):
-        if self.agent_link:
-            self.agent_link.disable()
-
-    def _agent_state(self, state):
-        if state != "Off":
-            return
-        self._forget_copied_key()
-        self.agent_disable.setEnabled(False)
-        self.agent_phone.setEnabled(True)
-        self.agent_phone.setChecked(False)
-        self.agent_preview.setEnabled(True)
-        self.agent_preview.setChecked(False)
-        self.agent_enable.setEnabled(True)
-        self.agent_stop.setEnabled(False)
-        self._agent_mode_chosen("ask")
-        self._agent_grants()
-        self.agent_config()
-
-    def copy_agents(self):
-        if self.agent_link and self.agent_link.address:
-            from .agent_link import private_text, snippet
-            client = self.agent_client.currentText()
-            QGuiApplication.clipboard().setMimeData(private_text(snippet(client, self.agent_link.address, self.agent_link.token)))
-            self._agent_copied = self.agent_link.address
-            self.agent_note.setText("Copied with a temporary key. Paste only in private settings. "
-                                    "It leaves the clipboard when the session ends.")
-
-    def copy_agent_start(self):
-        if self.agent_link and self.agent_link.address:
-            from .agent_link import start_command
-            client = self.agent_client.currentText()
-            try:
-                path = self.agent_link.save(client)
-            except OSError as e:
-                self.agent_note.setText(f"Couldn’t save the configuration file: {e.strerror or e}. Use Copy configuration.")
-                return
-            QGuiApplication.clipboard().setText(start_command(client, path))
-            self.agent_note.setText("Copied. Paste it in " + ("PowerShell" if sys.platform == "win32" else "a terminal") + ". It points to a private "
-                                    f"file with the temporary key, {path}, which Jester deletes when the session ends.")
-
-    def _forget_copied_key(self):
-        """The session is over: take its key off the clipboard, unless you copied something else since."""
-        copied, self._agent_copied = self._agent_copied, ""
-        clipboard = QGuiApplication.clipboard()
-        if copied and copied in clipboard.text():
-            clipboard.clear()
-
-    def test_agents(self):
-        from .agent_link import SESSION_ENV, command
-        from .widgets import Later
-        from jester_core.tools.mcp import Server
-        link = self.agent_link
-        if not link or not link.address:
-            return
-        if link.pipe:
-            self.agent_note.setText("A client is connected. Ask it to call jester_info or close it to run this test.")
-            return
-        address = link.address
-        cmd = command(address)
-        token = link.token
-        self.agent_test.setEnabled(False)
-        self.agent_note.setText("Checking the local MCP connection…")
-        later = Later(self)
-
-        def finish(ok):
-            if address == link.address:
-                self.agent_test.setEnabled(True)
-                self.agent_note.setText("Connected. The client can request tasks." if ok else
-                                        "Connection failed. Check that the Jester CLI is installed and no client is connected.")
-            later.deleteLater()
-
-        def check():
-            ok = False
-            server = Server("jester-check", {"command": cmd[0], "args": cmd[1:], "env": {SESSION_ENV: token}})
-            try:
-                server.connect()
-                tools = {t["name"]: t for t in server.raw_tools}
-                ok = "jester_task" in tools and json.loads(server.call(tools["jester_info"], {})).get("tasks") is True
-            except Exception:
-                pass
-            finally:
-                server.close()
-                later.call.emit(lambda: finish(ok))
-
-        threading.Thread(target=check, daemon=True).start()
+    def _link(self) -> Any:
+        """The app's one link to other programs; a window of its own, in a test, makes one."""
+        if self.agent_link is None and self.runner is not None:
+            from .agent_link import AgentLink
+            self.agent_link = self.get_link() if self.get_link else AgentLink(self.runner, self)
+        return self.agent_link
 
     def _mcp_tab(self, lay: QVBoxLayout) -> None:
         lay.addWidget(_label("Let Jester use tools from other MCP servers. Paste the server’s JSON, web address or "
@@ -1230,8 +958,6 @@ class ToolsWindow(QDialog):
         self.discard.setVisible(bool(tracker and tracker.draft))
         if self.shell.pages.currentIndex() == self.parallel_index:
             self._parallel_state()
-        if self.agent_link and self.shell.pages.currentIndex() == self.agents_index:
-            self._agent_grants()
         if self.shell.pages.currentIndex() == self.history_index:
             self.history.refresh()
         link = kit.browser

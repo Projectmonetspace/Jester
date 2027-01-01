@@ -28,6 +28,7 @@ dependencies = [
   "python-pptx>=1.0",
   "pypdf>=5",
   "icalendar>=7.3.3,<8",
+  "tomlkit>=0.13",  # one entry in Codex's config.toml, with your remarks left as they are
   "jeepney>=0.8; sys_platform == 'linux'",
   "comtypes>=1.4; sys_platform == 'win32'",
 ]

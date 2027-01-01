@@ -65,6 +65,7 @@ These are installed separately and are not included in this repository:
 | python-docx, python-pptx (Word and PowerPoint files) | MIT |
 | openpyxl, et-xmlfile (Excel files) | MIT |
 | pypdf (PDF files) | BSD-3-Clause |
+| tomlkit (Codex's configuration) | MIT |
 | lxml (used by python-docx and python-pptx) | BSD-3-Clause; contains libxml2 and libxslt (MIT) |
 | XlsxWriter (pulled in by python-pptx) | BSD-2-Clause |
 | pyobjc (AX, NSWorkspace, macOS; pulled in by pynput) | MIT |

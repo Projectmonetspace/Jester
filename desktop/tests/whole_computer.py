@@ -40,13 +40,17 @@ def mobile_client(session):
     from concurrent.futures import ThreadPoolExecutor
     from PySide6.QtWidgets import QMessageBox
     from jester_desktop.app import ensure_qapp
-    from jester_desktop.agent_link import AgentLink, snippet
+    from jester_desktop.agent_link import AgentLink
+    from jester_desktop import agent_home
     from jester_core.tools.mcp import Server
 
     app = ensure_qapp()
     link = AgentLink(session)
-    address = link.enable(phone=session.together.peers.pick())
-    client = Server("jester", json.loads(snippet("Custom MCP client", address, link.token)))
+    p = link.connect_program("x-lab", "Lab")
+    link.choose(p, run="hybrid", phone=session.together.peers.pick())
+    link.give(p)
+    command = agent_home.command("x-lab")
+    client = Server("jester", {"command": command[0], "args": command[1:]})
 
     def run():
         client.connect()
@@ -76,7 +80,7 @@ def mobile_client(session):
             future.result()
     finally:
         client.close()
-        link.disable()
+        link.remove_program("x-lab")
         app.processEvents()
 
 
