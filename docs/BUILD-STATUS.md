@@ -301,6 +301,14 @@ Python: 4,420 passed, 43 skipped, none failed.
 
 Android: 2,111 tests of the shared code and 78 of the app passed, one skipped, none failed. 662cd71 passed everything in CI: Python, Mac and Android.
 
-**0.12.2 is prepared, not published.** Version numbers, changelog and release notes are in. The tag is a decision of its own, and this session can't push one.
+**0.12.2 is published** (2027-01-01, tag at 07d7b71), with files for Windows, Linux, Mac and Android.
 
 Local Linux checks for 0.12.2: Python 4,420 passed, 43 skipped, none failed; both packages install into an empty environment and say 0.12.2.
+
+Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof names commit 07d7b71 and the tag v0.12.2. The Android app has the certificate of 0.12.0 and says 0.12.2. All 18 links in the notes open. Both Python packages install into an empty environment. The programs from the `.deb` and the `.tar.gz` pass their self-test on a virtual screen.
+
+The published Linux program, with four tabs in a real Chromium: "close the tab" closed the one in front without a model, and "close the tab which is open now" closed one with the default model ($0.0001).
+
+**From 0.12.1 to 0.12.2 inside Jester**, clicked through on Linux on a virtual screen: ready after 7 s, running as 0.12.2 after 3 s more. Setup opened by itself because no key was saved, and its About page offered "Go back" right away. Going back took 4 s and left exactly the files of 0.12.1. The settings file didn't change.
+
+Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
