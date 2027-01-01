@@ -46,6 +46,7 @@ class DesktopDevice:
     page: PageLink | None = None      # the browser extension, set by the runner while one may be connected
     _menus: list[tuple[float, float, float, float]] = []  # where menus and drop-down lists are, for the last look
     _later: tuple[tuple[float, float], tuple[float, float]] | None = None  # (your pointer's place, where it waits now)
+    _borrowed = False                 # the mouse and keyboard are another device's
     _beside: ThreadPoolExecutor | None = None         # takes the picture while the controls are read, during a task
     _refs: dict[int, str] = {}        # element id → its place in the page, for the last look (replaced, never changed)
 
@@ -60,8 +61,7 @@ class DesktopDevice:
         self.a11y = a11y.backend() if cfg.get("accessibility", True) else a11y.NoBackend()
         self.injected = injected or InjectionLog()
         # hands: those of another device, for one that only looks. A Mac ends the whole program if a keyboard is set up outside the main thread.
-        self._own_hands = hands is None
-        self.input = InputDriver(self.injected) if hands is None else hands
+        self.input, self._borrowed = hands or InputDriver(self.injected), hands is not None
         if hands is None:
             self.input.still_full = self._still_full
         self.link = link
@@ -84,7 +84,7 @@ class DesktopDevice:
     def end_task(self) -> None:
         self.seen.clear()
         self.capturer.unlock()
-        if self._own_hands:
+        if not self._borrowed:
             self.input.release_all()
         if self._beside is not None:
             self._beside.shutdown(wait=False)        # its thread goes, and the screen handle with it

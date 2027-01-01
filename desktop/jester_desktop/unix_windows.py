@@ -82,6 +82,7 @@ def _mac(name, blocked, cancelled, op="minimize"):
     import ApplicationServices as ax
     from AppKit import NSWorkspace
 
+    from .a11y.ax import front_app
     if not ax.AXIsProcessTrusted():
         return ActionResult(False, "Allow Jester in System Settings → Privacy & Security → Accessibility.")
     ws = NSWorkspace.sharedWorkspace()
@@ -90,7 +91,7 @@ def _mac(name, blocked, cancelled, op="minimize"):
         err, value = ax.AXUIElementCopyAttributeValue(obj, attr, None)
         return None if err else value
 
-    front = ws.frontmostApplication()
+    front = front_app()
     windows = []
     for app in ws.runningApplications():
         label = str(app.localizedName() or "")
@@ -107,7 +108,7 @@ def _mac(name, blocked, cancelled, op="minimize"):
             windows.append(Window(win, label, title, win == focused))
 
     def valid(w):
-        if ws.frontmostApplication() != front:
+        if front_app() != front:
             return False
         if w.active and read(ax.AXUIElementCreateApplication(front.processIdentifier()), "AXFocusedWindow") != w.handle:
             return False
@@ -138,7 +139,7 @@ def _mac(name, blocked, cancelled, op="minimize"):
         if small:
             return False
         if op == "focus":
-            now, mine = ws.frontmostApplication(), owner(w)
+            now, mine = front_app(), owner(w)
             return bool(now and mine and now.processIdentifier() == mine.processIdentifier()) and bool(read(w.handle, "AXMain"))
         got, want = size(w), frame()[1]
         return None if got is None else abs(got[0] - want[0]) < 40 and abs(got[1] - want[1]) < 40

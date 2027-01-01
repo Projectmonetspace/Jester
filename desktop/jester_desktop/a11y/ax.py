@@ -33,6 +33,28 @@ def trusted() -> bool:
         return False
 
 
+def front_app() -> Any:
+    """The program that has the keyboard, as NSRunningApplication. NSWorkspace hears of a change only through Jester's main loop and can
+    name the one before; the accessibility API asks the system itself."""
+    from AppKit import NSWorkspace
+    try:
+        import ApplicationServices as AS
+        from AppKit import NSRunningApplication
+        err, app = AS.AXUIElementCopyAttributeValue(AS.AXUIElementCreateSystemWide(), "AXFocusedApplication", None)
+        if not err and app is not None:
+            err, pid = AS.AXUIElementGetPid(app, None)
+            if not err and (got := NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)) is not None:
+                return got
+    except Exception:
+        log.debug("couldn't ask which program has the keyboard", exc_info=True)
+    return NSWorkspace.sharedWorkspace().frontmostApplication()
+
+
+def _told(v: Any) -> Any:
+    """An attribute that a control doesn't have comes back as an error wrapped as a value, which is no name and not "yes"."""
+    return None if v is not None and not isinstance(v, (str, int, float)) and repr(v).startswith("<AXValue") else v
+
+
 class AxBackend:
     name = "ax"
 
@@ -43,13 +65,12 @@ class AxBackend:
         timer = Timer(budget_s)
         try:
             import ApplicationServices as AS
-            from AppKit import NSWorkspace
         except Exception:
             return None
         if not trusted():
             log.warning("macOS Accessibility permission is off; Jester will use screenshots only")
             return None
-        front = NSWorkspace.sharedWorkspace().frontmostApplication()
+        front = front_app()
         if front is None:
             return Snapshot(ms=timer.ms)
         app_name = str(front.localizedName() or "")
@@ -78,6 +99,7 @@ class AxBackend:
         return Snapshot(nodes, app_name, str(title or ""), timer.ms)
 
     def _node(self, AS: Any, a: dict[str, Any]) -> Node | None:
+        a = {k: v if k in ("AXPosition", "AXSize", "AXChildren") else _told(v) for k, v in a.items()}
         role_ax = str(a.get("AXRole") or "")
         sub = str(a.get("AXSubrole") or "")
         role = ROLE.get(role_ax)
@@ -107,7 +129,7 @@ class AxBackend:
         name = str(a.get("AXTitle") or "") or (value if role == "text" else "")
         return Node(role=role, bounds=bounds, name=name, value="" if role == "text" else value,
                     description=str(a.get("AXDescription") or a.get("AXHelp") or ""),
-                    enabled=bool(a.get("AXEnabled", True)), focused=bool(a.get("AXFocused")),
+                    enabled=a.get("AXEnabled") is None or bool(a["AXEnabled"]), focused=bool(a.get("AXFocused")),
                     editable=role == "text_field", checked=checked, password=password,
                     filled=password and isinstance(raw, str) and bool(raw),      # dots, or nothing: never read further
                     selected=bool(a.get("AXSelected")), native_id=str(a.get("AXIdentifier") or ""))

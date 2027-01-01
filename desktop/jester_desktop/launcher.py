@@ -525,8 +525,10 @@ def _x_bounds(ids: list[int]) -> dict[int, tuple[float, float, float, float]]:
 def _front_mac(w: Window) -> None:
     """Give this program the keyboard. `open` alone raises its window, but while Jester itself is the active program it may stay that."""
     import Quartz
-    from AppKit import NSRunningApplication, NSWorkspace
+    from AppKit import NSRunningApplication
     from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
+
+    from .a11y.ax import front_app
     got = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, w.id) or []
     pid = next((int(x["kCGWindowOwnerPID"]) for x in got), 0)
     if not pid:
@@ -534,7 +536,7 @@ def _front_mac(w: Window) -> None:
 
     def there(limit: float) -> bool:
         end = time.monotonic() + limit
-        while (now := NSWorkspace.sharedWorkspace().frontmostApplication()) is None or now.processIdentifier() != pid:
+        while (now := front_app()) is None or now.processIdentifier() != pid:
             if time.monotonic() > end:
                 return False
             time.sleep(0.02)
@@ -575,8 +577,8 @@ def with_keyboard() -> Window | None:
         app, title = _window_info(hwnd)
         return Window(hwnd, title, app)
     if sys.platform == "darwin":
-        from AppKit import NSWorkspace
-        front = NSWorkspace.sharedWorkspace().frontmostApplication()
+        from .a11y.ax import front_app
+        front = front_app()
         if front is None or front.processIdentifier() == os.getpid():
             return nobody
         return Window(0, "", str(front.localizedName() or ""))

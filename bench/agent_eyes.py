@@ -37,8 +37,10 @@ def mac() -> dict:
     from ApplicationServices import AXIsProcessTrusted
 
     from jester_desktop import launcher
+    from jester_desktop.a11y import ax
     front = NSWorkspace.sharedWorkspace().frontmostApplication()
-    return {"program": front and str(front.localizedName()), "is this one": bool(front and front.processIdentifier() == os.getpid()), "controls allowed": bool(AXIsProcessTrusted()),
+    asked = ax.front_app()
+    return {"system": asked and str(asked.localizedName()), "program": front and str(front.localizedName()), "is this one": bool(front and front.processIdentifier() == os.getpid()), "controls allowed": bool(AXIsProcessTrusted()),
             "pictures allowed": bool(Quartz.CGPreflightScreenCaptureAccess()), "open": [w.app for w in launcher._list() or ()], "keyboard": launcher.with_keyboard(), "first": launcher.in_front(),
             "running": [str(a.localizedName()) + ("*" if a.isActive() else "") for a in NSWorkspace.sharedWorkspace().runningApplications() if a.activationPolicy() == 0]}
 
