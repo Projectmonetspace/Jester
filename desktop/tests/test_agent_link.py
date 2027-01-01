@@ -184,9 +184,9 @@ def test_access_ends_and_is_renewed_and_jester_starts_again_while_the_program_st
         link.close()
         link.p.until = 0
         text = said(c.call("jester_calculate", expression="1+1"))
-    if "was closed while" in text:              # it was asked in the same moment in which Jester went
-        text = said(c.call("jester_calculate", expression="1+1"))
-    assert "isn't running" in text
+        if "was closed while" in text:              # it was asked in the same moment in which Jester went
+            text = said(c.call("jester_calculate", expression="1+1"))
+        assert "isn't running" in text
         assert "jester_open_app" in c.tools() and "jester_task" not in c.tools()
         # Jester is there again under another address, and the program hears of it.
         c.notes.clear()
