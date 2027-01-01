@@ -195,12 +195,14 @@ def from_phone(*entries, takes=True, gone=None):
 def test_words_go_only_if_both_said_yes(pair, here, there):  # noqa: F811
     """Every combination of the two settings, looked at on the wire (H4 of the 0.12.1 audit)."""
     s = pair
-    s.cfg.log["conversation_days"] = 30
+    s.t._share_history = lambda: None                         # the link looks by itself too: not before everything is set
     h = History(30)
     h.add("find a dentist", "Dr. Rao.", id="a1")
     h.add("old one", "Done.", id="a2")
     h.delete({"a2"})
     s.cfg.devices["share_history"] = here
+    s.cfg.log["conversation_days"] = 30
+    del s.t._share_history
     s.t._wake.set()
     first = s.phone.get("history")                            # before the phone said anything
     assert first["entries"] == [] and list(first["gone"]) == ["a2"] and first["takes"] is here
