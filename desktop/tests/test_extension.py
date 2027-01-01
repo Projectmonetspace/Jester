@@ -430,6 +430,37 @@ def test_concurrent_background_tabs_keep_their_own_fields(rig):
             tab.close()
 
 
+def test_a_pages_errors_are_only_heard_once_asked_for(rig):
+    b, link, dev, url = rig
+    b.do("goto", url=url)
+    end = time.monotonic() + 8
+    while not link.connected and time.monotonic() < end:        # the test before may have let the connection rest
+        time.sleep(0.05)
+    assert link.connected
+
+    def ask(op="errors"):
+        return dev.page.link.post(op, {}).result(6)
+    b.do("goto", url=url)
+    time.sleep(0.3)
+    assert b.js("typeof window.__jesterErrors") == "undefined"
+    b.js("console.error('before')")
+    first = ask()
+    assert first["errors"] == [] and first["since"] == "asked" and first["url"].startswith(url)
+    b.js("(console.error('wrong total', {sum: 3}), setTimeout(() => { missing.call() }, 0), Promise.reject(new Error('no network')), 1)")
+    end = time.monotonic() + 3
+    while len(got := ask()["errors"]) < 3 and time.monotonic() < end:
+        time.sleep(0.05)
+    assert got[0] == 'wrong total {"sum":3}' and any("missing is not defined" in x for x in got) and any("no network" in x for x in got)
+    # A reload is heard from its start: that is how an app is developed.
+    b.do("goto", url=url + "?again")
+    again = ask()
+    assert again["since"] == "load" and "before" not in str(again)
+    ask("errors_off")
+    assert b.js("typeof window.__jesterErrors") == "undefined"
+    b.do("goto", url=url + "?off")
+    assert b.js("typeof window.__jesterErrors") == "undefined"
+
+
 def test_paused_by_unpairing(rig):
     b, link, dev, url = rig
     link.forget_all()

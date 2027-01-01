@@ -152,7 +152,44 @@ async function rememberTab(id) {
   await saved;
 }
 
+// The errors of one site, for a program you allowed it to. The pages of that site are listened to from their start, so a reload shows
+// what goes wrong while it loads. Nothing is there before the first question, and nothing after "errors_off".
+const LISTEN = "jester-errors";
+
+async function stopListening() {
+  const { heard = [] } = await chrome.storage.session.get({ heard: [] });
+  await chrome.scripting.unregisterContentScripts({ ids: [LISTEN] }).catch(() => {});
+  for (const tabId of heard) await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN",
+    func: () => window.__jesterErrors && window.__jesterErrors.off() }).catch(() => {});
+  await chrome.storage.session.set({ heard: [], site: "" });
+}
+
+async function pageErrors() {
+  const tab = await front(false);
+  const site = new URL(tab.url).origin;
+  if (!/^https?:/.test(site)) throw new Error("this kind of page can't be read");
+  const now = await chrome.storage.session.get({ heard: [], site: "" });
+  if (now.site !== site) {
+    await stopListening();
+    const u = new URL(site);                 // a pattern has no port: every port of that name
+    await chrome.scripting.registerContentScripts([{ id: LISTEN, matches: [`${u.protocol}//${u.hostname}/*`], js: ["errors.js"],
+      runAt: "document_start", world: "MAIN", persistAcrossSessions: false }]);
+    now.heard = [];
+  }
+  await chrome.storage.session.set({ site, heard: [...new Set([...now.heard, tab.id])].slice(-20) });
+  const read = async () => (await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN",
+    func: () => window.__jesterErrors ? { errors: [...window.__jesterErrors.list], since: window.__jesterErrors.early ? "load" : "asked" } : null }))[0].result;
+  let got = await read();
+  if (!got) {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", files: ["errors.js"] });
+    got = await read();
+  }
+  return { ...got, url: tab.url, title: tab.title || "" };
+}
+
 const OPS = {
+  errors: pageErrors,
+  async errors_off() { await stopListening(); return {}; },
   async bg_open({ url, tab }) {
     if (!/^https?:\/\//i.test(url)) throw new Error("only http and https addresses can be opened");
     let t = null;

@@ -451,7 +451,7 @@ class Eyes:
             return Refused("This page is one the user doesn't share.")
         out = {"url": url[:400], "title": privacy.clean(title)[:200]}
         if what == "errors":
-            return Look({**out, "since": "the first time this was asked on this page", "errors": [privacy.clean(str(x))[:500] for x in (got.get("errors") or [])[:50]]})
+            return Look({**out, "since": "the page began to load" if got.get("since") == "load" else "this was first asked here. Reload the page to hear of errors while it loads", "errors": [privacy.clean(str(x))[:500] for x in (got.get("errors") or [])[:50]]})
         words = privacy.clean(str(got.get("text") or ""))
         return Look({**out, "text": words[:20_000], **({"cut": True} if len(words) > 20_000 else {})})
 
