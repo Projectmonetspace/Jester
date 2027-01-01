@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import queue
+import re
 import statistics
 import subprocess
 import sys
@@ -165,6 +166,8 @@ def main() -> int:
             asked_models[0] += int(said.get("calls") or 0)
             if said.get("state") not in ("done", None) or "error" in said:
                 bad = str(said.get("reason") or said.get("summary") or said.get("error"))[:160]
+            elif asked.get("observe") == "image" and not pic:
+                bad = f"no picture: {said.get('screen') or ('unchanged' if said.get('unchanged') else '')}"[:160]
         mid = lambda key: round(statistics.median(x.get(key, 0) for x in parts), 1)        # noqa: E731
         row(profile, name, n=n, median_ms=round(statistics.median(times)), worst_ms=round(max(times)), cpu_ms=round(statistics.median(cpus)), text_bytes=round(statistics.median(texts)),
             picture_bytes=round(statistics.median(pics)), grab_ms=mid("grab_ms"), controls_ms=mid("a11y_ms"), encode_ms=mid("encode_ms"), memory_mb=round(memory_mb() or 0, 1), failed=bad)
@@ -182,6 +185,10 @@ def main() -> int:
         timed(profile, "a part of 120 × 120", "jester_observe", detail="image", region=[0, 0, 120, 120])
         run(lambda: c.call("jester_observe", detail="image"))
         spot = {"do": "click", "x": round(size.get("width", 300) * 0.32), "y": round(size.get("height", 400) * 0.66)}
+        seen, _, _ = run(lambda: c.call("jester_observe", detail="elements"))
+        five = next((m for x in seen.get("controls", ()) if (m := re.match(r"\[(\d+)\] button “(?:Five|5)”", x))), None)
+        if five:                                         # a place could be a gap between two buttons
+            spot = {"do": "click", "element": int(five[1])}
         clear = {"do": "keys", "keys": ["escape"]}       # a full display shows no change, and that is waited for
         run(lambda: c.call("jester_act", steps=[clear], observe="image"))
         for see in ("none", "elements", "image"):

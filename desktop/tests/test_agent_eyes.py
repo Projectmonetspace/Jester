@@ -225,6 +225,19 @@ def test_an_action_answers_with_the_screen_when_you_share_that(link, screen):
     assert got["state"] == "done" and "controls" not in got and "doesn't share" in got["screen"]
 
 
+def test_no_picture_is_kept_with_what_is_over(link, screen):
+    link.choose(link.p, share="after")
+    link.set_policy(link.p, "full", 15, ["control"])
+    s = session(link)
+    see(s, detail="image")
+    s.call("jester_act", {"steps": [{"do": "click", "x": 20, "y": 20}]})
+    t = s.latest
+    assert t.work.what.args["seen"].image is not None                  # its steps are checked against it
+    link.runner.finished(TaskResult("", "done", "1 step done", True, 1, UsageTracker(), plain=True), False)
+    until(lambda: t.over)
+    assert t.seen is None and "seen" not in t.work.what.args
+
+
 def test_waiting_ends_with_the_change_or_says_there_was_none(link, screen):
     s = session(link)
     got, _ = see(s, "jester_wait", until="change", seconds=0.2)

@@ -186,6 +186,7 @@ class Eyes:
 
     def do(self, t: Any) -> Look | Refused:
         """In a thread of its own. Nothing here touches Qt or the mouse."""
+        self.over = False
         try:
             return self._do(t)
         finally:

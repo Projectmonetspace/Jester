@@ -18,7 +18,7 @@ import threading
 import time
 import weakref
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from PySide6.QtCore import QCoreApplication, QMimeData, QObject, QTimer, Signal,
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from jester_core.direct import Direct
 from jester_core.secrets import hide_secrets
 
 from . import agent_home, agent_tools, agent_work
@@ -1075,6 +1076,9 @@ class AgentLink(QObject):
         if t.since:
             t.spent += time.monotonic() - t.since
             t.since = 0.0
+        t.seen = None                                       # whole pictures of your screen: not kept with what is over
+        if isinstance(what := t.work.what, Direct) and "seen" in what.args:
+            t.work = replace(t.work, what=what._replace(args={k: v for k, v in what.args.items() if k != "seen"}))
         if not t.over:
             t.state = state
             if state in ("denied", "cancelled", "expired"):

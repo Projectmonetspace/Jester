@@ -400,15 +400,15 @@ class Lab:
         self.mode("full")
         self.link.choose(self.p, share="demand")
         self.close_calculator()
-        keys = {"8": "Eight", "4": "Four", "7": "Seven", "*": "Multiply by", "3": "Three", "6": "Six", "=": "Equals"}
+        keys = {"8": "Eight|8", "4": "Four|4", "7": "Seven|7", "*": "Multiply by|Multiply", "3": "Three|3", "6": "Six|6", "=": "Equals"}
         linux = {"8": (114, 315), "4": (48, 363), "7": (48, 315), "*": (246, 363), "3": (180, 411), "6": (180, 363), "=": (312, 435)}
 
         def click(seen):
             """What a model that sees would do: on Windows by the buttons in the list, on Linux by place, because GNOME's Calculator names none."""
-            said = json.dumps(seen[-1], ensure_ascii=False)
-            spots = {k: re.search(rf'\[(\d+)\] button [^\w\[]{{1,8}}{name}[^\w ]', said) for k, name in keys.items()} if WIN else {}
+            said = re.sub(r"\\+u201[cd]", "|", json.dumps(seen[-1], ensure_ascii=False)).replace("“", "|").replace("”", "|")
+            spots = {k: re.match(r"\d+", x[-1]) for k, name in keys.items() if (x := re.findall(rf"\[(\d+)\] button \|(?:{name})\|", said))} if WIN else {}    # the newest view is the last
             self.found = sum(m is not None for m in spots.values())
-            return {"steps": [{"do": "click", **({"element": int(spots[k][1])} if spots.get(k) else {"x": linux[k][0], "y": linux[k][1]})} for k in "847*36="], "observe": "both"}
+            return {"steps": [{"do": "click", **({"element": int(spots[k][0])} if spots.get(k) else {"x": linux[k][0], "y": linux[k][1]})} for k in "847*36="], "observe": "both"}
         sum_ = [[("jester_open_app", {"app": "Calculator"})], [("jester_observe", {"detail": "both"})], [("jester_act", click)]]
         for share in ("demand", "after"):
             self.link.choose(self.p, share=share)
@@ -418,7 +418,7 @@ class Lab:
                 print("   answers, characters:", [len(json.dumps(x)) for x in self.played.seen], "buttons found by name:", getattr(self, "found", 0), flush=True)
                 if WIN and not self.rows[-1]["right"]:
                     self.in_front()
-                    texts = re.findall(r"\[\d+\] [^\[]{0,60}", json.dumps(self.played.seen[-1], ensure_ascii=False))       # of the Calculator, no pictures
+                    texts = re.findall(r"\[\d+\] button [^\[]{0,60}", json.dumps(self.played.seen[-1], ensure_ascii=False))       # of the Calculator, no pictures
                     print("   what it read:", "".join(texts)[:3500], flush=True)
         had = json.dumps(self.played.seen[-1]).count("data:image")
         self.link.choose(self.p, share="off")

@@ -130,7 +130,7 @@ class Session:
                 if not isinstance(args, dict):
                     raise ValueError
                 item = self.call(params.get("name", ""), args)
-                result = {"content": [{"type": "text", "text": json.dumps(item)}]}
+                result = {"content": [{"type": "text", "text": json.dumps(item, ensure_ascii=False)}]}
             except ValueError:
                 result = {"isError": True, "content": [{"type": "text", "text": "Unavailable or invalid request."}]}
         else:

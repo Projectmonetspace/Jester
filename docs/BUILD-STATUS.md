@@ -157,7 +157,7 @@ The user restated all seven phases after reviewing the shipped UI. The new [deli
 - 3B partial at 3bd0a13. See [Active tasks](PHASE-3-4.md) and the six paired trials. Manager controls passed four focused tests including approval separation and stale task identity. A broader run found an order-dependent failure in the Qt cleanup test. Changed the HUD fixture to initialize through Jester. Subsequent runs each passed 209/210 with different failures, first the X11 window list (passed alone) and then a transparency check with two black pixel runs. Repeating under Xvfb with reset disabled. 4A next.
 - 4A/4B partial. c9456c9 and 90bcfe9 add [desktop profiles and adaptive research](PHASE-3-4.md). 93 checks for admissions, active tasks, coordination and budgets passed. Broader 582/583 run had the X11 window issue again. After environment restore a probe saw both XTerm windows via xdotool while Jester returned zero. A rerun with tracing passed 180/180. Repeat before concluding reliability.
 - 741fdda waits for live X11 selection ownership and reciprocal window-manager properties in the test. The old check could accept stale properties. Four traced 180-case passes and a later uninstrumented 606-case pass including the stricter test. The original intermittent failure's cause remains unconfirmed. 4841feb adds [Performance](PHASE-1.md), 81 focused tests passed. Branch remains local. Next paired Android requests with their own phone approval.
-- 69476a8 adds [paired Android consent](PHASE-6.md#paired-android-tasks), a separate opt-in in Tools → External agents. 130 desktop and 59 debug Android app checks passed. See Phase 6 for fixture retries. Next 1A browser search and 6C native app workflow.
+- 69476a8 adds [paired Android consent](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/PHASE-6.md#paired-android-tasks), a separate opt-in in Tools → External agents. 130 desktop and 59 debug Android app checks passed. See Phase 6 for fixture retries. Next 1A browser search and 6C native app workflow.
 - f8b555c. Desktop and Android [browser search](PHASE-1.md#named-browser-search-on-the-10-branch). Python 262 passed, Android JVM 1,874 passed with Vosk. 192/192 local search results matched. No installed microphone tests.
 - 1A and 6C partial. 5b7859b selects named desktop tabs locally, 18 unit checks passed. [Native Mousepad workflow](PHASE-6.md#native-app-workflow) passed nine times. Paired runs used nine scripted model calls before and zero after, with no overall time gain. Next 5A.
 - 5e6e7c2 adds the [first-run guide](PHASE-5.md#first-run-desktop-guide). 56 checks passed. Next 5B opt-in local Ollama installer with digest checks and a local inference probe.
@@ -170,7 +170,7 @@ The user restated all seven phases after reviewing the shipped UI. The new [deli
 - 86c02c2 [Android camera review](PHASE-7.md#ask-about-a-photo-on-android) passed 4 Robolectric checks. Full app suite started. d242cd4 fixes [three reproducible voice delivery failures](PHASE-1.md#early-launch-and-repeated-voice-callbacks). 118/118 tests and 24/24 correct replays with no extra actions, slower first delivery during Android testing.
 - Android app [64/64](data/android-photo-suite.csv), 14 Robolectric classes in 7m13s. The [voice replay repeat](data/voice-replay-quiet.csv) avoided all 120 additional actions with a 1.62 ms first-delivery median increase.
 - f89f0f9 research estimates and worker ceiling. 109 passed and 4 missed routes when three readers were always budgeted. After adjusting to fit two, 114 passed. [Raw measurements](data/research-estimate.csv). Full core and desktop run started on this revision.
-- [CLI discovery](PHASE-6.md#claude-code-and-opencode-discovery) passed 3/3 with each of two more clients, zero provider calls. The discovery test uses temporary homes. No credentials required.
+- [CLI discovery](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/PHASE-6.md#claude-code-and-opencode-discovery) passed 3/3 with each of two more clients, zero provider calls. The discovery test uses temporary homes. No credentials required.
 - The core and desktop Linux run started on f89f0f9 finished with 3,705 passed, 45 skipped in 494.68 seconds. Android debug packaging succeeded in 7m42s with a local debug signature verified by apksigner. No physical device tested. d2cb405 records the client checks. Subsequent hardware sampling had [180/180 focused passes](PHASE-3-4.md#active-memory-and-linux-graphics-readings).
 - e9ef502 isolated Android Preview build (9m28s) and 6f14ef1 early speech plus app identity fixes. 1586570 Settings search, 69 focused desktop checks. Preview APK assembly with nine camera and speech checks passed in 5m58s before Shared conversation was added.
 - 70011b6 Shared conversation passed 219 focused desktop checks and an Android-to-Python exchange. Full Android preview app suite passed [70/70 in 15 classes](data/android-preview-suite.csv) with Robolectric and the Python peer. Gradle completed testPreviewUnitTest and assemblePreview in 14m21s under load. Verified dev.jester.app.preview version 1.0.0-dev-70011b6-preview, min SDK 30, target SDK 35, local v2 development signature, non-debuggable, ZIP integrity. APK SHA-256 `ab01aedd60858b5635475f5b822d77a39525d4bc800c53dc00895fd3a6e376e4`. No physical phone tested.
@@ -195,7 +195,7 @@ Branch `claude/trusting-rubin-a5kfqg` from ea8cea0 (v0.11.0). `main` is at 7802b
 | Mac `test_require_local_launcher` | python.org's Python hands over to Python.app | 9b3d7f4, bd389c4 for Windows |
 | Mac start over 12 s | [A name lookup before the pill](PHASE-1.md#the-36-second-start-on-a-mac) | 209d273 finds it, bd389c4 |
 
-- 2ccbb79, 72b5a3d [session key tested and hardened](PHASE-6.md#the-session-key-tested). 2ccbb79 by itself crashed the suite on all three systems; 72b5a3d is the fix.
+- 2ccbb79, 72b5a3d [session key tested and hardened](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/PHASE-6.md#the-session-key-tested). 2ccbb79 by itself crashed the suite on all three systems; 72b5a3d is the fix.
 - 5d7a0e7 [safety: other names for a key](PHASE-6.md#other-names-for-a-key).
 - c0a5562 [everyday orders without a model](PHASE-1.md#everyday-orders-that-are-one-key-press).
 
@@ -231,7 +231,7 @@ On 2026-12-31 the order of work changed: first build the missing parts of every 
 
 [Signing in, and asking before another company gets the work](PHASE-5.md#signing-in-and-asking-before-another-company-gets-the-work) (5A, 5B). Local Linux checks with it: core 3,108 passed, 3 skipped; desktop 1,040 passed, 39 skipped; the Kotlin agent's tests passed. One desktop part hung again in `test_extension.py`, the fault of the virtual screen described above, and passed when run in two halves. The Android app itself is only built in CI.
 
-[Updates that are checked, installed and taken back](PHASE-5.md#updates-that-are-checked-installed-and-taken-back) (5C) and [Cursor and OpenClaw](PHASE-6.md#cursor-and-openclaw) (6D). Local Linux checks with both: core 3,110 passed, 3 skipped; desktop 1,096 passed, 39 skipped. `test_extension.py` hung again beside the others and passed alone; it now runs by itself here. The Android app builds locally too since today; most of its own tests fail here for want of files they download, so CI decides on those.
+[Updates that are checked, installed and taken back](PHASE-5.md#updates-that-are-checked-installed-and-taken-back) (5C) and [Cursor and OpenClaw](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/PHASE-6.md#cursor-and-openclaw) (6D). Local Linux checks with both: core 3,110 passed, 3 skipped; desktop 1,096 passed, 39 skipped. `test_extension.py` hung again beside the others and passed alone; it now runs by itself here. The Android app builds locally too since today; most of its own tests fail here for want of files they download, so CI decides on those.
 
 [Prefer my voice](PHASE-7.md#prefer-my-voice) (7A). Local Linux checks with it: core 3,122 passed, 4 skipped; desktop 1,108 passed, 39 skipped.
 
@@ -264,7 +264,7 @@ Asked for on 2026-12-31: test all phases one by one and fix what is wrong. Commi
 | 3 | Lists and dates on old-style pages could not be clicked | Fixed; the task takes 5 to 7 s | [3](PHASE-3-4.md#tuning-after-0120) |
 | 4 | Nothing wrong | Limits hold under real load | [4](PHASE-3-4.md#tuning-after-0120) |
 | 5 | Ollama cut long questions silently; two offered models could never work | Never cut; models that work | [5](PHASE-5.md#local-models-tuned-after-0120) |
-| 6 | Agents had to guess when a task was over | The question waits for the end. Also: a save that shows nothing was repeated, once without asking; now always asked | [6](PHASE-6.md#a-task-from-an-agents-own-model) |
+| 6 | Agents had to guess when a task was over | The question waits for the end. Also: a save that shows nothing was repeated, once without asking; now always asked | [6](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/PHASE-6.md#a-task-from-an-agents-own-model) |
 | 7 | One sentence in three from others passed the voice check | One in seven | [7](PHASE-7.md#prefer-my-voice) |
 
 Splitting a request is not faster on small look-ups, which was the hope; it costs about half.
@@ -295,7 +295,7 @@ These runs found a second fault that could start the chain: a model that finishe
 
 Limits: a close button that is neither named, on a tab, nor described as closing by the model isn't recognised. Not tried on Windows or a Mac since the change.
 
-**External agents** lists the steps per program, with a start command for Claude Code and OpenCode ([what was tried](PHASE-6.md#claude-code-and-opencode-discovery)).
+**External agents** lists the steps per program, with a start command for Claude Code and OpenCode ([what was tried](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/PHASE-6.md#claude-code-and-opencode-discovery)).
 
 Python: 4,420 passed, 43 skipped, none failed.
 

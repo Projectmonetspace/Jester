@@ -322,15 +322,20 @@ def main() -> int:
             if args.only and home_of not in args.only.split(","):
                 continue
             home = Path(tempfile.mkdtemp(prefix=f"jester-{client}-")).resolve()
+            codex = {}
+            if sys.platform == "win32" and client == "codex":       # it asks Windows for the user's folder, not the environment
+                codex = {"CODEX_HOME": str(home / ".codex")}
+                (home / ".codex").mkdir()
             env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "ANTHROPIC", "XDG_CONFIG", "XDG_DATA", "OPENCLAW", "OPENCODE", "OPENROUTER", "OPENAI"))}
-            env |= {"HOME": str(home), "USERPROFILE": str(home), "JESTER_HOME": str(home / "jester"), "OPENCODE_DISABLE_AUTOUPDATE": "1", "DISABLE_AUTOUPDATER": "1",
+            env |= {"HOME": str(home), "USERPROFILE": str(home), **codex, "JESTER_HOME": str(home / "jester"), "OPENCODE_DISABLE_AUTOUPDATE": "1", "DISABLE_AUTOUPDATER": "1",
                     "PATH": os.pathsep.join([*map(str, args.bin), env["PATH"]])}
             if home_of in ("busy", "twice"):
                 was = dict(os.environ)
-                os.environ.update(HOME=str(home), USERPROFILE=str(home))
+                os.environ.update(HOME=str(home), USERPROFILE=str(home), **codex)
                 with lock:
                     path = clients.config(client)
                 os.environ.update({k: was[k] for k in ("HOME", "USERPROFILE") if k in was})
+                os.environ.pop("CODEX_HOME", None)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text({"busy": busy, "twice": twice}[home_of](client), encoding="utf-8")
             for case in cases:

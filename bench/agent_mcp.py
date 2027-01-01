@@ -96,6 +96,7 @@ def main() -> int:
     ap.add_argument("--steps", action="store_true", help="only the single steps that are new: type, hotkey, click (needs --direct)")
     ap.add_argument("--mode", default="ask")
     ap.add_argument("--only", default="")
+    ap.add_argument("--web", action="store_true", help="a program that builds a web page tries it, finds the error its console reports, mends the file and tries again")
     ap.add_argument("--idle", action="store_true", help="no tasks: what Jester uses while two programs are connected and nothing is asked")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -131,7 +132,7 @@ def main() -> int:
         cfg.browser["port"] = free.getsockname()[1]
     cfg.files["folders"] = [str(work)]
     app = DesktopApp(cfg, resident=True)
-    b = Browser(shipped_extension(), home / "profile")
+    b = Browser(shipped_extension(), work.parent / "profile")       # Chromium puts this path into the name of its windows, and Jester never shows its own
     asked, opened, person = [], {}, {"here": True}
 
     def pump(until, limit=150.0):
@@ -146,6 +147,8 @@ def main() -> int:
                 yes = box.button(QMessageBox.StandardButton.Yes) or next(iter(box.buttons()), None)
                 if yes and yes.isEnabled():
                     asked.append((box.windowTitle(), opened.pop(id(box)), now))
+                    if os.environ.get("SHOW"):
+                        print("    question:", " ".join(box.text().split())[:400], flush=True)
                     yes.click()
             ui = app.session.ui
             if app.session.running and app.hud.view.model.state == "approval":
@@ -249,6 +252,59 @@ def main() -> int:
             print("   ", got, asked, windows("mousepad"), b.do("titles"), "\n   ", display()[:600], flush=True)
             subprocess.run(["import", "-window", "root", os.environ["SHOW"]], check=False)
 
+    def web_page(one, p):
+        """What a coding agent does with the page it has just written. The program's part (which step next, the repair) is a script; everything else is real."""
+        agent.choose(p, run="direct", share="after", console=True)
+        agent.set_policy(p, "full", 30, CAPS, ())                # as the button does where you name no programs
+        page = web_root / "shop.html"
+        text = "<title>Shop</title><label>Name <input id=n></label><button onclick='add()'>Add to list</button><ul id=l></ul><script>function add(){{const i=document.createElement('li');i.textContent={}.value;document.getElementById('l').append(i)}}</script>"
+        page.write_text(text.format("document.getElementById('name')"))             # the bug: there is no such id
+
+        def ask(step, tool, **given):
+            box, t0, had = [], time.monotonic(), len(asked)
+
+            def work():
+                got = one.ask("tools/call", name=tool, arguments=given)
+                said = json.loads(next(c["text"] for c in got["content"] if c["type"] == "text")) if not got.get("isError") else {"state": "refused", "why": got["content"][0]["text"]}
+                while said.get("state") in ("queued", "running", "waiting", "asking"):
+                    got = one.ask("tools/call", name="jester_status", arguments={"task_id": said["task_id"]})
+                    said = json.loads(next(c["text"] for c in got["content"] if c["type"] == "text"))
+                box.append((said, sum(len(c.get("data", "")) for c in got["content"] if c["type"] == "image")))
+            threading.Thread(target=work, daemon=True).start()
+            pump(lambda: box, 60)
+            said, picture = box[0]
+            if os.environ.get("SHOW"):
+                print("   ", json.dumps(said, ensure_ascii=False)[:900], flush=True)
+            rows.append({"version": args.label, "step": step, "tool": tool, "state": said.get("state", ""), "seconds": round(time.monotonic() - t0, 2), "questions": len(asked) - had,
+                         "text_bytes": len(json.dumps(said)), "picture_bytes": picture * 3 // 4, "model_calls": said.get("calls", 0), "right": ""})
+            return said
+
+        def right(ok):
+            rows[-1]["right"] = int(bool(ok))
+            print(rows[-1], flush=True)
+
+        def number(said, role, name):
+            return next(int(re.match(r"\[(\d+)\]", c)[1]) for c in said["controls"] if role in c and name in c)
+        got = ask("opens its page", "jester_browser", action="go_to", url=f"{site}/shop.html")
+        right("Shop" in b.do("titles"))
+        got = ask("listens for errors", "jester_page", what="errors")
+        right("404" not in json.dumps(got) and got.get("state") != "refused")
+        got = ask("sees the page", "jester_observe", detail="elements")
+        right(any("Add to list" in c for c in got.get("controls", ())))
+        got = ask("fills in and presses", "jester_act", steps=[{"do": "click", "element": number(got, "field", "Name")}, {"do": "type", "text": "Milk"}, {"do": "click", "element": number(got, "button", "Add to list")}], observe="elements")
+        right(not any("Milk" in c and "field" not in c for c in got.get("controls", ())))                # nothing was added: that is the bug
+        got = ask("reads the console", "jester_page", what="errors")
+        right("null" in json.dumps(got) or "undefined" in json.dumps(got))
+        page.write_text(text.format("document.getElementById('n')"))                # the program mends its own file
+        got = ask("loads it again", "jester_browser", action="reload")
+        right(got.get("state") == "done")
+        got = ask("sees the page again", "jester_observe", detail="elements")
+        right(any("Add to list" in c for c in got.get("controls", ())))
+        got = ask("tries again", "jester_act", steps=[{"do": "click", "element": number(got, "field", "Name")}, {"do": "type", "text": "Milk"}, {"do": "click", "element": number(got, "button", "Add to list")}], observe="both")
+        right(got.get("state") == "done" and rows[-1]["picture_bytes"] > 0)
+        got = ask("reads the page", "jester_page", what="snapshot")
+        right("Milk" in json.dumps(got))
+
     try:
         pump(lambda: getattr(getattr(app, "kit", None), "browser", None) is not None and app.kit.browser.port, 20)
         b.do("pair", code=app.kit.browser.new_code(), port=app.kit.browser.port)
@@ -277,6 +333,8 @@ def main() -> int:
                 begin.clear()
                 threading.Thread(target=c.work, args=("jester_start", {"goal": "Everyday steps", "capabilities": list(CAPS), "apps": list(PROGRAMS)}, begin), daemon=True).start()
                 pump(lambda: "end" in begin)
+        if args.web:
+            web_page(one, agent.programs["codex"])
         if args.idle:
             for what in ("connected", "after a request"):
                 if what != "connected":
@@ -292,7 +350,7 @@ def main() -> int:
                 now, took = resource.getrusage(resource.RUSAGE_SELF), time.monotonic() - t0
                 rows.append({"version": args.label, "while": what, "seconds": round(took), "mb": round(rss()[0]), "woken": now.ru_nvcsw - used.ru_nvcsw,
                              "cpu_percent": round(100 * (now.ru_utime + now.ru_stime - used.ru_utime - used.ru_stime) / took, 2)})
-        for n in range(1, 0 if args.idle else args.rounds + 1):
+        for n in range(1, 0 if args.idle or args.web else args.rounds + 1):
             close("calculator", "mousepad")
             for f in work.iterdir():
                 f.unlink()
