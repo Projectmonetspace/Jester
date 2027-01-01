@@ -14,8 +14,8 @@ from jester_core.loop import AgentControl, TaskResult
 from jester_core.tools.mcp import Server
 from jester_core.usage import UsageTracker
 from jester_desktop import agent_link
-from jester_desktop.agent_link import (MAX_CLIENTS, MAX_UNPROVEN, SESSION_ENV, AgentLink, DesktopSession, _proof, command,
-                                       private_text, snippet)
+from jester_desktop.agent_link import (CLIENTS, MAX_CLIENTS, MAX_UNPROVEN, SESSION_ENV, AgentLink, DesktopSession, _proof, command,
+                                       private_text, snippet, start_command, steps)
 from jester_desktop.app import ensure_qapp
 
 
@@ -70,6 +70,33 @@ def test_examples_including_windows_path(monkeypatch):
     assert json.loads(snippet("OpenClaw", "test", "sample"))["mcp"]["servers"]["jester"]["command"] == args[0]     # it refuses "mcpServers"
     for name in ("Claude Code", "Cursor"):
         assert json.loads(snippet(name, "test", "sample"))["mcpServers"]["jester"]["command"] == args[0]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])
+def test_every_client_has_its_steps(client, platform):
+    said = steps(client, platform)
+    assert said[0].startswith("Press Start session") and any("Approve" in s for s in said)
+    assert ("~" in " ".join(said)) == (platform != "win32" and client in ("Codex", "Cursor", "OpenClaw"))
+
+
+def test_start_commands():
+    assert start_command("Claude Code", r"C:\Users\A B\c.json", True) == r'claude --mcp-config "C:\Users\A B\c.json"'
+    assert start_command("Claude Code", r"C:\$a\it's.json", True) == r"claude --mcp-config 'C:\$a\it''s.json'"
+    assert start_command("OpenCode", r"C:\c.json", True) == r'$env:OPENCODE_CONFIG="C:\c.json"; opencode'
+    assert start_command("OpenCode", "/home/a b/c.json", False) == "OPENCODE_CONFIG='/home/a b/c.json' opencode"
+
+
+def test_the_saved_configuration_is_private_and_goes_with_the_session(link):
+    path = link.save("Claude Code")
+    got = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["jester"]
+    assert got["env"] == {"JESTER_MCP_SESSION": link.token} and link.address in got["args"]
+    assert sys.platform == "win32" or path.stat().st_mode & 0o777 == 0o600
+    assert link.token not in start_command("Claude Code", path)
+    other = link.save("OpenCode")
+    assert other.exists() and not path.exists()         # one at a time
+    link.disable()
+    assert not other.exists()
 
 
 def task(s, text="Open Firefox"):

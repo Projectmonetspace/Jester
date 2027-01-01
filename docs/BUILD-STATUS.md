@@ -284,3 +284,17 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 **The first update from one published version to the next**, clicked through on Linux on a virtual screen: 0.12.0 found 0.12.1, had it ready after 7 s (fast connection) and was running as 0.12.1 5 s after "Restart". "Go back" took 5 s and left exactly the files of 0.12.0. The settings file didn't change. Found: if no key is saved, the setup window opens by itself right after the update, and its About page doesn't show "Go back" until you press "Check for updates" or open the window again. Fixed after 0.12.1, with a test that failed before.
 
 Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
+
+## 2027-01-01 UTC — "Close the tab" closed them all
+
+Reported by the user from the first use on a real Windows PC, with Chrome: new tab and search worked, "close the tab" closed every tab, one per turn. Cause: the AI model closed the right one, Chrome selected the next, and the model took that for the tab to close. Nothing in Jester counted. Fixed in both cores: [spec/closing.json](../spec/closing.json), `core/jester_core/closing.py`, `Closing.kt`, with shared cases in `spec/fixtures/closing.json`.
+
+Tried in a real Chromium with four tabs on a virtual Linux screen ([all runs](data/close-tab.csv)). A scripted model that presses Ctrl+W three times closed three tabs in the version before, whatever was asked; now one, two or all three, as asked. With the default model, 8 runs, $0.001 in all: seven closed what was asked. For "close the tab which is open now" it tried to close a second tab both times, and was refused. In the eighth the click did nothing, and Jester asked before trying again; the script said no, so no tab was closed.
+
+These runs found a second fault that could start the chain: a model that finished with `tab "Mail page" (selected)` as its evidence was told that this isn't on the screen. Jester now reads such a copied line.
+
+Limits: a close button that is neither named, on a tab, nor described as closing by the model isn't recognised. Not tried on Windows or a Mac since the change.
+
+**External agents** lists the steps per program, with a start command for Claude Code and OpenCode ([what was tried](PHASE-6.md#claude-code-and-opencode-discovery)).
+
+Python: 4,420 passed, 43 skipped, none failed.

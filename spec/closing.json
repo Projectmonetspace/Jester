@@ -1,0 +1,262 @@
+{
+ "$comment": "Closing tabs and windows. After one is closed, the next one comes to the front and looks just like the one to close, so a model closes that too, and the next. Jester therefore counts: it closes as many as your words ask for (at least one), refuses a further one of the same kind, and asks you where your words don't say. what: is this step a close, and of what? A Close button that is on neither a tab nor a window (a dialog, a cookie notice) doesn't count. asked: how many your words ask for; many: no limit. Words are matched whole, without accents. Shared by the Python and Kotlin cores (fixtures/closing.json). one: only what stands before the first of these tells how many (\"close the tab with all the videos\" is one tab); not_after: \"on Windows\" is not several windows.",
+ "keys": {
+  "tab": [
+   [
+    "ctrl",
+    "w"
+   ],
+   [
+    "cmd",
+    "w"
+   ],
+   [
+    "mod",
+    "w"
+   ],
+   [
+    "ctrl",
+    "f4"
+   ]
+  ],
+  "window": [
+   [
+    "alt",
+    "f4"
+   ],
+   [
+    "ctrl",
+    "shift",
+    "w"
+   ],
+   [
+    "cmd",
+    "shift",
+    "w"
+   ],
+   [
+    "mod",
+    "shift",
+    "w"
+   ],
+   [
+    "cmd",
+    "q"
+   ],
+   [
+    "ctrl",
+    "q"
+   ]
+  ]
+ },
+ "buttons": [
+  "close",
+  "close tab",
+  "close window",
+  "बंद करें",
+  "बंद करो",
+  "cerrar",
+  "fermer",
+  "schließen",
+  "fechar",
+  "chiudi",
+  "sluiten",
+  "закрыть",
+  "关闭",
+  "關閉",
+  "閉じる",
+  "닫기",
+  "إغلاق"
+ ],
+ "signs": [
+  "x",
+  "×",
+  "✕",
+  "✖",
+  "⨯",
+  "✗"
+ ],
+ "not_roles": [
+  "tab",
+  "link",
+  "text",
+  "text_field",
+  "list_item",
+  "heading"
+ ],
+ "doing": [
+  "close",
+  "closes",
+  "closing",
+  "shut",
+  "shutting"
+ ],
+ "tab": [
+  "tab",
+  "tabs",
+  "टैब",
+  "pestaña",
+  "pestañas",
+  "onglet",
+  "onglets",
+  "registerkarte",
+  "aba",
+  "guia",
+  "scheda"
+ ],
+ "window": [
+  "window",
+  "windows",
+  "विंडो",
+  "ventana",
+  "fenêtre",
+  "fenster",
+  "janela",
+  "finestra"
+ ],
+ "beside": [
+  "minimize",
+  "minimise",
+  "maximize",
+  "maximise",
+  "restore",
+  "restore down",
+  "minimieren",
+  "maximieren",
+  "réduire",
+  "agrandir",
+  "minimizar",
+  "maximizar"
+ ],
+ "orders": [
+  "close",
+  "shut",
+  "get rid of",
+  "band karo",
+  "band kar do",
+  "band kar",
+  "band kardo",
+  "बंद करो",
+  "बंद कर दो",
+  "बंद कर",
+  "बंद कीजिए",
+  "cierra",
+  "cierre",
+  "cerrar",
+  "ferme",
+  "fermez",
+  "fermer",
+  "schließe",
+  "schließ",
+  "schließen",
+  "fecha",
+  "feche",
+  "fechar",
+  "chiudi",
+  "chiudere"
+ ],
+ "not": [
+  "don't",
+  "dont",
+  "do not",
+  "never",
+  "without",
+  "mat",
+  "मत",
+  "nicht",
+  "keine",
+  "no cierres",
+  "ne ferme pas",
+  "não",
+  "non"
+ ],
+ "many": [
+  "all",
+  "every",
+  "everything",
+  "each",
+  "others",
+  "rest",
+  "tabs",
+  "windows",
+  "apps",
+  "sab",
+  "sabhi",
+  "saare",
+  "sare",
+  "सब",
+  "सभी",
+  "सारे",
+  "todas",
+  "todos",
+  "pestañas",
+  "ventanas",
+  "toutes",
+  "tous",
+  "onglets",
+  "fenêtres",
+  "alle",
+  "alles",
+  "abas",
+  "guias",
+  "janelas",
+  "tutte",
+  "tutti",
+  "schede",
+  "finestre"
+ ],
+ "numbers": {
+  "two": 2,
+  "both": 2,
+  "three": 3,
+  "four": 4,
+  "five": 5,
+  "six": 6,
+  "seven": 7,
+  "eight": 8,
+  "nine": 9,
+  "ten": 10,
+  "dono": 2,
+  "दो": 2,
+  "दोनों": 2,
+  "teen": 3,
+  "तीन": 3,
+  "dos": 2,
+  "tres": 3,
+  "deux": 2,
+  "trois": 3,
+  "zwei": 2,
+  "drei": 3,
+  "duas": 2,
+  "due": 2,
+  "tre": 3
+ },
+ "split": "[.!?\\n;:,।؟]+|\\b(?:and|then|aur|phir)\\b|(?<!\\S)(?:और|फिर)(?!\\S)",
+ "one": [
+  "tab",
+  "window",
+  "app",
+  "program",
+  "टैब",
+  "विंडो",
+  "pestaña",
+  "ventana",
+  "onglet",
+  "fenêtre",
+  "registerkarte",
+  "fenster",
+  "aba",
+  "guia",
+  "janela",
+  "scheda",
+  "finestra"
+ ],
+ "number_before_noun": {
+  "do": 2
+ },
+ "not_after": [
+  "in",
+  "on",
+  "microsoft"
+ ]
+}

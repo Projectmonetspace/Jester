@@ -23,6 +23,14 @@ def test_evidence_on_the_screen_verifies():
     assert res.success and res.verified is True and len(fake.requests) == 2
 
 
+def test_evidence_copied_with_its_role_and_state_counts():
+    """A real model finished with 'tab "Mail page" (selected)' as its evidence, was told that this isn't on the screen, and went on."""
+    for line, turns in (('button "Compose"', 2), ('[3] button "Compose" (focused) at 10%,5%', 2), ('button "Sent"', 3), ('saved "Compose"', 3)):
+        done = {"action": "done", "summary": "Mail is open", "success": True, "evidence": line}
+        res, fake = run([OPEN_MAIL, done, done])
+        assert res.success and len(fake.requests) == turns, line
+
+
 def test_claimed_evidence_that_is_not_there_gets_one_more_turn():
     res, fake = run([OPEN_MAIL,
                      {"action": "done", "summary": "Sent", "success": True, "evidence": "Message sent"},

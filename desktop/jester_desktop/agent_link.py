@@ -5,10 +5,12 @@ import base64
 import hmac
 import io
 import json
+import logging
 import os
 import threading
 import re
 import secrets
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -17,6 +19,7 @@ from PySide6.QtCore import QCoreApplication, QMimeData, QObject, QTimer, Signal,
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QMessageBox
 
+from jester_core.paths import config_dir
 from jester_core.secrets import hide_secrets
 
 from .mcp_stdio import MAX_LINE, TASK_ID, Session, TOOLS, tool
@@ -71,6 +74,60 @@ def snippet(client, address, token):
     if client == "Custom MCP client":
         return json.dumps(spec, indent=2, ensure_ascii=False)
     return json.dumps({"mcpServers": {"jester": spec}}, indent=2, ensure_ascii=False)
+
+
+FILES = {"Claude Code": "claude-code.json", "OpenCode": "opencode.json"}      # these can be started with a configuration of their own
+ASK = "Ask it, for example: “Use Jester to open Calculator.” Jester then asks you here. Approve within a minute."
+AGAIN = "An hour later, or after Disconnect, the session is over. "
+
+
+def config_file(client):
+    return config_dir() / "external-agents" / FILES[client]
+
+
+def start_command(client, path, windows=sys.platform == "win32"):
+    """Starts the client with that file, and leaves its own settings alone. For PowerShell on Windows."""
+    path = str(path)
+    if windows:
+        path = "'" + path.replace("'", "''") + "'" if "$" in path or "`" in path else f'"{path}"'
+    else:
+        path = shlex.quote(path)
+    if client == "Claude Code":
+        return f"claude --mcp-config {path}"
+    return f"$env:OPENCODE_CONFIG={path}; opencode" if windows else f"OPENCODE_CONFIG={path} opencode"
+
+
+def steps(client, platform=sys.platform):
+    """What you do to connect this program, in order."""
+    windows = platform == "win32"
+    terminal = "PowerShell" if windows else "a terminal"
+
+    def own(*parts):
+        return "\\".join(("%USERPROFILE%", *parts)) if windows else "/".join(("~", *parts))
+    if client in FILES:
+        return ["Press Start session, then Copy start command.",
+                f"Open {terminal}, paste the command and press Enter." + (
+                    " If Claude Code asks whether you trust the folder, choose Yes." if client == "Claude Code" else ""),
+                f"Type /{'mcp' if client == 'Claude Code' else 'mcps'} there. jester should be connected.", ASK,
+                AGAIN + "Press Start session and Copy start command again, and start it anew."]
+    paste = AGAIN + "Start a new one, replace the jester part in that file and restart."
+    if client == "Codex":
+        return ["Press Start session, then Copy configuration.",
+                f"Open {own('.codex', 'config.toml')} in a text editor, paste at the end and save.",
+                f"Start Codex anew. “codex mcp list” in {terminal} should show jester.", ASK, paste + " Two jester parts are an error."]
+    if client == "Cursor":
+        return ["Press Start session, then Copy configuration.",
+                f"Open {own('.cursor', 'mcp.json')} in a text editor. If it is empty or new, paste everything. If not, add only the "
+                "jester part inside its mcpServers. Save.",
+                "Turn jester on in Cursor’s settings, under MCP. For Cursor’s command line: “cursor-agent mcp enable jester”.", ASK, paste]
+    if client == "OpenClaw":
+        return ["Press Start session, then Copy configuration.",
+                f"Open {own('.openclaw', 'openclaw.json')} in a text editor and add the jester part inside mcp, servers. Save.",
+                f"“openclaw mcp probe jester” in {terminal} should list Jester’s tools." + (
+                    " OpenClaw must run on Windows itself, not in WSL." if windows else ""), ASK, paste]
+    return ["Press Start session, then Copy configuration.",
+            "Give your program the command, its arguments and the environment value. It must start local (stdio) MCP servers.",
+            "Ask it to call jester_info, which needs no approval.", ASK, AGAIN + "Start a new one and copy again."]
 
 
 def _proof(token, role, challenge):
@@ -317,6 +374,9 @@ class DesktopSession(Session):
         self.image = None
 
 
+log = logging.getLogger(__name__)
+
+
 class AgentLink(QObject):
     changed = Signal(str)
     completed = Signal(object, str, object)
@@ -346,6 +406,8 @@ class AgentLink(QObject):
         self.expiry = QTimer(self)
         self.expiry.setSingleShot(True)
         self.expiry.timeout.connect(self.disable)
+        if app := QCoreApplication.instance():
+            app.aboutToQuit.connect(self.disable)
 
     def phone_ready(self):
         t = getattr(self.runner, "together", None)
@@ -357,6 +419,7 @@ class AgentLink(QObject):
             address = "jester-" + secrets.token_hex(16)
             if not self.server.listen(address):
                 raise OSError("Couldn't open a private local session.")
+            self._forget_files()        # of a session that ended with a crash
             self.preview = preview
             self.phone = phone
             self.token = secrets.token_hex(32)
@@ -366,7 +429,26 @@ class AgentLink(QObject):
             self.changed.emit("Waiting for a local client")
         return self.address
 
+    def save(self, client):
+        """The configuration as a private file, for a client that can be started with one. It goes when the session ends."""
+        path = config_file(client)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._forget_files()
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(snippet(client, self.address, self.token))
+        return path
+
+    def _forget_files(self):
+        for client in FILES:
+            try:
+                config_file(client).unlink(missing_ok=True)
+            except OSError:         # its key is worth nothing once the session is over
+                log.warning("couldn't remove a configuration file", exc_info=True)
+
     def disable(self):
+        if self.address:
+            self._forget_files()
         self.address = ""
         self.token = ""
         self.expiry.stop()

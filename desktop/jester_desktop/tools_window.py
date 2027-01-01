@@ -5,6 +5,7 @@ Everything here is off until you turn it on, and applies from the next task.
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -520,7 +521,10 @@ class ToolsWindow(QDialog):
         self.agent_client.addItems(CLIENTS)
         self.agent_client.currentTextChanged.connect(self.agent_config)
         lay.addWidget(self.agent_client)
-        self.agent_hint = _label("", "dim")
+        self.agent_hint = _label("")
+        self.agent_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.agent_hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.agent_hint.setAccessibleName("How to connect it")
         lay.addWidget(self.agent_hint)
         self.agent_text = QPlainTextEdit()
         self.agent_text.setReadOnly(True)
@@ -528,9 +532,10 @@ class ToolsWindow(QDialog):
         self.agent_text.setFixedHeight(112)
         self.agent_text.setPlaceholderText("Start a session to generate a temporary configuration.")
         lay.addWidget(self.agent_text, 1)
+        self.agent_start = _button("Copy start command", self.copy_agent_start)
         self.agent_copy = _button("Copy configuration", self.copy_agents)
         self.agent_test = _button("Test connection", self.test_agents)
-        lay.addLayout(_row(self.agent_copy, self.agent_test, None))
+        lay.addLayout(_row(self.agent_start, self.agent_copy, self.agent_test, None))
         self.agent_note = _label("", "dim")
         lay.addWidget(self.agent_note)
         lay.addWidget(_label("Copy configuration includes a private key hidden above. Sessions expire in one hour. Disconnect or quit "
@@ -538,17 +543,14 @@ class ToolsWindow(QDialog):
         self.agent_config()
 
     def agent_config(self):
-        from .agent_link import snippet
+        from .agent_link import FILES, snippet, steps
         client = self.agent_client.currentText()
-        hint = {"Codex": "Merge into your Codex config.toml.",
-                "Claude Code": "Use private user scope, not a project file. Run claude mcp list in a trusted folder to check the connection.",
-                "Cursor": "Merge into Cursor’s user mcp.json.",
-                "OpenCode": "Merge mcp into your private user config at ~/.config/opencode/opencode.json. Keep it out of the project.",
-                "OpenClaw": "Use with an MCP adapter that accepts mcpServers. Native compatibility is unverified.",
-                "Custom MCP client": "Pass the command, arguments and environment to a local stdio MCP client."}
-        self.agent_hint.setText(hint[client] + " Reconnect the client, then ask it to call jester_info.")
+        self.agent_hint.setText("\n".join(f"{n}. {step}" for n, step in enumerate(steps(client), 1)) + (
+            "\nThis is for Claude Code on this computer. Claude in a browser tab can’t reach Jester." if client == "Claude Code" else ""))
         address = self.agent_link.address if self.agent_link else ""
         self.agent_text.setPlainText(snippet(client, address, "<hidden>") if address else "")
+        self.agent_start.setVisible(client in FILES)
+        self.agent_start.setEnabled(bool(address))
         self.agent_copy.setEnabled(bool(address))
         self.agent_test.setEnabled(bool(address))
         self.agent_note.clear()
@@ -605,6 +607,19 @@ class ToolsWindow(QDialog):
             self._agent_copied = self.agent_link.address
             self.agent_note.setText("Copied with a temporary key. Paste only in private settings. "
                                     "It leaves the clipboard when the session ends.")
+
+    def copy_agent_start(self):
+        if self.agent_link and self.agent_link.address:
+            from .agent_link import start_command
+            client = self.agent_client.currentText()
+            try:
+                path = self.agent_link.save(client)
+            except OSError as e:
+                self.agent_note.setText(f"Couldn’t save the configuration file: {e.strerror or e}. Use Copy configuration.")
+                return
+            QGuiApplication.clipboard().setText(start_command(client, path))
+            self.agent_note.setText("Copied. Paste it in " + ("PowerShell" if sys.platform == "win32" else "a terminal") + ". It points to a private "
+                                    f"file with the temporary key, {path}, which Jester deletes when the session ends.")
 
     def _forget_copied_key(self):
         """The session is over: take its key off the clipboard, unless you copied something else since."""

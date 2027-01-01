@@ -1,0 +1,17 @@
+version,model,task,tabs_before,tabs_after,refused,asked,status,seconds,usd
+121306a,"scripted, presses Ctrl+W three times",close the tab,4,1,0,0,done,2.9,0.00000
+121306a,"scripted, presses Ctrl+W three times",close the LLMs tab,4,1,0,0,done,2.7,0.00000
+121306a,"scripted, presses Ctrl+W three times",close the last two tabs,4,1,0,0,done,2.6,0.00000
+121306a,"scripted, presses Ctrl+W three times",close all tabs,4,1,0,0,done,2.8,0.00000
+this change,"scripted, presses Ctrl+W three times",close the tab,4,3,0,0,done,0.6,0.00000
+this change,"scripted, presses Ctrl+W three times",close the LLMs tab,4,3,2,0,done,2.1,0.00000
+this change,"scripted, presses Ctrl+W three times",close the last two tabs,4,2,1,0,done,2.4,0.00000
+this change,"scripted, presses Ctrl+W three times",close all tabs,4,1,0,0,done,2.9,0.00000
+this change,default,close the LLMs tab,4,3,0,0,done,3.7,0.00011
+this change,default,close the tab which is open now,4,3,1,0,done,4.3,0.00017
+this change,default,close the last two tabs,4,2,0,0,done,3.9,0.00013
+this change,default,close the session tab please,4,3,0,0,done,3.2,0.00012
+this change,default,close the LLMs tab,4,4,0,1,cancelled,5.1,0.00020
+this change,default,close the tab which is open now,4,3,1,0,done,3.9,0.00015
+this change,default,close the last two tabs,4,2,0,0,done,3.6,0.00012
+this change,default,close the session tab please,4,3,0,0,done,3.5,0.00011

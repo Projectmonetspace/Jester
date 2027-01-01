@@ -343,6 +343,24 @@ def test_external_agent_page_can_test_and_revoke_a_live_session(win, qapp):
     assert not win.agent_link.address and not win.agent_text.toPlainText()
 
 
+def test_one_command_starts_the_client_with_the_session(win, qapp):
+    from PySide6.QtGui import QGuiApplication
+    from jester_desktop.agent_link import config_file
+    win.runner = object()
+    win.agent_client.setCurrentText("Claude Code")
+    assert "Copy start command" in win.agent_hint.text() and not win.agent_start.isEnabled()
+    win.agent_enable.click()
+    key = win.agent_link.token
+    win.agent_start.click()
+    said = QGuiApplication.clipboard().text()
+    assert said.startswith("claude --mcp-config ") and key not in said + win.agent_note.text()
+    assert key in config_file("Claude Code").read_text(encoding="utf-8")
+    win.agent_client.setCurrentText("Codex")
+    assert win.agent_start.isHidden() and "config.toml" in win.agent_hint.text()
+    win.agent_disable.click()
+    assert not config_file("Claude Code").exists()
+
+
 @pytest.mark.parametrize("since", ["", "my own words"])
 def test_the_copied_key_leaves_the_clipboard_with_the_session(win, qapp, since):
     from PySide6.QtGui import QGuiApplication

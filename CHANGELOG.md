@@ -5,6 +5,11 @@ What changed in each version of Jester, newest first. Downloads are on the
 
 ## Not released yet
 
+- **"Close the tab" closed every tab in the browser.** After one was closed, the next came to the front, and the AI model took that for the tab you meant, and closed it too. Now:
+  - "Close the tab", "tab band karo" and the like close the tab in front with one key press, without a model, and that is the end of it.
+  - Whatever a model does, Jester counts. It closes as many tabs or windows as your words ask for. One more is refused, or you are asked first if your words don't say how many. "Close all tabs" still closes all.
+  - Jester no longer sends a finished task back to work because the model described what it saw as `tab "Mail" (selected)`. That could start the chain.
+- **External agents** shows the steps for each program: Claude Code, Codex, Cursor, OpenCode, OpenClaw and others. For Claude Code and OpenCode there is **Copy start command**: paste it in PowerShell or a terminal and the program starts connected to Jester. Its own settings stay as they are, and the file with the temporary key is deleted when the session ends.
 - **Going back after an update:** if no key is saved, setup opens by itself after an update, and its About page didn't show "Go back" until you pressed "Check for updates". It does now.
 
 ## [0.12.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.1) (2027-01-01)

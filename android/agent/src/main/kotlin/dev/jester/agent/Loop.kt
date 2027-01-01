@@ -133,7 +133,12 @@ private class Finish(val status: String, val summary: String, val success: Boole
 private const val NOTHING = "no visible change"
 private const val ONCE = ". It was approved and done, so it may have worked: don't do it again unless the screen shows that it failed. " +
     "If you can't tell, finish and say so"
+private fun closed(kind: String) = "ok. If that $kind is gone from the list, it is closed, and what is in front now is another one"
+private fun keptOpen(kind: String) = "kept open: the user's words ask for no more than what was closed already, and this is another $kind. Leave it. " +
+    "If nothing else is left to do, finish with done"
 private const val AGAIN = ". Don't repeat a step that was approved and done, unless the screen shows that it failed"
+/** A line of the screen's list, as the model gets it (Som.kt). */
+private val LISTED = Regex("^(?:\\[\\d+] ?)?([a-z_]+) \"(.+)\"(?: \\([^()\"]*\\))?(?: at \\d+%,\\d+%)?$")
 private val DIDNT = listOf("failed", "blocked", "invalid", "not ")
 
 private object End   // stop the batch, plan again
@@ -177,6 +182,8 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     /** Approved and done: (category, card, sure it worked). */
     val doneOk = mutableListOf<Triple<String, String, Boolean>>()
     var okStep = -1                                    // the step the last of them was
+    /** Tabs and windows closed so far: ("tab" or "window", step). */
+    val closed = mutableListOf<Pair<String, Int>>()
     /** The words that were on the screen before anything was done. */
     var startText: String? = null
     var low = ""                                       // what is almost used up: steps, money or time (Limits.nearly)
@@ -495,7 +502,7 @@ class Agent(
             Spec.actions().map(s.action.str("action")).str("kind") == "act" &&
                 (DIDNT + "screenshot").none { s.outcome.startsWith(it) }
         }
-        val evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
+        var evidence = action.str("evidence").trim().split(Regex("\\s+")).joinToString(" ")
         fun sendBack(why: String): Boolean {
             if (st.verifyRetries++ < 1) {
                 st.history += Step(action, "$why. Check what is missing and do it, or finish again with evidence that is visible" +
@@ -529,7 +536,12 @@ class Agent(
         } catch (e: Exception) { return null }
         if (obs.elements.isEmpty() && obs.windowTitle.isEmpty()) return null
         val texts = listOf(obs.windowTitle, obs.app) + obs.elements.flatMap { listOf(it.name, it.value, it.description) }
-        val found = fold(evidence) in fold(texts.filter { it.isNotEmpty() }.joinToString(" "))
+        val said = fold(texts.filter { it.isNotEmpty() }.joinToString(" "))
+        var found = fold(evidence) in said
+        if (!found) LISTED.matchEntire(evidence)?.takeIf { m -> obs.elements.any { it.role == m.groupValues[1] } }?.let {
+            evidence = it.groupValues[2] // it copied the line as it got it: tab "Mail" (selected)
+            found = fold(evidence) in said
+        }
         st.log.write(st.step, "verify", "result" to mapOf("ok" to found, "changed" to found),
             "message" to "done check: ${if (found) "found" else "not found"} ${pyRepr(evidence.take(80))}")
         if (!found) return sendBack("not finished: “${evidence.take(60)}” is not on the screen now")
@@ -1289,6 +1301,25 @@ class Agent(
     }
 
     /**
+     * Another tab or window is about to be closed: null if your words ask for it, [End] when they ask for fewer, else a
+     * decision to ask you. The next tab looks just like the one that was to go, and a model can take it for that.
+     */
+    private fun oneMore(st: LoopState, action: Map<String, Any?>, kind: String): Any? {
+        val want = Closing.asked(gate.scope ?: "")
+        if (want == Closing.MANY || st.closed.size < want) return null
+        val (before, at) = st.closed.last()
+        val unsure = st.noChange?.first == at // nothing was seen to happen: it may still be there
+        if (want > 0 && before == kind && !unsure) {
+            st.failures++
+            st.history += Step(action, keptOpen(kind))
+            st.log.write(st.step, "gate", "gate" to mapOf("decision" to "block", "category" to "other", "reason" to "another $kind than the user asked for"))
+            return End
+        }
+        return GateDecision("approve", "other", "closes another $kind",
+            "Close another $kind? " + if (unsure) "The one before may be closed already." else "Jester has closed one already.")
+    }
+
+    /**
      * One action on the screen: the gate, your approval, then the device. [judged]: the whole of which this action is
      * the first part, for the gate and the card. [approved]: you have already said yes to exactly this.
      */
@@ -1312,7 +1343,11 @@ class Agent(
         }
         val ruled = if (approved) GateDecision("allow") else judge(judged ?: action, obs)
         var decision = ruled
-        if (decision.decision == "allow" && !approved) nameless(st, action, obs)?.let { decision = it as? GateDecision ?: return it }
+        val closes = Closing.what(action, obs)
+        if (decision.decision == "allow" && !approved) {
+            (if (closes.isNotEmpty() && st.closed.isNotEmpty()) oneMore(st, action, closes) else nameless(st, action, obs))
+                ?.let { decision = it as? GateDecision ?: return it }
+        }
         val risky = decision.decision != "allow" || (action["risk"] ?: "none") != "none"
         when (decision.decision) {
             "block" -> {
@@ -1417,7 +1452,8 @@ class Agent(
             st.okStep = step
         }
         val el = if (name != "drag") RiskGate.targetElement(obs, action["target"].asMap()) else null
-        st.history += Step(action, "ok", el?.takeIf { !it.password }?.label()?.take(60) ?: "")
+        st.history += Step(action, if (closes.isEmpty()) "ok" else closed(closes), el?.takeIf { !it.password }?.label()?.take(60) ?: "")
+        if (closes.isNotEmpty()) st.closed += closes to step
         try { onCheckpoint?.invoke(step, text, approvedAs) } catch (e: Exception) { /* a full disk must not stop the task */ }
         st.lastAction = action
         if (spec["expects_change"] == true) st.pendingVerify = step to nowMs() else st.failures = 0

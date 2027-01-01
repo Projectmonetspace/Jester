@@ -62,6 +62,13 @@ class RecoveryTest {
         assertTrue(res.success); assertEquals(true, res.verified); assertEquals(2, fake.requests.size)
     }
 
+    @Test fun evidenceCopiedWithItsRoleAndStateCounts() {
+        for ((line, turns) in listOf("button \"Compose\"" to 2, "[3] button \"Compose\" (focused) at 10%,5%" to 2, "button \"Sent\"" to 3, "saved \"Compose\"" to 3)) {
+            val (res, fake) = run(openMail, done("Mail is open", line), done("Mail is open", line))
+            assertTrue(res.success); assertEquals(turns, fake.requests.size, line)
+        }
+    }
+
     @Test fun claimedEvidenceThatIsNotThereGetsOneMoreTurn() {
         val (res, fake) = run(openMail, done("Sent", "Message sent"), done("Mail is open", "Compose"))
         assertEquals(true, res.verified); assertEquals(3, fake.requests.size)

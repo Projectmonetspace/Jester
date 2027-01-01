@@ -81,13 +81,15 @@ On a computer these are one key press, and need no model either:
 
 | Say | Presses |
 |---|---|
-| `new tab`, `next tab`, `previous tab`, `reopen the closed tab`, `reload the page`, `naya tab kholo` | the browser's own shortcut, only while a browser is in front. Anywhere else the model is asked |
+| `new tab`, `next tab`, `previous tab`, `close the tab`, `reopen the closed tab`, `reload the page`, `naya tab kholo`, `tab band karo` | the browser's own shortcut, only while a browser is in front. Anywhere else the model is asked |
 | `go back` | Alt+Left. On a Mac Cmd+[, only in a browser; in other programs there the model is asked |
 | `volume up`, `turn down the volume`, `awaaz kam karo` | the volume key, three times |
 | `next song`, `previous song`, `skip this track`, `agla gaana chalao` | the media key. Jester says which key it pressed: it can't tell whether a player answered |
 
-`Mute`, `pause` and `close the tab` go to the model: the first two may do the opposite when it already is so, and closing a tab can
-lose what you wrote. The list is [spec/shortcuts.json](../spec/shortcuts.json).
+`Mute` and `pause` go to the model: they may do the opposite when it already is so. `Close the tab` closes the one in front, once, when
+you have finished speaking. If you name another one ("close the YouTube tab") or several, the model finds them, and Jester counts: it closes no more tabs or
+windows than your words ask for, and asks you first where they don't say how many. A tab closed by mistake comes back with
+`reopen the closed tab`. The list is [spec/shortcuts.json](../spec/shortcuts.json).
 
 **Out loud, some of these aren't even sent to your speech model.** With hands-free on and an online speech model, "Jester, …" followed by exactly
 one of these is understood on your computer: `new tab`, `open a new tab`, `next tab`, `reopen the closed tab`, `volume up`, `volume down`,

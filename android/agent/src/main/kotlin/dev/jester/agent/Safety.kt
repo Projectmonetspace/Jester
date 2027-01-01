@@ -129,7 +129,7 @@ class RiskGate(
         combos.asList()!!.map { c -> c.asList()!!.map { canonKey(it.toString()) }.toSet() }
     }
 
-    private fun combo(action: Map<String, Any?>) = action.list("keys").map { canonKey(it.toString()) }.toSet()
+    private fun combo(action: Map<String, Any?>) = Closing.combo(action.list("keys"))
 
     /** It would replace or remove a whole text of which the model saw only the start. [last]: the action before. */
     private fun replacesLongText(name: String, action: Map<String, Any?>, obs: Observation, el: Element?,
@@ -677,7 +677,7 @@ class RiskGate(
         private fun command(line: String): String =
             if (size(line) <= 440) line else "${start(line, 260)} […${size(line) - 420} characters not shown…] ${end(line, 160)}"
 
-        private fun canonKey(name: String): String {
+        internal fun canonKey(name: String): String {
             val k = name.trim().lowercase().ifEmpty { if (name in setOf("\r", "\n", "\r\n")) "enter" else name }
             return KEY_ALIASES[k] ?: k
         }

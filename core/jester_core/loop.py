@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, clauses, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
+from . import chooser, clauses, closing, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -254,6 +254,7 @@ def _fold(text: str) -> str:
     return " ".join(text.lower().translate(_LETTERS).split())
 
 
+_LISTED = re.compile(r'^(?:\[\d+\] ?)?([a-z_]+) "(.+)"(?: \([^()"]*\))?(?: at \d+%,\d+%)?$')      # a line of the screen's list (som.py)
 _PATH = re.compile(r"""(?:~|\b[A-Za-z]:|(?<![\w.]))[/\\][^"“”*?<>|:]*\.\w{1,5}(?!\w)""")  # a file's, as in a title
 _FOLDER = re.compile(r"\b(?:(Documents|Desktop|Downloads|Pictures|Music|Videos)\b|([\w-]+) folder\b)", re.I)
 
@@ -366,6 +367,7 @@ class _State:
     verify_retries: int = 0                  # times "done" was sent back because the screen didn't show it
     done_ok: list[tuple[str, str, bool]] = field(default_factory=list)  # approved and done: (category, card, sure it worked)
     ok_step: int = -1        # the step the last of them was
+    closed: list[tuple[str, int]] = field(default_factory=list)  # tabs and windows closed so far: ("tab" or "window", step)
     start_text: str | None = None            # the words that were on the screen before anything was done
     before: tuple[str, str] | None = None        # what the screen said before the last step that does something (see _said_there)
     before_weighty: tuple[str, str] | None = None  # the same, before the last one you approved
@@ -422,6 +424,9 @@ UNSURE = ". It may still have gone through: look before you try again"
 NOTHING = "no visible change"
 ONCE = (". It was approved and done, so it may have worked: don't do it again unless the screen shows that it failed. "
         "If you can't tell, finish and say so")
+CLOSED = "ok. If that {0} is gone from the list, it is closed, and what is in front now is another one"
+KEPT_OPEN = ("kept open: the user's words ask for no more than what was closed already, and this is another {0}. Leave it. If nothing "
+             "else is left to do, finish with done")
 AGAIN = ". Don't repeat a step that was approved and done, unless the screen shows that it failed"
 _END = "end"        # stop the batch, plan again
 _NEXT = "next"      # carry on with the batch
@@ -1045,7 +1050,10 @@ class Agent:
         if not obs.elements and not obs.window_title:
             return None  # nothing readable to check against (a canvas, a game)
         texts = [obs.window_title, obs.app] + [t for e in obs.elements for t in (e.name, e.value, e.description)]
-        found = _fold(evidence) in _fold(" ".join(t for t in texts if t))
+        said = _fold(" ".join(t for t in texts if t))
+        found = _fold(evidence) in said
+        if not found and (m := _LISTED.match(evidence)) and any(e.role == m[1] for e in obs.elements):
+            evidence, found = m[2], _fold(m[2]) in said       # it copied the line as it got it: tab "Mail" (selected)
         st.logger.write(st.step, "verify", result={"ok": found, "changed": found},
                         message=f"done check: {'found' if found else 'not found'} {evidence[:80]!r}")
         elsewhere = _wrong_folder(self._task, obs.window_title)
@@ -1833,7 +1841,10 @@ class Agent:
                        f"(“{self.gate.orders[:60]}”). Approve only what you asked for.")
         if decision.decision == "approve" and (twice := self._repeat(st, decision)):
             details = f"{details or decision.prompt}\n\n{twice}"
-        nameless = self._nameless(st, action, obs) if decision.decision == "allow" and not approved else None
+        closes = closing.what(action, obs)
+        nameless = None
+        if decision.decision == "allow" and not approved:
+            nameless = self._one_more(st, action, closes) if closes and st.closed else self._nameless(st, action, obs)
         if nameless == _END:
             return _END
         stop = self._gated(st, action, nameless or decision, details)
@@ -1928,7 +1939,9 @@ class Agent:
             st.done_ok.append((approved_as, decision.prompt, True))
             st.ok_step = step
         el = target_element(obs, action.get("target")) if name != "drag" else None
-        st.history.append(prompts.Step(action, "ok", el.label()[:60] if el is not None and not el.password else ""))
+        st.history.append(prompts.Step(action, CLOSED.format(closes) if closes else "ok", el.label()[:60] if el is not None and not el.password else ""))
+        if closes:
+            st.closed.append((closes, step))
         if self.on_checkpoint is not None:
             try:
                 self.on_checkpoint(step, text, approved_as)
@@ -1971,6 +1984,22 @@ class Agent:
                                                    "is the right one, press it and say in the reason what it shows"))
             return _END
         return GateDecision("approve", "other", "a button without a name", "This button has no name. Press it?", el)
+
+    def _one_more(self, st: _State, action: dict[str, Any], kind: str) -> Any:
+        """Another tab or window is about to be closed: None if your words ask for it, _END when they ask for fewer, else a
+        decision to ask you. The next tab looks just like the one that was to go, and a model can take it for that."""
+        want = closing.asked(self.gate.scope or "")
+        if want == closing.MANY or len(st.closed) < want:
+            return None
+        before, at = st.closed[-1]
+        unsure = st.no_change is not None and st.no_change[0] == at       # nothing was seen to happen: it may still be there
+        if want and before == kind and not unsure:
+            st.failures += 1
+            st.history.append(prompts.Step(action, KEPT_OPEN.format(kind)))
+            st.logger.write(st.step, "gate", gate={"decision": "block", "category": "other", "reason": f"another {kind} than the user asked for"})
+            return _END
+        return GateDecision("approve", "other", f"closes another {kind}", f"Close another {kind}? " + (
+            "The one before may be closed already." if unsure else "Jester has closed one already."))
 
     def _gated(self, st: _State, action: dict[str, Any], decision: GateDecision, details: str = "") -> Any:
         """Carry out the gate's decision: None to go ahead, else what ends the batch (or the task)."""
