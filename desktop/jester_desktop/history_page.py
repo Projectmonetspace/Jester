@@ -6,9 +6,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from jester_core import settings
+from jester_core import settings, vault
 from jester_core.config import Config
-from jester_core.history import History, rules
+from jester_core.history import History, days, may_store, rules
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
                                QPlainTextEdit, QVBoxLayout, QWidget)
@@ -22,19 +22,33 @@ class HistoryPage(QWidget):
     def __init__(self, cfg: Callable[[], Config], reload: Callable[[], None], phones: Callable[[], bool]) -> None:
         super().__init__()
         self.cfg, self.reload, self.phones = cfg, reload, phones
-        self._seen: Any = None
+        self._seen: tuple[Any, ...] = ()              # the file's stamp and the settings when it was read last
+        self._held: History | None = None             # and what it said
+        self._due = 0.0                               # when the next one of these is too old to show
+        self.clock: Callable[[], float] = time.time
         self._filling = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
-        words = QLabel("What you asked and what Jester answered, for as long as you say. It stays on your devices, encrypted, and no model reads it. "
+        words = QLabel("What you asked and what Jester answered, for as long as you say. It stays on your devices, and no model reads it. "
                        "What looks like a password, a code or a card number is left out.")
         words.setWordWrap(True)
         lay.addWidget(words)
+        self.safe = QLabel("")                        # how it is really kept on this computer, now
+        self.safe.setWordWrap(True)
+        self.safe.setAccessibleName("How it is kept")
+        lay.addWidget(self.safe)
+        self.anyway = QPushButton("Keep it readable")
+        self.anyway.setAutoDefault(False)
+        self.anyway.clicked.connect(lambda: self._save("log.history_readable", True))
+        row = QHBoxLayout()
+        row.addWidget(self.anyway)
+        row.addStretch(1)
+        lay.addLayout(row)
         self.keep = QComboBox()
         self.keep.setAccessibleName("Keep the history for")
-        for days, name in rules()["keep_days"]:
-            self.keep.addItem(name, days)
+        for n, name in rules()["keep_days"]:
+            self.keep.addItem(name, n)
         self.keep.activated.connect(lambda _i: self._save("log.conversation_days", self.keep.currentData()))
         self.share = QCheckBox("Share it with my phone")
         self.share.setToolTip("Turn it on there too. What you delete goes on both, also when this is off.")
@@ -80,7 +94,20 @@ class HistoryPage(QWidget):
         self.refresh(True)
 
     def _days(self) -> int:
-        return int(self.cfg().log.get("conversation_days") or 0)
+        return days(self.cfg().log)
+
+    def _protection(self) -> str:
+        """What is true now, not what should be: the keychain may be locked or missing, or you turned encryption off."""
+        log = self.cfg().log
+        if vault.is_on():
+            return "Encrypted on this computer, with a key in its keychain."
+        open_ = "anyone who can open your files could read it"
+        if not log.get("encrypt", True):
+            return f"Not encrypted on this computer, as you chose (Settings, Privacy): {open_}."
+        why = vault.problem() or "This computer can't encrypt it now."
+        if log.get("history_readable", False):
+            return f"Not encrypted on this computer: {open_}. {why}"
+        return f"{why} So nothing new is kept until you allow it. It would not be encrypted: {open_}."
 
     def _save(self, key: str, value: Any) -> None:
         try:
@@ -94,15 +121,26 @@ class HistoryPage(QWidget):
         self.refresh(True)
 
     def refresh(self, force: bool = False) -> None:
-        """Every 0.7 s while the window is open: the phone or a task may have changed it."""
-        h = History(self._days())
-        now = ([e["id"] for e in h.entries], h.keep, bool(self.cfg().devices.get("share_history", False)), self.phones())
-        if now == self._seen and not force:
+        """Every 0.7 s while this page is open: the phone or a task may have changed it, or something has become too old. The file is
+        only read again in those cases."""
+        keep = self._days()
+        about = (History.stamp(), keep, bool(self.cfg().devices.get("share_history", False)), self.phones(), self._protection())
+        if about == self._seen and self.clock() < self._due and not force:
             return
-        self._seen, self._filling = now, True
+        if self._held is None or about[:2] != self._seen[:2]:
+            self._held = History(keep, clock=self.clock)
+        self._seen, self._filling = about, True
+        h = self._held
+        live = h.entries
+        self._due = min((e["at"] for e in live), default=float("inf")) + keep * 86400.0
         self.keep.setCurrentIndex(max(0, self.keep.findData(h.keep)))
-        self.share.setChecked(now[2])
-        self.share.setVisible(now[3])
+        self.share.setChecked(about[2])
+        self.share.setVisible(about[3])
+        self.safe.setText(about[4])
+        self.safe.setObjectName("dim" if vault.is_on() else "warn")
+        self.safe.style().unpolish(self.safe)
+        self.safe.style().polish(self.safe)
+        self.anyway.setVisible(keep > 0 and not may_store(self.cfg().log))
         chosen = self._id()
         found = h.find(self.search.text())
         self.list.clear()
@@ -115,14 +153,15 @@ class HistoryPage(QWidget):
                 self.list.setCurrentItem(item)
         self._filling = False
         for w in (self.search, self.list, self.text, self.delete, self.all, self.save_as):
-            w.setEnabled(bool(h.entries))
+            w.setEnabled(bool(live))
         self.list.setVisible(h.keep > 0)
         self.text.setVisible(h.keep > 0)
         self.search.setVisible(h.keep > 0)
         if len(found) > SHOWN:
             self.note.setText(f"The newest {SHOWN} of {len(found)}. Search for older ones.")
-        elif not h.entries:
-            self.note.setText("Nothing is kept." if h.keep <= 0 else "Nothing yet. Your next task shows up here.")
+        elif not live:
+            self.note.setText("Nothing is kept." if h.keep <= 0 else "Nothing yet. Your next task shows up here." if may_store(self.cfg().log)
+                              else "Nothing is kept until it can be encrypted or you allow it.")
         elif not found:
             self.note.setText("Nothing with these words.")
         elif self.note.text().startswith(("Nothing", "The newest")):

@@ -37,7 +37,7 @@ DEFAULTS: dict[str, Any] = {
               "wake_spellings": [], "stop_words": [], "microphone": "", "speaker": "", "sensitivity": "normal",
               "max_talk_s": 30, "max_sentence_s": 15},
     # Screenshots stay in memory unless you turn them on; task logs older than keep_days are deleted (0 = keep).
-    "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7, "history": 50, "conversation_days": 0, "encrypt": True},
+    "log": {"enabled": True, "dir": "", "screenshots": False, "keep_days": 7, "history": 50, "conversation_days": 0, "history_readable": False, "encrypt": True},
     # Things you ask Jester to remember ("remember that …"), on this device only. Off: nothing is read or saved.
     "memory": {"enabled": True, "context_reminders": False},
     # What Jester can use besides the screen (desktop). Files: only inside the folders you list. MCP servers are in

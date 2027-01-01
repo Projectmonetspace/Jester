@@ -42,6 +42,23 @@ class HistoryScreenTest {
         assertEquals(0, Asked.history().entries.size)
     }
 
+    /** One day passes: no new task, no restart, nobody looking (H3 of the 0.12.1 audit). */
+    @Test fun itLeavesTheDiskWhenItsTimeHasCome() {
+        app.prefs.put("log.conversation_days", 1)
+        val now = System.currentTimeMillis() / 1000.0
+        Asked.history().add("find a dentist", "Dr. Rao", now = now - 86400 + 2)
+        Asked.expire()
+        assertEquals(1, Asked.history().entries.size)
+        Thread.sleep(2100)
+        assertEquals(0, Asked.history().entries.size)
+        val before = file.readText()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        repeat(100) { if (file.readText() == before) Thread.sleep(20) }
+        assertFalse(file.readText() == before)
+        assertEquals(null, Asked.history().due())
+        app.prefs.put("log.conversation_days", 0)
+    }
+
     @Test fun theScreenOpens() {
         app.prefs.put("log.conversation_days", 30)
         Asked.keep("Find a dentist in Pune that is open on Sunday", result("Dr. Rao, FC Road, Sunday 9 to 1."))

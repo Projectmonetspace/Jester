@@ -17,12 +17,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from jester_core import clauses, conductor, memory
+from jester_core import clauses, conductor, history, memory
+from jester_core.budget import Budget
 from jester_core.config import Config
 from jester_core.datatypes import ActionResult, Observation
 from jester_core.history import History
 from jester_core.loop import Agent, AgentControl, Begun, TaskResult, warm
 from jester_core.memory import Memory
+from jester_core.providers.router import Router
 from jester_core.safety.gate import RiskGate
 from jester_core.schedule import Schedules, is_briefing, parse
 from jester_core.secrets import hide_secrets
@@ -50,6 +52,7 @@ SHARE_WATCH_STATES = {"acting"}        # share (default): only while it is using
 READY_AFTER_S = 1.6                    # the done tick shows this long before the pill waits for the next task
 TOAST_MS = 2600
 MAX_QUEUE = 20
+EXPIRE_S = 6 * 3600.0
 RESUME = re.compile(r"^(please )?(resume|continue|carry on|finish (it|that|the (last|old) (one|task)))( it| please)?[.!]?$",
                     re.I)
 FORGET = re.compile(r"^(forget|drop|skip|never ?mind) (it|that|the (last|old) (one|task))[.!]?$", re.I)
@@ -201,6 +204,8 @@ class Session:
         self._soft_stop = False     # the conductor stopped this task: carry on with the queue
         self._gen = 0               # bumps on every start, so a late "ready" never covers a new task
         self._router_cache: Any = None
+        self._expiry: threading.Timer | None = None   # when the oldest part of the history is to go
+        self._budget: Budget | None = None            # of the request on screen
         self.ready_text = "Ready for the next task"
         self.away_text = ""         # hands-free: what the pill says once it wants the wake word
         self.ready_idle_s = 0.0     # >0 (hands-free): listen without the wake word only this long
@@ -403,9 +408,9 @@ class Session:
                 return control.stopped or time.monotonic() > until
 
         def work() -> None:
-            made = None
+            made, budget = None, Budget.request(self.cfg.limits)      # one for this request, whether it becomes several tasks or one
             try:
-                made = crew.Crew(*crew.plan(self, text, Enough()))
+                made = crew.Crew(*crew.plan(self, text, Enough(), budget), budget)
             except crew.NotSplit as e:
                 log.info("not split: %s", e)
             except Exception:  # noqa: BLE001 - the request itself must not be lost
@@ -420,7 +425,7 @@ class Session:
                     return
                 more = control.take_steering()
                 if made is None or more or self.background.start_crew(text, made):
-                    self._launch(text, mode)
+                    self._launch(text, mode, budget=budget)
                     for note in more:
                         self.control.steer(note)  # type: ignore[union-attr]
                     return
@@ -616,13 +621,14 @@ class Session:
             return self.control
 
     def start_scheduled(self, text: str, given: list[Any], on_end: Callable[[TaskResult | None, bool], None],
-                        remote: RemoteAsk | None = None, done: list[Any] | None = None, kept: dict[str, str] | None = None) -> bool:
+                        remote: RemoteAsk | None = None, done: list[Any] | None = None, kept: dict[str, str] | None = None,
+                        control: AgentControl | None = None, budget: Budget | None = None) -> bool:
         """A scheduled task, or one from your phone, takes the screen now. False if something else was quicker."""
         with self._lock:
-            if not self.free():
+            if not self.free() or (control is not None and control.stopped):
                 return False
             task = handover_text({"text": text, "done": done}, "phone") if done else text
-            return self._launch(task, "act", given, on_end, remote, done, kept)
+            return self._launch(task, "act", given, on_end, remote, done, kept, control=control, budget=budget)
 
     def _memory_command(self, text: str) -> str | None:
         """ "remember …", "save this as a skill called …", "what do you remember": answered here, never run as a
@@ -702,7 +708,6 @@ class Session:
             return self.router
         if self._router_cache is None or self._router_cache.cfg is not self.cfg:
             try:
-                from jester_core.providers.router import Router
                 self._router_cache = Router(self.cfg)
             except Exception:
                 log.exception("conductor router unavailable")
@@ -719,7 +724,11 @@ class Session:
             if epoch != self._cancel_epoch:
                 return
             current, waiting = self.current, [t for t, _ in self.queue]
-        r = conductor.route(text, current, waiting, self._conductor_router(), running=self.running,
+            budget = self._budget if self.running else None
+        models = self._conductor_router()
+        if models is not None and models is not self.router:       # deciding what you meant belongs to the request it is about
+            models.budget = budget or Budget.request(self.cfg.limits)
+        r = conductor.route(text, current, waiting, models, running=self.running,
                             platform=getattr(self.device, "platform", "desktop"))
         log.info("conductor: %s (%s) %r", r.intent, r.source, r.text[:60])
         with self._lock:
@@ -854,9 +863,11 @@ class Session:
     def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
                 on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
                 done: list[Any] | None = None, kept: dict[str, str] | None = None, *,
-                external: bool = False, direct: Any = None, agreed: frozenset[str] = frozenset()) -> bool:
+                external: bool = False, direct: Any = None, agreed: frozenset[str] = frozenset(),
+                budget: Budget | None = None, control: AgentControl | None = None) -> bool:
         """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
-        something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept."""
+        something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept.
+        budget: what was asked for this request before. control: whoever started it already holds its controls."""
         words = task.partition(MARK)[0]
         with self._lock:
             if self._review_open():
@@ -867,7 +878,7 @@ class Session:
         if on_end is not None:
             self.conversation_over()     # a schedule or your phone started this one
         self.hush()  # a new task: stop reading the last answer
-        self.control = AgentControl()
+        self.control = control or AgentControl()
         self._soft_stop = False
         self.ui._drain()
         cfg, approved = self.cfg, []
@@ -882,7 +893,11 @@ class Session:
         self.ui.needs_you = None if on_end is None else (lambda text: self.notify("Jester needs you", text[:240]))
         self.ui.remote = remote or (self.together.ask_away(words) if not external and on_end is not None and self.together is not None else None)
         self._left, self._handed = None, False
-        agent = Agent(cfg, self.device, self.ui, self.router, control=self.control,
+        budget = self._budget = budget or Budget.request(cfg.limits)
+        # A part of a larger request has its own count, which the request's includes.
+        models = Router(cfg, budget.usage if control is None else None) if self.router is None else self.router
+        models.budget = budget
+        agent = Agent(cfg, self.device, self.ui, models, control=self.control,
                       settle_s=float(self.cfg.planner.get("settle_s", 0.35)))
         if self.kit is not None:
             agent.tools = self.kit.box
@@ -997,20 +1012,35 @@ class Session:
 
     def keep_history(self, words: str, res: TaskResult | None) -> None:
         """If you chose to keep what you ask: this task and its answer (Tools, History). Never a reason to fail."""
-        days = int((self.cfg.log or {}).get("conversation_days") or 0)
-        if res is None or days <= 0:
+        if res is None or not history.may_store(self.cfg.log):
             return
         try:
-            History(days).add(words, res.summary, ok=res.success, where=self.together.peers.name if self.together is not None else "")
+            h = History(history.days(self.cfg.log))
+            if h.add(words, res.summary, ok=res.success, where=self.together.peers.name if self.together is not None else ""):
+                self._expire_history(h)
         except Exception:
             log.debug("couldn't keep the history", exc_info=True)
 
     def prune_history(self) -> None:
         """What you no longer want kept goes, also when no new task comes."""
         try:
-            History(int((self.cfg.log or {}).get("conversation_days") or 0)).prune()
+            h = History(history.days(self.cfg.log))
+            h.prune()
+            self._expire_history(h)
         except Exception:
             log.debug("couldn't tidy the history", exc_info=True)
+
+    def _expire_history(self, h: History) -> None:
+        """Look again when the next one gets too old, and not before (a computer that slept is late by at most EXPIRE_S). It is
+        already left out of everything by then; this takes it off the disk."""
+        with self._lock:
+            if self._expiry is not None:
+                self._expiry.cancel()
+                self._expiry = None
+            if (due := h.due()) is not None:
+                self._expiry = threading.Timer(min(max(1.0, due - h.clock() + 1), EXPIRE_S), self.prune_history)
+                self._expiry.daemon = True
+                self._expiry.start()
 
     def _after(self, res: TaskResult | None, gen: int) -> None:
         """A task ended: start the next one, or wait for you."""

@@ -142,7 +142,7 @@ object Together {
                         revokeExternal()
                     }
                     _view.value = _view.value.copy(connected = connected, web = null)
-                    if (connected) { shared = null; sent = null; sentHistory = null; share(); shareHistory(); Files.send(); checkWeb() }
+                    if (connected) { shared = null; sent = null; sentHistory = null; takes = false; share(); shareHistory(); Files.send(); checkWeb() }
                 }
             }
             override fun onComputer(computer: Computer) = mine { save(computer); _view.value = _view.value.copy(computer = computer.name) }
@@ -184,7 +184,7 @@ object Together {
         revokeExternal()
         peer?.close(); peer = null
         main.removeCallbacks(step)
-        waiting.clear(); active = null; known.clear(); shared = null; sent = null; sentHistory = null
+        waiting.clear(); active = null; known.clear(); shared = null; sent = null; sentHistory = null; takes = false
         voice.clear()
         _view.value = View()
     }
@@ -316,7 +316,7 @@ object Together {
             "asked" -> if (_view.value.ask?.q == msg.str("q")) close()
             "note" -> tell(msg.str("title").ifEmpty { "From $name" }, msg.str("text"))
             "memory" -> merge(msg)
-            "history" -> if (Asked.merge(msg)) shareHistory()
+            "history" -> { takes = msg["takes"] == true; Asked.merge(msg); shareHistory() }
             "file_got" -> Files.got(msg)
         }
     }
@@ -608,18 +608,25 @@ object Together {
 
     // ------------------------------------------------------------------ history
 
-    private var sentHistory: Any? = null                    // the history the computer was told last
+    private var sentHistory: Any? = null                    // which exchanges and deletions the computer was told last (no words)
+    private var takes = false                               // the computer said, in this connection, that it wants what you asked
 
     /** Any thread. */
     fun historyChanged() { main.post { shareHistory() } }
 
-    /** What you asked, if you share it. What you deleted, always: the computer may still have it from before. */
+    /**
+     * What you deleted, always: the computer may still have it from before. What you asked, only if you share it here and the computer
+     * said, in this connection, that it is on there too. So the first message never has any words, and an old computer gets none.
+     */
     private fun shareHistory() {
         if (!_view.value.connected) return
-        val now = Asked.history().share(goneOnly = !app.prefs.on("devices.share_history"))
-        if (now == sentHistory) return
-        sentHistory = now
-        if (now.list("entries").isNotEmpty() || now["gone"].asMap().orEmpty().isNotEmpty() || now.num("cleared") != 0.0) send(mapOf("t" to "history") + now)
+        val on = Asked.sharing()
+        val now = Asked.history().share(goneOnly = !(on && takes))
+        val told = listOf(on, now.list("entries").map { it.asMap()!!.str("id") }, now["gone"], now["cleared"])
+        if (told == sentHistory) return
+        val was = sentHistory
+        sentHistory = told
+        if (on || was != null || now["gone"].asMap().orEmpty().isNotEmpty() || now.num("cleared") != 0.0) send(mapOf("t" to "history", "takes" to on) + now)
     }
 
     // ------------------------------------------------------------------ files

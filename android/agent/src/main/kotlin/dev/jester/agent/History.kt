@@ -13,35 +13,44 @@ import java.util.Locale
  * An exchange has a random id and never changes, and a deletion always wins, so it doesn't matter who tells first or how often.
  * Deletions go to the computer even when sharing is off: they are ids and times, no words. No model ever gets any of this.
  *
+ * What is older than you chose is never given out: not shown, found, exported or shared, whoever holds this object and however
+ * long. [prune] takes it off the disk too; [due] says when that is next.
+ *
  * [keepDays] 0 = keep nothing, and forget what there was.
  */
-class History(private val file: File, val keepDays: Int) {
+class History(private val file: File, val keepDays: Int, private val clock: () -> Double = { System.currentTimeMillis() / 1000.0 }) {
     data class Entry(val id: String, val at: Double, val you: String, val reply: String, val ok: Boolean = true, val where: String = "") {
         fun map(): Map<String, Any?> = mapOf("id" to id, "at" to at, "you" to you, "reply" to reply, "ok" to ok, "where" to where)
     }
 
-    /** Oldest first. */
-    var entries: List<Entry> = emptyList(); private set
+    private var all: List<Entry> = emptyList()           // what is on the disk, whatever its age
+    /** Oldest first, and only what you still want kept at this moment. */
+    val entries: List<Entry> get() = clock().let { now -> all.filter { wanted(it, now) } }
     private var gone: Map<String, Double> = emptyMap()
     var cleared = 0.0; private set
 
     init { load() }
 
+    private fun wanted(e: Entry, now: Double) = now - e.at < keepDays * DAY
+
+    /** When the next one becomes too old (seconds). In the past: something on the disk already is. Null: there is nothing. */
+    fun due(): Double? = all.minOfOrNull { it.at }?.plus(keepDays * DAY)
+
     private fun load() {
         val d = try { Json.parse(Vault.read(file)).asMap() } catch (e: Exception) { null } ?: emptyMap()
-        entries = d.list("entries").mapNotNull(::entry)
+        all = d.list("entries").mapNotNull(::entry)
         gone = goneIn(d)
         cleared = d.num("cleared") ?: 0.0
     }
 
     private fun tidy(now: Double) {
-        entries = entries.filter { it.id !in gone && it.at > cleared && now - it.at < keepDays * DAY }.sortedBy { it.at }.takeLast(rule("max_entries"))
+        all = all.filter { it.id !in gone && it.at > cleared && wanted(it, now) }.sortedBy { it.at }.takeLast(rule("max_entries"))
         gone = gone.filterValues { now - it < rule("gone_days") * DAY }       // after it did its work, however old
     }
 
     private fun write(): Boolean {
-        if (entries.isEmpty() && gone.isEmpty() && cleared == 0.0 && !file.exists()) return true
-        return Vault.write(file, Json.write(mapOf("entries" to entries.map { it.map() }, "gone" to gone, "cleared" to cleared)))
+        if (all.isEmpty() && gone.isEmpty() && cleared == 0.0 && !file.exists()) return true
+        return Vault.write(file, Json.write(mapOf("entries" to all.map { it.map() }, "gone" to gone, "cleared" to cleared)))
     }
 
     /** Another part of Jester may have written meanwhile: read, change, write, one at a time. */
@@ -52,11 +61,11 @@ class History(private val file: File, val keepDays: Int) {
     fun add(you: String, reply: String, ok: Boolean = true, where: String = "", now: Double = clock(), id: String = newId()): Boolean {
         val e = entry(mapOf("id" to id, "at" to now, "you" to you, "reply" to reply, "ok" to ok, "where" to where))
         if (keepDays <= 0 || e == null) return false
-        return synchronized(LOCK) { change(now) { entries = entries + e }; write() }
+        return synchronized(LOCK) { change(now) { all = all + e }; write() }
     }
 
     fun delete(ids: Set<String>, now: Double = clock()): Boolean = synchronized(LOCK) {
-        change(now) { gone = gone + entries.filter { it.id in ids }.associate { it.id to now } }
+        change(now) { gone = gone + all.filter { it.id in ids }.associate { it.id to now } }
         write()
     }
 
@@ -68,8 +77,8 @@ class History(private val file: File, val keepDays: Int) {
 
     /** What is too old goes now, also from the disk. */
     fun prune(now: Double = clock()) = synchronized(LOCK) {
-        val before = change(now) { entries.size }
-        if (entries.size != before) write()
+        val before = change(now) { all.size }
+        if (all.size != before) write()
         Unit
     }
 
@@ -86,14 +95,14 @@ class History(private val file: File, val keepDays: Int) {
     fun merge(other: Map<String, Any?>, now: Double = clock(), goneOnly: Boolean = false): Boolean = synchronized(LOCK) {
         var before: Any? = null
         change(now) {
-            before = Triple(entries.map { it.id }, gone, cleared)
+            before = Triple(all.map { it.id }, gone, cleared)
             gone = goneIn(other).mapValues { minOf(it.value, now) } + gone                      // a clock that is ahead
             other.num("cleared")?.let { cleared = maxOf(cleared, minOf(it, now)) }
-            val have = entries.map { it.id }.toMutableSet()
+            val have = all.map { it.id }.toMutableSet()
             val theirs = if (goneOnly) emptyList() else other["entries"].asList().orEmpty().take(rule("max_entries"))
-            entries = entries + theirs.mapNotNull(::entry).filter { have.add(it.id) }.map { it.copy(at = minOf(it.at, now)) }
+            all = all + theirs.mapNotNull(::entry).filter { have.add(it.id) }.map { it.copy(at = minOf(it.at, now)) }
         }
-        val changed = before != Triple(entries.map { it.id }, gone, cleared)
+        val changed = before != Triple(all.map { it.id }, gone, cleared)
         if (changed) write()
         changed
     }
@@ -119,7 +128,6 @@ class History(private val file: File, val keepDays: Int) {
         private val R: Map<String, Any?> by lazy { Spec.loadJson("history.json") }
         private fun rule(name: String) = R.num(name)!!.toInt()
 
-        private fun clock() = System.currentTimeMillis() / 1000.0
         private fun newId() = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         private fun words(x: Any?) = Redact.apply(x?.toString().orEmpty()).trim().split(Regex("\\s+")).joinToString(" ").take(rule("max_chars"))
         private fun goneIn(d: Map<String, Any?>): Map<String, Double> =

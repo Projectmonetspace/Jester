@@ -524,7 +524,7 @@ class TogetherTest {
         app.prefs.put("log.conversation_days", 30); app.prefs.put("devices.share_history", false)
         val now = System.currentTimeMillis() / 1000.0
         fun one(id: String, you: String) = mapOf("id" to id, "at" to now, "you" to you, "reply" to "Done.", "ok" to true, "where" to "Test PC")
-        fun from(vararg e: Map<String, Any?>, gone: Map<String, Any?> = emptyMap()) = tell("t" to "history", "entries" to e.toList(), "gone" to gone, "cleared" to 0)
+        fun from(vararg e: Map<String, Any?>, gone: Map<String, Any?> = emptyMap(), takes: Boolean = true) = tell("t" to "history", "takes" to takes, "entries" to e.toList(), "gone" to gone, "cleared" to 0)
         from(one("a1", "find a dentist"))
         repeat(20) { Thread.sleep(20); pass() }
         assertEquals(0, Asked.history().entries.size)
@@ -536,10 +536,37 @@ class TogetherTest {
         app.prefs.put("devices.share_history", false)
         Asked.delete("a1")
         val m = hears("history") { it["gone"].asMap().orEmpty().isNotEmpty() }
+        assertEquals(false, m["takes"])
         assertEquals(setOf("a1"), m["gone"].asMap()!!.keys); assertEquals(0, m.list("entries").size)
         from(gone = mapOf("p1" to now))
         until("deleted there, gone here") { Asked.history().entries.isEmpty() }
         app.prefs.put("log.conversation_days", 0)
+    }
+
+    /** Nobody's words go before both said yes, in this connection (H4 of the 0.12.1 audit). Looked at where they arrive. */
+    @Test fun yourWordsWaitForTheComputersYes() {
+        File(app.filesDir, "history.json").delete()
+        app.prefs.put("log.conversation_days", 30); app.prefs.put("devices.share_history", true)
+        Asked.history().add("open Spotify", "It is open.", id = "p1"); Together.historyChanged()
+        fun says(vararg more: Pair<String, Any?>) = tell("t" to "history", "entries" to emptyList<Any>(), "gone" to emptyMap<String, Any?>(), "cleared" to 0, *more)
+        fun words() = generateSequence { said.poll() }.mapNotNull { it["msg"].asMap() }.filter { it.str("t") == "history" }.toList().also { l -> assertTrue("$l", l.all { it.list("entries").isEmpty() }) }
+        fun wait() = repeat(25) { Thread.sleep(20); pass() }
+        assertEquals(true, hears("history")["takes"])
+        wait(); words()
+        says(); wait(); words()                                                   // an older computer doesn't know the question
+        says("takes" to false); wait(); words()
+        says("takes" to true)
+        assertEquals(1, hears("history") { it.list("entries").isNotEmpty() }.list("entries").size)
+        says("takes" to false)                                                    // it changed its mind
+        assertEquals(0, hears("history").list("entries").size)
+        Asked.history().add("find a dentist", "Dr. Rao.", id = "p2"); Together.historyChanged()
+        wait(); words()
+        says("takes" to true)
+        assertEquals(2, hears("history") { it.list("entries").isNotEmpty() }.list("entries").size)
+        Together.restart(); said.clear(); Together.start()                        // a new connection: it is asked again
+        hears("history") { it["takes"] == true }.let { assertEquals(0, it.list("entries").size) }
+        wait(); words()
+        app.prefs.put("devices.share_history", false); app.prefs.put("log.conversation_days", 0)
     }
 
     @Test fun files() {

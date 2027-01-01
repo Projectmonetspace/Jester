@@ -127,8 +127,17 @@ class ToolsWindow(QDialog):
         lay.addWidget(self.shell)
         self.refresh()
         self._timer = QTimer(self)  # browsers and servers come and go by themselves
-        self._timer.timeout.connect(lambda: self.isVisible() and self.refresh())
-        self._timer.start(700)
+        self._timer.setInterval(700)
+        self._timer.timeout.connect(self.refresh)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.refresh()
+        self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()              # nothing is looked at for a window that isn't there
+        super().hideEvent(event)
 
     def _page_changed(self, index: int) -> None:
         if index == self.parallel_index:

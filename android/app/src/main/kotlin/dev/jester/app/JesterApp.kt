@@ -53,6 +53,7 @@ class JesterApp : Application() {
         prefs = Prefs(this)
         prefs.settleHandsFree()
         prefs.useTimes()
+        if (prefs.num("log.conversation_days") > 0) kotlin.concurrent.thread(name = "jester-history") { Asked.expire() }
         // Android only says "This service is malfunctioning" after a crash: keep what happened for the home screen.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

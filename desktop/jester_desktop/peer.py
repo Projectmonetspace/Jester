@@ -275,6 +275,7 @@ class Peers:
         self._lock = threading.RLock()
         self._phones: dict[str, dict[str, Any]] = self._read()
         self._live: dict[str, Conn] = {}
+        self._times: dict[str, int] = {}
         self._kept: dict[str, OrderedDict[str, tuple[float, dict[str, Any]]]] = {}
         self._seen: dict[str, OrderedDict[str, None]] = {}
         self._listener: socket.socket | None = None
@@ -312,6 +313,11 @@ class Peers:
         with self._lock:
             return {k: str(v.get("name") or "Phone")
                     for k, v in sorted(self._phones.items(), key=lambda kv: -float(kv[1].get("seen") or 0))}
+
+    def times(self, who: str) -> int:
+        """Which connection of this phone it is. What it agreed to counts for that one only."""
+        with self._lock:
+            return self._times.get(who, 0) if who in self._live else -1
 
     def connected(self, who: str = "") -> bool:
         with self._lock:
@@ -612,6 +618,7 @@ class Peers:
         with self._lock:
             old = self._live.get(who)
             self._live[who] = conn
+            self._times[who] = self._times.get(who, 0) + 1
             now = self._clock()
             for m, (until, msg) in list((self._kept.get(who) or {}).items()):
                 if until < now:

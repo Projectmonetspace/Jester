@@ -356,6 +356,10 @@
           "enum": [0, 1, 7, 30, 90, 365],
           "description": "How long what you asked and the answers are kept. 0 keeps nothing."
         },
+        "history_readable": {
+          "type": "boolean",
+          "description": "Keep what you asked and the answers also when this computer can't encrypt them."
+        },
         "encrypt": {
           "type": "boolean",
           "description": "Encrypt memory, tasks, schedules, skills, logs and the command history on this computer, with a key in the system's keychain."
