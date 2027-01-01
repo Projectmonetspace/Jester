@@ -3,6 +3,7 @@
     1. a copy of the build is replaced by another copy; the new one starts and says so
     2. back to the one before, with the program's own `update --back`
     3. a version whose program is broken: it is taken out again and the old one opens
+    4. one that was cut off in the middle, as by a power cut: what the next sign-in starts puts it right
 On Windows the programs are really in use here, which play programs in a test can't show."""
 from __future__ import annotations
 
@@ -76,6 +77,16 @@ def main(build: Path, work: Path) -> int:
         bad.write_text("#!/bin/sh\nexit 3\n")
     assert swap(slot("0.0.3"), "0.0.1", "0.0.3", False) == 1 and seen() == "one"
     assert "start" in json.loads((home / "updates" / "state.json").read_text())["told"]["why"]
+    close()
+    part = updater.parts(place)[-1]
+    shutil.copytree(place / part, place / (part + ".new"), symlinks=True)
+    os.rename(place / part, place / (part + ".old"))
+    (home / "updates" / "swap.json").write_text(json.dumps({"root": str(place), "from": "0.0.1", "to": "0.0.3", "back": False, "nonce": "cut",
+                                                            "pid": 2**22 + 5, "step": "exchange"}), encoding="utf-8")
+    done = subprocess.run([str(updater.program(slot("0.0.3"), "jester-cli")), "update", "--recover"], env=updater.child_env(), cwd=home, timeout=120,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    print("cut off, then recovered: code", done.returncode, (done.stdout + done.stderr)[-1500:], f"now {seen()!r}", flush=True)
+    assert done.returncode == 0 and seen() == "one" and not (home / "updates" / "swap.json").exists()
     left = sorted(p.name for p in inside.parent.iterdir()) if sys.platform == "darwin" else sorted(p.name for p in place.iterdir())
     assert not [n for n in left if n.endswith((".old", ".new"))], left
     assert (home / "config.toml").read_text(encoding="utf-8") == MINE

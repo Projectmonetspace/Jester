@@ -6,7 +6,10 @@
     go_back()   the same with the version you had before, which stays on the disk until the next update
 
 Nothing here runs by itself: a click starts each step. Your settings, keys and memories lie elsewhere and are not touched.
-The swap is done by the copy that is *not* being replaced, because Windows doesn't let a running program be moved."""
+The swap is done by the copy that is *not* being replaced, because Windows doesn't let a running program be moved.
+
+How far a swap is, is written down before each step (swap.json), so that one that was cut off is put right afterwards: by the next
+Jester that opens, or, if the computer went down, by the copy outside at the next sign-in (recover)."""
 from __future__ import annotations
 
 import json
@@ -30,13 +33,14 @@ from jester_core import fetch, updates
 from jester_core import __version__
 from jester_core.paths import data_dir
 
-from . import update_proof
+from . import autostart, update_proof
 
 PROOFS = f"https://api.github.com/repos/{updates.REPO}/attestations/sha256:"
 FILES = f"https://github.com/{updates.REPO}/releases/download/"
 SYSTEM = {"win32": "windows-x64.zip", "darwin": "macos-arm64.zip"}.get(sys.platform, "linux-x64.tar.gz")
 MAX_SIZE = 600_000_000
 SELFTEST_S, STARTS_S = 240, 90
+DEAD_S = 15 * 60            # no swap takes this long: whoever has its process number now is somebody else
 WINDOWS_APP = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E3C52-6B0D-4E4C-9C46-5E0A1D7C7E21}_is1"
 
 
@@ -371,37 +375,66 @@ def _remove(p: Path) -> None:
             pass
 
 
-def _exchange(source: Path, place: Path) -> None:
-    """The parts of `source` into `place`; what was there gets ".old" behind its name. All or nothing."""
-    names = parts(place)
-    for n in names:                              # the slow part first, while the old version is still whole
+def _at(step: str, **more: Any) -> None:
+    """Write down how far the swap is, before that step. It must survive a power cut. Raises OSError."""
+    p = folder() / "swap.json"
+    tmp = p.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({**_swap(), **more, "step": step}, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
+
+
+def _swap() -> dict[str, Any]:
+    try:
+        got = json.loads((folder() / "swap.json").read_text(encoding="utf-8"))
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _over() -> None:
+    """Nothing is open any more."""
+    for n in ("waiting", "swap.json"):
+        _remove(folder() / n)
+    try:
+        autostart.once(None)
+    except OSError:
+        pass
+
+
+def _bring(source: Path, place: Path) -> None:
+    """Copies of the new parts beside the old ones: the slow step, while the version you have is still whole."""
+    for n in parts(place):
         for end in (".new", ".old"):
             _remove(place / (n + end))
         if (source / n).is_dir():
             shutil.copytree(source / n, place / (n + ".new"), symlinks=True)
         else:
             shutil.copy2(source / n, place / (n + ".new"))
-    done: list[str] = []
-    try:
-        for n in names:
-            done.append(n)
-            _again(lambda n=n: os.rename(place / n, place / (n + ".old")))        # type: ignore[misc]
-            _again(lambda n=n: os.rename(place / (n + ".new"), place / n))        # type: ignore[misc]
-    except OSError:
-        _undo(place, done)
-        raise
-    finally:
-        for n in names:
-            _remove(place / (n + ".new"))
+    if hasattr(os, "sync"):
+        os.sync()
 
 
-def _undo(place: Path, names: list[str]) -> None:
+def _exchange(place: Path) -> None:
+    """The new parts into their place; what was there gets ".old" behind its name."""
+    for n in parts(place):
+        _again(lambda n=n: os.rename(place / n, place / (n + ".old")))        # type: ignore[misc]
+        _again(lambda n=n: os.rename(place / (n + ".new"), place / n))        # type: ignore[misc]
+
+
+def _undo(place: Path) -> None:
+    """Every part that was moved away goes back, however far the exchange came. Can be done again if it was cut off itself."""
+    names = parts(place)
     for n in reversed(names):
         old = place / (n + ".old")
         if old.exists():
             if (place / n).exists():
+                _remove(place / (n + ".new"))
                 _again(lambda n=n: os.rename(place / n, place / (n + ".new")))    # type: ignore[misc]
             _again(lambda n=n, old=old: os.rename(old, place / n))                # type: ignore[misc]
+    for n in names:
         _remove(place / (n + ".new"))
 
 
@@ -441,45 +474,130 @@ def _came_up(proc: subprocess.Popen[bytes], nonce: str, seconds: float) -> bool:
 def swap(plan_file: str, wait_s: float = 60, starts_s: float = STARTS_S) -> int:
     """Runs in the copy that comes in (`jester-cli update --swap FILE`), after the Jester that asked for it has quit."""
     plan = json.loads(Path(plan_file).read_text(encoding="utf-8"))
-    source, place, was, to = Path(plan["source"]), Path(plan["root"]), str(plan["from"]), str(plan["to"])
+    source, place, to = Path(plan["source"]), Path(plan["root"]), str(plan["to"])
     here = folder()
     (here / "started").unlink(missing_ok=True)
-    failed = ""
     if not _wait_gone(int(plan["pid"]), wait_s):
         _keep(told={"ok": False, "to": to, "why": "Jester didn't quit in time"})
         return 1
+    failed, proc = "", None
     try:
-        _exchange(source, place)
+        _at("copy", **{k: plan[k] for k in ("root", "from", "to", "back", "nonce")}, pid=os.getpid())
+        try:
+            autostart.once([str(program(source, "jester-cli")), "update", "--recover"])
+        except OSError:
+            pass                                      # then only the next Jester that opens can put it right
+        _bring(source, place)
+        _at("exchange")
+        _exchange(place)
     except OSError as e:
         failed = f"its files couldn't be replaced ({type(e).__name__})"
     if not failed:
-        (here / "waiting").write_text(plan["nonce"], encoding="utf-8")
-        proc = _open(place)
-        if not _came_up(proc, plan["nonce"], starts_s):
-            _close(place, proc)
-            _undo(place, parts(place))
-            failed = "it didn't start"
-        (here / "waiting").unlink(missing_ok=True)
-    if failed:
-        _keep(ready="", told={"ok": False, "to": to, "why": failed}, refused=to)
-        _open(place)
-        return 1
-    if plan["back"]:                                  # the version you left isn't kept, and isn't offered again by itself
-        for n in parts(place):
-            _remove(place / (n + ".old"))
-        _keep(previous="", ready="", refused=was)
-    else:
-        kept = _slot(was)
-        shutil.rmtree(kept.parent, ignore_errors=True)
         try:
-            kept.mkdir(parents=True)
-            for n in parts(place):
-                shutil.move(str(place / (n + ".old")), str(kept / n))
-            _keep(previous=was, ready="", refused="")
-        except OSError:
-            _keep(previous="", ready="", refused="")          # the update is fine; there is just no way back
-    _windows_list(place, to)
+            _at("start")
+            (here / "waiting").write_text(plan["nonce"], encoding="utf-8")
+            proc = _open(place)
+            if not _came_up(proc, plan["nonce"], starts_s):
+                failed = "it didn't start"
+        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            failed = f"it couldn't be started ({type(e).__name__})"
+    if failed:
+        if proc is not None:
+            _close(place, proc)
+        _restore(place, to, failed)
+        try:
+            _open(place)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass                                      # you are told when you open it
+        return 1
+    _finish(place, str(plan["from"]), to, bool(plan["back"]))
     return 0
+
+
+def _restore(place: Path, to: str, why: str) -> bool:
+    """The version you had goes back in. False: not now; it is tried again later (recover)."""
+    try:
+        # Before anything was moved there is nothing to move back, and an ".old" there is from another time.
+        if _swap().get("step") != "copy":
+            try:
+                _at("restore")
+            except OSError:
+                pass                                  # a full disk is no reason not to go back
+            _undo(place)
+        else:
+            for n in parts(place):
+                _remove(place / (n + ".new"))
+    except OSError:
+        return False
+    try:
+        _keep(ready="", told={"ok": False, "to": to, "why": why}, refused=to)
+    except OSError:
+        pass
+    _over()
+    return True
+
+
+def _finish(place: Path, was: str, to: str, back: bool) -> None:
+    """The new version runs: the one before goes into its slot, or away."""
+    try:
+        _at("keep")
+        if back:                                      # the version you left isn't kept, and isn't offered again by itself
+            for n in parts(place):
+                _remove(place / (n + ".old"))
+            _keep(previous="", ready="", refused=was)
+        else:
+            kept = _slot(was)
+            try:
+                kept.mkdir(parents=True, exist_ok=True)
+                for n in parts(place):
+                    if (place / (n + ".old")).exists():        # some may already be there, if this was cut off
+                        _remove(kept / n)
+                        shutil.move(str(place / (n + ".old")), str(kept / n))
+                _keep(previous=was, ready="", refused="")
+            except OSError:
+                shutil.rmtree(kept.parent, ignore_errors=True)
+                for n in parts(place):
+                    _remove(place / (n + ".old"))
+                _keep(previous="", ready="", refused="")          # the update is fine; there is just no way back
+        _windows_list(place, to)
+    except OSError:
+        return                                        # the disk is full: the rest is done when Jester has been open for a while
+    _over()
+
+
+def _cut_off() -> dict[str, Any]:
+    """The swap that somebody began and nobody is working on any more, or {}."""
+    s = _swap()
+    try:
+        old = time.time() - (folder() / "swap.json").stat().st_mtime > DEAD_S
+    except OSError:
+        return {}
+    return s if s and (old or _wait_gone(int(s.get("pid") or 0) or 2**22 + 5, 0.01)) else {}
+
+
+def recover(inside: bool = False) -> int:
+    """Put right a swap that was cut off. `inside`: by the Jester that is open now, which can't move its own program; otherwise by the
+    copy outside (`jester-cli update --recover`, at the next sign-in)."""
+    s = _cut_off()
+    if not s:
+        return 0
+    try:
+        place, was, to, step, back = Path(s["root"]), str(s["from"]), str(s["to"]), str(s["step"]), bool(s["back"])
+    except KeyError:
+        _over()
+        return 1
+    if inside and place != root():
+        return 0
+    try:
+        up = (folder() / "started").read_text(encoding="utf-8").strip() == s.get("nonce")
+    except OSError:
+        up = False
+    if step == "keep" or (step == "start" and up):
+        _finish(place, was, to, back)
+        return 0
+    if step != "copy" and any((place / (n + ".old")).exists() for n in parts(place)) and inside:
+        return 1                                      # a running program stays where it is: at the next sign-in
+    return 0 if _restore(place, to, "it was interrupted") else 1
 
 
 def _windows_list(place: Path, version: str) -> None:
@@ -522,8 +640,11 @@ def started() -> str:
 def tidy() -> None:
     """Remove copies that are no longer needed. Some time after the start: the swap ran from one of them."""
     here = folder()
-    if not here.is_dir() or (here / "waiting").exists():
+    if not here.is_dir():
         return
+    recover(inside=True)
+    if (here / "waiting").exists() or (here / "swap.json").exists():
+        return                                   # not over yet: the copies are needed
     keep = {previous(), ready()}
     for p in here.iterdir():
         if p.is_dir() and updates.parts(p.name) and p.name not in keep:

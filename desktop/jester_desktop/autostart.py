@@ -70,3 +70,28 @@ def turn(on: bool) -> None:
     else:
         f.write_text("[Desktop Entry]\nType=Application\nName=Jester\nComment=Does tasks on your screen when you ask\n"
                      f"Exec={' '.join(map(_quote, argv))}\nX-GNOME-Autostart-Delay=5\n", encoding="utf-8")
+
+
+def once(argv: list[str] | None) -> None:
+    """One program for the next time you sign in, if the computer goes down in the middle of an update. None: not needed any more.
+    Raises OSError if it couldn't be changed."""
+    if sys.platform == "win32":
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN + "Once") as k:
+            if argv:
+                winreg.SetValueEx(k, "!JesterUpdate", 0, winreg.REG_SZ, subprocess.list2cmdline(argv))      # "!": taken off after it ran, not before
+            else:
+                try:
+                    winreg.DeleteValue(k, "!JesterUpdate")
+                except FileNotFoundError:
+                    pass
+        return
+    f = _file().with_name("dev.jester.update.plist" if sys.platform == "darwin" else "jester-update.desktop")
+    if not argv:
+        f.unlink(missing_ok=True)
+        return
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "darwin":
+        f.write_bytes(plistlib.dumps({"Label": "dev.jester.update", "ProgramArguments": argv, "RunAtLoad": True}))
+    else:
+        f.write_text(f"[Desktop Entry]\nType=Application\nName=Jester update\nNoDisplay=true\nExec={' '.join(map(_quote, argv))}\n", encoding="utf-8")

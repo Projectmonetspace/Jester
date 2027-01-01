@@ -1233,6 +1233,8 @@ def cmd_update(args: argparse.Namespace) -> int:
     from . import updater
     if args.swap:                       # started by Jester itself, from the copy that comes in
         return updater.swap(args.swap)
+    if args.recover:                    # at the sign-in after the computer went down in the middle of that
+        return updater.recover()
     if args.back:
         try:
             v = updater.go_back()
@@ -1640,6 +1642,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     upd = sub.add_parser("update", help="is there a newer version? (asks GitHub, installs nothing)", parents=[common])
     upd.add_argument("--back", action="store_true", help="go back to the version before the last update (close Jester first)")
+    upd.add_argument("--recover", action="store_true", help=argparse.SUPPRESS)
     upd.add_argument("--swap", metavar="FILE", default="", help=argparse.SUPPRESS)
     upd.set_defaults(func=cmd_update)
 

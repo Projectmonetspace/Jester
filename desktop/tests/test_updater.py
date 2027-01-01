@@ -27,6 +27,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(updater, "__version__", "1.0.0")
     monkeypatch.setattr(updater.shutil, "disk_usage", lambda p: type("D", (), {"free": 10**12})())
     monkeypatch.setattr(updater, "SYSTEM", "linux-x64.tar.gz")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     return tmp_path / "home"
 
 
@@ -178,6 +179,137 @@ def test_files_that_cant_be_replaced(tmp_path, home, monkeypatch):
     assert updater.swap(plan(home, place, new, "1.1.0", "1.0.0")) == 1
     assert version(place) == "1.0.0" and "1.0.0" in (place / "Jester").read_text()
     assert sorted(p.name for p in place.iterdir()) == ["Jester", "_internal", "jester-cli"]
+
+
+WHOLE = ["Jester", "_internal", "jester-cli"]
+
+
+def sign_in(tmp_path):
+    return tmp_path / "xdg" / "autostart" / "jester-update.desktop"
+
+
+@posix
+@pytest.mark.parametrize("how", ["no such format", "not allowed", "no process", "no confirmation file"])
+def test_a_program_that_cant_even_be_launched_goes_out_again(tmp_path, home, monkeypatch, how):
+    """The launch itself fails after the files were exchanged (H5 of the 0.12.1 audit)."""
+    place = build(tmp_path / "apps" / "Jester", "1.0.0")
+    (home / "updates").mkdir(parents=True)
+    (home / "config.toml").write_text("mine")
+    new = build(home / "updates" / "1.1.0" / "Jester", "1.1.0")
+    real = updater._open
+    if how == "no such format":
+        (new / "Jester").write_bytes(b"\x7fELF not really")
+    elif how == "not allowed":
+        (new / "Jester").chmod(0o644)
+    elif how == "no process":                                # the computer has no room for another one
+        def busy(p):
+            if version(p) == "1.1.0":
+                raise BlockingIOError("fork")
+            return real(p)
+        monkeypatch.setattr(updater, "_open", busy)
+    else:
+        (home / "updates" / "waiting").mkdir()
+    assert updater.swap(plan(home, place, new, "1.1.0", "1.0.0"), starts_s=2) == 1
+    assert version(place) == "1.0.0" and sorted(p.name for p in place.iterdir()) == WHOLE
+    assert (home / "config.toml").read_text() == "mine" and not (home / "updates" / "swap.json").exists() and not sign_in(tmp_path).exists()
+    for _ in range(50):
+        if (home / "opened").exists():
+            break
+        time.sleep(0.05)
+    assert (home / "opened").read_text().split() == ["1.0.0"]
+    assert "couldn't be started" in updater.started() and updater.refused() == "1.1.0"
+
+
+class PowerCut(BaseException):
+    """Nothing after it runs, not even what tidies up."""
+
+
+def cut(monkeypatch, at):
+    """The computer goes down at the nth rename or removal in the program's folder."""
+    n = []
+
+    def wrap(real):
+        def fn(a, *rest, **kw):
+            if "apps" in str(a):
+                n.append(a)
+                if len(n) == at:
+                    raise PowerCut
+            return real(a, *rest, **kw)
+        return fn
+    monkeypatch.setattr(updater.os, "rename", wrap(os.rename))
+    monkeypatch.setattr(updater, "_remove", wrap(updater._remove))
+    return n
+
+
+@posix
+@pytest.mark.parametrize("app,at", [(UP, n) for n in range(1, 13)] + [(DEAD, n) for n in range(13, 25)])
+def test_a_swap_that_was_cut_off_anywhere_is_put_right_at_the_next_sign_in(tmp_path, home, monkeypatch, app, at):
+    place = build(tmp_path / "apps" / "Jester", "1.0.0")
+    (home / "updates").mkdir(parents=True)
+    (home / "config.toml").write_text("mine")
+    new = build(home / "updates" / "1.1.0" / "Jester", "1.1.0", app=app)
+    with monkeypatch.context() as m:
+        seen = cut(m, at)
+        try:
+            updater.swap(plan(home, place, new, "1.1.0", "1.0.0"), starts_s=2)
+        except PowerCut:
+            pass
+        assert len(seen) == at
+        assert "update" in sign_in(tmp_path).read_text() and "--recover" in sign_in(tmp_path).read_text()
+    monkeypatch.setattr(updater, "_wait_gone", lambda pid, s: True)          # the process is gone with the computer
+    assert updater.recover() == 0
+    assert sorted(p.name for p in place.iterdir()) == WHOLE and version(place) == "1.0.0" and "1.0.0" in (place / "Jester").read_text()
+    assert (home / "config.toml").read_text() == "mine"
+    assert not sign_in(tmp_path).exists() and not (home / "updates" / "swap.json").exists() and not (home / "updates" / "waiting").exists()
+    (home / "updates" / "started").unlink(missing_ok=True)
+    assert "was not installed: it was interrupted" in updater.started()
+    updater.tidy()
+    assert [p.name for p in (home / "updates").iterdir() if p.is_dir()] == [] and updater.recover() == 0
+
+
+@posix
+@pytest.mark.parametrize("at", [1, 2, 3])
+def test_what_was_left_after_a_good_start_is_finished_by_the_new_version(tmp_path, home, monkeypatch, at):
+    place = build(tmp_path / "apps" / "Jester", "1.0.0")
+    new = build(home / "updates" / "1.1.0" / "Jester", "1.1.0")
+    real, n = updater.shutil.move, []
+
+    def move(a, b):
+        n.append(a)
+        if len(n) == at:
+            raise PowerCut
+        return real(a, b)
+    with monkeypatch.context() as m:
+        m.setattr(updater.shutil, "move", move)
+        with pytest.raises(PowerCut):
+            updater.swap(plan(home, place, new, "1.1.0", "1.0.0"))
+    monkeypatch.setattr(updater, "__version__", "1.1.0")
+    monkeypatch.setattr(updater, "root", lambda: place)
+    updater.tidy()                                            # somebody still works on it: hands off
+    assert (place / "jester-cli.old").exists() or at == 3
+    monkeypatch.setattr(updater, "_wait_gone", lambda pid, s: True)
+    updater.tidy()
+    assert version(place) == "1.1.0" and sorted(p.name for p in place.iterdir()) == WHOLE
+    assert updater.previous() == "1.0.0" and version(home / "updates/1.0.0/Jester") == "1.0.0" and not (home / "updates" / "swap.json").exists()
+
+
+@posix
+def test_a_way_back_that_is_blocked_is_tried_again(tmp_path, home, monkeypatch):
+    """A scanner holds a file just when the old version should go back in."""
+    place = build(tmp_path / "apps" / "Jester", "1.0.0")
+    new = build(home / "updates" / "1.1.0" / "Jester", "1.1.0", app=DEAD)
+    real = os.rename
+
+    def rename(a, b):
+        if str(a).endswith("_internal.old"):
+            raise PermissionError
+        real(a, b)
+    with monkeypatch.context() as m:
+        m.setattr(updater.os, "rename", rename)
+        assert updater.swap(plan(home, place, new, "1.1.0", "1.0.0"), starts_s=2) == 1
+    assert sign_in(tmp_path).exists() and (home / "updates" / "swap.json").exists()
+    monkeypatch.setattr(updater, "_wait_gone", lambda pid, s: True)
+    assert updater.recover() == 0 and version(place) == "1.0.0" and sorted(p.name for p in place.iterdir()) == WHOLE
 
 
 @posix
