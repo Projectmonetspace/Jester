@@ -29,8 +29,9 @@ from pathlib import Path
 
 HOME = tempfile.mkdtemp(prefix="jester-agent-")
 os.environ["JESTER_HOME"] = HOME
+os.environ["XDG_DATA_HOME"], os.environ["XDG_CONFIG_HOME"] = f"{HOME}/data", f"{HOME}/config"       # an editor's leftovers of one run never ask questions in the next
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "desktop" / "tests"))
-CAPS, PROGRAMS = ("calculate", "apps", "windows", "control", "browser", "files"), ("Calculator", "Mousepad")
+CAPS, PROGRAMS = ("calculate", "apps", "windows", "control", "browser", "files"), ("Calculator", "Mousepad", "browser")
 OVER = ("done", "failed", "denied", "cancelled", "unavailable", "expired")
 
 
@@ -111,6 +112,7 @@ def main() -> int:
     work.mkdir()
     (web_root / "start.html").write_text("<title>Start</title><h1>Start page</h1>")
     (web_root / "news.html").write_text("<title>News</title><h1>News page</h1>")
+    (web_root / "press.html").write_text("<title>Press</title><button onclick='document.title=\"Pressed\"'>Press here</button>")
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(web_root)))
     threading.Thread(target=web.serve_forever, daemon=True).start()
     site = f"http://127.0.0.1:{web.server_address[1]}"
@@ -179,6 +181,8 @@ def main() -> int:
             except OSError:
                 continue
         time.sleep(0.5)
+        shutil.rmtree(f"{HOME}/data/Mousepad", ignore_errors=True)
+        subprocess.run(["gsettings", "reset-recursively", "org.xfce.mousepad"], check=False, stderr=subprocess.DEVNULL)
 
     def notes(n):
         return lambda: (work / f"{n}.txt").exists() and (work / f"{n}.txt").read_text().strip() == "hello"
@@ -201,11 +205,11 @@ def main() -> int:
     # Single steps that had no tool before: measured beside the others, never compared with an earlier version.
     steps = [
         ("type_text", "", ("jester_type", {"app": "Mousepad", "text": typed}), lambda r: typed in display("mousepad")),
-        ("hotkey", "", ("jester_hotkey", {"app": "Mousepad", "keys": ["ctrl", "n"]}), lambda r: len(windows("mousepad")) == 2),
-        ("click", "", ("jester_click", {"app": "Calculator", "control": "7"}), lambda r: re.search(r"(^|\D)7(\D|$)", display()) is not None),
+        ("hotkey", "", ("jester_hotkey", {"app": "Mousepad", "keys": ["ctrl", "n"]}), lambda r: bool(windows("Untitled 2"))),
+        ("click", "", ("jester_click", {"app": "browser", "control": "Press here"}), lambda r: "Pressed" in b.do("titles")),
     ]
     if args.steps:
-        tasks = [next(t for t in tasks if t[0] == "open_app"), *steps[:2], ("open_calculator", "", ("jester_open_app", {"app": "Calculator"}), lambda r: bool(windows("calculator"))), steps[2]]
+        tasks = [next(t for t in tasks if t[0] == "open_app"), *steps[:2], ("open_page", "", ("jester_browser", {"action": "go_to", "url": f"{site}/press.html"}), lambda r: "Press" in b.do("titles")), steps[2]]
     only = set(filter(None, args.only.split(",")))
     rows = []
 
