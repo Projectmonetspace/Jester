@@ -22,7 +22,7 @@ import time
 import unicodedata
 import urllib.request
 import urllib.robotparser
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -630,6 +630,7 @@ class Lists:
 
     def __init__(self, files: Any, web: Callable[[], Web] = Web) -> None:
         self.files, self.web = files, web
+        # How many websites are read at once. Asked again before each one, so a computer that gets busy meanwhile reads fewer.
         self.workers: Callable[[], int] = lambda: min(SITES_AT_ONCE, max(2, os.cpu_count() or 2))
 
     def _to(self, args: dict[str, Any]) -> Path:
@@ -672,8 +673,7 @@ class Lists:
                 else:
                     check_site(web, p, lambda: stop() or time.monotonic() > end, city)
 
-            with ThreadPoolExecutor(max(1, min(SITES_AT_ONCE, int(self.workers()))), thread_name_prefix="jester-places") as pool:
-                list(pool.map(one, looked))
+            self._side_by_side(one, looked, lambda: stop() or time.monotonic() > end)
             if stop():
                 raise ToolError("stopped; no file was made")
             looked, again = join(looked)         # two entries may lead to one website
@@ -708,6 +708,29 @@ class Lists:
                 (", ".join(f"{p.name} ({p.checked})" for p in rows if p.checked != CONFIRMED)[:900] or "none") +
                 (". To fill the gap, find others on web pages and run this again with a new path and "
                  "add: [{name, address, phone, website, source: the page}]" if short else ""))
+
+    def _side_by_side(self, work: Callable[[Place], None], items: Sequence[Place], stop: Callable[[], bool]) -> None:
+        """Each item once, with as many at work as the computer should do now."""
+        turn, busy = threading.Condition(), 0
+
+        def one(p: Place) -> None:
+            nonlocal busy
+            with turn:
+                while busy and busy >= self._room() and not stop():
+                    turn.wait(1)
+                busy += 1
+            try:
+                work(p)
+            finally:
+                with turn:
+                    busy -= 1
+                    turn.notify_all()
+
+        with ThreadPoolExecutor(min(SITES_AT_ONCE, max(1, len(items))), thread_name_prefix="jester-places") as pool:
+            list(pool.map(one, items))
+
+    def _room(self) -> int:
+        return max(1, min(SITES_AT_ONCE, int(self.workers())))
 
     def tools(self) -> list[Tool]:
         if not self.files.roots:

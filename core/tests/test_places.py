@@ -326,3 +326,37 @@ def test_a_moment_of_trouble_while_finding_the_city_is_no_reason_to_give_up(tmp_
         with pytest.raises(places.ToolError, match=str(status)):
             make(net, tmp_path, path="b.xlsx")
         assert asked(net) == times and not (tmp_path / "b.xlsx").exists()
+
+
+def test_as_many_websites_at_once_as_the_computer_should_read_now(tmp_path):
+    """The number is asked for again before each website: a computer that gets busy reads fewer, one that is free again more."""
+    lists, lock, now, most = Lists(Files([str(tmp_path)])), threading.Lock(), [0], []
+    room, done = [3], []
+    lists.workers = lambda: room[0]
+
+    def work(n):
+        with lock:
+            now[0] += 1
+            most.append((len(done), now[0]))
+        threading.Event().wait(0.01)
+        with lock:
+            now[0] -= 1
+            done.append(n)
+            if len(done) == 15:
+                room[0] = 1
+
+    lists._side_by_side(work, list(range(40)), lambda: False)
+    assert sorted(done) == list(range(40))
+    assert max(n for _, n in most) == 3 and max(n for at, n in most if at >= 18) == 1
+
+
+def test_a_stop_lets_nobody_wait_for_a_turn(tmp_path):
+    lists, over, done = Lists(Files([str(tmp_path)])), threading.Event(), []
+    lists.workers = lambda: 1
+
+    def work(n):
+        done.append(n)
+        over.set()
+
+    lists._side_by_side(work, list(range(20)), over.is_set)
+    assert len(done) == 20                                 # each is still told that there was no time for it

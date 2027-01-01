@@ -179,6 +179,17 @@ class Session:
     "ready" state with its reply on the screen instead of closing.
     """
 
+    @property
+    def kit(self) -> Kit | None:
+        """Files, MCP connections, browser: what you turned on besides the screen."""
+        return self._kit
+
+    @kit.setter
+    def kit(self, kit: Kit | None) -> None:
+        self._kit = kit
+        if (lists := getattr(kit, "lists", None)) is not None:
+            lists.workers = lambda: self.background.admission.site_slots(self.cfg.browser.get("capacity", "auto"))
+
     def __init__(self, cfg: Config, hud: Any, *, router: Any = None, device: DesktopDevice | None = None,
                  on_finished: Callable[[TaskResult], None] | None = None, resident: bool = False,
                  store: TaskStore | None = None, kit: Kit | None = None) -> None:
@@ -187,7 +198,7 @@ class Session:
         self.suggestions: Any = None  # only allocated by the local Tools session opt-in
         self._skills: Skills | None = None
         self._last_good: tuple[str, list[Any], str] | None = None  # the last task that worked, to save as a skill
-        self.kit = kit   # files, MCP connections, browser: what you turned on besides the screen
+        self.kit = kit
         self.hush: Callable[[], None] = lambda: None   # stop talking (set by the app with a voice)
         self.resident = resident
         self.queue: list[tuple[str, str | None]] = []

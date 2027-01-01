@@ -355,6 +355,18 @@ class Admission:
             return 1
         return tier + 1
 
+    def site_slots(self, policy: str) -> int:
+        """How many websites may be read at once for a list of businesses: 2, 4, 6 or 8 (bench/site_workers.py), and 2 while the
+        computer is busy, its battery is low or the connection slow. Read only while such a list is made."""
+        try:
+            tier = PROFILES.index(profile(processor(), logical_processors(), memory()[0], policy))
+            with self._lock:
+                if tier and self._sample(policy, True):
+                    return 2
+        except (OSError, ValueError, ImportError, KeyError, AttributeError):
+            return 2
+        return 2 * tier + 2
+
     def check(self, policy: str, *, active: bool = False) -> str:
         with self._lock:
             return self._sample(policy, active)
