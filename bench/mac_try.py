@@ -12,6 +12,10 @@ def watch():
     import AppKit
     from jester_desktop import launcher
     from jester_desktop.a11y import ax
+    from PySide6 import QtCore
+    while QtCore.QCoreApplication.instance() is None:
+        time.sleep(0.05)
+    time.sleep(0.5)
     last = None
     while True:
         wins = [(str(w.className()), str(w.title()), int(w.level()), bool(w.isKeyWindow()), bool(w.canBecomeKeyWindow())) for w in (AppKit.NSApp.windows() if AppKit.NSApp else ()) if w.isVisible()]
