@@ -26,9 +26,11 @@ Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through 
 - **Settings → Providers → Use for everything:** one provider does every job it can, and nothing goes to another. What it can't do is said. With a ChatGPT plan that is speech; a small model on your computer can hear you instead (English).
 - **Changed for everyone:** if your speech model fails, Jester no longer goes on to another company's by itself. Allow it under Privacy if you want that.
 
+**Fixed on a Mac:** Jester's own bar took the keyboard away from the program a task was using. It stays there now.
+
 **How it was tried:** the real Codex, Claude Code, OpenCode, OpenClaw and Cursor's command-line program were connected, renewed, repaired and removed on Linux, Windows 11, Windows Server and macOS (GitHub's machines). Their models were played in most runs, because real ones need an account. With a real model thinking in OpenCode, 847 × 36 was worked out on the real Calculator by clicking: three calls, the right result on the display, no model call by Jester. A smaller model couldn't do it: it mixed up the buttons.
 
-**Not checked** — A physical phone, a Pentium, a restart of the whole computer, a Mac used by hand, the windowed Cursor app, and a real ChatGPT plan. Seeing and using the screen on a Mac: a fault was found and its fix is still being checked.
+**Not checked** — A physical phone, a Pentium, a restart of the whole computer, a Mac used by hand, the windowed Cursor app, and a real ChatGPT plan.
 
 **From 0.13:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay. Then connect your programs once under **Tools → External agents**; the configuration you copied before no longer works. On Windows, start a connected program again after an update of Jester.
 

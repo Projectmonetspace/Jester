@@ -346,4 +346,4 @@ Asked for: connect a program with a click and for good, one click to renew, proo
 
 - **Local checks on Linux** at 3b3e54c: Python 4,918 passed, none failed.
 - **Packaged programs for Windows and Linux** at 78445e2 (run 53198437904): built, updated, taken back, and moved to another folder with a program's configuration still right.
-- **Open:** seeing and using the screen on a Mac. Jester's own bar took the keyboard there from the program a task was using. The fix waits for a Mac of GitHub's.
+- **Mac:** two faults found and fixed. Looking ended Jester, and its own bar took the keyboard from the program a task was using. At 3b3e54c looking, clicking and typing worked on GitHub's Mac without a failure (run 53199582284), and the tests and the packaged app passed (run 53199582389).
