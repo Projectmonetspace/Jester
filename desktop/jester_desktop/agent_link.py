@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from jester_core.direct import Direct
 from jester_core.secrets import hide_secrets
 
-from . import agent_home, agent_tools, agent_work
+from . import agent_home, agent_tools, agent_work, measure
 from .agent_bridge import CHECK, MAX_LINE, proof
 from .agent_work import Grant, Work
 from .mcp_stdio import Session
@@ -433,6 +433,10 @@ class AgentLink(QObject):
         self.address = ""
         self.eyes = None        # agent_eyes.Eyes, once a program has looked
         self.phones = None      # agent_phone.Phones, once a program has asked for your phone
+        self.tidy = QTimer(self)                    # some seconds after the last request, once
+        self.tidy.setSingleShot(True)
+        self.tidy.setInterval(5000)
+        self.tidy.timeout.connect(measure.give_back)
         self.expiry = QTimer(self)
         self.expiry.setSingleShot(True)
         self.expiry.timeout.connect(self._ended)
@@ -1090,6 +1094,8 @@ class AgentLink(QObject):
             self._read_over(t, number)
         if self.line:
             QTimer.singleShot(0, self, self.pump)
+        elif not self.beside and self.on_screen is None:
+            self.tidy.start()
 
     def cancel(self, t):
         """Take back this one request."""

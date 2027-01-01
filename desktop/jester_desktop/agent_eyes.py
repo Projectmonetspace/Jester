@@ -17,6 +17,7 @@ from typing import Any
 
 from jester_core import privacy, spec
 from jester_core.datatypes import Element, Observation
+from jester_core.grounding.som import INTERACTIVE_ROLES
 from jester_core.log import mask
 from jester_core.observe.frames import encode
 
@@ -119,6 +120,21 @@ def line(e: Element) -> str:
     return " ".join(what) + (f" ({', '.join(flags)})" if flags else "")
 
 
+def most(elements: list[Element]) -> list[str]:
+    """As many lines as one answer holds, in the order of the screen. Where that isn't all, what can be used comes before mere text:
+    the old Windows Calculator has a hundred small texts, and its “=” comes after them."""
+    said = [line(e) for e in elements]
+    if len(said) <= MOST_LINES and sum(map(len, said)) <= MOST_TEXT:
+        return said
+    used, kept = 0, []
+    for i in sorted(range(len(said)), key=lambda i: not (elements[i].clickable or elements[i].editable or elements[i].role in INTERACTIVE_ROLES)):
+        used += len(said[i])
+        if len(kept) >= MOST_LINES or used > MOST_TEXT:
+            break
+        kept.append(i)
+    return [said[i] for i in sorted(kept)]
+
+
 def differs(a: Any, b: Any) -> bool:
     """Is it another picture, apart from a blinking cursor?"""
     if a is None or b is None or a.size != b.size:
@@ -186,7 +202,6 @@ class Eyes:
 
     def do(self, t: Any) -> Look | Refused:
         """In a thread of its own. Nothing here touches Qt or the mouse."""
-        self.over = False
         try:
             return self._do(t)
         finally:
@@ -309,14 +324,9 @@ class Eyes:
         out: dict[str, Any] = {"view": view.name, "app": obs.app[:80], "window": privacy.clean(obs.window_title)[:160]}
         lines: list[str] = []
         if detail in ("auto", "elements", "both"):
-            used = 0
-            for e in elements:
-                said = line(e)
-                used += len(said)
-                if len(lines) >= MOST_LINES or used > MOST_TEXT:
-                    out["more"] = len(elements) - len(lines)
-                    break
-                lines.append(said)
+            lines = most(elements)
+            if len(lines) < len(elements):
+                out["more"] = len(elements) - len(lines)
             if not lines and not picture:
                 out["note"] = "This program names no controls" + ("." if may else ", and a picture isn't possible here.")
         image = None

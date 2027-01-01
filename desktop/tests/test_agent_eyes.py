@@ -102,6 +102,12 @@ def test_controls_are_enough_and_the_rest_of_the_screen_isnt_told(link):
     assert got["controls"] == ["[1] button “Save”", "[2] text field “Name” = “Sam”"] and "mail" not in json.dumps(got).lower()
 
 
+def test_a_button_is_never_left_out_for_mere_text(link, screen):
+    screen.controls = [Element(i, "text", (110, 110, 60, 20), f"0000 {i}") for i in range(1, 150)] + [Element(150, "button", (110, 140, 60, 20), "Equals", clickable=True)]
+    got, _ = see(session(link))
+    assert got["controls"][0] == "[1] text “0000 1”" and got["controls"][-1] == "[150] button “Equals”" and len(got["controls"]) + got["more"] == 150
+
+
 def test_an_answer_with_a_picture_has_no_second_form_that_hides_it(link):
     """Real Codex 0.180.0 gives its model only structuredContent where there is one: no picture ever arrived."""
     s = session(link)
@@ -275,8 +281,7 @@ def test_off_means_no_look_at_all(link, screen):
     until(lambda: s.tickets[t["task_id"]].over)
     assert s.latest.image is None and "controls" not in s.latest.outcome
     link.take(link.p)
-    until(lambda: link.eyes is None)
-    assert screen.gone
+    until(lambda: link.eyes is None and getattr(screen, "gone", False))      # a look that was still running lets go of it when it ends
 
 
 def test_no_pictures_when_your_settings_say_never(link):

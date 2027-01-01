@@ -327,7 +327,7 @@ def main() -> int:
                 codex = {"CODEX_HOME": str(home / ".codex")}
                 (home / ".codex").mkdir()
             env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "ANTHROPIC", "XDG_CONFIG", "XDG_DATA", "OPENCLAW", "OPENCODE", "OPENROUTER", "OPENAI"))}
-            env |= {"HOME": str(home), "USERPROFILE": str(home), **codex, "JESTER_HOME": str(home / "jester"), "OPENCODE_DISABLE_AUTOUPDATE": "1", "DISABLE_AUTOUPDATER": "1",
+            env |= {"HOME": str(home), "USERPROFILE": str(home), **codex, "JESTER_HOME": str(home / "jester"), "PYTHONFAULTHANDLER": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1", "DISABLE_AUTOUPDATER": "1",
                     "PATH": os.pathsep.join([*map(str, args.bin), env["PATH"]])}
             if home_of in ("busy", "twice"):
                 was = dict(os.environ)
@@ -341,7 +341,7 @@ def main() -> int:
             for case in cases:
                 got = subprocess.run([sys.executable, __file__, "--case", case, "--clients", client], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=400)
                 line = next((x for x in got.stdout.splitlines() if x.startswith("ROW ")), "")
-                row = {"place": args.place, "client": client, "case": case, **(json.loads(line[4:]) if line else {"failed": " ".join(got.stderr.split())[-300:]})}
+                row = {"place": args.place, "client": client, "case": case, **(json.loads(line[4:]) if line else {"failed": f"ended with {got.returncode}: " + " ".join(x for x in got.stderr.split("\n") if "qt.qpa" not in x)[-500:]})}
                 row = {k: v.replace(str(home), "~") if isinstance(v, str) else v for k, v in row.items()}
                 rows.append(row)
                 print({k: v for k, v in row.items() if k != "place" and v != ""}, flush=True)

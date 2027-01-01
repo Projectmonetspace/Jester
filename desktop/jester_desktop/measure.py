@@ -83,6 +83,19 @@ def memory_mb() -> float | None:
         return None
 
 
+def give_back() -> None:
+    """After many pictures the C library holds on to far more memory than is in use. Linux and Mac can be asked to return it; Windows does so by itself."""
+    try:
+        import ctypes
+        lib = ctypes.CDLL(None) if sys.platform != "win32" else None
+        if sys.platform == "linux":
+            lib.malloc_trim(0)                  # type: ignore[union-attr]
+        elif sys.platform == "darwin":
+            lib.malloc_zone_pressure_relief(None, ctypes.c_size_t(0))       # type: ignore[union-attr]
+    except (OSError, AttributeError):
+        pass                                    # another C library: nothing to ask
+
+
 def _median(xs: list[float]) -> float:
     return sorted(xs)[len(xs) // 2]
 

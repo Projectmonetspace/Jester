@@ -19,7 +19,7 @@ from jester_core import privacy
 from jester_core.datatypes import Element, Observation
 
 from . import agent_tools, agent_work
-from .agent_eyes import MOST_LINES, MOST_TEXT, Look, Refused, View, line
+from .agent_eyes import Look, Refused, View, most
 from .agent_work import Work
 
 log = logging.getLogger(__name__)
@@ -257,12 +257,7 @@ def _look(eyes: Any, t: Any, got: dict[str, Any]) -> Look:
         out["note"] = "Pictures of the screen are off on the phone, or this app doesn't allow them."
     lines: list[str] = []
     if detail != "image" or image is None:
-        used = 0
-        for e in elements:
-            e = obs.element(e.id) or e
-            used += len(said := line(e))
-            if len(lines) >= MOST_LINES or used > MOST_TEXT:
-                out["more"] = len(elements) - len(lines)
-                break
-            lines.append(said)
+        lines = most([obs.element(e.id) or e for e in elements])
+        if len(lines) < len(elements):
+            out["more"] = len(elements) - len(lines)
     return Look(out, lines, image, view)

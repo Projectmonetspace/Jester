@@ -30,6 +30,19 @@ os.environ |= {"JESTER_HOME": HOME, "XDG_DATA_HOME": f"{HOME}/data", "XDG_CONFIG
 os.environ.pop("OPENROUTER_API_KEY", None)          # Direct Control has to work without any
 
 
+def mac() -> dict:
+    """What a Mac says about its windows, and whether it lets Jester read them."""
+    import Quartz
+    from AppKit import NSWorkspace
+    from ApplicationServices import AXIsProcessTrusted
+
+    from jester_desktop import launcher
+    front = NSWorkspace.sharedWorkspace().frontmostApplication()
+    return {"program": front and str(front.localizedName()), "is this one": bool(front and front.processIdentifier() == os.getpid()), "controls allowed": bool(AXIsProcessTrusted()),
+            "pictures allowed": bool(Quartz.CGPreflightScreenCaptureAccess()), "open": [w.app for w in launcher._list() or ()], "keyboard": launcher.with_keyboard(), "first": launcher.in_front(),
+            "running": [str(a.localizedName()) + ("*" if a.isActive() else "") for a in NSWorkspace.sharedWorkspace().runningApplications() if a.activationPolicy() == 0]}
+
+
 class Program:
     """A program that starts the bridge as its configuration says."""
 
@@ -152,10 +165,14 @@ def main() -> int:
     said, _, _ = run(lambda: c.call("jester_open_app", app="Calculator"))
     print("opened:", said.get("state"), said.get("summary") or said.get("reason"), flush=True)
     run(lambda: time.sleep(2))
+    if sys.platform == "darwin":                        # names of programs only
+        run(lambda: print("in front:", mac(), flush=True))
 
     def timed(profile, name, tool, n=args.rounds, **asked):
         times, cpus, texts, pics, parts, bad = [], [], [], [], [], ""
         for _ in range(n):
+            if len(asked.get("steps", ())) > 1:          # 28 digits don't fit: a full display shows no change
+                run(lambda: c.call("jester_act", steps=[{"do": "keys", "keys": ["escape"]}], observe="none"))
             cpu, t0 = time.process_time(), time.monotonic()
             said, text, pic = run(lambda: c.call(tool, **asked))
             times.append(1000 * (time.monotonic() - t0))

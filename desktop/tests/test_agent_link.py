@@ -690,6 +690,3 @@ def test_a_look_that_outlasts_the_access_lets_go_of_the_screen_itself(link):
     go.set()
     one.join(5)
     assert ended and eyes.device is None
-    eyes.device, eyes._do = SimpleNamespace(page=None, end_task=lambda: ended.append(2)), lambda t: None
-    eyes.do(None)                                   # with access again: the reader stays for the next look
-    assert eyes.device is not None and ended == [1]

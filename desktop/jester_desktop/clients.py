@@ -384,7 +384,7 @@ def connect(client: str) -> Plan:
     if s.foreign:
         plan.lines.append(f"A server called “{NAME}” that isn't this Jester is there already. It stays, and this one is called “{OTHER}”.")
     if client == "codex":
-        plan.lines.append("Codex won't ask you about Jester's tools, only about them, so that you aren't asked twice. Jester asks you itself.")
+        plan.lines.append("Codex won't ask you about Jester's tools, so that you aren't asked twice: Jester asks you itself. What else Codex asks you about stays as it is.")
     plan.lines.append("No key is written there. What it may do, and for how long, you decide here in Jester.")
     return plan
 
