@@ -344,7 +344,8 @@ class DesktopSession(Session):
         pass
 
     def tools(self):
-        return [TOOLS[0], REQUEST, STATUS, CANCEL, TASKS, *agent_work.TOOLS.values(), agent_work.START, agent_work.FINISH,
+        once = [agent_work.START, agent_work.FINISH] if self.host.mode == "task" else []      # anywhere else an agent only wastes a turn on them
+        return [TOOLS[0], REQUEST, STATUS, CANCEL, TASKS, *agent_work.TOOLS.values(), *once,
                 *([ANDROID] if self.host.phone else []), *(t for t in (INSPECT, PICTURE) if self.host.allows(t["name"]))]
 
     def _open(self, args):
@@ -362,6 +363,8 @@ class DesktopSession(Session):
 
     def rpc(self, msg):
         reply = super().rpc(msg)
+        if reply and msg.get("method") == "initialize" and "result" in reply:
+            reply["result"]["capabilities"] = {"tools": {"listChanged": True}}
         if reply and msg.get("method") == "tools/call" and "result" in reply:
             result = reply["result"]
             if not result.get("isError"):
@@ -697,7 +700,7 @@ class AgentLink(QObject):
         """How often you are asked. Only ever called by your click in Tools; no tool of a client leads here."""
         if mode not in agent_work.MODES:
             raise ValueError(mode)
-        self.mode, self.trust = mode, None
+        before, self.mode, self.trust = self.mode, mode, None
         for s in self._sessions():
             s.grant = None
         if mode == "session":
@@ -705,6 +708,10 @@ class AgentLink(QObject):
             self.trust = Grant.make(capabilities, apps, min(60, max(1, minutes)) * 60, self.runner._cancel_epoch, owner=owner)
             if not self.trust.capabilities:
                 self.mode, self.trust = "ask", None
+        if "task" in (before, self.mode) and before != self.mode:
+            for pipe, s in self.peers.items():
+                if s.ready:
+                    pipe.write(b'{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}\n')
         self.granted.emit()
 
     def revoke(self):

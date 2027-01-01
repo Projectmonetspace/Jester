@@ -3,6 +3,36 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Not released yet: 0.13.0
+
+Simple work without an AI model, external agents that don't wait, and the findings of the last audit. [How it was measured, with all failures](docs/V0.13.md).
+
+**Simple work is done without a model**
+
+- **Sums**, also shown in the calculator program, **opening programs, windows, one web address and plain file work** no longer ask an AI model when your request is exactly that. "Open Calculator and calculate 847 × 36" from an external agent: 1.5 s and no model call, before it 5 to 11 s and 2 to 5 calls (Linux, without the time for your answer). On the phone this holds for sums.
+- A wrong answer is less likely: Jester reads the calculator's display and compares it with its own result.
+
+**External agents**
+
+- **Single steps as tools:** sum, program, window, click, text, keys, browser, files. The agent gets the result in the same call.
+- **You choose how often you are asked:** every time (as before, but once instead of twice for a single step), once per task, or trust for this session, only for the abilities and programs you tick. It runs out by itself and **Revoke**, Stop or a disconnect ends it. Deleting, replacing, closing, sending, paying and passwords are still asked every time.
+- **Several requests at once**, from up to four programs, each with its own number. One has the mouse; the others wait, and sums and files are done beside it. A weak computer does fewer at once.
+- The cost is always a number. Calls whose price isn't known are counted beside it.
+
+**From the audit of 0.12.1**
+
+- One request has **one spending limit**: planning, its parts, retries and another company's model share it.
+- **History:** too old is never shown, kept or shared, also while the page is open. Nothing is sent before both devices said yes; **both need this version for it**. Without a keychain nothing is kept unless you allow an unencrypted file.
+- **Updates:** a swap that was interrupted, also by a power cut, is put right at the next start.
+- **Files:** a file that another program made meanwhile is never overwritten.
+- **Lists of businesses** read no more websites than you allowed, need two signs that a website is the right one, and say for every contact where it is from.
+- **Several tasks from one request:** pausing and stopping hold for all parts, also for one that is just starting. A request is split only if you ask for it or if it should be clearly faster.
+- **The phone's own model** gets the whole request. A place trigger that Android refuses is said and tried again.
+- **Voice:** "new job" and the like are no longer taken for "new tab" (37 of 402 such sentences before, none now, synthetic voices).
+- An open History page uses 0.3% of a processor core, before it 8.7%. Weak computers read fewer websites at once.
+
+**Not checked** — A real Windows PC, Mac or phone, Codex after the change, people answering the questions, a real microphone.
+
 ## [0.12.2](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.2) (2027-01-01)
 
 **Please update: with earlier versions, "close the tab" could close every tab in your browser.**

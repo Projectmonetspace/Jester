@@ -97,8 +97,10 @@ def main() -> int:
     ap.add_argument("--mode", default="ask")
     ap.add_argument("--only", default="")
     ap.add_argument("--checks", action="store_true", help="no timings: several clients, a lost connection, an expired yes, Stop during a question, one mouse")
+    ap.add_argument("--idle", action="store_true", help="no tasks: what Jester uses while two programs are connected and nothing is asked")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    from PySide6.QtCore import QEvent, QEventLoop, QTimer
     from PySide6.QtWidgets import QMessageBox
     from test_extension import Browser
 
@@ -138,6 +140,7 @@ def main() -> int:
         end = time.monotonic() + limit
         while not until() and time.monotonic() < end:
             app.qapp.processEvents()
+            app.qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)         # processEvents alone keeps what the real app lets go of
             now = time.monotonic()
             for box in [w for w in app.qapp.topLevelWidgets() if person["here"] and isinstance(w, QMessageBox) and w.isVisible()]:
                 opened.setdefault(id(box), now)
@@ -396,7 +399,22 @@ def main() -> int:
                 pump(lambda: "end" in begin)
         if args.checks:
             check_sharing()
-        for n in range(1, 0 if args.checks else args.rounds + 1):
+        if args.idle:
+            for what in ("connected", "after a request"):
+                if what != "connected":
+                    got = {}
+                    threading.Thread(target=one.work, args=("jester_task", {"task": "Create a file called a.txt in the Work folder with the text hello."}, got), daemon=True).start()
+                    if not pump(lambda: "end" in got, 30):
+                        raise SystemExit("the request between the two looks was never answered")
+                    pump(lambda: False, 2)
+                loop = QEventLoop()                 # not the app's own: leaving that one ends Jester
+                QTimer.singleShot(20_000, loop.quit)
+                used, t0 = resource.getrusage(resource.RUSAGE_SELF), time.monotonic()
+                loop.exec()                                     # it sleeps until something happens
+                now, took = resource.getrusage(resource.RUSAGE_SELF), time.monotonic() - t0
+                rows.append({"version": args.label, "while": what, "seconds": round(took), "mb": round(rss()[0]), "woken": now.ru_nvcsw - used.ru_nvcsw,
+                             "cpu_percent": round(100 * (now.ru_utime + now.ru_stime - used.ru_utime - used.ru_stime) / took, 2)})
+        for n in range(1, 0 if args.checks or args.idle else args.rounds + 1):
             close("calculator", "mousepad")
             for f in work.iterdir():
                 f.unlink()

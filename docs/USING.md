@@ -91,6 +91,16 @@ you have finished speaking. If you name another one ("close the YouTube tab") or
 windows than your words ask for, and asks you first where they don't say how many. A tab closed by mistake comes back with
 `reopen the closed tab`. The list is [spec/shortcuts.json](../spec/shortcuts.json).
 
+New on the development branch, not in 0.12.2. These need no model either, if your request is exactly one of them:
+
+| Say | Does |
+|---|---|
+| `what is 847 × 36`, `15% of 240` | the sum, exact. On the phone too |
+| `open Calculator and calculate 847 × 36` | types it there, reads the display and compares it |
+| `open Notepad`, `minimize Chrome`, `maximize Notepad` | that program or window |
+| `go to example.com` | the page, in the browser |
+| `create a file called notes.txt with the text call Sam`, `rename a.txt to b.txt` | the file, in the folders you allowed. Replacing and deleting ask you first |
+
 **Out loud, some of these aren't even sent to your speech model.** With hands-free on and an online speech model, "Jester, …" followed by exactly
 one of these is understood on your computer: `new tab`, `open a new tab`, `next tab`, `reopen the closed tab`, `volume up`, `volume down`,
 `turn up the volume`, `turn down the volume`, `next song`, `previous song`, `scroll down`, `scroll up`. Only in English and in Act mode, and only

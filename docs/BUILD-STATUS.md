@@ -312,3 +312,9 @@ The published Linux program, with four tabs in a real Chromium: "close the tab" 
 **From 0.12.1 to 0.12.2 inside Jester**, clicked through on Linux on a virtual screen: ready after 7 s, running as 0.12.2 after 3 s more. Setup opened by itself because no key was saved, and its About page offered "Go back" right away. Going back took 4 s and left exactly the files of 0.12.1. The settings file didn't change.
 
 Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
+
+## 2027-01-01 UTC — 0.13 prepared on its branch, not released
+
+Asked for: no model for simple work, direct tools for external agents with three ways of asking, several requests at once, every finding of the audit of 0.12.1, and splitting only where it pays. [What was done, measured, what failed and what is open](V0.13.md). The version number is still 0.12.2. Nothing was merged, tagged or published: that waits for the user's word.
+
+Local checks on Linux: Python 4,665 passed, 43 skipped, none failed. Android's shared code 2,167 passed, and the app's tests for settings and history.

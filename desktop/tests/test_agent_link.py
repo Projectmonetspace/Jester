@@ -235,6 +235,16 @@ def test_stdio_to_resident_and_disconnect(link, monkeypatch):
                 return json.loads(request(server.call, tools[name], kwargs))
 
             assert call("jester_info")["tasks"]
+            # jester_start is only offered in the mode it is for, and the client hears of the change
+            heard, pipe = [], link.pipe
+            real = pipe.write
+            monkeypatch.setattr(pipe, "write", lambda line: (heard.append(json.loads(line)["method"]) if b'"method"' in line else None, real(line))[1])
+            assert "jester_start" not in tools and "jester_calculate" in tools
+            link.set_policy("task")
+            assert {t["name"] for t in request(server._list)} - set(tools) == {"jester_start", "jester_finish"}
+            link.set_policy("session", 15, ["files"])
+            link.set_policy("ask")
+            assert set(heard) == {"notifications/tools/list_changed"} and {t["name"] for t in request(server._list)} == set(tools) and len(heard) == 2
             t = call("jester_task", task="Write a poem")
             assert t["state"] == "pending"
             assert call("jester_cancel", task_id=t["task_id"])["state"] == "cancelled"

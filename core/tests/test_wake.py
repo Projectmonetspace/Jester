@@ -423,6 +423,7 @@ def test_every_order_needs_no_model_and_does_no_harm():
         assert first["action"] == "scroll" or "+".join(first["keys"]) in harmless, order
     english = wake.SPEC["english"]
     assert set(english["orders_near"]) == {w for o in wake.ORDERS for w in o.split()} - {"a", "the"}
+    assert {"job", "jobs", "jab", "time", "term"} <= set(english["orders_near"]["tab"].split())      # "new job" was taken for "new tab"
     assert not set(english["orders_told_from"]["whole"]) & set(wake.ORDERS)
 
 

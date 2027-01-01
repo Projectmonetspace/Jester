@@ -88,8 +88,9 @@ goes where the voice settings say, a photo you ask about goes to the model shown
 
 ## Your history
 
-Off until you choose how long to keep it. Then Jester keeps what you asked and what it answered, encrypted on that device. It goes nowhere unless you
-turn on sharing with a paired device. Deleting works on both. [What is kept, and the limits](PHASE-7.md#history-on-your-devices).
+Off until you choose how long to keep it. Then Jester keeps what you asked and what it answered, encrypted on that device. On a computer without a
+keychain it keeps nothing, unless you allow a file that others could read with **Keep it readable** on the History page. What is too old is never shown, kept or shared. It goes
+nowhere unless you turn on sharing with a paired device, on both. Deleting works on both. [What is kept, and the limits](PHASE-7.md#history-on-your-devices).
 
 ## Text in a terminal (Linux)
 

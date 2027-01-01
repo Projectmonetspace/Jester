@@ -1,0 +1,16 @@
+version,approval_mode,tools,round,task,state,right,total_s,approval_s,work_s,approvals,model_calls,steps,cost_usd,cpu_s,rss_mb,peak_mb,calls_without_a_price,asked_to_do,asked_to_share,asked_by_card,note
+0.13,ask,direct,1,open_app,done,1,1.71,0.78,0.93,1,0,1,0.0,0.58,146,155,0,1,0,0,jester_open_app
+0.13,ask,direct,1,type_text,done,1,1.63,0.75,0.88,1,0,1,0.0,0.82,176,179,0,1,0,0,jester_type
+0.13,ask,direct,1,hotkey,done,1,1.44,0.83,0.6,1,0,1,0.0,0.67,176,196,0,1,0,0,jester_hotkey
+0.13,ask,direct,1,open_page,done,1,1.1,0.83,0.26,1,0,1,0.0,0.47,176,176,0,1,0,0,jester_browser
+0.13,ask,direct,1,click,done,1,1.34,0.84,0.5,1,0,1,0.0,0.63,176,197,0,1,0,0,jester_click
+0.13,ask,direct,2,open_app,done,1,1.52,0.85,0.67,1,0,1,0.0,0.89,177,197,0,1,0,0,jester_open_app
+0.13,ask,direct,2,type_text,done,1,1.64,0.82,0.81,1,0,1,0.0,0.8,177,198,0,1,0,0,jester_type
+0.13,ask,direct,2,hotkey,done,1,1.35,0.76,0.6,1,0,1,0.0,0.66,177,198,0,1,0,0,jester_hotkey
+0.13,ask,direct,2,open_page,done,1,1.09,0.83,0.26,1,0,1,0.0,0.45,177,178,0,1,0,0,jester_browser
+0.13,ask,direct,2,click,done,1,1.31,0.83,0.48,1,0,1,0.0,0.61,178,182,0,1,0,0,jester_click
+0.13,ask,direct,3,open_app,done,1,1.47,0.84,0.64,1,0,1,0.0,0.9,178,198,0,1,0,0,jester_open_app
+0.13,ask,direct,3,type_text,done,1,1.61,0.83,0.78,1,0,1,0.0,0.76,178,199,0,1,0,0,jester_type
+0.13,ask,direct,3,hotkey,done,1,1.36,0.8,0.56,1,0,1,0.0,0.58,178,182,0,1,0,0,jester_hotkey
+0.13,ask,direct,3,open_page,done,1,0.99,0.76,0.23,1,0,1,0.0,0.41,178,178,0,1,0,0,jester_browser
+0.13,ask,direct,3,click,done,1,1.33,0.83,0.49,1,0,1,0.0,0.61,178,199,0,1,0,0,jester_click

@@ -119,13 +119,13 @@ tasks and rechecks its hardware before starting a pair. Update both devices firs
 
 ### Several tasks in one request
 
-**New in 0.12.0.** Say one request with several tasks in it, in any language, without a special word:
+**New in 0.12.0.** Say one request with several tasks in it:
 “Find three flights to Goa, check the weather there and put both into trip.xlsx.” Jester opens two browser tabs at once, then writes
 the workbook with what they found. Turn on **Allow Swarm on request** and **Do the parts of one request at the same time** in
 **Tools → Parallel tasks**. Both are off by default.
 
 - One short model call decides whether the request can be split. If it can't, or no answer comes within 8 seconds, Jester does it as
-  one task, the way it always did. Short requests are not asked about.
+  one task, the way it always did. Short requests stay one task. So does what wouldn't be clearly faster, unless you say "at the same time" (21 languages have words for it).
 - Each part works in a browser tab of its own, in your files, in one open Windows program (if **Parallel Windows programs** is on)
   or on your screen. The screen is used by one part at a time, and your own tasks go first.
 - A part that needs another one waits for it and is given its results. If the first fails, the ones that need it are not started, and

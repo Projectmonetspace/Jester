@@ -89,8 +89,9 @@ Computer: Tools → **History**. Phone: Home → **History**. Off until you choo
 |---|---|
 | What is kept | What you asked, the answer, the time, the device and whether it finished. At most 500 entries of 2,000 characters each |
 | What is left out | Screens, sound, files and steps. Also anything that looks like a password, a code or a card number |
-| Where | `history.json` in Jester's data folder, encrypted when Jester's other files are. No model reads it |
-| Sharing | *Share it with* the other device, off until you turn it on at both ends. It uses the existing encrypted link between paired devices, no server |
+| Where | `history.json` in Jester's data folder, encrypted with a key in your keychain. Without a keychain nothing is kept, unless you press **Keep it readable** on the History page. The page says which it is. No model reads it |
+| Sharing | *Share it with* the other device, off until you turn it on at both ends. Until both have said yes, nothing but deletions is sent. Both devices need the version after 0.12.2 for it. It uses the existing encrypted link between paired devices, no server |
+| Expiry | An entry that is too old is never shown, saved or shared, also while the page stays open |
 | Deleting | One entry or all of it. A paired device deletes it too, as soon as it is connected, even when sharing is off |
 | Export | A plain text file where you want it. That file isn't encrypted, and deleting the history doesn't change it |
 

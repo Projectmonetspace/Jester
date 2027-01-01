@@ -24,6 +24,10 @@ SAME = {"next": {"neck", "nick"}}      # said in one go, "next song" is "neck so
 WORDS = cmudict.dict()
 
 
+# Further apart by the rules below, and still taken for it in spoken tests (docs/data/wake-look-alikes-0.13.csv).
+HEARD = {"tab": ["job", "jobs", "jab", "time", "term"]}
+
+
 @cache
 def sounds(word: str) -> list[tuple[str, ...]]:
     return [tuple(p.rstrip("012") for p in s) for s in WORDS.get(word, [])]
@@ -57,7 +61,8 @@ def near(word: str, common: list[str], many: int) -> list[str]:
         # 0.5 is "tap" for "tab": nobody can tell them apart, and nobody orders a new tap from a computer.
         if other != word and other not in SAME.get(word, ()) and 0.5 < d <= limit:
             found.append((d - 0.08 * wordfreq.zipf_frequency(other, "en"), other))
-    return [w for _, w in sorted(found)[:many]]
+    best = [w for _, w in sorted(found)[:many]]
+    return best + [w for w in HEARD.get(word, []) if w not in best]
 
 
 def main() -> None:

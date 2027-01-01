@@ -167,6 +167,8 @@ Each says at its top what it needs, how long it takes and what it costs. The res
 | [pressure_live.py](pressure_live.py) | [The limits under real load](../docs/PHASE-3-4.md#tuning-after-0120). Uses all processors for a moment |
 | [local_models.py](local_models.py) | [Simulated tasks with a model on this computer](../docs/PHASE-5.md#local-models-tuned-after-0120) |
 | [agent_task.py](agent_task.py) | [A task from an external agent's own model](../docs/PHASE-6.md#a-task-from-an-agents-own-model) |
+| [agent_mcp.py](agent_mcp.py), [agent_sum.py](agent_sum.py) | [Tasks from an external agent](../docs/V0.13.md), before and after: a scripted client without a model, and OpenCode with one |
+| [site_workers.py](site_workers.py) | How many websites to read at once. No internet needed |
 | [my_voice.py](my_voice.py) | [Prefer my voice](../docs/PHASE-7.md#prefer-my-voice) on recordings, and the crowd it compares with |
 
 ## The dry run

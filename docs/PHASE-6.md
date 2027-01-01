@@ -4,16 +4,52 @@
 
 1. Open **Tools → External agents**, or use Settings → External agents or the tray shortcut. Start a session in Act mode. Leave preview sharing unchecked unless you need it.
 2. Select the local client. Use **Copy configuration** to include the temporary key hidden in the preview. Paste the generated entry into its private configuration and reconnect. Keep the address private. Never paste it into a project, commit or forward it over the network. Test connection checks the local relay when no client is connected.
-3. Ask the client to call `jester_info`, then `jester_task` with a short task like “Open Calculator”. Approve it on the desktop. Then call `jester_status` on the same connection, which waits for the end up to 20 s at a time, using the returned task_id. Use `jester_cancel` to withdraw it. Never retry an action to check its status.
-4. Status includes steps, model calls and known cost on completion. A local review determines whether the summary leaves Jester. Tasks use the normal desktop models and spending controls. These models may receive screen contents and incur charges even with preview sharing off.
+3. Tell the client what you want done. It picks one of the tools below. Nothing has to be asked twice: the answer of a single step is its result, and `jester_status` waits up to 20 s at a time for the end of a longer one.
+4. Status includes steps, model calls and cost on completion. If the price of a call isn't known, the cost is that of the others and `calls_without_a_price` counts the rest. For tasks that a model worked out, and for what is in your files, a local review determines whether the result leaves Jester. Such tasks use the normal desktop models and spending controls. These models may receive screen contents and incur charges even with preview sharing off.
 5. Optional `jester_inspect` and `jester_screenshot` require separate permission to capture and then share the exact preview. The image is returned once, with the status. Review carefully. A monitor can include unrelated windows. Masking can miss sensitive content, particularly without accessibility data. Configured blocked apps disable previews entirely. The screenshot setting “never” blocks images. Turning off accessibility blocks control labels.
 6. Closing Tools keeps the session open. Disconnect, quit or let the one-hour timer expire to revoke access. Reconnecting after revocation requires a fresh configuration. Stopping cannot undo actions already sent.
 
-Only use on a trusted computer. The MCP relay starts no network listener. Optional phone pairing uses the existing device link. Up to four local connections accommodate client discovery. Tickets are per connection and only one external request can run at a time. The relay and desktop now check a session key using fresh challenges before exchanging requests. The generated entry supplies it through the relay environment. Protect the clipboard, client configuration and process environment. Earlier client trials predate this change. A selected client name changes the example configuration only. It does not authenticate the calling application. Another program with access under your user account could submit requests. Deny unexpected prompts. The local confirmation dialog defaults to No and expires in 60 seconds. A program capable of controlling the same desktop could operate dialogs. There is no verified protection against that threat.
+### The tools
+
+New on the development branch, not in 0.12.2.
+
+| Tool | What it does, without a model |
+|---|---|
+| `jester_calculate` | A sum; with `show_in`, typed into that calculator program and read back from it. A sum alone is never asked about |
+| `jester_open_app` | Opens a program or brings it to the front |
+| `jester_window` | Minimize, maximize, restore, focus or close a window |
+| `jester_click`, `jester_type`, `jester_hotkey` | One control by its exact name, text, or keys, in one named program |
+| `jester_browser` | Open an address, go back or forward, reload, new tab |
+| `jester_files` | One file operation in the folders you allowed in Jester |
+| `jester_task` | Anything in words. What is exactly one of the above needs no model either |
+| `jester_tasks`, `jester_status`, `jester_cancel` | This program's own requests, by number |
+| `jester_start`, `jester_finish` | Only in *Ask once per task* |
+
+### How often you are asked
+
+Choose it beside **Questions** in the same window. Every session begins with *Ask every time*, and no tool can change it.
+
+| | What is asked | Ends |
+|---|---|---|
+| **Ask every time** | Every request, except a plain sum | |
+| **Ask once per task** | The program says its goal, what it needs and in which programs. One yes covers it | After 10 minutes, 40 steps, or when it is done |
+| **Trust for this session** | Nothing for the abilities and programs you tick. It holds for one connected program | After 15, 30 or 60 minutes |
+
+**Revoke**, Stop, a disconnect, another choice and the end of the session end it at once. What is done without a question is shown on the screen.
+
+**Always asked, whatever you chose:** replacing or deleting a file, closing a window, keys that lead out of the program or close it, addresses in your own network or that carry a lot of data, and everything Jester's safety rules ask about in your own tasks: sending, buying, submitting, settings. Passwords, PINs and card numbers are never typed. What is in your files or on your screen is shown to you before it is given away. Blocked apps stay blocked.
+
+### Several requests
+
+Each has its own number. One has the mouse and the keyboard; the others wait their turn, up to ten minutes, and the answer says at which place. Sums and files are done beside it, as many at once as the computer takes: one on a Pentium or a busy computer, up to four on a strong one. A program can have eight requests open, and four programs can be connected. None can see or stop another's. Nothing looks for work while nothing waits.
+
+Only use on a trusted computer. The MCP relay starts no network listener. Optional phone pairing uses the existing device link. The relay and desktop check a session key using fresh challenges before exchanging requests. The generated entry supplies it through the relay environment. Protect the clipboard, client configuration and process environment. A selected client name changes the example configuration only. It does not authenticate the calling application. Another program with access under your user account could submit requests. Deny unexpected prompts. The local confirmation dialog defaults to No and expires in 60 seconds. A program capable of controlling the same desktop could operate dialogs. There is no verified protection against that threat. So *Trust for this session* is for programs whose work you would also let happen while you look away.
+
+[What it does to speed, and how it was measured](V0.13.md).
 
 ## Resident integration evidence
 
-Linux source checkout, temporary profiles, no paid model calls. At f0b55ba, 135 focused tests passed. [Codex CLI app-server](data/codex-mcp.csv) discovered all four default tools, read capabilities and cancelled a pending request in 3/3 runs. Median cold discovery 1,608 ms, median cancellation 10.625 ms. Earlier development runs sometimes listed zero tools with a single connection. Codex opens multiple connections. Run `python bench/codex_mcp.py --out trial.csv` with Codex installed. This tests the client protocol with a stub runner and no model turn.
+Linux source checkout, temporary profiles, no paid model calls. At f0b55ba, 135 focused tests passed. [Codex CLI app-server](data/codex-mcp.csv) discovered all four default tools of that version, read capabilities and cancelled a pending request in 3/3 runs. Median cold discovery 1,608 ms, median cancellation 10.625 ms. Earlier development runs sometimes listed zero tools with a single connection. Codex opens multiple connections. Run `python bench/codex_mcp.py --out trial.csv` with Codex installed. This tests the client protocol with a stub runner and no model turn.
 
 The official MCP Python SDK 1.30.0 cancelled a pending request then ran “Open XTerm” through the desktop session on disposable Linux Xvfb with Openbox. Each trial opened one real window with zero model calls. [Initial run](data/resident-mcp-1.csv), [preview run](data/resident-mcp-2.csv), [multi-connection revision](data/resident-mcp-3.csv). Last run measured 735 ms for cold connection, 3,120 ms for the task and 1,823 ms for a reviewed screenshot. The benchmark simulated local dialog decisions and included the approval delays and polling. These single trials do not establish a speed change. Run `python bench/resident_mcp.py --out trial.csv` on a disposable test host with XTerm, Xvfb, Openbox and the SDK installed.
 

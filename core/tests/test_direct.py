@@ -1,4 +1,6 @@
 """Whole requests that need no model. Shared with the phone: fixtures/direct.json."""
+import os
+
 import pytest
 
 from jester_core import direct, spec
@@ -126,7 +128,7 @@ def test_a_file_is_written_moved_and_deleted_without_a_model(tmp_path, monkeypat
     assert (r.status, r.usage.calls, r.plain, a.asked) == ("done", 0, True, []) and (work / "notes.txt").read_text() == "hello"
     assert a.run("rename notes.txt to old.txt").success and not (work / "notes.txt").exists() and (work / "old.txt").read_text() == "hello"
     assert a.run("delete the file old.txt").success and not (work / "old.txt").exists()
-    assert a.asked == ["Delete Work/old.txt?"] and not a.fake.requests
+    assert a.asked == [f"Delete Work{os.sep}old.txt?"] and not a.fake.requests
     listed = a.run("list the files in the Work folder")
     assert listed.success and listed.plain is False         # what is in your folder is yours: an external agent gets it only with your yes
 
@@ -137,7 +139,7 @@ def test_a_file_that_is_there_is_only_replaced_with_your_yes(tmp_path, monkeypat
     (work / "notes.txt").write_text("mine")
     a.ui.approve = lambda prompt, *x: a.asked.append(prompt)
     assert a.run("Create a file called notes.txt in the Work folder with the text hello.").status == "cancelled"
-    assert a.asked == ["Replace Work/notes.txt?"] and (work / "notes.txt").read_text() == "mine"
+    assert a.asked == [f"Replace Work{os.sep}notes.txt?"] and (work / "notes.txt").read_text() == "mine"
 
 
 def test_a_folder_that_isnt_there_is_not_made_up(tmp_path, monkeypatch):

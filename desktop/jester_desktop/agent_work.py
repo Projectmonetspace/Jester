@@ -54,7 +54,7 @@ def _some(need: tuple[str, ...], doc: dict[str, Any]) -> dict[str, Any]:
 
 _APP = _text(80, "The program's name, as in its menu")
 TOOLS = {t["name"]: t for t in (
-    _some(("expression",), tool("jester_calculate", "Work out a sum. With show_in, type it into that calculator program and read its display." + END,
+    _some(("expression",), tool("jester_calculate", "Work out a sum. With show_in, open that calculator program, type it there and read its display: one call does all of it." + END,
                                 expression=_text(120, "For example 847 * 36"), show_in=_APP)),
     tool("jester_open_app", "Open a program, or bring it to the front." + END, app=_APP),
     tool("jester_window", "Minimize, maximize, restore, focus or close one window of an open program." + END,

@@ -136,6 +136,8 @@ CSV file with the real scheduler and agent loop. The model and the browser are p
 
 **Tuned after 0.12.0, with the default model.** Its first plans were nearly all refused by Jester's own check (1 of 20 requests split); with a clearer question, room for the model to think, and three rules that were too strict corrected, 17 to 19 of 20 are split, and 20 of 20 single tasks stay single ([raw](data/tune-split-plans.csv)).
 
+**When it splits, since 0.13.** Only if you ask for it ("at the same time", in one of 21 languages) or if the work looks clearly faster side by side: Jester counts the look-ups and files in the words and compares both ways, planning included, before any model is asked. [Measured again](V0.13.md#splitting-one-request): longer requests 14 to 20 s instead of 23 to 26, short ones stay one task.
+
 **It isn't faster on small tasks.** [Real runs](data/tune-split-live.csv) with a real model, Chromium, Wikipedia and files, every fact right both ways: three requests with two or three look-ups took a median of 13.9 s split and 8.0 s as one task; four look-ups 19 to 27 s against 12 to 16 s. Splitting cost about half ($0.0006 against $0.0012). It stays off until you turn it on. It should pay off when each part takes minutes; that wasn't measured.
 
 Not tested: real Windows programs side by side. Android does not split requests; a paired phone's requests to the computer are not split either.
@@ -164,4 +166,4 @@ reached for this city, because the map has no more.
 **Tuned after 0.12.0.** One try with London showed that a short trouble of the map service lost the whole list, because only one kind of refusal was tried again. Now every passing one is. After that: 60 dentists in London, all 60 confirmed on their own websites, 60 phone numbers, 45 e-mail addresses, 8 doubles joined, 56 s; and 40 of 40 in Lyon (40 phone numbers, 13 e-mail addresses, 50 s). How much a list holds depends on what volunteers wrote into the map for that city; Pune was not run again.
 
  Google Maps rows can be added through the browser, which needs a model and was not
-tried live. The row check is by name or phone number, so a website of another business with the same name would pass.
+tried live. Since 0.13 a website is confirmed by two signs, the name and the place or phone number. With one alone the row says "tentative" and takes nothing from that website.
