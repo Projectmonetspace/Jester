@@ -1,5 +1,5 @@
 version,while,seconds,mb,woken,cpu_percent
 0.12.2,connected,20,126,179,0.09
 0.12.2,after a request,20,185,185,0.1
-0.13,connected,20,128,152,0.07
-0.13,after a request,20,129,155,0.07
+0.13,connected,20,129,157,0.06
+0.13,after a request,20,130,155,0.08

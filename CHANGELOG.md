@@ -9,14 +9,22 @@ Simple work without an AI model, external agents that don't wait, and the findin
 
 **Simple work is done without a model**
 
-- **Sums**, also shown in the calculator program, **opening programs, windows, one web address and plain file work** no longer ask an AI model when your request is exactly that. "Open Calculator and calculate 847 × 36" from an external agent: 1.5 s and no model call, before it 5 to 11 s and 2 to 5 calls (Linux, without the time for your answer). On the phone this holds for sums.
+- **Sums**, also shown in the calculator program, **opening programs, windows, one web address and plain file work** no longer ask an AI model when your request is exactly that. "Open Calculator and calculate 847 × 36" from Codex on a real Windows 11: 0.7 s with Calculator open, 1.4 s from closed, no model call (GitHub's machine, without the time for your answer and without Codex's own thinking). On the phone this holds for sums.
+- **On Windows, what Jester typed could be lost** while Calculator was still opening, and the task then went to a paid model without a word. Jester now waits for its display, looks only at that display and not at the list of earlier sums, and tries again. Ordinary ways to say it are understood too.
 - A wrong answer is less likely: Jester reads the calculator's display and compares it with its own result.
 
 **External agents**
 
 - **Single steps as tools:** sum, program, window, click, text, keys, browser, files. The agent gets the result in the same call.
-- **You choose how often you are asked:** every time (as before, but once instead of twice for a single step), once per task, or trust for this session, only for the abilities and programs you tick. It runs out by itself and **Revoke**, Stop or a disconnect ends it. Deleting, replacing, closing, sending, paying and passwords are still asked every time.
+- **Three buttons decide how often you are asked**, for everything a program sends:
+  - **Ask for approval:** one question per task. It covers the simple steps that belong to it, and the answer.
+  - **Approve for me:** low-risk work begins by itself. You are asked about what is risky or private.
+  - **Full access:** you allow it once, for 15, 30 or 60 minutes. Then no routine questions.
+- Deleting, replacing, closing, sending, paying, passwords, terminal commands and what may be private are still asked, once each, in every mode. The page shows what is allowed and for how long, with **Revoke access** and **Stop everything now**, which is in the tray menu too.
+- **Codex and Claude Code no longer ask a second time.** What Jester gives you to connect them leaves the questions about its tools to Jester. **Copy the configuration again** for that.
+- **Nothing goes to a paid model by itself.** If a simple step fails, the program is told so, and only it can ask for a model.
 - **Several requests at once**, from up to four programs, each with its own number. One has the mouse; the others wait, and sums and files are done beside it. A weak computer does fewer at once.
+- Each answer says where the time went, how often you were asked and by which part of Jester.
 - The cost is always a number. Calls whose price isn't known are counted beside it.
 
 **From the audit of 0.12.1**
@@ -31,7 +39,7 @@ Simple work without an AI model, external agents that don't wait, and the findin
 - **Voice:** "new job" and the like are no longer taken for "new tab" (37 of 402 such sentences before, none now, synthetic voices).
 - An open History page uses 0.3% of a processor core, before it 8.7%. Weak computers read fewer websites at once.
 
-**Not checked** — A real Windows PC, Mac or phone, Codex after the change, people answering the questions, a real microphone.
+**Not checked** — Your own Windows PC or a slow one, a Mac or phone by hand, Codex with its own model on Windows, people answering the questions, a real microphone.
 
 ## [0.12.2](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.2) (2027-01-01)
 

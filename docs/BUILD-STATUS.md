@@ -320,3 +320,14 @@ Asked for: no model for simple work, direct tools for external agents with three
 Local checks on Linux: Python 4,665 passed, 43 skipped, none failed. Android's shared code 2,167 passed, and the app's tests for settings and history.
 
 At ca8c782 every check on GitHub's machines passed: Python on Windows 4,586 and 33 more on its real desktop, Linux 4,650 (Python 3.11 and 3.13), Mac 4,601; Android's tests, wake word and emulator. The programs for Windows, Linux and Mac were built as test files, passed their self-test, and each went through an update, an interrupted one and the way back (`packaging/try_update.py`). Nothing was attached to a release.
+
+## 2027-01-01 UTC — 0.13, second round: approvals and Calculator on Windows, not released
+
+The user tried the test build with Codex on Windows: 50 s, 26 s of it Jester's work, 5 model calls, far too many questions. The 1.5 s claimed before had been measured on Linux only. Now there are three buttons for how often Jester asks, one place that decides for every way in, no model unless the agent asks for one, and the Calculator of Windows is waited for and read at its display. [All measurements, failures and what is open](V0.13.md).
+
+- **Real Windows 11 and Server 2025 on GitHub's machines, real Codex program with a played model:** a sum took 0.6 to 0.7 s with Calculator open and 1.3 to 1.4 s from closed (Server 2.2 to 2.7 s), no model call, at most one question. Runs 53152492370, 53153087619, 53153813849 and 53154555744.
+- **Linux:** the same, and Codex and Claude Code with a real model.
+- **Local checks:** Python 4,763 passed, 43 skipped, none failed.
+- **Not checked:** the user's own PC, a Pentium, Codex with its own model on Windows.
+
+The version number is still 0.12.2. Nothing was merged, tagged or published.

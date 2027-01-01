@@ -1,0 +1,73 @@
+version,approval_mode,tools,round,task,state,right,total_s,approval_s,work_s,approvals,model_calls,steps,cost_usd,cpu_s,rss_mb,peak_mb,calls_without_a_price,asked_to_do,asked_to_share,asked_by_card,note
+0.13,ask,task,1,calculator,done,1,2.19,0.8,1.39,1,0,4,0.0,0.73,168,168,0,1,0,0,jester_task
+0.13,ask,task,1,arithmetic,done,1,0.03,0,0.03,0,0,0,0.0,0.03,152,168,,0,0,0,jester_task
+0.13,ask,task,1,open_app,done,1,1.56,0.84,0.72,1,0,1,0.0,0.6,152,173,0,1,0,0,jester_task
+0.13,ask,task,1,minimize,done,1,0.11,0,0.11,0,0,1,0.0,0.08,152,152,0,0,0,0,jester_task
+0.13,ask,task,1,write_file,done,1,0.82,0.77,0.04,1,0,1,0.0,0.31,152,152,0,1,0,0,jester_task
+0.13,ask,task,1,go_to_page,done,1,1.1,0.84,0.26,1,0,1,0.0,0.4,153,153,0,1,0,0,jester_task
+0.13,ask,task,1,two_at_once_first,done,1,0.08,0,0.08,0,0,1,0.0,0.5,153,153,0,0,0,0,
+0.13,ask,task,1,two_at_once_second,done,1,0.92,0.75,0.16,1,0,1,0.0,0.5,153,153,0,1,0,0,
+0.13,ask,task,1,cancel,cancelled,1,0.02,0,0.02,0,,,,1.22,187,191,,0,0,0,from the cancel to the end
+0.13,ask,task,2,calculator,done,1,1.39,0,1.39,0,0,4,0.0,0.65,205,209,0,0,0,0,jester_task
+0.13,ask,task,2,arithmetic,done,1,0.02,0,0.02,0,0,0,0.0,0.02,205,205,,0,0,0,jester_task
+0.13,ask,task,2,open_app,done,1,0.72,0,0.72,0,0,1,0.0,0.34,188,209,0,0,0,0,jester_task
+0.13,ask,task,2,minimize,done,1,0.13,0,0.13,0,0,1,0.0,0.11,188,188,0,0,0,0,jester_task
+0.13,ask,task,2,write_file,done,1,0.08,0,0.08,0,0,1,0.0,0.06,188,188,0,0,0,0,jester_task
+0.13,ask,task,2,go_to_page,done,1,1.08,0.82,0.26,1,0,1,0.0,0.55,188,188,0,1,0,0,jester_task
+0.13,ask,task,2,two_at_once_first,done,1,0.08,0,0.08,0,0,1,0.0,0.12,188,188,0,0,0,0,
+0.13,ask,task,2,two_at_once_second,done,1,0.16,0,0.16,0,0,1,0.0,0.12,188,188,0,0,0,0,
+0.13,ask,task,2,cancel,cancelled,1,0.02,0,0.02,0,,,,1.2,193,209,,0,0,0,from the cancel to the end
+0.13,auto,task,1,calculator,done,1,1.32,0,1.32,0,0,4,0.0,0.7,164,164,0,0,0,0,jester_task
+0.13,auto,task,1,arithmetic,done,1,0.05,0,0.05,0,0,0,0.0,0.04,164,164,,0,0,0,jester_task
+0.13,auto,task,1,open_app,done,1,0.82,0,0.82,0,0,1,0.0,0.42,148,168,0,0,0,0,jester_task
+0.13,auto,task,1,minimize,done,1,0.08,0,0.08,0,0,1,0.0,0.08,148,148,0,0,0,0,jester_task
+0.13,auto,task,1,write_file,done,1,0.1,0,0.1,0,0,1,0.0,0.07,148,148,0,0,0,0,jester_task
+0.13,auto,task,1,go_to_page,done,1,0.91,0.76,0.15,1,0,1,0.0,0.46,149,149,0,1,0,0,jester_task
+0.13,auto,task,1,two_at_once_first,done,1,0.08,0,0.08,0,0,1,0.0,0.11,149,149,0,0,0,0,
+0.13,auto,task,1,two_at_once_second,done,1,0.15,0,0.15,0,0,1,0.0,0.11,149,149,0,0,0,0,
+0.13,auto,task,1,cancel,cancelled,1,0.05,0,0.05,0,,,,0.87,171,174,,0,0,0,from the cancel to the end
+0.13,auto,task,2,calculator,done,1,1.38,0,1.38,0,0,4,0.0,0.7,188,192,0,0,0,0,jester_task
+0.13,auto,task,2,arithmetic,done,1,0.02,0,0.02,0,0,0,0.0,0.01,188,188,,0,0,0,jester_task
+0.13,auto,task,2,open_app,done,1,0.68,0,0.68,0,0,1,0.0,0.34,171,192,0,0,0,0,jester_task
+0.13,auto,task,2,minimize,done,1,0.13,0,0.13,0,0,1,0.0,0.1,171,171,0,0,0,0,jester_task
+0.13,auto,task,2,write_file,done,1,0.08,0,0.08,0,0,1,0.0,0.05,171,171,0,0,0,0,jester_task
+0.13,auto,task,2,go_to_page,done,1,1.07,0.82,0.25,1,0,1,0.0,0.5,171,171,0,1,0,0,jester_task
+0.13,auto,task,2,two_at_once_first,done,1,0.08,0,0.08,0,0,1,0.0,0.1,171,171,0,0,0,0,
+0.13,auto,task,2,two_at_once_second,done,1,0.15,0,0.15,0,0,1,0.0,0.1,171,171,0,0,0,0,
+0.13,auto,task,2,cancel,cancelled,1,0.02,0,0.02,0,,,,0.7,190,194,,0,0,0,from the cancel to the end
+0.13,auto,task,3,calculator,done,1,1.23,0,1.23,0,0,4,0.0,0.53,207,211,0,0,0,0,jester_task
+0.13,auto,task,3,arithmetic,done,1,0.04,0,0.04,0,0,0,0.0,0.03,207,207,,0,0,0,jester_task
+0.13,auto,task,3,open_app,done,1,0.64,0,0.64,0,0,1,0.0,0.29,191,211,0,0,0,0,jester_task
+0.13,auto,task,3,minimize,done,1,0.12,0,0.12,0,0,1,0.0,0.1,191,191,0,0,0,0,jester_task
+0.13,auto,task,3,write_file,done,1,0.08,0,0.08,0,0,1,0.0,0.05,191,191,0,0,0,0,jester_task
+0.13,auto,task,3,go_to_page,done,1,1.02,0.77,0.25,1,0,1,0.0,0.48,191,191,0,1,0,0,jester_task
+0.13,auto,task,3,two_at_once_first,done,1,0.08,0,0.08,0,0,1,0.0,0.09,191,191,0,0,0,0,
+0.13,auto,task,3,two_at_once_second,done,1,0.15,0,0.15,0,0,1,0.0,0.09,191,191,0,0,0,0,
+0.13,auto,task,3,cancel,cancelled,1,0.03,0,0.03,0,,,,0.69,191,207,,0,0,0,from the cancel to the end
+0.13,auto,task,4,calculator,done,1,1.33,0,1.33,0,0,4,0.0,0.64,208,211,0,0,0,0,jester_task
+0.13,auto,task,4,arithmetic,done,1,0.05,0,0.05,0,0,0,0.0,0.04,191,207,,0,0,0,jester_task
+0.13,auto,task,4,open_app,done,1,0.66,0,0.66,0,0,1,0.0,0.32,191,211,0,0,0,0,jester_task
+0.13,auto,task,4,minimize,done,1,0.11,0,0.11,0,0,1,0.0,0.09,191,191,0,0,0,0,jester_task
+0.13,auto,task,4,write_file,done,1,0.08,0,0.08,0,0,1,0.0,0.05,191,191,0,0,0,0,jester_task
+0.13,auto,task,4,go_to_page,done,1,0.9,0.77,0.14,1,0,1,0.0,0.46,191,191,0,1,0,0,jester_task
+0.13,auto,task,4,two_at_once_first,done,1,0.09,0,0.09,0,0,1,0.0,0.12,191,191,0,0,0,0,
+0.13,auto,task,4,two_at_once_second,done,1,0.16,0,0.16,0,0,1,0.0,0.12,191,191,0,0,0,0,
+0.13,auto,task,4,cancel,cancelled,1,0.03,0,0.03,0,,,,0.69,191,206,,0,0,0,from the cancel to the end
+0.13,full,task,1,calculator,done,1,1.39,0,1.39,0,0,4,0.0,0.7,164,164,0,0,0,0,jester_task
+0.13,full,task,1,arithmetic,done,1,0.02,0,0.02,0,0,0,0.0,0.01,164,164,,0,0,0,jester_task
+0.13,full,task,1,open_app,done,1,0.74,0,0.74,0,0,1,0.0,0.36,147,164,0,0,0,0,jester_task
+0.13,full,task,1,minimize,done,1,0.12,0,0.12,0,0,1,0.0,0.09,147,147,0,0,0,0,jester_task
+0.13,full,task,1,write_file,done,1,0.08,0,0.08,0,0,1,0.0,0.05,147,147,0,0,0,0,jester_task
+0.13,full,task,1,go_to_page,done,1,0.95,0.79,0.16,1,0,1,0.0,0.45,148,148,0,1,0,0,jester_task
+0.13,full,task,1,two_at_once_first,done,1,0.07,0,0.07,0,0,1,0.0,0.1,148,148,0,0,0,0,
+0.13,full,task,1,two_at_once_second,done,1,0.14,0,0.14,0,0,1,0.0,0.1,148,148,0,0,0,0,
+0.13,full,task,1,cancel,cancelled,1,0.03,0,0.03,0,,,,1.19,170,174,,0,0,0,from the cancel to the end
+0.13,full,task,2,calculator,done,1,1.5,0,1.5,0,0,4,0.0,0.8,188,191,0,0,0,0,jester_task
+0.13,full,task,2,arithmetic,done,1,0.04,0,0.04,0,0,0,0.0,0.03,179,187,,0,0,0,jester_task
+0.13,full,task,2,open_app,done,1,0.77,0,0.77,0,0,1,0.0,0.36,188,191,0,0,0,0,jester_task
+0.13,full,task,2,minimize,done,1,0.11,0,0.11,0,0,1,0.0,0.08,188,188,0,0,0,0,jester_task
+0.13,full,task,2,write_file,done,1,0.08,0,0.08,0,0,1,0.0,0.05,188,188,0,0,0,0,jester_task
+0.13,full,task,2,go_to_page,done,1,1.07,0.84,0.23,1,0,1,0.0,0.51,188,188,0,1,0,0,jester_task
+0.13,full,task,2,two_at_once_first,done,1,0.07,0,0.07,0,0,1,0.0,0.1,188,188,0,0,0,0,
+0.13,full,task,2,two_at_once_second,done,1,0.14,0,0.14,0,0,1,0.0,0.1,188,188,0,0,0,0,
+0.13,full,task,2,cancel,cancelled,1,0.04,0,0.04,0,,,,1.11,217,220,,0,0,0,from the cancel to the end
