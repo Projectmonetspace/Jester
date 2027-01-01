@@ -89,11 +89,78 @@ def test_a_website_of_somebody_else_gives_nothing(tmp_path):
     assert row["Checked"] == OTHER_NAME and row["Phone"] == "+91 20 1111 2222"
 
 
-def test_the_same_phone_number_also_confirms(tmp_path):
+def test_the_phone_number_alone_is_only_a_hint(tmp_path):
     net = Net([node(1, "Dr Rao", website="https://rao.example.com", phone="+91 20 1111 2222")],
-              {"https://rao.example.com": "<h1>Our practice</h1><a href='tel:02011112222'>Call</a>"})
+              {"https://rao.example.com": "<h1>Our practice</h1><a href='tel:02011112222'>Call</a><a href='mailto:all@rao.example.com'>Mail</a>"})
     row = make(net, tmp_path)[2]["Dr Rao"]
+    assert row["Checked"] == places.ONLY_PHONE and (row["Phone"], row["E-mail"]) == ("+91 20 1111 2222", "")
+    net.pages["https://rao.example.com"] = "<h1>Dr Rao</h1><a href='tel:02011112222'>Call</a>"
+    row = make(net, tmp_path, path="b.xlsx")[2]["Dr Rao"]
     assert row["Checked"] == CONFIRMED and row["Phone"] == "02011112222"       # as the business writes it, and once
+
+
+def test_a_clinic_of_the_same_name_in_another_city_is_not_this_one(tmp_path):
+    net = Net([node(1, "Smile Dental Clinic", website="https://smile.example.com"), node(2, "Smile Dental Clinic", 18.6, website="https://smile-pune.example.com")],
+              {"https://smile.example.com": "<h1>Smile Dental Clinic</h1><p>Market Street, Leeds</p><a href='tel:+44 113 555 0100'>Call</a>",
+               "https://smile-pune.example.com": "<h1>Smile Dental Clinic</h1><p>FC Road, Pune 411004</p><a href='tel:+91 20 2567 1234'>Call</a>"})
+    lists = Lists(Files([str(tmp_path)]), net.web)
+    lists.run({"kinds": "amenity=dentist", "city": "Pune, India", "count": 10, "path": "two.xlsx"})
+    rows = {r[4]: r for r in xl.load_workbook(tmp_path / "two.xlsx")["Businesses"].iter_rows(min_row=2, values_only=True)}
+    assert rows["https://smile-pune.example.com"][2] == "+91 20 2567 1234" and rows["https://smile-pune.example.com"][5] == CONFIRMED
+    assert rows["https://smile.example.com"][2] is None and rows["https://smile.example.com"][5] == places.ONLY_NAME
+
+
+def test_each_contact_has_its_own_source(tmp_path):
+    net = Net([node(1, "Smile Dental Clinic", website="https://smile.example.com", phone="+91 20 9999 0000")],
+              {"https://smile.example.com": "<h1>Smile Dental Clinic Pune</h1><a href='/contact'>Contact</a><a href='/about'>About</a>",
+               "https://smile.example.com/contact": "<a href='tel:+91 20 2567 1234'>Call</a>",
+               "https://smile.example.com/about": "<a href='mailto:hello@smile.example.com'>Mail</a>"})
+    row = make(net, tmp_path)[2]["Smile Dental Clinic"]
+    assert row["Source of the contacts"].split("\n") == [
+        "+91 20 2567 1234: https://smile.example.com/contact", "+91 20 9999 0000: https://www.openstreetmap.org/node/1",
+        "hello@smile.example.com: https://smile.example.com/about"]
+
+
+def test_no_more_websites_are_read_than_you_were_told(tmp_path):
+    net = Net([node(i, f"Clinic number{i}", 18.5 + i / 100, website=f"https://c{i}.example.com") for i in range(1, 30)], {})
+    lists = Lists(Files([str(tmp_path)]), net.web)
+    args = {"kinds": "amenity=dentist", "city": "Pune", "count": 5, "path": "list.xlsx"}
+    assert "read up to 10 of their own websites" in lists.check(args).prompt
+    lists.run(args)
+    assert len({httpx.URL(u).host for _, u in net.seen if ".example.com" in u}) == 10
+
+
+def test_a_file_that_comes_while_it_looks_is_left_alone_and_the_list_is_kept(tmp_path):
+    net = Net([node(1, "Varad Dental", phone="+91 98765 43210")])
+    lists = Lists(Files([str(tmp_path)]), lambda: (tmp_path / "list.xlsx").write_text("yours") and net.web())
+    said = lists.run({"kinds": "amenity=dentist", "city": "Pune", "count": 1, "path": "list.xlsx"})
+    assert (tmp_path / "list.xlsx").read_text() == "yours" and "left alone" in said and "list (2).xlsx" in said
+    assert xl.load_workbook(tmp_path / "list (2).xlsx")["Businesses"]["A2"].value == "Varad Dental"
+
+
+def test_doubles_are_found_as_by_comparing_everything_with_everything():
+    import copy
+    import random
+    rng = random.Random(7)
+
+    def slow(found):
+        out, twice = [], 0
+        for p in found:
+            old = next((o for o in out if places._same(o, p)), None)
+            if old is None:
+                out.append(p)
+                continue
+            twice += 1
+            places._merge(old.phones, p.phones, places.digits)
+            places._merge(old.emails, p.emails, str.casefold)
+            old.address, old.website = old.address or p.address, old.website or p.website
+        return out, twice
+    for _ in range(30):
+        found = [Place(f"Clinic {rng.randrange(25)}", rng.choice(["", "1 A Road", "2 B Road"]), [f"+91 20 1234 {rng.randrange(20):04}"] if rng.random() < .6 else [],
+                       website=f"https://s{rng.randrange(20)}.example.com" if rng.random() < .5 else "",
+                       lat=rng.choice([None, 18.5 + rng.randrange(6) * 0.0008]), lon=73.8) for _ in range(120)]
+        (a, n), (b, m) = join(copy.deepcopy(found)), slow(copy.deepcopy(found))
+        assert n == m and [(p.name, p.address, p.phones, p.website) for p in a] == [(p.name, p.address, p.phones, p.website) for p in b]
 
 
 @pytest.mark.parametrize("url,hosts,why", [
@@ -192,7 +259,7 @@ def test_it_asks_first_and_never_writes_over_a_file(tmp_path):
     lists = Lists(Files([str(tmp_path)]), Net().web)
     args = {"kinds": "amenity=dentist,healthcare=dentist", "city": "Pune", "count": 100, "path": "list.xlsx"}
     ask = lists.check(args)
-    assert "OpenStreetMap" in ask.prompt and "100" in ask.prompt and "list.xlsx" in ask.prompt and "Pune" in ask.prompt
+    assert "OpenStreetMap" in ask.prompt and "up to 200" in ask.prompt and "list.xlsx" in ask.prompt and "Pune" in ask.prompt
     (tmp_path / "list.xlsx").write_text("mine")
     with pytest.raises(ToolError, match="already exists"):
         lists.run(args)

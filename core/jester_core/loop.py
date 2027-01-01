@@ -22,7 +22,7 @@ import re
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Protocol
 
 from . import apps, chooser, clauses, closing, direct, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
@@ -46,7 +46,7 @@ from .safety.gate import GateDecision, RiskGate, says_nothing, target_element
 from .safety.limits import Limits
 from .skills import Skills
 from .stats import TIMING_KEYS, Moments
-from .tools.browser import check_url
+from .tools.browser import ask_open, carries_much, check_url
 from .usage import UsageTracker
 
 log = logging.getLogger("jester.loop")
@@ -697,8 +697,9 @@ class Agent:
                 if result is not None:
                     return finish(result)
             if sure is not None and (self.direct is not None or self.local_only):
+                # What failed is only ever said in Jester's own words, so there is nothing of yours in it.
                 last = st.history[-1].outcome if st.history else "it can't be done that way here"
-                return finish(_Finish("failed", f"Not done: {last.removeprefix('failed: ')}"[:300], False))
+                return finish(_Finish("failed", f"Not done: {last.removeprefix('failed: ')}"[:300], False, plain=True))
 
         if (mode == "act" and self.platform == "desktop"
                 and not (begun or mark or self._skill or self.given or self.earlier or self.control.disturbed)
@@ -906,13 +907,19 @@ class Agent:
             return self._calculate(st, d) if self.platform == "desktop" else None
         if d.kind == "go_to":
             return self._go_to(st, d)
+        if d.kind == "app":
+            return self._open(st, d)
+        if d.kind == "window":
+            return self._window(st, d)
         if d.kind == "control":
             return self._control(st, d)
         return self._file_work(st, d)
 
-    def _own_tool(self, st: _State, name: str, args: dict[str, Any], why: str) -> tools.Result | _Finish | None:
+    def _own_tool(self, st: _State, name: str, args: dict[str, Any], why: str, tool: tools.Tool | None = None) -> tools.Result | _Finish | None:
         """One of Jester's own tools, by the same rules as when a model asks for it."""
-        tool = self.tools.own(name) if self.tools is not None and self.platform in spec.actions()["tool"]["platforms"] else None
+        tool = tool or (self.tools.own(name) if self.tools is not None else None)
+        if self.platform not in spec.actions()["tool"]["platforms"]:
+            return None
         if tool is None:
             return None
         self._tools = {name: tool}
@@ -946,39 +953,25 @@ class Agent:
         url = d.url if "://" in d.url else f"https://{d.url}"
         if any(b in url.lower() for b in self.gate.blocked_apps):
             return _Finish("failed", "That site is blocked in your settings.", False)
-        if not d.app or self.platform == "browser":
-            got = self._own_tool(st, "browser.open", {"url": url}, direct.reason(d))
-            if isinstance(got, _Finish):
-                return got
-            if got is not None:
-                return _Finish("done", f"Opened {d.url}", True, True, plain=True) if got.ok else None
         show = getattr(self.device, "open_url", None)
-        if show is None or self.gate.evaluate({"action": "open_app", "name": d.app or "browser"},
-                                              Observation(self.platform, 0, 0, app=d.app or "browser")).decision != "allow":
+        linked = self.tools.own("browser.open") if self.tools is not None and (not d.app or self.platform == "browser") else None
+
+        def hand_over(args: dict[str, Any], cancel: Any) -> str:
+            result = show(check_url(str(args.get("url") or "")), d.app) if show is not None else None
+            if result is None or not result.ok:
+                raise tools.ToolError(result.error if result is not None else "no browser to open it with")
+            return f"Opened {url}"
+        if linked is None and (show is None or self.gate.evaluate(
+                {"action": "open_app", "name": d.app or "browser"}, Observation(self.platform, 0, 0, app=d.app or "browser")).decision != "allow"):
             return None
-        text = direct.reason(d)
-        self._hud_step(text, "running")
-        self._hud("acting", text)
-        self.control.wait_hold()
-        if self.control.stopped or self.control.paused or self.control.disturbed:
-            return None
-        self._about_to(st.step + 1, text, "")
-        t0 = time.monotonic()
-        self._moments.mark("act", t0)
-        try:
-            result = show(check_url(url), d.app)
-        except Exception as e:  # noqa: BLE001 - the model can still do it
-            log.warning("couldn't open the address", exc_info=True)
-            result = ActionResult(False, str(e)[:200])
-        if result is None:
-            return None
-        st.step += 1
-        self._time(st.step, "action_ms", (time.monotonic() - t0) * 1000)
-        action = {"action": "open_app", "name": d.app or "browser", "url": url, "reason": text}
-        st.logger.write(st.step, "action", action=action, result={"ok": result.ok, "error": result.error}, message="local work")
-        st.history.append(prompts.Step(action, "ok" if result.ok else f"failed: {result.error}"))
+        tool = linked or tools.Tool("browser.open", "", {}, hand_over, ask_open, source="Browser", writes=True)
+        if self.direct is None and not self.local_only and not carries_much(url):
+            tool = replace(tool, check=lambda args: None)         # the address is in your own words: that was the question
+        got = self._own_tool(st, "browser.open", {"url": url}, direct.reason(d), tool)
+        if got is None or isinstance(got, _Finish):
+            return got
         # Which page a browser without the extension shows can't be told here, only that it was handed the address.
-        return _Finish("done", f"Opened {d.url}", True, plain=True) if result.ok else None
+        return _Finish("done", f"Opened {d.url}", True, True if linked else None, plain=True) if got.ok else None
 
     def _step(self, st: _State, action: dict[str, Any], obs: Observation) -> _Finish | bool:
         """One action by the usual rules: True when it was done."""
@@ -1047,11 +1040,35 @@ class Agent:
         st.failures, st.pending_verify = 0, None
         return _Finish("done", f"{direct.answer(d)}. {name} shows it.", True, True, plain=True)
 
+    def _open(self, st: _State, d: direct.Direct) -> _Finish | None:
+        obs, _ = self._observe(st)
+        if (ok := self._step(st, {"action": "open_app", "name": d.app, "reason": f"Opening {d.app}"[:60]}, obs)) is not True:
+            return ok or None
+        _, there = self._wait_for(st, lambda o: direct.is_front(o, d.app), 1.5)
+        return _Finish("done", f"Opened {d.app}", True, True if there else None, plain=True)      # some are called otherwise than their window
+
+    def _window(self, st: _State, d: direct.Direct) -> _Finish | None:
+        work = getattr(self.device, "window", None)
+        if work is None:
+            return None
+        op, t0 = str(d.args.get("op") or ""), time.monotonic()
+        self._hud("acting", f"{op.capitalize()} {d.app}"[:60])
+        result = work(op, d.app, self.gate.blocked_apps, self.control)
+        st.step += 1
+        self._time(st.step, "action_ms", (time.monotonic() - t0) * 1000)
+        st.logger.write(st.step, "action", message="local window command", action={"action": op, "name": d.app},
+                        result={"ok": result.ok, "error": result.error})
+        if self.control.stopped:
+            return _Finish("stopped", "Stopped by you", False)
+        said = str(result.data.get("summary") or result.error)
+        st.history.append(prompts.Step({"action": op, "name": d.app}, "ok" if result.ok else f"failed: {said}"))
+        return _Finish("done", said, True, True, plain=True) if result.ok else None
+
     def _control(self, st: _State, d: direct.Direct) -> _Finish | None:
         """Press, type or click what an external agent named, in the one program it named, and nowhere else."""
         def front(o: Observation) -> bool:
-            want = set(apps.bare(d.app))
-            return bool(want) and want <= set(apps.words(f"{o.app} {o.window_title}"))
+            return direct.is_front(o, d.app)
+        mine = getattr(self.device, "own_window_in_front", lambda: False)
 
         def fail(why: str) -> None:
             st.history.append(prompts.Step({"action": "look"}, f"failed: {why}"))
@@ -1059,7 +1076,7 @@ class Agent:
             if stop := self._between_steps(st):
                 return stop
             obs, there = self._wait_for(st, front, 1.0)
-            if not there:
+            if not there or mine():                 # a question of Jester's own is never answered by a program
                 return fail(f"{d.app} isn't the program in front")  # type: ignore[func-returns-value]
             action = dict(raw)
             if want := " ".join(str(action.pop("control", "")).split()).casefold():

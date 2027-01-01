@@ -1,4 +1,4 @@
-"""Minimize or unminimize an existing window. Never launch an app."""
+"""Minimize, restore, maximize, focus or close an existing window. Never launch an app."""
 from __future__ import annotations
 
 import os
@@ -11,6 +11,7 @@ from typing import Any
 from jester_core.datatypes import ActionResult
 
 from .native import BROWSERS
+from .window_commands import CLOSE_S
 
 _NAMES = {"google chrome": "chrome", "google-chrome": "chrome", "google-chrome-stable": "chrome",
           "microsoft edge": "msedge", "microsoft-edge": "msedge", "brave-browser": "brave",
@@ -37,11 +38,18 @@ def _matches(name: str, app: str) -> bool:
     return name == app or (name == "explorer" and app in _FILES)
 
 
-def _change(name, windows, blocked, cancelled, valid, iconic, send, restore) -> ActionResult:
+_PAST = {"minimize": "Minimized", "restore": "Restored", "maximize": "Maximized", "focus": "Focused", "close": "Closed"}
+
+
+def _change(name, windows, blocked, cancelled, valid, reached, send, op) -> ActionResult:
+    """reached(window): is it as asked? None: it can't be told. windows: from the back to the front."""
+    restore = op == "restore"
     active = next((w for w in windows if w.active), None)
     matches = [w for w in windows if _matches(name, w.name)] if name else ([active] if active else [])
     if not matches:
         return ActionResult(False, f"No open {name or 'active'} window found.")
+    if len(matches) > 1 and op in ("focus", "maximize"):
+        matches = [active if active in matches else matches[-1]]        # the one you used last
     if len(matches) > 1 and (restore or active not in matches):
         if restore:
             return ActionResult(False, "Several windows match. Choose one in your task switcher.")
@@ -52,28 +60,25 @@ def _change(name, windows, blocked, cancelled, valid, iconic, send, restore) -> 
         for w in (active, target)
     )):
         return ActionResult(False, "Can't confirm the windows are allowed by your blocked apps setting.")
-    state = iconic(target)
-    if state is None or not valid(target) or (blocked and target is not active and not valid(active)) or cancelled():
+    there = reached(target)
+    if there is None or not valid(target) or (blocked and target is not active and not valid(active)) or cancelled():
         return ActionResult(False, "Window unavailable or task changed. No action taken.")
-    desired_minimized = not restore
-    if bool(state) == desired_minimized:
-        detail = "is not minimized" if restore else "is already minimized"
+    if there:
+        detail = {"restore": "is not minimized", "focus": "is already in front"}.get(op, f"is already {_PAST[op].lower()}")
         return ActionResult(True, data={"summary": f"{target.app} {detail}.", "already": True})
     if send(target):
-        deadline = time.monotonic() + 0.6
+        deadline = time.monotonic() + (CLOSE_S if op == "close" else 0.6)
         while not cancelled():
-            observed = iconic(target)
-            if observed is not None and bool(observed) == desired_minimized:
-                verb = "Restored" if restore else "Minimized"
-                return ActionResult(True, data={"summary": f"{verb} {target.app}."})
+            if reached(target):
+                return ActionResult(True, data={"summary": f"{_PAST[op]} {target.app}."})
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.01)
-    op = "restore" if restore else "minimize"
-    return ActionResult(False, f"Couldn't confirm {op} for {target.app}.")
+    return ActionResult(False, f"{target.app} is still open. It may be asking you something." if op == "close"
+                        else f"Couldn't confirm {op} for {target.app}.")
 
 
-def _mac(name, blocked, cancelled, restore=False):
+def _mac(name, blocked, cancelled, op="minimize"):
     import ApplicationServices as ax
     from AppKit import NSWorkspace
 
@@ -108,12 +113,58 @@ def _mac(name, blocked, cancelled, restore=False):
             return False
         return not blocked or str(read(w.handle, "AXTitle") or "") == w.title
 
-    return _change(name, windows, blocked, cancelled, valid,
-                     lambda w: read(w.handle, "AXMinimized"),
-                     lambda w: ax.AXUIElementSetAttributeValue(w.handle, "AXMinimized", not restore) == 0, restore)
+    def owner(w):
+        err, pid = ax.AXUIElementGetPid(w.handle, None)
+        return next((a for a in ws.runningApplications() if a.processIdentifier() == pid), None) if not err else None
+
+    def frame():
+        """All of the screen the menu bar and the Dock leave, counted from the top as windows are."""
+        from AppKit import NSScreen
+        whole, free = NSScreen.screens()[0].frame(), NSScreen.mainScreen().visibleFrame()
+        return (free.origin.x, whole.size.height - free.origin.y - free.size.height), (free.size.width, free.size.height)
+
+    def size(w):
+        raw = read(w.handle, "AXSize")
+        ok, got = ax.AXValueGetValue(raw, ax.kAXValueCGSizeType, None) if raw is not None else (False, None)
+        return (got.width, got.height) if ok else None
+
+    def reached(w):
+        if op == "close":
+            return not any(x == w.handle for x in read(ax.AXUIElementCreateApplication(owner(w).processIdentifier()), "AXWindows") or ()) \
+                if owner(w) is not None else True
+        small = read(w.handle, "AXMinimized")
+        if small is None or op in ("minimize", "restore"):
+            return None if small is None else bool(small) == (op == "minimize")
+        if small:
+            return False
+        if op == "focus":
+            now, mine = ws.frontmostApplication(), owner(w)
+            return bool(now and mine and now.processIdentifier() == mine.processIdentifier()) and bool(read(w.handle, "AXMain"))
+        got, want = size(w), frame()[1]
+        return None if got is None else abs(got[0] - want[0]) < 40 and abs(got[1] - want[1]) < 40
+
+    def send(w):
+        if op in ("minimize", "restore"):
+            return ax.AXUIElementSetAttributeValue(w.handle, "AXMinimized", op == "minimize") == 0
+        if op == "close":
+            button = read(w.handle, "AXCloseButton")
+            return button is not None and ax.AXUIElementPerformAction(button, "AXPress") == 0
+        if read(w.handle, "AXMinimized"):
+            ax.AXUIElementSetAttributeValue(w.handle, "AXMinimized", False)
+        if op == "maximize":
+            import Quartz
+            (x, y), (width, height) = frame()
+            at = ax.AXValueCreate(ax.kAXValueCGPointType, Quartz.CGPointMake(x, y))
+            return ax.AXUIElementSetAttributeValue(w.handle, "AXPosition", at) == 0 and ax.AXUIElementSetAttributeValue(
+                w.handle, "AXSize", ax.AXValueCreate(ax.kAXValueCGSizeType, Quartz.CGSizeMake(width, height))) == 0
+        mine = owner(w)
+        ax.AXUIElementPerformAction(w.handle, "AXRaise")
+        return bool(mine and mine.activateWithOptions_(2))      # NSApplicationActivateIgnoringOtherApps
+
+    return _change(name, windows, blocked, cancelled, valid, reached, send, op)
 
 
-def _x11(name, blocked, cancelled, restore=False):
+def _x11(name, blocked, cancelled, op="minimize"):
     if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" and not os.environ.get("JESTER_VIRTUAL"):
         return ActionResult(False, "Wayland restricts window control. Local window control needs an X11 session.")
     from Xlib import X, Xutil
@@ -124,7 +175,8 @@ def _x11(name, blocked, cancelled, restore=False):
     try:
         root = d.screen().root
         atoms = {key: d.intern_atom(key) for key in ("_NET_ACTIVE_WINDOW", "_NET_CLIENT_LIST_STACKING",
-                                                     "_NET_WM_PID", "_NET_WM_NAME", "WM_CHANGE_STATE")}
+                                                     "_NET_WM_PID", "_NET_WM_NAME", "WM_CHANGE_STATE", "_NET_WM_STATE", "_NET_CLOSE_WINDOW",
+                                                     "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ")}
 
         def prop(w, key):
             p = w.get_full_property(atoms[key], X.AnyPropertyType)
@@ -151,30 +203,46 @@ def _x11(name, blocked, cancelled, restore=False):
             return (identity(w.handle) == w.app and (not blocked or title(w.handle) == w.title)
                     and prop(root, "_NET_ACTIVE_WINDOW") == front)
 
-        def iconic(w):
+        def reached(w):
+            if op == "close":
+                return w.handle.id not in prop(root, "_NET_CLIENT_LIST_STACKING")
             state = w.handle.get_wm_state()
             if state is None or state.state not in (Xutil.NormalState, Xutil.IconicState):
                 return None
-            return state.state == Xutil.IconicState
+            small = state.state == Xutil.IconicState
+            if op in ("minimize", "restore"):
+                return small == (op == "minimize")
+            if op == "focus":
+                return not small and w.handle.id in prop(root, "_NET_ACTIVE_WINDOW")
+            now = prop(w.handle, "_NET_WM_STATE")
+            return not small and atoms["_NET_WM_STATE_MAXIMIZED_VERT"] in now and atoms["_NET_WM_STATE_MAXIMIZED_HORZ"] in now
 
-        def send(w):
-            if restore:
-                w.handle.map()
-                d.flush()
-                return True
-            event = ClientMessage(window=w.handle, client_type=atoms["WM_CHANGE_STATE"],
-                                  data=(32, [Xutil.IconicState, 0, 0, 0, 0]))
+        def tell(w, kind, *data):
+            event = ClientMessage(window=w.handle, client_type=atoms[kind], data=(32, [*data, 0, 0, 0, 0][:5]))
             root.send_event(event, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
             d.flush()
+
+        def send(w):
+            if op == "minimize":
+                tell(w, "WM_CHANGE_STATE", Xutil.IconicState)
+            elif op == "close":
+                tell(w, "_NET_CLOSE_WINDOW", X.CurrentTime, 2)          # as its own X button: it may still ask you to save
+            else:
+                w.handle.map()
+                if op == "maximize":
+                    tell(w, "_NET_WM_STATE", 1, atoms["_NET_WM_STATE_MAXIMIZED_VERT"], atoms["_NET_WM_STATE_MAXIMIZED_HORZ"], 2)
+                elif op == "focus":
+                    tell(w, "_NET_ACTIVE_WINDOW", 2, X.CurrentTime)
+                d.flush()
             return True
 
-        return _change(name, windows, blocked, cancelled, valid, iconic, send, restore)
+        return _change(name, windows, blocked, cancelled, valid, reached, send, op)
     finally:
         d.close()
 
 
 def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool]) -> ActionResult:
     op, name = command
-    if op != "minimize" and not (op == "restore" and name):
+    if op not in _PAST or (op != "minimize" and not name):
         return ActionResult(False, "Unsupported local window command.")
-    return (_mac if sys.platform == "darwin" else _x11)(name, blocked, cancelled, restore=op == "restore")
+    return (_mac if sys.platform == "darwin" else _x11)(name, blocked, cancelled, op)

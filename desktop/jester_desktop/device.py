@@ -111,6 +111,13 @@ class DesktopDevice:
             return commands(task, unix=True)
         return None
 
+    def window(self, op: str, app: str, blocked: list[str], control: Any) -> ActionResult:
+        """One window of a program that was named exactly."""
+        from .window_commands import OPERATIONS, named
+        if op not in OPERATIONS or not app.strip():
+            return ActionResult(False, "Unsupported local window command.")
+        return self.run_window_command(named(op, app), blocked, control)
+
     def window_batch(self) -> Any:
         from functools import partial
 
@@ -208,6 +215,12 @@ class DesktopDevice:
         """The window that has the keyboard. None: this system doesn't say, or it is Jester's own."""
         now = launcher.with_keyboard()
         return now if now is not None and (now.app or now.title) else None
+
+    @staticmethod
+    def own_window_in_front() -> bool:
+        """Jester's own window, or none, gets what is typed now."""
+        now = launcher.with_keyboard()
+        return now is not None and not now.app and not now.title
 
     def _picture(self) -> tuple[Frame, float]:
         t0 = time.monotonic()

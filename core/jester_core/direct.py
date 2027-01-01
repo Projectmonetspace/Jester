@@ -13,7 +13,8 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, NamedTuple
 
-from . import fastpath, spec
+from . import apps, search, spec
+from .datatypes import Observation
 
 _S = spec.load_json("direct.json")
 DISPLAY_WAIT_S = float(_S["display_wait_s"])
@@ -21,7 +22,7 @@ _FILES = frozenset(spec.risk_rules()["injection"]["file_endings"])
 
 
 class Direct(NamedTuple):
-    kind: str                       # sum | calculator | go_to | files | control
+    kind: str                       # sum | calculator | go_to | files | app | window | control
     sum: str = ""                   # "847*36"
     said: str = ""                  # "847 × 36", for people
     value: Fraction | None = None
@@ -256,6 +257,15 @@ def is_calculator(app: str) -> bool:
     return "calculator" in app.lower() or app.lower() in ("calc", "kcalc", "galculator", "qalculate")
 
 
+def is_front(o: Observation, app: str) -> bool:
+    """Is this the program? By its own name, or by what it writes behind the last dash of its title. A web page writes its title
+    itself, so a browser's never counts."""
+    want = set(apps.bare(app))
+    last = re.split(r"\s[-–—]\s", o.window_title or "")[-1]
+    return bool(want) and any(want <= set(apps.words(n)) for n in (o.app or "", "" if search.is_browser(o.app or "") else last)) or (
+        want <= {"browser", "web"} and bool(want) and search.is_browser(o.app or ""))
+
+
 def _go_to(c: str) -> Direct | None:
     url = app = ""
     if g := _groups("go_to", c):
@@ -313,7 +323,3 @@ def reason(d: Direct) -> str:
         return f"Opening {d.url.split('//')[-1]}"[:60]
     return {"files.write": "Writing a file", "files.move": "Moving a file", "files.delete": "Deleting a file", "files.open": "Opening a file",
             "files.list": "Reading a folder", "files.read": "Reading a file", "files.find": "Looking for a file"}.get(d.tool, "Working")
-
-
-def app_steps(name: str) -> list[dict[str, Any]]:
-    return [a for a in fastpath.match(f"open {name}", "desktop") or [] if a["action"] != "done"]

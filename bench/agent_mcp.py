@@ -134,7 +134,7 @@ def main() -> int:
                     asked.append((box.windowTitle(), now - opened.pop(id(box))))
                     yes.click()
             ui = app.session.ui
-            if app.session.running and app.hud.view.model.state == "approve":
+            if app.session.running and app.hud.view.model.state == "approval":
                 if opened.setdefault("card", now) + 0.8 < now:
                     asked.append(("card", now - opened.pop("card")))
                     ui.answers.put(("approve", ""))

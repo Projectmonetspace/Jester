@@ -161,6 +161,20 @@ def test_an_address_goes_to_the_browser_and_a_blocked_one_doesnt(tmp_path, monke
     assert r.status == "failed" and "blocked" in r.summary and a.device.did == []
 
 
+def test_an_address_you_named_is_not_asked_about_but_one_from_an_agent_is(tmp_path, monkeypatch):
+    class Web(Desk):
+        def open_url(self, url, app):
+            self.did.append(url)
+            return ActionResult(True)
+    a = agent(tmp_path, monkeypatch, Web())
+    assert a.run("go to http://192.168.1.5/status").success and a.asked == []
+    a = agent(tmp_path, monkeypatch, Web())
+    a.direct = direct.Direct("go_to", url="http://192.168.1.5/status")
+    assert a.run("external request").success and a.asked == ["Open 192.168.1.5 on your own network?"]
+    a = agent(tmp_path, monkeypatch, Web())
+    assert a.run("go to example.com/?q=" + "a" * 400).success and "a lot of data" in a.asked[0]
+
+
 def control(a, app, *steps):
     a.direct, a.local_only = direct.Direct("control", app=app, steps=steps), True
     return a.run("external request")
@@ -193,3 +207,31 @@ def test_stop_ends_it_between_two_steps(tmp_path, monkeypatch):
     d.perform = lambda action, points: (real(action, points), a.control.stop())[0]
     r = a.run("Open Calculator and calculate 847 × 36.")
     assert r.status == "stopped" and d.did == ["open_app"]
+
+
+def test_a_page_cant_pass_for_a_program():
+    def o(app, title):
+        return Observation("desktop", 1, 1, app=app, window_title=title)
+    assert direct.is_front(o("notepad", "a.txt - Notepad"), "Notepad") and direct.is_front(o("ApplicationFrameHost", "Calculator"), "Calculator")
+    assert direct.is_front(o("WINWORD", "Letter - Word"), "Microsoft Word") and direct.is_front(o("chrome", "x - Google Chrome"), "browser")
+    assert not direct.is_front(o("chrome", "Notepad"), "Notepad") and not direct.is_front(o("gedit", "Notepad - gedit"), "Notepad")
+
+
+def test_windows_and_programs_by_their_name(tmp_path, monkeypatch):
+    d = Desk()
+    d.window = lambda op, app, blocked, control: (d.did.append((op, app)), ActionResult(True, data={"summary": "Minimized Files."}))[1]
+    a = agent(tmp_path, monkeypatch, d)
+    a.direct = direct.Direct("window", app="Files", args={"op": "minimize"})
+    r = a.run("external request")
+    assert (r.status, r.summary, d.did, r.usage.calls) == ("done", "Minimized Files.", [("minimize", "Files")], 0)
+    a = agent(tmp_path, monkeypatch, d)
+    a.direct = direct.Direct("app", app="Calculator")
+    r = a.run("external request")
+    assert (r.status, r.summary, r.verified, d.front) == ("done", "Opened Calculator", True, "Calculator")
+
+
+def test_a_question_of_jesters_own_is_never_answered_by_a_program(tmp_path, monkeypatch):
+    d = Desk()
+    d.own_window_in_front = lambda: True
+    a = agent(tmp_path, monkeypatch, d)
+    assert control(a, "Files", {"action": "click", "control": "next"}).status == "failed" and d.did == []

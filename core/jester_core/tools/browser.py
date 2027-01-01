@@ -434,14 +434,20 @@ def _private(host: str) -> bool:
         return False
 
 
-def _ask_open(args: dict[str, Any]) -> Ask | None:
+def carries_much(url: str) -> bool:
+    """An address that could take away what it was given: one you'd have to read to know what is in it."""
+    u = urlsplit(url)
+    return len(u.query) + len(u.fragment) + max(0, len(u.path) - 200) > LONG_QUERY or len(u.hostname or "") > 100
+
+
+def ask_open(args: dict[str, Any]) -> Ask | None:
     """Opening a page is like clicking a link. An address that carries a lot, or points into your own network, asks."""
     try:
         url = check_url(str(args.get("url") or ""))
     except ToolError:
         return None  # run() refuses it with the reason
     u = urlsplit(url)
-    if len(u.query) + len(u.fragment) + max(0, len(u.path) - 200) > LONG_QUERY or len(u.hostname or "") > 100:
+    if carries_much(url):
         return Ask("other", f"Open this address? It carries a lot of data to {u.hostname}")
     if _private(u.hostname or ""):
         return Ask("other", f"Open {u.hostname} on your own network?")
@@ -501,7 +507,7 @@ def own_tab_tools(ask: Callable[..., Any], blocked: list[str] | None = None, *,
         Tool("browser.read", "Read the whole text of the page in your tab, also the part below the fold", _READ,
              _reader(ask, "bg_text", never, read_hosts, on_read), source="Browser"),
         Tool("browser.open", "Open a web address in your tab. To search, open a search engine's results address", _URL,
-             open_, _ask_open, source="Browser", writes=True),
+             open_, ask_open, source="Browser", writes=True),
         Tool("browser.back", "Go back to the page before", {"type": "object", "properties": {}}, back,
              source="Browser", writes=True),
     ]
@@ -544,7 +550,7 @@ def tools(link: Link, blocked: list[str] | None = None) -> list[Tool]:
     return [
         Tool("browser.read", "Read the whole text of the web page on screen, also the part below the fold",
              _READ, _reader(link.ask, "text", never), source="Browser"),
-        Tool("browser.open", "Open a web address in a new tab", _URL, open_, _ask_open, source="Browser", writes=True),
+        Tool("browser.open", "Open a web address in a new tab", _URL, open_, ask_open, source="Browser", writes=True),
         Tool("browser.tabs", "List the open browser tabs with their numbers",
              {"type": "object", "properties": {}}, tabs, source="Browser"),
         Tool("browser.switch", "Bring an open tab to the front",

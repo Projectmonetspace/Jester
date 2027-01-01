@@ -32,6 +32,7 @@ from xml.etree import ElementTree
 
 from .. import privacy
 from ..paths import config_dir, data_dir
+from ..safefile import publish_new, stamp
 from . import Ask, Tool, ToolError, documents
 
 log = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ class Files:
         self.keep_days = keep_days
         self.roots = [Path(f).expanduser().resolve() for f in folders if str(f).strip()]
         self.bin = bin_dir or data_dir() / "bin"
+        self._asked: dict[Path, Any] = {}       # a file, and which version of it there was when you could still say no
 
     # ---------------------------------------------------------------- paths
 
@@ -190,25 +192,46 @@ class Files:
             raise ToolError(f"{self.show(p)} is a folder")
         p.parent.mkdir(parents=True, exist_ok=True)
         if args.get("append") and p.exists():
+            self._asked.pop(p, None)
             with open(p, "a", encoding="utf-8", newline="") as f:
                 f.write(text)
             return f"Added {len(text)} characters to {p}"
-        old = p.exists()
-        if old:
-            self._to_bin(p, copy=True)
-        tmp = p.with_name(p.name + ".jester-tmp")
-        tmp.write_text(text, encoding="utf-8", newline="")
-        os.replace(tmp, p)
+        old = self._still(p)
+        tmp = p.with_name(f"{p.name}.{threading.get_ident()}.jester-tmp")
+        try:
+            tmp.write_text(text, encoding="utf-8", newline="")
+            if old:
+                self._to_bin(p, copy=True)
+                os.replace(tmp, p)
+            else:
+                publish_new(tmp, p)
+        except FileExistsError:
+            raise ToolError(self._came(p)) from None
+        finally:
+            tmp.unlink(missing_ok=True)
         return f"{'Replaced' if old else 'Created'} {p} ({len(text)} characters)"
 
     # ---------------------------------------------------------------- Word, Excel, PowerPoint, PDF
 
+    def _still(self, p: Path) -> bool:
+        """Is there a file to replace? ToolError if it isn't the one that was there when you were (or weren't) asked."""
+        now = stamp(p)
+        if p in self._asked and (was := self._asked.pop(p)) != now:
+            raise ToolError(self._came(p) if was is None else f"{self.show(p)} was changed by another program meanwhile; read it again")
+        return now is not None
+
+    def _came(self, p: Path) -> str:
+        return f"another program made {self.show(p)} meanwhile; it was left alone. Pick another name, or ask the user to replace it"
+
     def make_doc(self, args: dict[str, Any], cancel: Any = None) -> str:
         p = self._doc(args.get("path"), must_exist=False)
-        old = p.exists()
+        old = self._still(p)
         p.parent.mkdir(parents=True, exist_ok=True)
         text = str(args.get("text") or "")
-        said = documents.save(lambda tmp: documents.make(tmp, text), p, lambda x: self._to_bin(x, copy=True), read_text)
+        try:
+            said = documents.save(lambda tmp: documents.make(tmp, text), p, lambda x: self._to_bin(x, copy=True), read_text, new=not old)
+        except FileExistsError:
+            raise ToolError(self._came(p)) from None
         return f"{'Replaced' if old else 'Created'} {p}: {said}"
 
     def edit_doc(self, args: dict[str, Any], cancel: Any = None) -> str:
@@ -218,9 +241,13 @@ class Files:
             raise ToolError("save_as must keep the same kind of file")
         if src.stat().st_size > MAX_READ_BYTES * 3:
             raise ToolError(f"{src.name} is too big")
+        old = self._still(to)
         to.parent.mkdir(parents=True, exist_ok=True)
-        said = documents.save(lambda tmp: documents.edit(src, args.get("changes"), tmp, self._where), to,
-                              lambda x: self._to_bin(x, copy=True), read_text)
+        try:
+            said = documents.save(lambda tmp: documents.edit(src, args.get("changes"), tmp, self._where), to,
+                                  lambda x: self._to_bin(x, copy=True), read_text, new=not old)
+        except FileExistsError:
+            raise ToolError(self._came(to)) from None
         return f"Changed {to}: {said}" + ("" if to != src else f" (the old one is kept for {self.keep_days} days)")
 
     def _doc(self, raw: Any, must_exist: bool = True) -> Path:
@@ -229,9 +256,17 @@ class Files:
             raise ToolError("this works with .docx, .xlsx, .pptx and .pdf files")
         return p
 
+    def _note(self, p: Path) -> None:
+        if len(self._asked) > 50:
+            self._asked.clear()
+        self._asked[p] = stamp(p)
+
     def _check_edit(self, args: dict[str, Any]) -> Ask | None:
         to = self._try(args.get("save_as") or args.get("path"))
-        if to is None or not to.exists():
+        if to is None:
+            return None
+        self._note(to)
+        if self._asked[to] is None:
             return None
         return Ask("other", f"Replace {self.show(to)}?" if args.get("save_as") else f"Change {self.show(to)}?")
 
@@ -247,10 +282,22 @@ class Files:
         if dst == src or src in dst.parents:
             raise ToolError("the two places are the same")
         dst.parent.mkdir(parents=True, exist_ok=True)
+        try:                                    # a file that comes to that place only now is not written over
+            if src.is_dir():
+                shutil.copytree(src, dst) if args.get("copy") else shutil.move(str(src), str(dst))
+            else:
+                tmp = dst.with_name(f"{dst.name}.{threading.get_ident()}.jester-tmp")
+                try:
+                    shutil.copy2(src, tmp) if args.get("copy") or src.stat().st_dev != dst.parent.stat().st_dev else None
+                    publish_new(tmp if tmp.exists() else src, dst)
+                    if not args.get("copy"):
+                        src.unlink(missing_ok=True)
+                finally:
+                    tmp.unlink(missing_ok=True)
+        except FileExistsError:
+            raise ToolError(self._came(dst)) from None
         if args.get("copy"):
-            shutil.copytree(src, dst) if src.is_dir() else shutil.copy2(src, dst)
             return f"Copied {src} to {dst}"
-        shutil.move(str(src), str(dst))
         return f"Moved {src} to {dst}"
 
     def delete(self, args: dict[str, Any], cancel: Any = None) -> str:
@@ -304,9 +351,10 @@ class Files:
         p = self._try(args.get("path"))
         if p is None:
             return None  # the call itself fails with the reason
+        self._note(p)
         if _runs(p):
             return Ask("other", f"Write a file that can run: {self.show(p)}?")
-        if p.exists() and not args.get("append"):
+        if self._asked[p] is not None and not args.get("append"):
             return Ask("other", f"Replace {self.show(p)}?")
         return None
 

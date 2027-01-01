@@ -92,14 +92,14 @@ def test_ax(monkeypatch):
             res = uw._mac(app, [], lambda: False)
             assert res.ok and res.data.get("already", False) == repeat
     assert minimized == ["a", "b", "c"]
-    assert not uw._mac("chrome", [], lambda: True, restore=True).ok
-    assert not uw._mac("chrome", ["private.site"], lambda: False, restore=True).ok
+    assert not uw._mac("chrome", [], lambda: True, op="restore").ok
+    assert not uw._mac("chrome", ["private.site"], lambda: False, op="restore").ok
     windows[2].append("d")
-    assert not uw._mac("chrome", [], lambda: False, restore=True).ok
+    assert not uw._mac("chrome", [], lambda: False, op="restore").ok
     windows[2].pop()
     assert minimized == ["a", "b", "c"]
-    assert uw._mac("chrome", [], lambda: False, restore=True).ok
-    assert uw._mac("chrome", [], lambda: False, restore=True).data.get("already")
+    assert uw._mac("chrome", [], lambda: False, op="restore").ok
+    assert uw._mac("chrome", [], lambda: False, op="restore").data.get("already")
     assert minimized == ["a", "c"]
     ax.AXIsProcessTrusted = lambda: False
     assert "Accessibility" in uw._mac("finder", [], lambda: False).error
@@ -144,7 +144,7 @@ def test_x11_window_state(monkeypatch):
                 assert result.data.get("already", False) == repeat
             print(f"Three windows, repeat={repeat}: {(time.monotonic() - start)*1000:.1f} ms")
             assert all(w.get_wm_state().state == Xutil.IconicState for w in handles)
-        assert not uw._x11("jestertestbrowser", [], lambda: True, restore=True).ok
+        assert not uw._x11("jestertestbrowser", [], lambda: True, op="restore").ok
         for repeat in (False, True):
             result = uw.run(("restore", "jestertestbrowser"), [], lambda: False)
             assert result.ok, result.error

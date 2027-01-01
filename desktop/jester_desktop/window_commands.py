@@ -14,6 +14,15 @@ SPOKEN = tuple("minimize " + name for name in (
     "chrome", "google chrome", "file explorer", "windows explorer", "explorer", "firefox", "microsoft edge", "notepad", "chat g p t",
 ))
 
+OPERATIONS = ("minimize", "maximize", "restore", "focus", "close")
+CLOSE_S = 2.0
+
+
+def named(op: str, app: str) -> tuple[str, str]:
+    """The same for a program named exactly, not in a sentence (an external agent's request)."""
+    name = " ".join(app.casefold().split()).removesuffix(".exe")
+    return op, _ALIASES.get(name, name)
+
 
 def spoken(platform: str) -> tuple[str, ...]:
     if platform == "win32":
@@ -157,6 +166,8 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
             return ActionResult(False, "Can't confirm the windows are allowed by your blocked apps setting.")
 
     def reached() -> bool:
+        if op == "close":
+            return not u.IsWindow(hwnd) or not u.IsWindowVisible(hwnd)
         if op == "minimize":
             return bool(u.IsIconic(hwnd))
         if op == "focus":
@@ -179,18 +190,20 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
     if cancelled() or u.GetForegroundWindow() != front or native._pid(hwnd) != pid:
         return ActionResult(False, "Window or task changed. No action taken.")
     if not reached():
-        if op == "focus":
+        if op == "close":
+            u.PostMessageW(hwnd, 0x0010, 0, 0)      # WM_CLOSE, as its own X button: it may still ask you to save
+        elif op == "focus":
             if u.IsIconic(hwnd):
                 u.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
             u.SetForegroundWindow(hwnd)
         else:
             # SW_SHOWMINNOACTIVE leaves the window you're typing in active.
             u.ShowWindowAsync(hwnd, 7 if inactive else {"minimize": 6, "maximize": 3, "restore": 9}[op])
-    deadline = time.monotonic() + 0.6
-    while not cancelled() and native._pid(hwnd) == pid:
+    deadline = time.monotonic() + (CLOSE_S if op == "close" else 0.6)
+    while not cancelled() and (op == "close" or native._pid(hwnd) == pid):
         if reached():
             return ActionResult(True, data={"summary": f"{op.capitalize()}{'ed' if op == 'focus' else 'd'} {app}."})
         if time.monotonic() >= deadline:
             break
         time.sleep(0.01)
-    return ActionResult(False, f"Windows didn't confirm {op} for {app}.")
+    return ActionResult(False, f"{app} is still open. It may be asking you something." if op == "close" else f"Windows didn't confirm {op} for {app}.")

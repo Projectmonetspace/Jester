@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import privacy
+from ..safefile import publish_new
 from . import ToolError
 
 KINDS = (".docx", ".xlsx", ".pptx", ".pdf")
@@ -602,8 +603,10 @@ def pdf_text(p: Path, limit: int = 400_000) -> str:
     return "\n\n".join(out)
 
 
-def save(work: Callable[[Path], str], p: Path, keep_old: Callable[[Path], Any], read_back: Callable[[Path], str]) -> str:
-    """Do the work on a file beside `p`, read it back, and only then put it in place."""
+def save(work: Callable[[Path], str], p: Path, keep_old: Callable[[Path], Any], read_back: Callable[[Path], str],
+         new: bool = False) -> str:
+    """Do the work on a file beside `p`, read it back, and only then put it in place. new: nobody said yes to replacing a file, so one
+    that came there meanwhile stays (FileExistsError)."""
     tmp = p.with_name(f".{p.stem[:80]}.jester-tmp{p.suffix.lower()}")
     try:
         try:
@@ -617,6 +620,9 @@ def save(work: Callable[[Path], str], p: Path, keep_old: Callable[[Path], Any], 
             raise
         except Exception as e:  # noqa: BLE001 - a damaged or odd file: many kinds of error, one meaning
             raise ToolError(f"couldn't work with {p.name}: {type(e).__name__}: {str(e)[:120]}") from None
+        if new:
+            publish_new(tmp, p)
+            return said
         if p.exists():
             keep_old(p)
         try:
