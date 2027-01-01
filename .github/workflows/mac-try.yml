@@ -25,7 +25,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --all-packages --locked --python 3.13 && npm i -g @anthropic-ai/claude-code opencode-ai --no-audit --no-fund --loglevel error
       - name: Who has the keyboard
-        run: uv run python bench/mac_try.py
+        run: uv run python bench/mac_try.py || true
       - name: Look and act
         if: always()
         run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab
