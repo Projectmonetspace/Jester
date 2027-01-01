@@ -1,0 +1,27 @@
+# Temporary
+name: win-try
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/win-try.yml"]
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "24"}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked --python cpython-3.13-windows-x86_64-none; npm i -g @anthropic-ai/claude-code opencode-ai --no-audit --no-fund --loglevel error
+      - shell: pwsh
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+          Get-Process CloudExperienceHost*, WWAHost*, UserOOBEBroker* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          uv run python bench/clients_lab.py --place x --out lab --clients claude-code,opencode --only sees
