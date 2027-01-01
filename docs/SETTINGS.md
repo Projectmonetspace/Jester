@@ -1,6 +1,6 @@
 # Jester settings in pictures: models, providers, voice, privacy and safety
 
-Every setting of Jester 0.12.1 has one line that explains it and a way back to the default. A search covers all of them.
+Every setting of Jester 0.12.2 has one line that explains it and a way back to the default. A search covers all of them.
 
 - **Computer:** tray icon → *Settings…*
 - **Phone:** *Settings*, at the top right of the app.

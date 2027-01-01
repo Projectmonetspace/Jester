@@ -1,32 +1,31 @@
-Jester 0.12.1 closes a gap in the questions Jester asks before it acts, stops local models from losing part of your request, and reacts faster to voice. Please update.
+Jester 0.12.2 fixes “close the tab”, which could close every tab in your browser, and shows how to connect Claude Code and other agents. Please update.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/docs/SETUP.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/docs/SETUP.md)
 
-## What’s new in 0.12.1
+## What’s new in 0.12.2
 
-**Nobody has tried this version by hand on a real Windows PC, Mac or phone yet.** It was tested on Linux and on GitHub's machines.
+- **"Close the tab" closed every tab in the browser.** After one was closed, the next came to the front, and the AI model took that for the tab you meant, and closed it too. Now:
+  - "Close the tab", "tab band karo" and the like close the tab in front with one key press, without a model, and that is the end of it.
+  - Whatever a model does, Jester counts. It closes as many tabs or windows as your words ask for. One more is refused, or you are asked first if your words don't say how many. "Close all tabs" still closes all.
+  - Jester no longer sends a finished task back to work because the model described what it saw as `tab "Mail" (selected)`. That could start the chain.
+- **External agents** shows the steps for each program: Claude Code, Codex, Cursor, OpenCode, OpenClaw and others. For Claude Code and OpenCode there is **Copy start command**: paste it in PowerShell or a terminal and the program starts connected to Jester. Its own settings stay as they are, and the file with the temporary key is deleted when the session ends.
+- **Going back after an update:** if no key is saved, setup opens by itself after an update, and its About page didn't show "Go back" until you pressed "Check for updates". It does now.
 
-- **What you approved once is asked about again** if Jester wants to do it a second time in the same task. Until now, when only its AI model had said that a button needs your approval ("Save entry"), the model could call the same button harmless the second time, and Jester pressed it without a question. Buttons that Jester itself knows, such as Send, Delete or Buy, were always asked about. Jester also repeats a save less often when a page shows no sign that it worked; it still happens.
-- **Local models with Ollama** lost the beginning of long questions without a word, your request included. Jester now says how much room it needs, on the phone too, and never lets a question be cut. The setup guide offers versions of the 4B, 8B and 30B models that answer at once; the 4B ones it offered before could never pass its own check.
-- **Everyday orders by voice** act sooner: a median of 420 ms after you stop speaking, before it 807 (synthetic voices, Linux).
-- **Short commands** are no longer lost by the first speech model in the list: it lost 14 of 40 in our test, the newer one that now comes first none.
-- **Prefer my voice** leaves out 87% of other people's 3-second sentences, before it 69%, and kept all of the owner's in the recordings. You don't have to teach it again.
-- **Lists, dates and sliders on older web pages** can be clicked, and are set in one step.
-- **One request, several tasks** works with the default model: 17 to 19 of 20 test requests are split, before it 1. On small look-ups it costs about half but takes longer than one task, so it stays off until you turn it on.
-- **Lists of businesses** survive a short trouble of the map service.
-- **External agents** get the answer when a task ends, without asking again and again.
+**Not checked** — The tab fault was found on a real Windows PC with Chrome; the fix was tried in Chromium on Linux, and on GitHub's Windows and Mac machines only by the automatic tests. Nor were the PowerShell commands tried on Windows. A close button that has no name, isn't on a tab and isn't called one by the model isn't counted. What 0.12.1 lists as not checked is still open. [All runs](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/docs/BUILD-STATUS.md#2027-01-01-utc--close-the-tab-closed-them-all).
 
-**Not checked** — A real Windows PC, Mac or phone, a real microphone, signing in with a real account, the 8B and 30B local models, any local model with a graphics card, a private calendar link, battery use, and an update from 0.12.0 to this version from inside Jester, which is the first one possible. Local models without a graphics card are slow and make mistakes: the 4B one did 4 of 6 simple simulated tasks. [What was measured](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/docs/BUILD-STATUS.md#tuning-first-round).
+**From 0.12.0 or 0.12.1:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay. Tabs closed by mistake come back with Ctrl+Shift+T.
 
-**From 0.12.0:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay.
+### New in 0.12.1
 
-### New since 0.12.0
+0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/CHANGELOG.md).
+
+### New in 0.12.0
 
 - **On the phone:** a small model that answers without internet, and schedules that wait for a place or a notification.
 - **On the computer:** several tasks from one request, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start.
 - **On both:** a history that you can share and delete, and a question before another company gets your work.
 
-Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/CHANGELOG.md).
+Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/CHANGELOG.md).
 
 **Coming from 0.11.0 or older?** 0.11.1 closed another gap, in the question Jester asks before it sends or deletes.
 

@@ -298,3 +298,9 @@ Limits: a close button that is neither named, on a tab, nor described as closing
 **External agents** lists the steps per program, with a start command for Claude Code and OpenCode ([what was tried](PHASE-6.md#claude-code-and-opencode-discovery)).
 
 Python: 4,420 passed, 43 skipped, none failed.
+
+Android: 2,111 tests of the shared code and 78 of the app passed, one skipped, none failed. 662cd71 passed everything in CI: Python, Mac and Android.
+
+**0.12.2 is prepared, not published.** Version numbers, changelog and release notes are in. The tag is a decision of its own, and this session can't push one.
+
+Local Linux checks for 0.12.2: Python 4,420 passed, 43 skipped, none failed; both packages install into an empty environment and say 0.12.2.

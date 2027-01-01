@@ -56,6 +56,14 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
 
+### Jester 0.12.2 · "Close the tab" closes one tab, and steps to connect other agents
+
+With earlier versions, "close the tab" could close every tab in your browser: after one was closed, the next came to the front, and the AI model took that for the one you meant. Jester now closes the tab in front itself, and counts: it closes no more tabs or windows than your words ask for, and asks first where they don't say how many. Please update.
+
+Tools → External agents now lists the steps to connect Claude Code, Codex, Cursor, OpenCode, OpenClaw and others, with a command to paste for Claude Code and OpenCode. Both changes were tried on Linux, not yet by hand on a real Windows PC or Mac.
+
+[Everything in 0.12.2, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/CHANGELOG.md)
+
 ### Jester 0.12.1 · Safety fix, local models that read your whole request, and faster voice orders
 
 This version closes a gap in the questions Jester asks: a button that only its AI model had marked as needing your approval could be pressed a second time in the same task without a question, so please update. Buttons that Jester itself recognises, such as Send, Delete or Buy, were always asked about.

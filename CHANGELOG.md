@@ -3,7 +3,9 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## Not released yet
+## [0.12.2](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.2) (2027-01-01)
+
+**Please update: with earlier versions, "close the tab" could close every tab in your browser.**
 
 - **"Close the tab" closed every tab in the browser.** After one was closed, the next came to the front, and the AI model took that for the tab you meant, and closed it too. Now:
   - "Close the tab", "tab band karo" and the like close the tab in front with one key press, without a model, and that is the end of it.
@@ -11,6 +13,8 @@ What changed in each version of Jester, newest first. Downloads are on the
   - Jester no longer sends a finished task back to work because the model described what it saw as `tab "Mail" (selected)`. That could start the chain.
 - **External agents** shows the steps for each program: Claude Code, Codex, Cursor, OpenCode, OpenClaw and others. For Claude Code and OpenCode there is **Copy start command**: paste it in PowerShell or a terminal and the program starts connected to Jester. Its own settings stay as they are, and the file with the temporary key is deleted when the session ends.
 - **Going back after an update:** if no key is saved, setup opens by itself after an update, and its About page didn't show "Go back" until you pressed "Check for updates". It does now.
+
+**Not checked** — The tab fault was found on a real Windows PC with Chrome; the fix was tried in Chromium on Linux, and on GitHub's Windows and Mac machines only by the automatic tests. Nor were the PowerShell commands tried on Windows. A close button that has no name, isn't on a tab and isn't called one by the model isn't counted. What 0.12.1 lists as not checked is still open. [All runs](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/docs/BUILD-STATUS.md#2027-01-01-utc--close-the-tab-closed-them-all).
 
 ## [0.12.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.1) (2027-01-01)
 
