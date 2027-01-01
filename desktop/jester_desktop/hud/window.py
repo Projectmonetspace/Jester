@@ -66,7 +66,7 @@ class CursorOverlay(QWidget):
                 if not self._excluded:
                     self._excluded = plat.exclude_from_capture(int(self.winId()))
                 if self.above is not None and self.above.isVisible():
-                    self.above.raise_()
+                    plat.to_top(self.above)
             if now != self._drawn:                       # it covers the whole screen: painting it again costs the most of all
                 self._drawn = now
                 self.update()
@@ -370,7 +370,7 @@ class HudWindow(QWidget):
                 self.show()
             if ovis:
                 self.overlay.show()
-                self.raise_()
+                plat.to_top(self)
 
     # ------------------------------------------------------------ Qt
 

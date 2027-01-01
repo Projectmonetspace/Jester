@@ -40,3 +40,20 @@ def test_the_system_says_which_program_has_the_keyboard(mac):
     assert ax.front_app() == "program 7"
     mac.AXUIElementCopyAttributeValue = lambda el, name, _: (-25204, None)
     assert ax.front_app() == "the one before"
+
+
+def test_what_only_shows_something_never_takes_the_keyboard(monkeypatch):
+    """Qt's raise_() makes the whole program the active one on a Mac. The bar and the drawn pointer come up in the middle of a task."""
+    import inspect
+
+    from jester_desktop.hud import platform, window
+    assert "raise_()" not in inspect.getsource(window)
+    said = []
+    bar = SimpleNamespace(winId=lambda: 5, raise_=lambda: said.append("raise"))
+    monkeypatch.setattr(platform, "_ns_window", lambda *a: said.append(a) or True)
+    monkeypatch.setattr(platform.sys, "platform", "darwin")
+    platform.to_top(bar)
+    assert said == [(5, b"orderFrontRegardless")]
+    monkeypatch.setattr(platform.sys, "platform", "linux")
+    platform.to_top(bar)
+    assert said[1:] == ["raise"]

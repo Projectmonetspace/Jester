@@ -26,3 +26,6 @@ jobs:
       - run: uv sync --all-packages --locked --python 3.13
       - name: Who has the keyboard
         run: uv run python bench/mac_try.py || true
+      - name: Look and act
+        if: always()
+        run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab

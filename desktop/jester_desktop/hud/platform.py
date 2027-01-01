@@ -13,6 +13,38 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 
+def _ns_window(win_id: int, message: bytes, *value: int) -> bool:
+    """Say one thing to a Mac window. False: there is none."""
+    from PySide6.QtGui import QGuiApplication
+    if QGuiApplication.platformName() != "cocoa":
+        return False  # tests run without real windows: win_id is a number then, not an NSView
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    send = objc.objc_msgSend
+    send.restype = ctypes.c_void_p
+    send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    window = send(ctypes.c_void_p(win_id), objc.sel_registerName(b"window"))  # winId is an NSView*
+    if not window:
+        return False
+    send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, *(ctypes.c_ulong for _ in value)]
+    send(ctypes.c_void_p(window), objc.sel_registerName(message), *value)
+    return True
+
+
+def to_top(widget: Any) -> None:
+    """Above the other windows, and the keyboard stays where it is. On a Mac Qt's raise_() also makes Jester the active program, which takes
+    the keyboard away from the one a task is using."""
+    if sys.platform == "darwin":
+        try:
+            if _ns_window(int(widget.winId()), b"orderFrontRegardless"):
+                return
+        except Exception:  # pragma: no cover - platform specific
+            log.debug("couldn't raise it", exc_info=True)
+            return
+    widget.raise_()
+
+
 def exclude_from_capture(win_id: int) -> bool:
     """Hide a window from screenshots and screen sharing (and so from Jester's own capture).
 
@@ -24,21 +56,7 @@ def exclude_from_capture(win_id: int) -> bool:
         if sys.platform == "win32":
             return bool(ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(win_id), 0x11))  # type: ignore[attr-defined]
         if sys.platform == "darwin":
-            from PySide6.QtGui import QGuiApplication
-            if QGuiApplication.platformName() != "cocoa":
-                return False  # tests run without real windows: win_id is a number then, not an NSView
-            objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
-            objc.sel_registerName.restype = ctypes.c_void_p
-            objc.sel_registerName.argtypes = [ctypes.c_char_p]
-            send = objc.objc_msgSend
-            send.restype = ctypes.c_void_p
-            send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-            window = send(ctypes.c_void_p(win_id), objc.sel_registerName(b"window"))  # winId is an NSView*
-            if not window:
-                return False
-            send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
-            send(ctypes.c_void_p(window), objc.sel_registerName(b"setSharingType:"), 0)
-            return True
+            return _ns_window(win_id, b"setSharingType:", 0)
     except Exception:  # pragma: no cover - platform specific
         log.debug("capture exclusion failed", exc_info=True)
     return False
