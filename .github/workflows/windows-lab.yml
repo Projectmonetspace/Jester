@@ -85,7 +85,12 @@ jobs:
           else { bash -c 'curl -fsS https://cursor.com/install | bash'; "$HOME/.local/bin" >> $env:GITHUB_PATH }
       - name: Connect, restart, repair and remove each of them
         shell: pwsh
-        run: uv run python bench/clients_lab.py --place "${{ matrix.os }}, GitHub machine" --out lab
+        run: |
+          if ($IsWindows) {       # the setup screen of a fresh machine, as above
+            reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+            Get-Process CloudExperienceHost*, WWAHost*, UserOOBEBroker* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+          uv run python bench/clients_lab.py --place "${{ matrix.os }}, GitHub machine" --out lab
       - name: Seeing and using the screen on a Mac
         if: always() && runner.os == 'macOS'
         run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab
