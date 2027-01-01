@@ -78,6 +78,11 @@ class UpdateBox(QWidget):
         lay.addLayout(row)
         self.show_state()
 
+    def showEvent(self, e: Any) -> None:  # noqa: N802
+        super().showEvent(e)
+        if not self._busy and not e.spontaneous():      # what is ready or kept can have changed since this was built
+            self.show_state()
+
     def show_state(self, text: str = "") -> None:
         now, back = updater.ready(), updater.previous()
         if now and not text:

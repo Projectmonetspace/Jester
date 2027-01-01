@@ -223,6 +223,27 @@ def wait(qapp, ok):
     raise AssertionError("nothing happened")
 
 
+def test_the_way_back_shows_though_the_window_was_built_first(monkeypatch):
+    """Without a saved key, setup opens by itself after an update, a moment before the old version is put aside."""
+    from PySide6.QtWidgets import QApplication
+    qapp = QApplication.instance() or QApplication([])
+    from jester_desktop.about_page import UpdateBox
+    state = {"previous": ""}
+    monkeypatch.setattr(updater, "ready", lambda: "")
+    monkeypatch.setattr(updater, "previous", lambda: state["previous"])
+    box = UpdateBox()
+    state["previous"] = "1.0.0"
+    box.show()
+    qapp.processEvents()
+    assert box.back.text() == "Go back to 1.0.0" and not box.back.isHidden()
+    box._busy = True                        # a download that runs while you look at another page keeps its line
+    box.show_state("Downloading… 50%")
+    box.hide()
+    box.show()
+    assert box.note.text() == "Downloading… 50%"
+    box.close()
+
+
 def test_the_buttons(monkeypatch, tmp_path):
     from PySide6.QtWidgets import QApplication
     qapp = QApplication.instance() or QApplication([])

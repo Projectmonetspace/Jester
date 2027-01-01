@@ -3,6 +3,10 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Not released yet
+
+- **Going back after an update:** if no key is saved, setup opens by itself after an update, and its About page didn't show "Go back" until you pressed "Check for updates". It does now.
+
 ## [0.12.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.1) (2027-01-01)
 
 **Please update: this version closes a gap in the questions Jester asks.** Otherwise it makes what 0.12.0 brought faster and more reliable. Tested on Linux and on GitHub's machines, not by hand on a real Windows PC, Mac or phone.
