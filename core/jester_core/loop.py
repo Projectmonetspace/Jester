@@ -52,7 +52,6 @@ from .usage import UsageTracker
 log = logging.getLogger("jester.loop")
 
 Point = tuple[int, int]
-APP_THERE_S = 4.0        # so long a program that was just opened may take to come to the front
 PILL_CHARS = 40          # what the pill shows of an approval; a longer one is shown whole on the card under it
 
 
@@ -233,6 +232,7 @@ class TaskResult:
     silences: int = 0        # how often a model didn't answer at all
     kept: dict[str, str] = field(default_factory=dict)   # the exact values it kept (kept.py), for a task that needs its result
     plain: bool = False      # the summary has nothing in it but what was asked and what Jester worked out: nothing read from your screen or files
+    spans: dict[str, float] = field(default_factory=dict)       # seconds: start (a program until it can be used), input, verify; of work without a model
 
     def where_the_time_went(self) -> str:
         """For the log, when somebody says it was slow. No names and no words in it."""
@@ -524,6 +524,7 @@ class Agent:
         self.own_prompts = cfg.prompts
         self.direct: direct.Direct | None = None      # exactly this is to be done (an external agent's request), whatever the words are
         self.agreed: frozenset[str] = frozenset()     # questions of tools that were already answered, word for word, before this began
+        self.spans: dict[str, float] = {}             # of work without a model: seconds for starting a program, putting in, checking
         self.local_only = False                       # never ask a model: what can't be done without one has failed
         self.done_hide_ms = 3000   # 0: the "done" pill stays (the resident app moves on to its ready state)
 
@@ -600,7 +601,7 @@ class Agent:
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
         self._tools = {}
-        self._timing = {}
+        self._timing, self.spans = {}, {}
         moments, self.moments = self.moments or Moments(), None
         moments.mark("text")
         self._moments = moments
@@ -631,7 +632,7 @@ class Agent:
             models = slots.ran_lines(rows) or ["No model was needed for this one."]
             res = TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage, str(logger.dir) if logger.enabled else "", st.history,
                              [{"step": s, **t} for s, t in sorted(self._timing.items())], st.chooser_steps, f.verified, f.evidence, models, moments,
-                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept), f.plain)
+                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept), f.plain, dict(self.spans))
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
                          action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms(),
@@ -993,7 +994,7 @@ class Agent:
             return _Finish("stopped", "Stopped by you", False)
         return len(st.history) > before and st.history[-1].outcome.startswith("ok")
 
-    def _wait_for(self, st: _State, there: Callable[[Observation], bool], limit: float) -> tuple[Observation, bool]:
+    def _wait_for(self, st: _State, there: Callable[[Observation], bool], limit: float, every: float = 0.05) -> tuple[Observation, bool]:
         end = time.monotonic() + limit
         while True:
             st.pending_verify = None                 # what counts here is what is looked for, not whether anything moved
@@ -1001,58 +1002,123 @@ class Agent:
             self._time(st.step, "capture_ms", ms)
             if there(obs):
                 return obs, True
-            if time.monotonic() > end or not self.control.sleep(0.05) or self.control.paused or self.control.disturbed:
+            if time.monotonic() > end or not self.control.sleep(every) or self.control.paused or self.control.disturbed:
                 return obs, False
 
     def _calculate(self, st: _State, d: direct.Direct) -> _Finish | None:
-        """Type the sum into the calculator program, and read there what it says. Done only when the display shows what Jester worked
-        out by itself."""
-        press = direct.keys(d.sum)
-        have = self._app_names()
-        name = d.app if not have or clauses.whole(apps.words(d.app), have) is not None else next(
-            (h for h in have if direct.is_calculator(h)), "")
-        if not press or not name or d.value is None:
-            return None
-        obs, _ = self._observe(st)
+        """Type the sum into the calculator program, and read there what it says. Done only when its display shows what Jester worked
+        out by itself. Nothing is typed before the program has something to show it on: a window that just opened is empty at first,
+        and what is typed then is lost."""
+        press, value = direct.keys(d.sum), d.value
 
-        def front(o: Observation) -> bool:
-            return direct.is_calculator(o.app) or direct.is_calculator(o.window_title) and not search.is_browser(o.app)
+        def fail(why: str) -> None:
+            st.history.append(prompts.Step({"action": "look"}, f"failed: {why}"))
+        if not press or value is None:
+            return fail("a simple calculator would work this sum out in another order")  # type: ignore[func-returns-value]
+        front = direct.calculator_in_front
+        obs, _ = self._observe(st)
+        began, name = time.monotonic(), d.app
         if not front(obs):
+            have = self._app_names()
+            name = d.app if not have or clauses.whole(apps.words(d.app), have) is not None else next(
+                (h for h in have if direct.is_calculator(h)), "")
+            if not name:
+                return fail("there is no calculator program here")  # type: ignore[func-returns-value]
             if (ok := self._step(st, {"action": "open_app", "name": name, "reason": f"Opening {name}"}, obs)) is not True:
                 return ok or None
-            obs, there = self._wait_for(st, front, APP_THERE_S)
+            obs, there = self._wait_for(st, front, direct.DISPLAY_START_S, 0.15)
             if not there:
-                return None
-        for action in ({"action": "hotkey", "keys": ["escape"], "reason": "Clearing the calculator"},
-                       {"action": "type", "text": press, "reason": direct.reason(d)},
-                       {"action": "hotkey", "keys": ["enter"], "reason": "Equals"}):
-            if stop := self._between_steps(st):
-                return stop
-            if (ok := self._step(st, action, obs)) is not True:
-                return ok or None
-            if self.control.disturbed:
-                return None
-            obs, there = self._wait_for(st, front, 1.0)
-            if not there:                            # another window came to the front: nothing more is typed
-                return None
-        value = d.value
+                return fail("the calculator didn't come to the front")  # type: ignore[func-returns-value]
+        known = direct.has_display(obs)
+        standard = {"action": "hotkey", "keys": ["alt", "1"], "reason": "Standard calculator"}
+        if known and direct.display(obs) is None:
+            # Still starting, or in a mode without a display (dates, graphs, units): there it has other controls.
+            other = time.monotonic() + 1.5
+            obs, there = self._wait_for(st, lambda o: front(o) and (direct.display(o) is not None or len(o.elements) > 8 and time.monotonic() > other),
+                                        direct.DISPLAY_START_S, 0.15)
+            if there and direct.display(obs) is None:
+                if (ok := self._step(st, standard, obs)) is not True:
+                    return ok or None
+                obs, there = self._wait_for(st, lambda o: front(o) and direct.display(o) is not None, 3.0)
+            if not there:
+                return fail("the calculator's display didn't appear")  # type: ignore[func-returns-value]
+        self._span("start", began)
+        typed = press.replace(".", str(getattr(self.device, "decimal_point", ".") or "."))      # the key this computer's calculators expect
+        last = direct.value("0+" + re.split(r"[-+*/]", press)[-1])
 
-        def shown(o: Observation) -> bool:
-            # The line that was typed has the result in it too on some: what counts is a part that says it.
-            return front(o) and any(direct.shows(t, value) for e in o.elements for t in (e.name, e.value, e.description) if t and not t.strip() == press)
-        if not shown(obs):
-            obs, there = self._wait_for(st, shown, direct.DISPLAY_WAIT_S)
+        def says(o: Observation, v: Any) -> bool:
+            return v is not None and direct.shows(direct.display(o) or "", v)
+
+        def found(o: Observation) -> int:
+            """Of a program whose display has no name Jester knows: how often the result stands there. The line that was typed has it too on some."""
+            return sum(direct.shows(t, value) for e in o.elements for t in (e.name, e.value, e.description) if t and t.strip() not in (press, typed))
+
+        why = "the calculator doesn't show the result"
+        for again in (False, True):
+            if again and not known:
+                break
+            began = time.monotonic()
+            clear: list[dict[str, Any]] = [{"action": "hotkey", "keys": ["escape"], "reason": "Clearing the calculator"}]
+            for action in [standard, *clear] if again else clear:
+                if (stop := self._key_in(st, action, obs, front)) is not None:
+                    return stop or None
+            # Cleared: an old result that is the same number can't be taken for the new one.
+            obs, there = self._wait_for(st, lambda o: front(o) and not (says(o, value) if known and value else False), 1.0)
+            if self.control.stopped:
+                return _Finish("stopped", "Stopped by you", False)
+            if not front(obs) or self.control.disturbed or self.control.paused:
+                return fail("something else came to the front")  # type: ignore[func-returns-value]
             if not there:
-                st.history.append(prompts.Step({"action": "look"}, "failed: the calculator doesn't show the result"))
-                return None
-        st.failures, st.pending_verify = 0, None
-        return _Finish("done", f"{direct.answer(d)}. {name} shows it.", True, True, plain=True)
+                why = "the calculator didn't take the keys"
+                continue
+            before = 0 if known else found(obs)
+            if (stop := self._key_in(st, {"action": "type", "text": typed, "reason": direct.reason(d)}, obs, front)) is not None:
+                return stop or None
+            if known:
+                obs, there = self._wait_for(st, lambda o: front(o) and says(o, last), 1.5)
+                if not there:
+                    why = "what was typed didn't arrive in the calculator"
+                    if not front(obs) or self.control.disturbed or self.control.paused:
+                        return fail("something else came to the front")  # type: ignore[func-returns-value]
+                    continue
+            if (stop := self._key_in(st, {"action": "hotkey", "keys": ["enter"], "reason": "Equals"}, obs, front)) is not None:
+                return stop or None
+            self._span("input", began)
+            began = time.monotonic()
+            obs, there = self._wait_for(st, lambda o: front(o) and (says(o, value) if known else found(o) > before), direct.DISPLAY_WAIT_S)
+            self._span("verify", began)
+            if there:
+                st.failures, st.pending_verify = 0, None
+                return _Finish("done", f"{direct.answer(d)}. {name} shows it.", True, True, plain=True)
+            why = "the calculator doesn't show the result"
+            if not front(obs) or self.control.disturbed or self.control.paused:
+                break
+        return fail(why)  # type: ignore[func-returns-value]
+
+    def _key_in(self, st: _State, action: dict[str, Any], obs: Observation, front: Callable[[Observation], bool]) -> _Finish | bool | None:
+        """One key or text for the program in front. None: done, go on. Anything else ends it; False with the reason in the history."""
+        if stop := self._between_steps(st):
+            return stop
+        now = self.device.with_keyboard() if hasattr(self.device, "with_keyboard") else None
+        if now is not None and not front(now):
+            st.history.append(prompts.Step({"action": "look"}, "failed: another program came to the front"))
+            return False
+        if (ok := self._step(st, action, obs)) is not True:
+            return ok
+        return False if self.control.disturbed else None
+
+    def _span(self, name: str, since: float) -> None:
+        self.spans[name] = self.spans.get(name, 0.0) + time.monotonic() - since
 
     def _open(self, st: _State, d: direct.Direct) -> _Finish | None:
         obs, _ = self._observe(st)
+        began = time.monotonic()
         if (ok := self._step(st, {"action": "open_app", "name": d.app, "reason": f"Opening {d.app}"[:60]}, obs)) is not True:
             return ok or None
+        self._span("start", began)
+        began = time.monotonic()
         _, there = self._wait_for(st, lambda o: direct.is_front(o, d.app), 1.5)
+        self._span("verify", began)
         return _Finish("done", f"Opened {d.app}", True, True if there else None, plain=True)      # some are called otherwise than their window
 
     def _window(self, st: _State, d: direct.Direct) -> _Finish | None:

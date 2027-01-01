@@ -1,25 +1,56 @@
 {
-  "$comment": "Work that needs no model: a sum, a sum shown in a calculator program, a web address, a plain file operation. Whole requests only: anything more than one of these goes to the model. Used by core/jester_core/direct.py and Direct.kt with fixtures/direct.json. Patterns match the whole request, in any case, after runs of spaces became one space and the final . ! ? or । is gone. They work the same in Python and in Java. {sum}, {calc}, {url}, {app}, {name} and {folder} stand for the patterns below.",
+  "$comment": "Work that needs no model: a sum, a sum shown in a calculator program, a web address, a plain file operation. Whole requests only: anything more than one of these goes to the model. Used by core/jester_core/direct.py and Direct.kt with fixtures/direct.json. Patterns match the whole request, in any case, after runs of spaces became one space and the final . ! ? or । is gone. They work the same in Python and in Java. {sum}, {calc}, {url}, {app}, {name} and {folder} stand for the patterns below. For sums only: sum_before and sum_after are taken off first, again and again, because they ask for nothing more than what happens anyway ('… and tell me the result'); spoken: [words, sign, the other way round?].",
   "polite": "(?:(?:hey |ok |okay )?jester[,:]? )?(?:(?:can|could|would) you )?(?:please,? )?",
   "thanks": "(?:,? please)?",
   "sum": "(.{3,120}?)",
-  "calc": "(?:the |my )?(calculator|calc|calculator app|windows calculator|gnome calculator|कैलकुलेटर)",
+  "calc": "(?:the |my )?(?:(?:windows|system|built-in|default|desktop|native|standard|microsoft|gnome|mac) )*(calculator|calc|कैलकुलेटर|कैल्कुलेटर)(?: app| application| program| window)?(?: on (?:my|this|the) (?:computer|pc|windows pc|desktop|laptop|machine)| on windows)?",
   "name": "(?:\"([^\"]{1,120})\"|“([^”]{1,120})”|'([^']{1,120})'|([^\\s\"“'/\\\\:*?<>|][^\"“/\\\\:*?<>|]{0,100}?\\.[a-z0-9]{1,5}))",
   "folder": "(?:the |my )?(?:\"([^\"]{1,160})\"|“([^”]{1,160})”|([^\\s\"“:*?<>|][^\"“:*?<>|]{0,100}?))(?: (?:folder|directory))?",
   "url": "(https?://\\S{3,1900}|(?:[a-z0-9](?:[a-z0-9-]{0,62})\\.)+[a-z]{2,24}(?::\\d{1,5})?(?:[/?#]\\S*)?)",
   "app": "(?:the |my )?(?:web )?(browser|chrome|google chrome|chromium|firefox|edge|microsoft edge|brave|safari)",
+  "sum_before": [
+    "(?:please )?(?:use|using|ask|tell|have|with|through|via) (?:the )?jester(?: mcp)?(?: server| tools?)?(?: on (?:my|this) (?:computer|pc|desktop|laptop))?(?: to|,|:)? ",
+    "(?:i want you to|i need you to|i(?:'d| would) like you to) "
+  ],
+  "sum_after": [
+    "(?:[,;.:!?]* (?:and(?: then)?|then|finally|also)|[,;.:!?]+(?: (?:and(?: then)?|then|finally|also))?),?(?: please)? (?:(?:tell|give|show|report|return|read|provide|verify|confirm|check|state|answer with|reply with|respond with|let me know)(?: (?:me|us))?|(?:send|share) (?:me|back))(?: back)?(?: (?:what|that))?(?: (?:the|its))?(?: (?:final|exact|displayed|shown|current|calculated|computed|correct|visible))*(?: (?:result|results|answer|value|product|total|sum|output|number|display|calculation|it))?(?: (?:back|to me|for me|it (?:shows|displays|gives)|that (?:it|the calculator) (?:shows|displays)|(?:that is |that's )?(?:shown|displayed)|(?:in|on|from) (?:the |its |your )?(?:windows )?(?:calculator(?:'s|’s)? ?)?(?:app|display|screen|window|result)?(?<! )))*(?: (?:is|shows|equals|reads) (?:correct|right|[0-9][0-9.,]*))?",
+    "(?:[,;.:!?]* (?:and(?: then)?|then|finally|also)|[,;.:!?]+(?: (?:and(?: then)?|then|finally|also))?),?(?: please)? (?:press|hit|click|tap) (?:the )?(?:equals?|enter|=)(?: key| button| sign)?",
+    "(?:[,;.:!?]* (?:and(?: then)?|then|finally|also)|[,;.:!?]+(?: (?:and(?: then)?|then|finally|also))?),?(?: please)? (?:leave|keep) (?:it|calculator|the (?:app|calculator|window)) (?:open|running)",
+    "(?:[,;.:!?]* (?:and(?: then)?|then|finally|also)|[,;.:!?]+(?: (?:and(?: then)?|then|finally|also))?),?(?: please)? (?:do not|don't|don’t) close (?:it|calculator|the (?:app|calculator|window))",
+    "[,;.:!?]* (?:and )?what(?:'s|’s| is) the (?:result|answer)",
+    ",? (?:using|with|via|through) (?:the )?jester(?: mcp)?(?: server| tools?)?",
+    ",? for me"
+  ],
+  "spoken": [
+    ["multiply ([0-9]+(?:[.][0-9]+)?) (?:by|with|and|times) ([0-9]+(?:[.][0-9]+)?)", "*", false],
+    ["(?:the )?product of ([0-9]+(?:[.][0-9]+)?) and ([0-9]+(?:[.][0-9]+)?)", "*", false],
+    ["divide ([0-9]+(?:[.][0-9]+)?) by ([0-9]+(?:[.][0-9]+)?)", "/", false],
+    ["add ([0-9]+(?:[.][0-9]+)?) (?:and|to|plus) ([0-9]+(?:[.][0-9]+)?)", "+", false],
+    ["(?:the )?sum of ([0-9]+(?:[.][0-9]+)?) and ([0-9]+(?:[.][0-9]+)?)", "+", false],
+    ["subtract ([0-9]+(?:[.][0-9]+)?) from ([0-9]+(?:[.][0-9]+)?)", "-", true]
+  ],
+  "calculators": ["calculator", "calc", "win32calc", "calculatorapp", "kcalc", "galculator", "qalculate", "gnome-calculator", "mate-calc", "rechner", "taschenrechner", "calculatrice", "calculadora", "calcolatrice", "rekenmachine", "kalkulator", "калькулятор", "कैलकुलेटर", "कैल्कुलेटर", "الحاسبة", "计算器", "計算機", "電卓", "계산기"],
+  "calculator_words": ["windows", "microsoft", "gnome", "mate", "org", "the", "my", "app", "standard", "scientific", "system"],
+  "displays": {
+    "$comment": "Windows: the one part of a calculator that is its display, by the name its maker gave it. The history is a list of its own.",
+    "": ["CalculatorResults", "CalculatorAlwaysOnTopResults"],
+    "win32calc": ["150"]
+  },
+  "display_programs": ["applicationframehost", "calculatorapp", "win32calc"],
+  "display_start_s": 15,
   "ask_sum": [
-    "(?:calculate|compute|work out|evaluate|add up) {sum}",
+    "(?:calculate|compute|work out|evaluate|add up|solve|figure out)(?: the)?(?: (?:sum|calculation|expression|value of|result of|product(?! of)))*:? {sum}",
     "how much (?:is|are) {sum}",
     "{sum} (?:kitna hota hai|kitna hoga|कितना होता है|कितना होगा)",
     "{sum} ?="
   ],
   "ask_sum_plainly": ["what(?:'s|’s| is| are) {sum}", "{sum}"],
   "sum_in_app": [
-    "open {calc}(?:,? and(?: then)?|,? then|,|[.;]) (?:calculate|compute|work out|evaluate|type|enter|find|do|solve) {sum}",
-    "(?:launch|start|use) {calc}(?:,? and(?: then)?|,? then|,|[.;]| to) (?:calculate|compute|work out|evaluate|type|enter|find|do|solve) {sum}"
+    "(?:open|launch|start|use|using|in|inside|with|bring up|switch to) {calc}(?:,? and(?: then)?|,? then|,|[.;]| to| for|:)?,?(?: please)? (?:(?:calculate|compute|work out|evaluate|type(?: in)?|enter|input|find(?: out)?|do|solve|perform|figure out)(?: the)?(?: (?:sum|calculation|expression|multiplication|division|addition|subtraction|problem|operation|following|product(?! of)|value of|result of|answer to))*:? )?{sum}"
   ],
-  "sum_then_app": ["(?:calculate|compute|work out|evaluate|solve) {sum} (?:in|on|with|using) {calc}"],
+  "sum_then_app": [
+    "(?:what(?:'s|\u2019s| is) |how much is |(?:calculate|compute|work out|evaluate|type(?: in)?|enter|input|find(?: out)?|do|solve|perform|figure out)(?: the)?(?: (?:sum|calculation|expression|multiplication|division|addition|subtraction|problem|operation|following|product(?! of)|value of|result of|answer to))*:? )?{sum}[?.,;]* (?:in|on|with|using|by using|use|via|through) {calc}"
+  ],
   "go_to": [
     "(?:go to|open|visit|navigate to|browse to|take me to|load) {url}",
     "(?:go to|open|visit|navigate to|browse to|load) {url} (?:in|on|with|using) {app}",

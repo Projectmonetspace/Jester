@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import ctypes
-import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -48,6 +46,64 @@ def look() -> None:
         see(f"later {n}")
 
 
+def calc() -> None:
+    """Jester's own way to the sum, without a model: the program closed, open, minimized, behind another, in other modes, with the
+    same sum in its history, and again after it was closed."""
+    import csv
+
+    from jester_core.config import load
+    from jester_core.loop import Agent
+    from jester_core.providers.router import Router
+    from jester_desktop import launcher
+    from jester_desktop.device import DesktopDevice
+    cfg = load(None)
+    cfg.log["enabled"] = False
+
+    class UI:
+        def hud(self, state): pass
+        def approve(self, prompt, *a): print("ASKED", prompt); return False         # noqa: E702
+        def handoff(self, *a): return False
+        def ask(self, *a): return None
+        def point(self, *a): return False
+    dev, rows = DesktopDevice(), []
+
+    def windows(close: bool = False, minimize: bool = False) -> None:
+        u = ctypes.windll.user32
+        for w in launcher._list() or []:
+            if "calculator" in w.title.lower():
+                u.PostMessageW(w.id, 0x0010, 0, 0) if close else u.ShowWindow(w.id, 6)
+        time.sleep(1.5)
+    states = [("closed", lambda: windows(close=True)), ("open", lambda: None), ("open, the same sum before", lambda: None),
+              ("minimized", lambda: windows(minimize=True)),
+              ("behind another program", lambda: (launcher.open_app("Notepad"), time.sleep(2))),
+              ("scientific", lambda: (launcher.open_app("Calculator"), time.sleep(1), dev.input.hotkey(["alt", "2"]), time.sleep(1))),
+              ("programmer", lambda: (dev.input.hotkey(["alt", "4"]), time.sleep(1))), ("dates", lambda: (dev.input.hotkey(["alt", "5"]), time.sleep(1))),
+              ("graphs", lambda: (dev.input.hotkey(["alt", "3"]), time.sleep(1))),
+              ("closed in another mode", lambda: (dev.input.hotkey(["alt", "5"]), time.sleep(1), windows(close=True))),
+              ("closed again", lambda: windows(close=True))]
+    for what, prepare in states:
+        try:
+            prepare()
+        except Exception as e:
+            print("prepare", what, e)
+        agent = Agent(cfg, dev, UI(), Router(cfg, providers={}))
+        agent.local_only = True
+        t0 = time.monotonic()
+        r = agent.run("Open Calculator and calculate 847 × 36 and tell me the result")
+        took = time.monotonic() - t0
+        o = dev.observe()
+        o.image.save(OUT / ("calc-" + what.replace(" ", "-").replace(",", "") + ".png"))
+        shown = [e.name or e.value for e in o.elements if e.native_id in ("CalculatorResults", "150")]
+        rows.append({"state": what, "done": r.success, "said": r.summary, "display": " ".join(shown), "total_s": round(took, 2), "model_calls": r.usage.calls,
+                     **{f"{k}_s": round(r.spans.get(k, 0), 2) for k in ("start", "input", "verify")}, "steps": r.steps})
+        print(rows[-1])
+    with open(OUT / "calc.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, rows[0])
+        w.writeheader()
+        w.writerows(rows)
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    globals()[sys.argv[1]]()
+    for name in sys.argv[1:]:
+        globals()[name]()

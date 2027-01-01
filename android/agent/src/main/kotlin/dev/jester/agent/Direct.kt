@@ -55,6 +55,11 @@ object Direct {
 
     private val s by lazy { Spec.loadJson("direct.json") }
     private val operators by lazy { (s["operators"] as List<*>).map { val p = it as List<*>; Regex(p[0] as String, RegexOption.IGNORE_CASE) to p[1] as String } }
+    private val spoken by lazy {
+        (s["spoken"] as List<*>).map { val p = it as List<*>; Triple(Regex(p[0] as String, RegexOption.IGNORE_CASE), p[1] as String, p[2] == true) }
+    }
+    private val before by lazy { s.strings("sum_before").map { Regex("^(?:$it)", RegexOption.IGNORE_CASE) } }
+    private val after by lazy { s.strings("sum_after").map { Regex("(?:$it)$", RegexOption.IGNORE_CASE) } }
     private val grouped = Regex("(?<![\\d.,])\\d{1,3}(?:,\\d{2,3})*,\\d{3}(?![\\d,])")
     private val token = Regex("\\d+(?:\\.\\d+)?|\\.\\d+|[-+*/^()%]")
     private val signs = Regex("[-+*/^()%. \\d]+")
@@ -69,8 +74,11 @@ object Direct {
 
     /** The sum these words are, as plain signs ("847 times 36" is 847*36). "" when they aren't one, or aren't clear. */
     fun expression(text: String): String {
-        var c = grouped.replace(plain(text)) { it.value.replace(",", "") }.trim(' ', '=', '?')
+        var c = grouped.replace(plain(text)) { it.value.replace(",", "") }.trim(' ', '=', '?', '"', '\'', '“', '”', '‘', '’', '`')
         if (c.length > s.num("longest_sum")!!.toInt()) return ""
+        for ((pattern, sign, swap) in spoken) pattern.matchEntire(c)?.let { m ->
+            c = if (swap) m.groupValues[2] + sign + m.groupValues[1] else m.groupValues[1] + sign + m.groupValues[2]
+        }
         for ((pattern, to) in operators) c = pattern.replace(c, Regex.escapeReplacement(to))
         c = if (signs.matches(c) && !apart.containsMatchIn(c)) c.replace(" ", "") else ""
         return if (works.containsMatchIn(c) && value(c) != null) c else ""
@@ -142,9 +150,21 @@ object Direct {
         }
     }
 
+    /** Without what asks for nothing more than happens anyway: "Use Jester to …", "… and tell me the result". */
+    private fun bare(text: String): String {
+        var c = text
+        repeat(6) {
+            val was = c
+            for (p in before) p.find(c)?.let { c = c.substring(it.range.last + 1) }
+            for (p in after) p.find(c)?.let { c = c.substring(0, it.range.first).trimEnd(' ', '.', ',', ';', ':', '!', '?', '।') }
+            if (c == was) return c
+        }
+        return c
+    }
+
     /** A whole request that is exactly one sum. [opened]: the app that was just opened for the first part of what you said. */
     fun sum(command: String, opened: String = ""): Sum? {
-        val c = plain(plain(command).trimEnd(' ', '.', '!', '?', '।'))
+        val c = bare(plain(plain(command).trimEnd(' ', '.', '!', '?', '।')))
         if (c.isEmpty() || c.length > 2200 || c.none { it.isDigit() }) return null
         fun groups(key: String) = patterns.getValue(key).firstNotNullOfOrNull { it.matchEntire(c)?.groupValues }
         fun of(text: String, inApp: Boolean) = expression(text).takeIf { it.isNotEmpty() }?.let { Sum(it, value(it)!!, inApp) }

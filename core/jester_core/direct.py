@@ -17,7 +17,7 @@ from . import apps, search, spec
 from .datatypes import Observation
 
 _S = spec.load_json("direct.json")
-DISPLAY_WAIT_S = float(_S["display_wait_s"])
+DISPLAY_WAIT_S, DISPLAY_START_S = float(_S["display_wait_s"]), float(_S["display_start_s"])
 _FILES = frozenset(spec.risk_rules()["injection"]["file_endings"])
 
 
@@ -38,6 +38,10 @@ class Direct(NamedTuple):
 
 _OPERATORS = [(re.compile(p, re.I), to) for p, to in _S["operators"]]
 _GROUPED = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{2,3})*,\d{3}(?![\d,])")
+_SPOKEN = [(re.compile(p, re.I), sign, swap) for p, sign, swap in _S["spoken"]]
+_BEFORE = [re.compile(p, re.I) for p in _S["sum_before"]]
+_AFTER = [re.compile("(?:" + p + ")$", re.I) for p in _S["sum_after"]]
+_CALCULATORS = frozenset(_S["calculators"])
 _TOKEN = re.compile(r"\d+(?:\.\d+)?|\.\d+|[-+*/^()%]")
 _SHOWN = {"*": " × ", "/": " ÷ ", "+": " + ", "-": " − ", "^": "^"}
 
@@ -51,9 +55,12 @@ def _plain(text: str) -> str:
 
 def expression(text: str) -> str:
     """The sum these words are, as plain signs ("847 times 36" is 847*36). "" when they aren't one, or aren't clear."""
-    s = _GROUPED.sub(lambda m: m[0].replace(",", ""), _plain(text)).strip(" =?")
+    s = _GROUPED.sub(lambda m: m[0].replace(",", ""), _plain(text)).strip(" =?\"'“”‘’`")
     if len(s) > _S["longest_sum"]:
         return ""
+    for pattern, sign, swap in _SPOKEN:
+        if m := pattern.fullmatch(s):
+            s = f"{m[2]}{sign}{m[1]}" if swap else f"{m[1]}{sign}{m[2]}"
     for pattern, to in _OPERATORS:
         s = pattern.sub(to, s)
     s = s.replace(" ", "") if re.fullmatch(r"[-+*/^()%. \d]+", s) and not re.search(r"[\d.)%] +[\d.(]", s) else ""
@@ -239,9 +246,23 @@ def match(command: str, opened: str = "") -> Direct | None:
     return _sum(_plain(c), opened) or _go_to(c) or (None if re.search(r"[\r\n\t]|  ", command.strip()) else _file(c))
 
 
+def _bare(c: str) -> str:
+    """Without what asks for nothing more than happens anyway: "Use Jester to …", "… and tell me the result"."""
+    for _ in range(6):
+        was = c
+        for p in _BEFORE:
+            c = c[m.end():] if (m := p.match(c)) else c
+        for p in _AFTER:
+            c = c[:m.start()].rstrip(" .,;:!?।") if (m := p.search(c)) else c
+        if c == was:
+            break
+    return c
+
+
 def _sum(c: str, opened: str) -> Direct | None:
     if not any(ch.isdigit() for ch in c):
         return None
+    c = _bare(c)
     for key, app_at, sum_at in (("sum_in_app", 0, 1), ("sum_then_app", 1, 0)):
         if (g := _groups(key, c)) and (d := sum_of(str(g[sum_at]), "Calculator")) and g[app_at]:
             return d
@@ -254,7 +275,29 @@ def _sum(c: str, opened: str) -> Direct | None:
 
 
 def is_calculator(app: str) -> bool:
-    return "calculator" in app.lower() or app.lower() in ("calc", "kcalc", "galculator", "qalculate")
+    """The name of a calculator program, not of something about one ("calculator.py - Notepad")."""
+    w = apps.words(app)
+    return bool(w) and (app.strip().lower() in _CALCULATORS or any(x in _CALCULATORS and x != "calc" for x in w)
+                       and all(x in _CALCULATORS or x in _S["calculator_words"] for x in w))
+
+
+def calculator_in_front(o: Observation) -> bool:
+    """Is it a calculator that gets the keys? By the program's own name. By the window's title only where the program's says nothing
+    (Windows puts its own frame around the Calculator), and then only when the title is nothing but that name."""
+    return is_calculator(o.app or "") or (o.app or "").lower() in ("", "applicationframehost") and " ".join(
+        (o.window_title or "").lower().split()) in _CALCULATORS
+
+
+def has_display(o: Observation) -> bool:
+    """A calculator whose display is known by name: nothing is typed before it is there, and only it is believed."""
+    return (o.app or "").lower() in _S["display_programs"]
+
+
+def display(o: Observation) -> str | None:
+    """What the calculator's own display says now. Never its history, its memory or the line above. None: it isn't there (yet)."""
+    ids = _S["displays"].get((o.app or "").lower(), _S["displays"][""])
+    found = next((e for e in o.elements if e.native_id in ids), None)
+    return None if found is None else found.value.strip() or found.name
 
 
 def is_front(o: Observation, app: str) -> bool:
@@ -307,7 +350,8 @@ def _file(c: str) -> Direct | None:
     if g := _groups("delete", c):
         return files("delete", _pick(g[4:7]), path=at(_pick(g[4:7]), _pick(g[:4])))
     if g := _groups("open_file", c):
-        return files("open", _pick(g[4:7]), path=at(_pick(g[4:7]), _pick(g[:4]))) if not address(_pick(g[:4])) else None
+        sentence = bool(g[3]) and ", " in str(g[3])             # "Calculator, work it out and save it in notes.txt" is no file's name
+        return files("open", _pick(g[4:7]), path=at(_pick(g[4:7]), _pick(g[:4]))) if not sentence and not address(_pick(g[:4])) else None
     if g := _groups("list", c):
         return files("list", _pick(g[:3]), path=_pick(g[:3]))
     return None

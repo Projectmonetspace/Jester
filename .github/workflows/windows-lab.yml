@@ -36,9 +36,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install
         run: uv sync --all-packages --locked --python cpython-${{ matrix.python }}-windows-x86_64-none
-      - name: Look
+      - name: The calculator, without a model
         shell: pwsh
-        run: uv run python bench/windows_lab.py look
+        run: uv run python bench/windows_lab.py calc
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "lab-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}

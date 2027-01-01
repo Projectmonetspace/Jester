@@ -96,6 +96,15 @@ class DesktopDevice:
         return None if now is None else Observation("desktop", 0, 0, app=now.app, window_title=now.title)
 
     @property
+    def decimal_point(self) -> str:
+        """What stands before the decimals here: in much of the world a comma, and a calculator takes only that."""
+        if sys.platform != "win32":
+            return "."
+        import ctypes
+        out = ctypes.create_unicode_buffer(8)
+        return out.value if ctypes.windll.kernel32.GetLocaleInfoEx(None, 0x0E, out, 8) and len(out.value) == 1 else "."  # type: ignore[attr-defined]
+
+    @property
     def direct_browser_search(self) -> bool:
         return sys.platform == "win32"
 

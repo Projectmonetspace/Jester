@@ -237,3 +237,107 @@ def test_a_question_of_jesters_own_is_never_answered_by_a_program(tmp_path, monk
     d.own_window_in_front = lambda: True
     a = agent(tmp_path, monkeypatch, d)
     assert control(a, "Files", {"action": "click", "control": "next"}).status == "failed" and d.did == []
+
+
+class Windows(Desk):
+    """The Calculator of Windows, as it was seen on Windows 11: its frame comes to the front first and is empty for a while. What is
+    typed then is lost. Its display has a name of its own, and beside it is a list of what was worked out before."""
+
+    def __init__(self, front="Files", *, empty=0, mode="Standard", history=(), lost=0, title="Calculator"):
+        super().__init__(front)
+        self.empty, self.mode, self.history, self.lost, self.title, self.ready = empty, mode, list(history), lost, title, front == "Calculator"
+        self.shown, self.app = "0", ""
+
+    def observe(self):
+        if self.front != "Calculator":
+            return super().observe()
+        if not self.ready:
+            self.empty -= 1
+            self.ready = self.empty < 0
+            return Observation("desktop", 800, 600, [], app="ApplicationFrameHost", window_title=self.title)
+        els = [Element(i, "button", (i * 9, 90, 8, 8), name=str(i), clickable=True) for i in range(1, 11)]
+        if self.mode != "Date":
+            els.append(Element(20, "text", (0, 0, 300, 40), name=f"Display is {self.shown}", native_id="CalculatorResults", focused=True))
+        els += [Element(30 + i, "list_item", (400, 40 * i, 200, 30), name=f"{s}= {n}") for i, (s, n) in enumerate(self.history)]
+        return Observation("desktop", 800, 600, els, app="ApplicationFrameHost", window_title=self.title)
+
+    def with_keyboard(self):
+        o = self.observe() if self.front != "Calculator" else Observation("desktop", 0, 0, app="ApplicationFrameHost", window_title=self.title)
+        return Observation("desktop", 0, 0, app=o.app, window_title=o.window_title)
+
+    def perform(self, action, points):
+        keys = action.get("keys")
+        self.did.append(action["action"] if not keys else "+".join(keys))
+        if action["action"] == "open_app":
+            self.front = "Calculator"
+        elif not self.ready or self.mode == "Date" and keys != ["alt", "1"]:
+            pass
+        elif keys == ["alt", "1"]:
+            self.mode, self.shown = "Standard", "0"
+        elif keys == ["escape"]:
+            self.shown, self.line = "0", ""
+        elif action["action"] == "type":
+            if self.lost:
+                self.lost -= 1
+            else:
+                self.line, self.shown = action["text"], action["text"].split("*")[-1]
+        elif keys == ["enter"] and self.line:
+            n = eval(self.line)                                      # noqa: S307
+            self.shown = f"{n:,}" if self.mode == "Standard" else f"{n:X}"
+            self.history.insert(0, (self.line, self.shown))
+        return ActionResult(True)
+
+
+TYPED = ["escape", "type", "enter"]
+
+
+@pytest.mark.parametrize("device,did", [
+    (Windows(empty=4), ["open_app", *TYPED]), (Windows("Calculator"), TYPED), (Windows("Calculator", lost=1), ["escape", "type", "alt+1", *TYPED]),
+    (Windows("Calculator", mode="Date"), ["alt+1", *TYPED]), (Windows("Calculator", mode="Programmer"), [*TYPED, "alt+1", *TYPED]),
+    (Windows("Calculator", history=[("847 × 36", "30,492")]), TYPED), (Windows(empty=1, title="Rechner"), ["open_app", *TYPED])],
+    ids=["cold start", "open already", "keys lost once", "a mode without a display", "another mode", "the same sum in its history", "another language"])
+def test_the_calculator_of_windows(tmp_path, monkeypatch, device, did):
+    monkeypatch.setattr(direct, "DISPLAY_WAIT_S", 0.3)
+    a = agent(tmp_path, monkeypatch, device)
+    a.direct = direct.match("Open the Windows Calculator app, calculate 847 × 36, and report the displayed result.")
+    r = a.run("calculate")
+    assert (r.status, r.verified, r.usage.calls, a.asked, r.plain) == ("done", True, 0, [], True), r.summary
+    assert device.did == did and device.shown == "30,492" and "847 × 36 = 30,492" in r.summary
+    assert set(r.spans) == {"start", "input", "verify"}
+
+
+def test_the_history_is_never_taken_for_the_display(tmp_path, monkeypatch):
+    monkeypatch.setattr(direct, "DISPLAY_WAIT_S", 0.1)
+    d = Windows("Calculator", history=[("847 × 36", "30,492")], lost=9)
+    a = agent(tmp_path, monkeypatch, d)
+    a.direct = direct.match("Open Calculator and calculate 847 × 36")
+    r = a.run("calculate")
+    assert r.status == "failed" and "didn't arrive" in r.summary and r.usage.calls == 0
+
+
+def test_nothing_is_typed_into_another_program_that_has_calculator_in_its_title(tmp_path, monkeypatch):
+    class Editor(Windows):
+        def observe(self):
+            return Observation("desktop", 800, 600, [Element(1, "text_field", (0, 0, 300, 40), value=self.line, editable=True, focused=True)],
+                               app="Notepad", window_title="calculator.txt - Notepad")
+        with_keyboard = observe
+    monkeypatch.setattr(direct, "DISPLAY_START_S", 0.2)
+    d = Editor("Calculator")
+    a = agent(tmp_path, monkeypatch, d)
+    a.direct = direct.match("Open Calculator and calculate 847 × 36")
+    assert a.run("calculate").status == "failed" and d.did == ["open_app"]
+
+
+def test_a_calculator_gets_the_decimal_point_of_its_computer(tmp_path, monkeypatch):
+    class German(Windows):
+        decimal_point = ","
+
+        def perform(self, action, points):
+            if action["action"] == "type":
+                assert action["text"] == "1,5*4"
+                action = {**action, "text": "1.5*4"}
+            return super().perform(action, points)
+    d = German("Calculator")
+    a = agent(tmp_path, monkeypatch, d)
+    a.direct = direct.match("Open Calculator and calculate 1.5 × 4")
+    assert a.run("calculate").success and d.shown == "6.0"
