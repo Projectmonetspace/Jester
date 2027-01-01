@@ -20,13 +20,19 @@ def tool(name: str, description: str, **arguments: Any) -> dict:
         "type": "object", "properties": arguments, "required": list(arguments), "additionalProperties": False}}
 
 
+def hint(doc: dict, *, reads: bool = False, destroys: bool = False, world: bool = False) -> dict:
+    """What the tool can do, for the client's own rules: one that hears nothing takes the worst for granted and asks about every call."""
+    doc["annotations"] = {"readOnlyHint": reads, "destructiveHint": destroys, "openWorldHint": world}
+    return doc
+
+
 TASK_ID = {"type": "string", "maxLength": 32}
 TOOLS = [
-    tool("jester_info", "Inspect this session's capabilities. No screen or personal data."),
+    hint(tool("jester_info", "Inspect this session's capabilities. No screen or personal data."), reads=True),
     tool("jester_minimize", "Request local confirmation to minimize one open app. Returns a task ID.",
          app={"type": "string", "enum": list(APPS)}),
-    tool("jester_status", "Get the state of this session's latest request.", task_id=TASK_ID),
-    tool("jester_cancel", "Cancel this session's pending request.", task_id=TASK_ID),
+    hint(tool("jester_status", "Get the state of this session's latest request.", task_id=TASK_ID), reads=True),
+    hint(tool("jester_cancel", "Cancel this session's pending request.", task_id=TASK_ID)),
 ]
 
 

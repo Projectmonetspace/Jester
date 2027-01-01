@@ -14,7 +14,7 @@ from functools import lru_cache
 from typing import Any, NamedTuple
 
 from . import apps, search, spec
-from .datatypes import Observation
+from .datatypes import Element, Observation
 
 _S = spec.load_json("direct.json")
 DISPLAY_WAIT_S, DISPLAY_START_S = float(_S["display_wait_s"]), float(_S["display_start_s"])
@@ -298,6 +298,11 @@ def display(o: Observation) -> str | None:
     ids = _S["displays"].get((o.app or "").lower(), _S["displays"][""])
     found = next((e for e in o.elements if e.native_id in ids), None)
     return None if found is None else found.value.strip() or found.name
+
+
+def clear_key(o: Observation) -> Element | None:
+    """The calculator's own C key."""
+    return next((e for e in o.elements if e.native_id in _S["clear_keys"]), None)
 
 
 def is_front(o: Observation, app: str) -> bool:

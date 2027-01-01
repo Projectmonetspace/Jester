@@ -457,6 +457,17 @@ class RiskGate:
             prompt = UNASKED + prompt
         return GateDecision("approve", category, f"{action['name']} needs approval", prompt)
 
+    def routine(self, d: GateDecision) -> bool:
+        """A plain form button ("Submit", "Apply") that the task covers, and nothing that says more than that."""
+        return d.category == "submit" and d.element is not None and not d.prompt.startswith(UNASKED) and not self.orders and \
+            _has_phrase(d.element.label(), spec.load_json("agents.json")["routine"]) is not None
+
+    def risk_of(self, label: str = "", keys: list[str] | None = None) -> str:
+        """The category of a control called so, or of these keys, as far as that alone says. "" if it says nothing."""
+        o = Observation("desktop", 800, 600, [Element(1, "button", (0, 0, 9, 9), name=label, clickable=True)] if label else [])
+        d = self._evaluate({"action": "hotkey", "keys": keys} if keys else {"action": "click", "target": {"element": 1}}, o, None, "", None, "")
+        return d.category if d.decision == "approve" else ""
+
     def _secret_argument(self, value: Any, key: str = "") -> str | None:
         if isinstance(value, dict):
             return next((w for k, v in value.items() if (w := self._secret_argument(v, str(k)))), None)

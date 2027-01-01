@@ -263,6 +263,10 @@ QPushButton#tab:hover {{ color: {t.TEXT}; }}
 QPushButton#tab:checked {{ color: {t.TEXT}; border-bottom: 2px solid {t.WHITE}; }}
 QPushButton#chip {{ color: {t.NAV}; padding: 0 14px; }}
 QPushButton#chip:checked {{ background: {t.SELECTED}; color: {t.TEXT}; border-color: {t.WHITE}; }}
+QPushButton#choice {{ border-radius: 12px; min-height: 48px; max-height: 48px; font-size: 15px; font-weight: 600; color: {t.NAV}; }}
+QPushButton#choice:checked {{ background: {t.WHITE}; color: {t.BG}; border-color: {t.WHITE}; }}
+QPushButton#danger {{ color: {t.BAD}; border-color: {t.BAD}; font-weight: 600; }}
+QPushButton#danger:disabled {{ color: {t.MUTED}; border-color: {t.css(t.LINE)}; }}
 QDialogButtonBox QPushButton:focus, QInputDialog QPushButton:focus {{ border-color: {t.WHITE}; }}
 
 QLineEdit, QDateTimeEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{

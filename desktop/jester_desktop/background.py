@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -45,6 +45,7 @@ log = logging.getLogger(__name__)
 MAX_WAITING = 10
 KEEP_TABS = 3             # finished tabs left open for you to look at; the oldest are closed
 APPROVAL_S = 600.0
+CARD_S = 60.0             # a card for another program's request: you may be looking at that program
 SETTLED_S = 1.5           # the pill must have been free this long before a card takes it
 CLICK_GUARD_S = 0.7       # a click this soon after the card appeared was meant for something else
 
@@ -413,6 +414,7 @@ class Job:
     replies: SwarmReplies | None = None
     team: Orchestrator | Crew | None = None
     external: bool = False  # MCP phone requests cannot be saved, resumed or sent after reconnection
+    routine: bool = False   # from a connected program with full access: plain form buttons need no card
     phone_stage: str = ""
     source: str = ""  # explicit comparison page from the user
 
@@ -813,6 +815,34 @@ class Background:
             self._enqueue(job)
             return job
 
+    def why_external(self) -> str:
+        """Why a connected program can't have a web task done beside the screen. "" = it can."""
+        return self.web_problem(False)
+
+    def lane_external(self) -> Background | None:
+        """A worker that is free for one now: the first, and a second where you allow two and this computer takes them."""
+        with self._lock:
+            lanes = self._lanes()
+            if self._team() or any(j and (j.phone or j.isolated or j.where) for b in lanes for j in (b.current, *b.queue)):
+                return None
+            busy = [b for b in lanes if b._thread is not None]
+            if not busy:
+                return self
+            if len(busy) == 1 and not self.web_problem(True, check_busy=False):
+                return self._second_lane() if busy[0] is self else self
+            return None
+
+    def start_external_tab(self, text: str, epoch: int, finished: Callable, routine: bool = False) -> Job | None:
+        """A connected program's web task, in a tab of its own. It has that tab and nothing else of yours."""
+        s = self.session
+        with s._lock, self._lock:
+            lane = self.lane_external()
+            if s._cancel_epoch != epoch or self.why_external() or lane is None:
+                return None
+            job = Job(text, external=True, browser_only=True, routine=routine, lane=1 if lane is self else 2, on_end=finished)
+            lane._enqueue(job)
+            return job
+
     def submit(self, job: Job) -> str:
         why = self.refuse(job)
         if why:
@@ -1024,11 +1054,14 @@ class Background:
         ui = self.ui = BackgroundInteraction(self, control, device)
         if job.lane:
             ui.place = f"In {job.where}" if job.window else f"In task {job.lane}" if job.crew else f"In browser task {job.lane}"
-        ui.remote = job.remote or (s.together.ask_away(job.text) if s.together is not None else None)
-        agent = Agent(research.cfg if research else s.cfg, device, ui, research or s.router, control=control,
+        ui.remote = job.remote or (s.together.ask_away(job.text) if s.together is not None and not job.external else None)
+        cfg = research.cfg if research else s.cfg
+        if job.external:        # as on the screen: none of your saved facts or shortcuts, and nothing of it is kept
+            cfg = replace(cfg, memory={"enabled": False}, skills={"enabled": False}, log={**cfg.log, "enabled": False, "screenshots": False})
+        agent = Agent(cfg, device, ui, research or s.router, control=control,
                       settle_s=float(s.cfg.planner.get("settle_s", 0.35)))
         self.active_usage = agent.usage
-        agent.tools = box
+        agent.tools, agent.routine, agent.card_s = box, job.routine, CARD_S if job.external else 0.0
         if research:
             agent.before_step = self.before_step
             agent.research_url = job.source

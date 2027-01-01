@@ -186,6 +186,8 @@ class DesktopApp:
         self._partial = ""
         self._hf_said = ""          # hands-free: your words so far, as this computer hears them
         self.tray: QSystemTrayIcon | None = None
+        self._agents_action: QAction | None = None
+        self._agents_said = ""
         self._hf_action: QAction | None = None
         self._hf_shown = False      # the pill is showing hands-free "Listening…" (or "Transcribing…")
         self._last_hf_id = 0
@@ -742,7 +744,7 @@ class DesktopApp:
         if self._audio_action is not None:
             self._audio_action.setText(text)
         if self.tray is not None:
-            self.tray.setToolTip(f"Jester · {text[0].lower() + text[1:]}")
+            self.tray.setToolTip(f"Jester · {text[0].lower() + text[1:]}" + (f" · {self._agents_said}" if self._agents_said else ""))
         (self._mic_timer.start if self.resident else self._mic_timer.stop)()
 
     # ------------------------------------------------------------ tray
@@ -764,6 +766,10 @@ class DesktopApp:
         hf.triggered.connect(lambda _checked=False: self.toggle_hands_free())
         menu.addAction(hf)
         self._hf_action = hf
+        self._agents_action = QAction("", menu)
+        self._agents_action.setVisible(False)
+        self._agents_action.triggered.connect(lambda _=False: self._tools.revoke_agents())
+        menu.addAction(self._agents_action)
         self._audio_action = QAction("Microphone off", menu)      # who gets what you say, right now
         self._audio_action.setEnabled(False)
         menu.addAction(self._audio_action)
@@ -918,6 +924,7 @@ class DesktopApp:
             self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together,
                                       admission=self.session.background.admission, runner=self.session)
             self._tools.setWindowIcon(jester_icon())
+        self._tools.on_agents = self._agents_may
         self._tools.on_task = self._parallel_task if self.session.resident else None
         if agents:
             self._tools.shell.show_page(self._tools.agents_index)
@@ -930,6 +937,14 @@ class DesktopApp:
         self._tools.show()
         self._tools.raise_()
         self._tools.activateWindow()
+
+    def _agents_may(self, said: str) -> None:
+        """What connected programs may do without asking stands in the tray menu, where a click takes it back."""
+        if self._agents_action is not None and said != self._agents_said:
+            self._agents_said = said
+            self._agents_action.setText(f"{said}. Revoke")
+            self._agents_action.setVisible(bool(said))
+            self._sync_tray()
 
     def reload_config(self) -> None:
         from jester_core import config as jconfig

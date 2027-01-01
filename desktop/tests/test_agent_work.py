@@ -42,7 +42,7 @@ def link(tmp_path, monkeypatch):
 
 
 def trust(link, *capabilities, apps=(), minutes=30):
-    link.set_policy("session", minutes, capabilities, apps)
+    link.set_policy("full", minutes, capabilities or [c for c in agent_work.CAPABILITIES if c != "read"], apps)
 
 
 def ends(link, **more):
@@ -61,7 +61,7 @@ def over(s, t):
 @pytest.mark.parametrize("name,args", [
     ("jester_open_app", {"app": "Jester"}), ("jester_click", {"app": "Jester", "control": "Yes"}), ("jester_type", {"app": "jester 1.0", "text": "x"}),
     ("jester_calculate", {"expression": "import os"}), ("jester_calculate", {"expression": "1+1", "show_in": "Terminal"}),
-    ("jester_window", {"action": "explode", "app": "Files"}), ("jester_window", {"action": "close"}), ("jester_hotkey", {"app": "Files", "keys": []}),
+    ("jester_window", {"action": "explode", "app": "Files"}), ("jester_window", {"action": "close", "app": "Files"}), ("jester_close", {}), ("jester_hotkey", {"app": "Files", "keys": []}),
     ("jester_browser", {"action": "go_to", "url": "javascript:alert(1)"}), ("jester_browser", {"action": "go_to"}),
     ("jester_browser", {"action": "back", "url": "https://example.com"}), ("jester_files", {"action": "run", "path": "x"}),
     ("jester_files", {"action": "write", "path": "x"}), ("jester_files", {"action": "delete", "path": "x", "text": "y"}),
@@ -75,7 +75,7 @@ def test_what_isnt_a_request(link, name, args):
 
 def test_what_a_request_says_it_does():
     assert read("jester_type", {"app": "Notepad", "text": "hi", "control": "Name", "submit": True}).said == "Type “hi” in Notepad, field “Name”, then press Enter"
-    assert read("jester_window", {"action": "close", "app": "Notepad"}).always
+    assert read("jester_close", {"app": "Notepad"}).always
     assert read("jester_browser", {"action": "go_to", "url": "http://192.168.1.1/reset"}).always
     assert not read("jester_browser", {"action": "go_to", "url": "https://example.com/a"}).always
     assert read("jester_hotkey", {"app": "Notepad", "keys": ["Control", "S"]}).what.steps[0]["keys"] == ["ctrl", "s"]
@@ -90,20 +90,129 @@ def test_keys_that_lead_out_of_the_program(keys, mac, out):
     assert agent_work.leaves(keys, mac) is out
 
 
-# ---------------------------------------------------------------- how often you are asked
-
-def test_every_request_is_asked_about_at_first(link):
-    s = DesktopSession(link)
-    for _ in range(2):
-        t = s.call("jester_open_app", {"app": "Calculator"})
-        assert t["state"] == "pending" and "Open Calculator" in link.box.text() and not link.runner.actions
-        decide(link, True)
-        assert link.runner.direct == Direct("app", app="Calculator")
+def test_one_question_covers_the_simple_steps_of_a_task(link):
+    """Ask for approval: open the program, then work in it. The yes to the first step said that it covers the others."""
+    s, other = DesktopSession(link), DesktopSession(link)
+    t = s.call("jester_open_app", {"app": "Notepad"})
+    assert t["state"] == "pending" and "Open Notepad" in link.box.text() and "more simple steps in Notepad" in link.box.informativeText()
+    decide(link, True)
+    ends(link)
+    done = over(s, t)
+    assert done["state"] == "done" and done["summary"] == "Opened it" and done["asked"] == 1     # its own words need no second question
+    for name, args in (("jester_type", {"app": "notepad", "text": "hi"}), ("jester_hotkey", {"app": "Notepad", "keys": ["ctrl", "s"]}),
+                       ("jester_window", {"action": "maximize", "app": "Notepad"})):
+        t = s.call(name, args)
+        assert t["state"] == "running" and not link.box, name
         ends(link)
-        done = over(s, t)
-        assert done["state"] == "done" and done["summary"] == "Opened it" and done["asked"] == 1     # its own words need no second question
-        link.runner.actions.clear()
-    assert link.mode == "ask" and not link.grants()
+        assert over(s, t)["asked"] == 0
+    assert link.asked == {"task": 1} and "in Notepad" in link.grants()[0][0]
+    for who, name, args in ((s, "jester_open_app", {"app": "Calculator"}), (s, "jester_browser", {"action": "go_to", "url": "https://example.com"}),
+                            (s, "jester_close", {"app": "Notepad"}), (s, "jester_hotkey", {"app": "Notepad", "keys": ["win", "r"]}),
+                            (s, "jester_task", {"task": "Write a poem in Notepad"}), (other, "jester_open_app", {"app": "Notepad"})):
+        assert who.call(name, args)["state"] == "pending", (name, args)
+        decide(link, False)
+    assert len(link.runner.actions) == 4
+
+
+def test_a_yes_in_ask_mode_ends(link):
+    s = DesktopSession(link)
+    t = s.call("jester_open_app", {"app": "Notepad"})
+    decide(link, True)
+    ends(link)
+    over(s, t)
+    link.runner._cancel_epoch += 1                                       # Stop
+    t = s.call("jester_open_app", {"app": "Notepad"})
+    assert t["state"] == "pending" and not link.grants()
+    decide(link, True)
+    ends(link)
+    over(s, t)
+    s.grant.until = time.monotonic()
+    assert s.call("jester_open_app", {"app": "Notepad"})["state"] == "pending"
+
+
+SUM = [("jester_task", {"task": "Open Calculator and calculate 847 × 36"}), ("jester_task", {"task": "Use the calculator to work out 847 times 36"}),
+       ("jester_calculate", {"expression": "847*36", "show_in": "Calculator"})]
+
+
+@pytest.mark.parametrize("name,args", SUM)
+@pytest.mark.parametrize("mode,questions", [("ask", 1), ("auto", 0), ("full", 0)])
+def test_the_calculator_task_in_each_mode(link, mode, questions, name, args):
+    link.set_policy(mode, 30, agent_work.SINGLE)
+    s = DesktopSession(link)
+    t = s.call(name, args)
+    assert bool(link.box) is bool(questions)
+    if questions:
+        decide(link, True)
+    assert link.runner.direct.kind == "calculator"                       # no model
+    ends(link, summary="847 × 36 = 30,492", spans={"start": 0.2, "input": 0.3, "verify": 0.1})
+    done = over(s, t)
+    assert done["summary"].endswith("30,492") and done["asked"] == questions and done["calls"] == 0 and done["cost_usd"] == 0
+    assert done["measured"]["by"] == "local" and done["measured"]["questions"] == ({"request": 1} if questions else {})
+    assert done["measured"]["seconds"]["start"] == 0.2 and link.asked == ({"task": 1} if questions else {})
+
+
+@pytest.mark.parametrize("mode", ["auto", "full"])
+def test_ordinary_work_needs_no_question_when_you_chose_so(link, mode):
+    """For every client alike: a subagent is a connection of its own."""
+    link.set_policy(mode, 30, [c for c in agent_work.CAPABILITIES if c != "read"])
+    for s in (DesktopSession(link), DesktopSession(link)):
+        for name, args in (("jester_open_app", {"app": "Notepad"}), ("jester_type", {"app": "Notepad", "text": "hi"}),
+                           ("jester_browser", {"action": "go_to", "url": "https://example.com"}), ("jester_task", {"task": "Write a poem in Notepad"}),
+                           ("jester_task", {"task": "Find the height of the Eiffel Tower"})):
+            t = s.call(name, args)
+            assert t["state"] == "running" and not link.box, (name, args)
+            ends(link, plain=name != "jester_task", summary="It is 330 m tall")
+            got = over(s, t)
+            assert got["summary"] == "It is 330 m tall" and got["asked"] == 0
+        assert over(s, s.call("jester_files", {"action": "write", "path": "a.txt", "text": "x"}))["state"] == "done"
+        (link.work / "a.txt").unlink()
+    assert not link.asked
+    assert "jester_start" not in {t["name"] for t in s.tools()}
+
+
+def test_approve_for_me_asks_about_what_isnt_low_risk(link):
+    link.set_policy("auto")
+    (link.work / "old.txt").write_text("keep")
+    s = DesktopSession(link)
+    for name, args in (("jester_open_app", {"app": "Windows Terminal"}), ("jester_open_app", {"app": "Registry Editor"}), ("jester_open_app", {"app": "Bitwarden"}),
+                       ("jester_hotkey", {"app": "Notepad", "keys": ["win", "r"]}), ("jester_close", {"app": "Notepad"}),
+                       ("jester_files", {"action": "delete", "path": "old.txt"}), ("jester_browser", {"action": "go_to", "url": "http://10.0.0.1/"}),
+                       ("jester_task", {"task": "Install a program"}), ("jester_task", {"task": "Change my password on example.com"})):
+        t = s.call(name, args)
+        assert t["state"] == "pending", (name, args)
+        decide(link, False)
+        assert over(s, t)["state"] == "denied"
+    assert not link.runner.actions and link.mode == "auto"
+    s.call("jester_task", {"task": "Close Notepad"})
+    assert link.runner.more["ask_closing"]                               # asked when something closes: no question came before it
+
+
+@pytest.mark.parametrize("mode", ["ask", "auto", "full"])
+def test_a_risky_click_is_asked_once_and_where_it_happens(link, mode):
+    """The card shows who gets what. A question before it, about the same click, would be the second one."""
+    link.set_policy(mode, 30, agent_work.SINGLE)
+    s = DesktopSession(link)
+    for control, asks in (("Send", True), ("Delete", True), ("Buy now", True)):
+        t = s.call("jester_click", {"app": "Notepad", "control": control})
+        assert t["state"] == "running" and not link.box
+        # Only full access does without the question when the card's own rules see nothing in it
+        assert (link.runner.more.get("ask_act") is None) is (mode == "full"), control
+        ends(link, cards=[("send", 2.0)])
+        got = over(s, t)
+        assert got["asked"] == 1 and got["measured"]["questions"] == {"action": 1} and got["measured"]["seconds"]["action_approval"] == 2.0
+    assert link.asked == {"action": 3}
+
+
+def test_full_access_within_programs_covers_nothing_else(link):
+    trust(link, "apps", "files", "tasks", "control", apps=["Calculator"])
+    s = DesktopSession(link)
+    t = s.call("jester_click", {"app": "Excel", "control": "Submit"})
+    assert t["state"] == "running" and link.runner.more.get("ask_act") and not link.runner.more.get("routine")
+    ends(link)
+    over(s, t)
+    assert s.call("jester_task", {"task": "Write a poem"})["state"] == "pending"        # where a model works can't be told beforehand
+    decide(link, True)
+    assert not link.runner.more.get("routine")
 
 
 def test_a_sum_touches_nothing_and_asks_nothing(link):
@@ -131,10 +240,10 @@ def test_trust_covers_only_what_you_chose(link):
 
 
 def test_some_things_are_asked_every_time(link):
-    trust(link, *agent_work.CAPABILITIES, apps=["Notepad"])
+    trust(link, *agent_work.CAPABILITIES)
     (link.work / "old.txt").write_text("keep")
     s = DesktopSession(link)
-    for name, args in (("jester_window", {"action": "close", "app": "Notepad"}), ("jester_hotkey", {"app": "Notepad", "keys": ["win", "r"]}),
+    for name, args in (("jester_close", {"app": "Notepad"}), ("jester_hotkey", {"app": "Notepad", "keys": ["ctrl", "w"]}), ("jester_type", {"app": "KeePassXC", "text": "x"}),
                        ("jester_browser", {"action": "go_to", "url": "http://10.0.0.1/"}), ("jester_files", {"action": "delete", "path": "old.txt"}),
                        ("jester_files", {"action": "write", "path": "old.txt", "text": "new"}), ("jester_files", {"action": "write", "path": "x.bat", "text": "dir"})):
         assert s.call(name, args)["state"] == "pending", (name, args)
@@ -180,8 +289,9 @@ def test_what_a_file_says_is_shown_to_you_first(link):
 def test_once_for_a_task(link):
     s, other = DesktopSession(link), DesktopSession(link)
     start = {"goal": "Tidy my notes", "capabilities": ["files", "apps"], "apps": ["Notepad"]}
-    assert s.call("jester_start", start)["state"] == "unavailable"           # you didn't choose this mode
-    link.set_policy("task")
+    link.set_policy("auto")
+    assert s.call("jester_start", start)["state"] == "unavailable"           # not needed there
+    link.set_policy("ask")
     assert s.call("jester_start", {**start, "apps": []})["state"] == "unavailable"
     with pytest.raises(ValueError):
         s.call("jester_start", {**start, "apps": ["Jester"]})
@@ -205,7 +315,6 @@ def test_once_for_a_task(link):
 
 def test_the_steps_of_a_task_run_out(link, monkeypatch):
     monkeypatch.setattr(agent_work, "TASK_STEPS", 2)
-    link.set_policy("task")
     s = DesktopSession(link)
     s.call("jester_start", {"goal": "Notes", "capabilities": ["files"], "apps": []})
     decide(link, True)
@@ -230,21 +339,76 @@ def test_trust_ends(link, monkeypatch, end):
     elif end == "stop":
         link.runner._cancel_epoch += 1
     elif end == "mode":
-        link.set_policy("task")
+        link.set_policy("ask")
     else:
-        s.close()
+        link.disable()
+        link.enable()
         s = DesktopSession(link)
     assert s.call("jester_files", {"action": "write", "path": "b.txt", "text": "x"})["state"] == "pending" and not link.grants()
     assert not (link.work / "b.txt").exists()
 
 
-def test_trust_is_for_the_first_program_that_uses_it(link):
+def test_full_access_is_for_the_session_and_outlives_a_client(link):
     trust(link, "files")
     first, other = DesktopSession(link), DesktopSession(link)
-    assert over(first, first.call("jester_files", {"action": "write", "path": "a.txt", "text": "x"}))["state"] == "done"
-    assert other.call("jester_files", {"action": "write", "path": "b.txt", "text": "x"})["state"] == "pending"
-    other.close()
-    assert link.trust is not None
+    for i, s in enumerate((first, other)):
+        assert over(s, s.call("jester_files", {"action": "write", "path": f"{i}.txt", "text": "x"}))["state"] == "done"
+    first.close()
+    assert over(other, other.call("jester_files", {"action": "write", "path": "c.txt", "text": "x"}))["state"] == "done"
+    assert link.grants()[0][1] > 1700
+
+
+def test_the_emergency_stop_ends_work_waiting_work_and_what_was_allowed(link):
+    trust(link)
+    s = DesktopSession(link)
+    a, b = s.call("jester_open_app", {"app": "A"}), s.call("jester_open_app", {"app": "B"})
+    assert (a["state"], b["state"]) == ("running", "queued")
+    link.runner.stop = lambda: setattr(link.runner, "_cancel_epoch", link.runner._cancel_epoch + 1)
+    control = link.runner.control
+    link.stop_all()
+    assert control.stopped and over(s, a)["state"] == over(s, b)["state"] == "cancelled" and not link.grants() and link.mode == "ask"
+    assert link.runner._cancel_epoch == 1
+
+
+def test_revoking_while_it_works_asks_about_the_next_step(link):
+    trust(link)
+    s = DesktopSession(link)
+    a, b = s.call("jester_open_app", {"app": "A"}), s.call("jester_open_app", {"app": "B"})
+    link.revoke()
+    assert not link.runner.control.stopped                              # what runs goes on
+    ends(link)
+    until(lambda: link.box)
+    assert over(s, a)["state"] == "done" and s.tickets[b["task_id"]].state == "pending"
+
+
+# ---------------------------------------------------------------- what is handed over
+
+@pytest.mark.parametrize("asked,answer,places,review", [
+    ("Write a poem in Notepad", "Wrote it", {"Notepad Untitled - Notepad", "tool:files.write"}, False),
+    ("What is the weather in Goa?", "31 degrees and sunny", {"chrome Weather in Goa - Google Search", "tool:browser.open"}, False),
+    ("Summarise my newest mail", "Sam asks about Friday", set(), True),
+    ("What does it say there?", "Sam asks about Friday", {"chrome Inbox (3) - Gmail"}, True),
+    ("What does the page say?", "The key is sk-" + "abcdefghijklmnopqrstuvwx", set(), True),
+    ("Look it up", "Room 4", {"tool:notion.search"}, True),
+    ("Look it up", "Room 4", {"tool:files.read"}, True),
+    ("What is the number?", "4111 1111 1111 1111", set(), True)])
+@pytest.mark.parametrize("mode", ["ask", "auto", "full"])
+def test_only_what_may_be_private_is_shown_to_you_first(link, mode, asked, answer, places, review):
+    trust(link) if mode == "full" else link.set_policy(mode)
+    s = DesktopSession(link)
+    t = s.call("jester_task", {"task": asked})
+    if link.box:
+        decide(link, True)
+    ends(link, summary=answer, plain=False, places=frozenset(places))
+    if review:
+        until(lambda: link.box)
+        assert "summary" not in s.call("jester_status", {"task_id": t["task_id"]})
+        decide(link, False)
+        got = over(s, t)
+        assert "summary" not in got and got["withheld"] and got["measured"]["questions"]["share"] == 1
+    else:
+        got = over(s, t)
+        assert got["summary"] == answer and "share" not in got["measured"]["questions"]
 
 
 def test_no_tool_changes_what_is_allowed():
@@ -308,7 +472,6 @@ def test_as_many_at_once_as_this_computer_takes(link, monkeypatch):
         go.clear()
         most[0] = 0
         s = DesktopSession(link)
-        link.trust.owner = None
         for i in range(5):
             s.call("jester_files", {"action": "write", "path": f"{i}.txt", "text": ""})
         until(lambda: now[0] == slots)
@@ -345,7 +508,7 @@ def test_nobody_sees_or_stops_anothers(link):
     b.close()
     assert link.box and a.state == "pending" and not link.line
     decide(link, True)
-    assert link.runner.actions == ["Open A"]
+    assert link.runner.actions == ["Open A"] and not b.tickets[u["task_id"]].outcome
     a.close()
     assert link.runner.control.stopped
 
@@ -360,25 +523,28 @@ def test_stop_during_a_question_ends_everything_that_waits(link):
     assert not link.runner.actions and {t.state for t in s.tickets.values()} <= {"denied", "cancelled"} and not link.line
 
 
-def test_what_cant_be_done_without_a_model_is_asked_again(link):
-    """A model costs money and sees the screen: your yes to the short way isn't a yes to that."""
-    trust(link, "calculate")
+@pytest.mark.parametrize("mode", ["ask", "auto", "full"])
+def test_what_fails_without_a_model_never_goes_on_to_one(link, mode):
+    """A model costs money and sees the screen. Only the client's own, later request can lead to one."""
+    trust(link) if mode == "full" else link.set_policy(mode)
     s = DesktopSession(link)
-    t = s.call("jester_task", {"task": "Open Calculator and calculate 847 × 36."})
-    assert t["state"] == "running" and link.runner.direct.kind == "calculator"
-    ends(link, status="failed", success=False, summary="Not done: the calculator doesn't show the result")
-    until(lambda: link.box)
-    assert "configured models" in link.box.informativeText() and len(link.runner.actions) == 1
-    decide(link, True)
-    assert link.runner.direct is None and len(link.runner.actions) == 2
-    usage = UsageTracker()
-    ends(link, summary="30,492", plain=False, usage=usage)
-    until(lambda: link.box)                                             # a model wrote this: shown to you first
-    decide(link, True)
-    assert over(s, t)["summary"] == "30,492"
-    t = s.call("jester_calculate", {"expression": "847*36", "show_in": "Calculator"})
-    ends(link, status="failed", success=False, summary="Not done: no such program")
-    assert over(s, t)["state"] == "failed" and not link.box             # a single step never becomes a model's work
+    for name, args in SUM:
+        t = s.call(name, args)
+        if link.box:
+            decide(link, True)
+        ran = len(link.runner.actions)
+        ends(link, status="failed", success=False, summary="Not done: the calculator doesn't show the result")
+        got = over(s, t)
+        assert got["state"] == "failed" and "doesn't show" in got["summary"] and "use_model" in got["hint"] and got["calls"] == 0
+        assert not link.box and len(link.runner.actions) == ran
+    t = s.call("jester_task", {**SUM[0][1], "use_model": True})
+    assert bool(link.box) is (mode == "ask")
+    if link.box:
+        assert "may cost money" in link.box.informativeText()
+        decide(link, True)
+    assert link.runner.direct is None
+    ends(link, summary="30,492", plain=False)
+    assert over(s, t)["summary"] == "30,492" and over(s, t)["measured"]["by"] == "model"
 
 
 def test_what_it_cost_is_a_number_and_unknown_is_said(link):
@@ -423,7 +589,8 @@ def test_a_single_step_answers_with_its_result(link):
 
     class Pipe:
         def write(self, b):
-            sent.append(agent_link.json.loads(b))
+            if b'"method"' not in b:
+                sent.append(agent_link.json.loads(b))
 
         def abort(self):
             pass

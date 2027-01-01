@@ -233,6 +233,8 @@ class TaskResult:
     kept: dict[str, str] = field(default_factory=dict)   # the exact values it kept (kept.py), for a task that needs its result
     plain: bool = False      # the summary has nothing in it but what was asked and what Jester worked out: nothing read from your screen or files
     spans: dict[str, float] = field(default_factory=dict)       # seconds: start (a program until it can be used), input, verify; of work without a model
+    cards: list[tuple[str, float]] = field(default_factory=list)        # every question on the way: its category, how many seconds it was open
+    places: frozenset[str] = frozenset()        # the programs, window titles and tools it saw or used. Only for deciding what you review; never written down
 
     def where_the_time_went(self) -> str:
         """For the log, when somebody says it was slow. No names and no words in it."""
@@ -409,6 +411,7 @@ class _Finish:
     plain: bool = False           # see TaskResult.plain
 
 
+FIELD_S = 1.5        # how long text waits for a field that has the keyboard. Some programs never say that they have one
 _DOES = {"click", "tap", "long_press", "double_tap", "type", "hotkey", "drag", "open_app"}      # not: scrolling, going back, waiting
 
 
@@ -525,6 +528,12 @@ class Agent:
         self.direct: direct.Direct | None = None      # exactly this is to be done (an external agent's request), whatever the words are
         self.agreed: frozenset[str] = frozenset()     # questions of tools that were already answered, word for word, before this began
         self.spans: dict[str, float] = {}             # of work without a model: seconds for starting a program, putting in, checking
+        self.cards: list[tuple[str, float]] = []      # the questions you were asked while it ran: category, seconds
+        self.places: set[str] = set()                 # where it looked
+        self.card_s = 0.0                             # a card stays at least so long: another program asked, and you may be looking there
+        self.routine = False                          # you gave a connected program full access: harmless form buttons need no card
+        self.ask_closing = False                      # closing a window or tab is asked: nobody looked at this task before it began
+        self.ask_act = ""                             # this question belongs to the first act, unless the gate has one of its own for it
         self.local_only = False                       # never ask a model: what can't be done without one has failed
         self.done_hide_ms = 3000   # 0: the "done" pill stays (the resident app moves on to its ready state)
 
@@ -601,7 +610,7 @@ class Agent:
             log.warning("couldn't read memory", exc_info=True)
             self._facts = []
         self._tools = {}
-        self._timing, self.spans = {}, {}
+        self._timing, self.spans, self.cards, self.places = {}, {}, [], set()
         moments, self.moments = self.moments or Moments(), None
         moments.mark("text")
         self._moments = moments
@@ -632,7 +641,7 @@ class Agent:
             models = slots.ran_lines(rows) or ["No model was needed for this one."]
             res = TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage, str(logger.dir) if logger.enabled else "", st.history,
                              [{"step": s, **t} for s, t in sorted(self._timing.items())], st.chooser_steps, f.verified, f.evidence, models, moments,
-                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept), f.plain, dict(self.spans))
+                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept), f.plain, dict(self.spans), list(self.cards), frozenset(self.places))
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
                          action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms(),
@@ -1054,12 +1063,20 @@ class Agent:
             return sum(direct.shows(t, value) for e in o.elements for t in (e.name, e.value, e.description) if t and t.strip() not in (press, typed))
 
         why = "the calculator doesn't show the result"
-        for again in (False, True):
+        for again in range(3):
             if again and not known:
                 break
             began = time.monotonic()
             clear: list[dict[str, Any]] = [{"action": "hotkey", "keys": ["escape"], "reason": "Clearing the calculator"}]
-            for action in [standard, *clear] if again else clear:
+            if again:
+                # Another mode, or nothing in the window has the keyboard (after the graphs): then its own C key gives it back.
+                if (stop := self._key_in(st, standard, obs, front)) is not None:
+                    return stop or None
+                self.control.sleep(0.3)
+                obs, _ = self._wait_for(st, lambda o: front(o) and direct.display(o) is not None, 2.0)
+                if c := direct.clear_key(obs):
+                    clear = [{"action": "click", "target": {"element": c.id}, "reason": "Clearing the calculator"}]
+            for action in clear:
                 if (stop := self._key_in(st, action, obs, front)) is not None:
                     return stop or None
             # Cleared: an old result that is the same number can't be taken for the new one.
@@ -1153,6 +1170,10 @@ class Agent:
             if not there or mine():                 # a question of Jester's own is never answered by a program
                 return fail(f"{d.app} isn't the program in front")  # type: ignore[func-returns-value]
             action = dict(raw)
+            if action["action"] == "type" and not action.get("control"):        # a window that just opened may not have the keyboard in its text yet
+                obs, _ = self._wait_for(st, lambda o: front(o) and (f := o.focused()) is not None and f.editable, FIELD_S)
+                if not front(obs) or mine():
+                    return fail(f"{d.app} isn't the program in front")  # type: ignore[func-returns-value]
             if want := " ".join(str(action.pop("control", "")).split()).casefold():
                 typing = action["action"] == "type"
                 hits = [e for e in obs.elements if e.enabled and (e.editable if typing else e.clickable or e.editable)
@@ -1477,6 +1498,8 @@ class Agent:
             past.outcome = "worked, a moment later"
             st.failures, st.no_change = 0, None
             st.logger.write(vstep, "verify", result={"ok": True, "changed": True}, message="late")
+        if len(self.places) < 200:
+            self.places.add(f"{obs.app} {obs.window_title}"[:200])
         for el, marker in injection.scan(obs):
             st.logger.write(st.step, "observe", message=f"possible injection in [{el.id}]: {marker!r}")
             self.gate.orders = self.gate.orders or marker
@@ -2149,6 +2172,11 @@ class Agent:
         nameless = None
         if decision.decision == "allow" and not approved:
             nameless = self._one_more(st, action, closes) if closes and st.closed else self._nameless(st, action, obs)
+            if nameless is None and closes and self.ask_closing:
+                nameless = GateDecision("approve", "other", "another program's task closes something", f"Close this {closes}? Work that isn't saved may be lost.")
+            if nameless is None and self.ask_act and name in _DOES:
+                nameless = GateDecision("approve", "other", "another program asks for it", self.ask_act)
+        self.ask_act = "" if name in _DOES else self.ask_act
         if nameless == _END:
             return _END
         stop = self._gated(st, action, nameless or decision, details)
@@ -2316,7 +2344,9 @@ class Agent:
             return _END
         if decision.decision == "handoff":
             self._hud("paused", decision.prompt, buttons=["resume", "stop"])
+            t0 = time.monotonic()
             ok = self.ui.handoff(decision.prompt, self.control)
+            self.cards.append((decision.category, time.monotonic() - t0))
             logger.write(step, "gate", gate={"decision": "handoff", "category": decision.category,
                                              "reason": decision.reason, "approved": ok})
             if not ok:
@@ -2324,14 +2354,20 @@ class Agent:
             st.history.append(prompts.Step(action, prompts.DONE_BY_USER))
             st.force_image = True
             return _END
+        if decision.decision == "approve" and self.routine and self.gate.routine(decision):
+            logger.write(step, "gate", gate={"decision": "allow", "category": decision.category, "reason": "routine, under full access"})
+            return None
         if decision.decision == "approve":
             timeout = float(self.cfg.safety.get("approval_timeout_s", 5))
+            timeout = max(timeout, self.card_s)
             if details:  # more to read than the pill can show: the card has it all, with time to read it
                 timeout = max(timeout, 20.0)
             self._hud("approval", decision.prompt, buttons=["approve", "cancel"], **({"reply": details} if details else {}),
                       approval={"prompt": decision.prompt, "category": decision.category,
                                 "timeout_ms": max(1000, int(timeout * 1000))})
+            t0 = time.monotonic()
             approved = bool(self.ui.approve(decision.prompt, decision.category, timeout, self.control))
+            self.cards.append((decision.category, time.monotonic() - t0))
             logger.write(step, "gate", gate={"decision": "approve", "category": decision.category,
                                              "reason": decision.reason, "approved": approved})
             if details:
@@ -2369,6 +2405,7 @@ class Agent:
         if self.control.stopped or self.control.paused:
             return _END
         self._about_to(step, text, weighty)
+        self.places.add(f"tool:{name}")
         t0 = time.monotonic()
         try:
             got, ok = str(tool.run(args, self.control.stop_event)), True
@@ -2481,7 +2518,9 @@ class Agent:
         timeout = max(20.0, float(self.cfg.safety.get("approval_timeout_s", 5)))
         self._hud("approval", prompt, buttons=["approve", "cancel"],
                   approval={"prompt": prompt, "category": "other_company", "timeout_ms": int(timeout * 1000)})
+        t0 = time.monotonic()
         ok = bool(self.ui.approve(prompt, "other_company", timeout, self.control))
+        self.cards.append(("other_company", time.monotonic() - t0))
         self._hud("thinking", "")
         return ok
 
@@ -2542,11 +2581,15 @@ class Agent:
         if kind in ("credential", "takeover"):
             prompt = q or "Please do this step yourself, then press Resume."
             self._hud("paused", prompt, buttons=["resume", "stop"])
+            t0 = time.monotonic()
             ok = self.ui.handoff(prompt, self.control)
+            self.cards.append((kind, time.monotonic() - t0))
             logger.write(step, "user", message=f"handoff ({kind}): {'resumed' if ok else 'stopped'}")
             return prompts.DONE_BY_USER if ok else None
         self._hud("paused", q, buttons=["stop"])
+        t0 = time.monotonic()
         answer = self.ui.ask(q, self.control)
+        self.cards.append(("question", time.monotonic() - t0))
         logger.write(step, "user", message=f"asked: {q}")
         if answer is None:
             return None

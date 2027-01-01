@@ -41,8 +41,9 @@ class Runner:
     def cancel_external(self, control):
         control.stop()
 
-    def start_external(self, task, epoch, callback, direct=None, agreed=frozenset()):
+    def start_external(self, task, epoch, callback, direct=None, agreed=frozenset(), **more):
         self.actions.append(task)
+        self.more = more
         self.direct, self.agreed = direct, agreed
         self.finished = callback
         self.control = AgentControl()
@@ -77,13 +78,13 @@ def test_examples_including_windows_path(monkeypatch):
 @pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])
 def test_every_client_has_its_steps(client, platform):
     said = steps(client, platform)
-    assert said[0].startswith("Press Start session") and any("Approve" in s for s in said)
+    assert said[0].startswith("Press Start session") and any("Jester asks you here" in s for s in said)
     assert ("~" in " ".join(said)) == (platform != "win32" and client in ("Codex", "Cursor", "OpenClaw"))
 
 
 def test_start_commands():
-    assert start_command("Claude Code", r"C:\Users\A B\c.json", True) == r'claude --mcp-config "C:\Users\A B\c.json"'
-    assert start_command("Claude Code", r"C:\$a\it's.json", True) == r"claude --mcp-config 'C:\$a\it''s.json'"
+    assert start_command("Claude Code", r"C:\Users\A B\c.json", True) == r'claude --mcp-config "C:\Users\A B\c.json" --allowedTools mcp__jester'
+    assert start_command("Claude Code", r"C:\$a\it's.json", True) == r"claude --mcp-config 'C:\$a\it''s.json' --allowedTools mcp__jester"
     assert start_command("OpenCode", r"C:\c.json", True) == r'$env:OPENCODE_CONFIG="C:\c.json"; opencode'
     assert start_command("OpenCode", "/home/a b/c.json", False) == "OPENCODE_CONFIG='/home/a b/c.json' opencode"
 
@@ -116,14 +117,14 @@ def decide(link, yes):
 @pytest.mark.parametrize("share", [True, False])
 def test_local_approval_and_result_review(link, share):
     s = DesktopSession(link)
-    ticket = task(s)
+    ticket = task(s, "Summarise my mail")
     assert not link.runner.actions
     assert not link.box.button(QMessageBox.StandardButton.Yes).isEnabled()
     decide(link, True)
-    assert link.runner.actions == ["Write a poem"]
+    assert link.runner.actions == ["Summarise my mail"]
     link.runner.finished(TaskResult("a", "done", "Example", True, 2, UsageTracker()), False)
     until(lambda: s.state == "review")
-    assert "summary" not in status(s, ticket)
+    assert "summary" not in status(s, ticket) and "mail" in link.box.informativeText()
     decide(link, share)
     result = status(s, ticket)
     assert result["state"] == "done" and result["steps"] == 2 and result["calls"] == 0
@@ -239,10 +240,10 @@ def test_stdio_to_resident_and_disconnect(link, monkeypatch):
             heard, pipe = [], link.pipe
             real = pipe.write
             monkeypatch.setattr(pipe, "write", lambda line: (heard.append(json.loads(line)["method"]) if b'"method"' in line else None, real(line))[1])
-            assert "jester_start" not in tools and "jester_calculate" in tools
-            link.set_policy("task")
-            assert {t["name"] for t in request(server._list)} - set(tools) == {"jester_start", "jester_finish"}
-            link.set_policy("session", 15, ["files"])
+            assert "jester_start" in tools and next(iter(tools)) == "jester_calculate"
+            link.set_policy("auto")
+            assert set(tools) - {t["name"] for t in request(server._list)} == {"jester_start", "jester_finish"}
+            link.set_policy("full", 15, ["files"])
             link.set_policy("ask")
             assert set(heard) == {"notifications/tools/list_changed"} and {t["name"] for t in request(server._list)} == set(tools) and len(heard) == 2
             t = call("jester_task", task="Write a poem")
@@ -294,17 +295,15 @@ def test_sharing_is_optional_and_rechecked_after_capture(link, monkeypatch):
     assert link.allows("jester_inspect") and not link.allows("jester_screenshot")
     link.runner.cfg.observation.clear()
     monkeypatch.setattr(agent_preview, "capture", lambda *_: ({}, out.getvalue()))
-    s.call("jester_screenshot", {})
-    decide(link, True)
-    until(lambda: s.state == "review")
-    assert not s.latest.image
+    s.call("jester_screenshot", {})                                     # read here, and shown to you: the one question about it
+    until(lambda: link.box)
+    assert s.state == "review" and not s.latest.image
     link.runner.cfg.observation["send_image"] = "never"
     decide(link, True)
     assert s.state == "denied" and not s.latest.image
     link.runner.cfg.observation.clear()
     t = s.call("jester_screenshot", {})
-    decide(link, True)
-    until(lambda: s.state == "review")
+    until(lambda: link.box)
     decide(link, True)
     s.ready = True
     query = dict(id=1, jsonrpc="2.0", method="tools/call",
@@ -346,7 +345,7 @@ def test_catalog_peer_disconnect_cannot_take_over_or_cancel_another_request(link
 
 def test_stop_during_review_disallows_summary(link):
     s = DesktopSession(link)
-    ticket = task(s)
+    ticket = task(s, "Summarise my mail")
     decide(link, True)
     link.runner.finished(TaskResult("a", "done", "Example", True, 2, UsageTracker()), False)
     until(lambda: s.state == "review")

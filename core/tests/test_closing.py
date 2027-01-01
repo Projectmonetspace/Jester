@@ -59,7 +59,7 @@ class UI(NullInteraction):
         return self.yes
 
 
-def run(task, browser, yes=False, steps=8, one=None):
+def run(task, browser, yes=False, steps=8, one=None, **more):
     """A model that closes the tab in front again and again, as a real one did."""
     script = []
     for i in range(steps):
@@ -67,8 +67,10 @@ def run(task, browser, yes=False, steps=8, one=None):
         script.append(one or {"action": "click", "target": {"element": max(n, 2)}, "reason": "Closing the selected tab"})
     cfg = config.load(overrides={"roles": {"actor": ["fake:demo"]}, "log": {"enabled": False}})
     fake, ui = FakeProvider(script=script), UI(yes)
-    res = Agent(cfg, browser, ui, Router(cfg, providers={"fake": fake}), settle_s=0).run(task)
-    return res, ui, fake
+    a = Agent(cfg, browser, ui, Router(cfg, providers={"fake": fake}), settle_s=0)
+    for k, v in more.items():
+        setattr(a, k, v)
+    return a.run(task), ui, fake
 
 
 CTRL_W = {"action": "hotkey", "keys": ["ctrl", "w"], "reason": "Closing the tab"}
@@ -105,6 +107,17 @@ def test_one_that_didnt_visibly_work_is_asked_about_not_refused():
     last = {"action": "click", "target": {"element": 6}, "reason": "Closing the tab"}
     _, ui, _ = run("close the tab about LLMs", b, yes=True, steps=2, one=last)
     assert b.tabs == ["Mail", "Docs"] and len(ui.asked) == 1
+
+
+def test_a_task_nobody_looked_at_asks_before_it_closes_anything():
+    """A connected program's task that began without a question."""
+    b = Browser("Mail", "Docs", "LLMs")
+    res, ui, _ = run("close the tab about LLMs", b, ask_closing=True)
+    assert b.tabs == ["Mail", "Docs", "LLMs"] and ui.asked == ["Close this tab? Work that isn't saved may be lost."] and res.status == "cancelled"
+    assert [c for c, _ in res.cards] == ["other"]
+    b = Browser("Mail", "Docs", "LLMs")
+    _, ui, _ = run("close the tab about LLMs", b, yes=True, ask_closing=True)
+    assert b.tabs == ["Mail", "Docs"] and len(ui.asked) == 1              # one was asked for, and no more than one is closed
 
 
 def test_finishing_after_a_refusal_is_done_not_failed():

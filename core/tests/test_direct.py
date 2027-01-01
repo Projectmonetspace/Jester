@@ -194,6 +194,50 @@ def test_a_named_control_in_the_named_program_and_nowhere_else(tmp_path, monkeyp
     assert d.did == ["click", "click"] and len(a.asked) == 1 and "send" in a.asked[0].lower()
 
 
+class Form(Desk):
+    def observe(self):
+        o = super().observe()
+        o.elements = [Element(i, "button", (i * 40, 10, 30, 20), name=n, clickable=True) for i, n in enumerate(("Submit", "Submit payment", "Send", "Delete", "next"), 1)]
+        return o
+
+
+def test_full_access_waives_only_the_plain_buttons_of_a_form(tmp_path, monkeypatch):
+    for routine, name, asks in ((False, "Submit", 1), (True, "Submit", 0), (True, "Submit payment", 1), (True, "Send", 1), (True, "Delete", 1)):
+        d = Form()
+        a = agent(tmp_path, monkeypatch, d)
+        a.routine, a.gate.orders = routine, ""
+        r = control(a, "Files", {"action": "click", "control": name})
+        assert (r.status, len(a.asked), len(r.cards)) == ("done", asks, asks), (routine, name, a.asked)
+        assert "click" in d.did and all(s >= 0 for _, s in r.cards)
+
+
+def test_a_question_that_waits_for_the_act_is_the_only_one(tmp_path, monkeypatch):
+    for name, said in (("Send", None), ("next", "Click next in Files?")):
+        a = agent(tmp_path, monkeypatch, Form())
+        a.ask_act = "Click next in Files?"
+        r = control(a, "Files", {"action": "click", "control": name})
+        assert r.status == "done", (name, r.summary, a.asked)
+        assert len(a.asked) == 1 and (said is None or a.asked == [said])
+    d = Form()
+    a = agent(tmp_path, monkeypatch, d)
+    a.ask_act, a.ui.approve = "Click next in Files?", lambda prompt, c, timeout, ctl: a.asked.append(timeout)
+    a.card_s = 60.0
+    assert control(a, "Files", {"action": "click", "control": "next"}).status == "cancelled" and "click" not in d.did and a.asked == [60.0]
+
+
+def test_text_waits_for_a_window_that_just_opened(tmp_path, monkeypatch):
+    class Slow(Desk):
+        looks = 0
+
+        def observe(self):
+            self.looks += 1
+            f = [Element(1, "text_field", (0, 0, 300, 40), name="", value=self.line, editable=True, focused=True)] if self.looks > 4 else []
+            return Observation("desktop", 800, 600, f, app="Files", window_title="Files")
+    d = Slow()
+    a = agent(tmp_path, monkeypatch, d)
+    assert control(a, "Files", {"action": "type", "text": "hello"}).status == "done" and d.line == "hello" and d.looks > 4
+
+
 def test_blocked_apps_and_never_hold_for_an_external_agent_too(tmp_path, monkeypatch):
     d = Desk()
     a = agent(tmp_path, monkeypatch, d, blocked_apps=["files"])
@@ -243,10 +287,10 @@ class Windows(Desk):
     """The Calculator of Windows, as it was seen on Windows 11: its frame comes to the front first and is empty for a while. What is
     typed then is lost. Its display has a name of its own, and beside it is a list of what was worked out before."""
 
-    def __init__(self, front="Files", *, empty=0, mode="Standard", history=(), lost=0, title="Calculator"):
+    def __init__(self, front="Files", *, empty=0, mode="Standard", history=(), lost=0, title="Calculator", deaf=False):
         super().__init__(front)
         self.empty, self.mode, self.history, self.lost, self.title, self.ready = empty, mode, list(history), lost, title, front == "Calculator"
-        self.shown, self.app = "0", ""
+        self.shown, self.app, self.deaf = "0", "", deaf
 
     def observe(self):
         if self.front != "Calculator":
@@ -257,6 +301,7 @@ class Windows(Desk):
             return Observation("desktop", 800, 600, [], app="ApplicationFrameHost", window_title=self.title)
         els = [Element(i, "button", (i * 9, 90, 8, 8), name=str(i), clickable=True) for i in range(1, 11)]
         if self.mode != "Date":
+            els.append(Element(21, "button", (0, 50, 30, 30), name="Clear", native_id="clearButton", clickable=True))
             els.append(Element(20, "text", (0, 0, 300, 40), name=f"Display is {self.shown}", native_id="CalculatorResults", focused=True))
         els += [Element(30 + i, "list_item", (400, 40 * i, 200, 30), name=f"{s}= {n}") for i, (s, n) in enumerate(self.history)]
         return Observation("desktop", 800, 600, els, app="ApplicationFrameHost", window_title=self.title)
@@ -270,7 +315,9 @@ class Windows(Desk):
         self.did.append(action["action"] if not keys else "+".join(keys))
         if action["action"] == "open_app":
             self.front = "Calculator"
-        elif not self.ready or self.mode == "Date" and keys != ["alt", "1"]:
+        elif action["action"] == "click" and action["target"] == {"element": 21}:
+            self.deaf, self.shown, self.line = False, "0", ""
+        elif not self.ready or self.deaf and keys != ["alt", "1"] or self.mode == "Date" and keys != ["alt", "1"]:
             pass
         elif keys == ["alt", "1"]:
             self.mode, self.shown = "Standard", "0"
@@ -292,10 +339,10 @@ TYPED = ["escape", "type", "enter"]
 
 
 @pytest.mark.parametrize("device,did", [
-    (Windows(empty=4), ["open_app", *TYPED]), (Windows("Calculator"), TYPED), (Windows("Calculator", lost=1), ["escape", "type", "alt+1", *TYPED]),
-    (Windows("Calculator", mode="Date"), ["alt+1", *TYPED]), (Windows("Calculator", mode="Programmer"), [*TYPED, "alt+1", *TYPED]),
+    (Windows(empty=4), ["open_app", *TYPED]), (Windows("Calculator"), TYPED), (Windows("Calculator", lost=1), ["escape", "type", "alt+1", "click", "type", "enter"]),
+    (Windows("Calculator", mode="Date"), ["alt+1", *TYPED]), (Windows("Calculator", mode="Programmer"), [*TYPED, "alt+1", "click", "type", "enter"]), (Windows("Calculator", deaf=True), ["escape", "type", "alt+1", "click", "type", "enter"]),
     (Windows("Calculator", history=[("847 × 36", "30,492")]), TYPED), (Windows(empty=1, title="Rechner"), ["open_app", *TYPED])],
-    ids=["cold start", "open already", "keys lost once", "a mode without a display", "another mode", "the same sum in its history", "another language"])
+    ids=["cold start", "open already", "keys lost once", "a mode without a display", "another mode", "nothing has the keyboard", "the same sum in its history", "another language"])
 def test_the_calculator_of_windows(tmp_path, monkeypatch, device, did):
     monkeypatch.setattr(direct, "DISPLAY_WAIT_S", 0.3)
     a = agent(tmp_path, monkeypatch, device)

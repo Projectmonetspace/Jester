@@ -350,35 +350,55 @@ def test_asking_less_is_your_choice_and_ends_with_a_click(win, qapp):
     from jester_desktop.agent_work import read
     win.runner = SimpleNamespace(_cancel_epoch=0, cfg=win.cfg())
     win.shell.show_page(win.agents_index)
-    assert not win.agent_mode.isEnabled() and win.agent_trust.isHidden()
+    assert list(win.agent_modes) == ["ask", "auto", "full"] and [b.text() for b in win.agent_modes.values()] == ["Ask for approval", "Approve for me", "Full access"]
+
+    def chosen():
+        return [k for k, b in win.agent_modes.items() if b.isChecked()]
+    assert chosen() == ["ask"] and win.agent_trust.isHidden() and not win.agent_stop.isEnabled()
     win.agent_enable.click()
     link = win.agent_link
-
-    def choose(mode):
-        win.agent_mode.setCurrentIndex(win.agent_mode.findData(mode))
-        win.agent_mode.activated.emit(win.agent_mode.currentIndex())
-    assert link.mode == "ask" and win.agent_mode.currentData() == "ask"
-    choose("session")
-    assert link.mode == "ask" and not win.agent_trust.isHidden()                 # nothing is allowed yet
+    assert link.mode == "ask" and win.agent_stop.isEnabled()
+    win.agent_modes["full"].click()
+    win.refresh()
+    assert link.mode == "ask" and not win.agent_trust.isHidden() and chosen() == ["full"]        # nothing is allowed yet
+    assert not win.agent_caps["read"].isChecked() and win.agent_caps["tasks"].isChecked()
+    for tick in win.agent_caps.values():
+        tick.setChecked(False)
     win.agent_allow.click()
     assert link.mode == "ask" and "at least one" in win.agent_note.text()
     win.agent_caps["apps"].setChecked(True)
-    win.agent_allow.click()
-    assert link.mode == "ask" and "Name the programs" in win.agent_note.text()
     win.agent_apps.setText("Notepad, Calculator")
+    told = []
+    win.on_agents = told.append
     win.agent_allow.click()
     client = DesktopSession(link)
-    assert link.grant_of(client).covers(read("jester_open_app", {"app": "Notepad"}))
-    assert "open programs in Notepad, Calculator" in win.agent_allowed.text() and "left" in win.agent_allowed.text()
-    assert not win.agent_revoke.isHidden() and win.agent_mode.currentData() == "session"
+    assert link.grant_of(client).covers(read("jester_open_app", {"app": "Notepad"})) and not link.grant_of(client).covers(read("jester_open_app", {"app": "Excel"}))
+    assert "open programs in Notepad, Calculator" in win.agent_allowed.text() and ("29:5" in win.agent_allowed.text() or "30:00" in win.agent_allowed.text())
+    assert not win.agent_revoke.isHidden() and win.agent_trust.isHidden() and chosen() == ["full"] and told[-1].startswith("Full access")
     win.refresh()
     win.agent_revoke.click()
-    assert link.grant_of(client) is None and win.agent_revoke.isHidden() and not win.agent_allowed.text()
-    choose("task")
-    assert link.mode == "task" and not link.grants()
+    assert link.grant_of(client) is None and win.agent_revoke.isHidden() and not win.agent_allowed.text() and chosen() == ["ask"] and told[-1] == ""
+    win.agent_modes["auto"].click()
+    assert link.mode == "auto" and "low-risk" in win.agent_allowed.text()
+    link.runner._cancel_epoch += 1                          # Stop, from anywhere
+    win.refresh()
+    assert link.mode == "ask" and chosen() == ["ask"]
+    stopped = []
+    link.runner.stop = lambda: stopped.append(1)
+    win.agent_modes["auto"].click()
+    win.agent_stop.click()
+    assert stopped == [1] and link.mode == "ask" and chosen() == ["ask"] and "Stopped" in win.agent_note.text()
+    win.agent_disable.click()
+    win.agent_modes["auto"].click()                         # chosen before the session begins
+    win.agent_enable.click()
+    assert win.agent_link.mode == "auto"
     win.agent_disable.click()
     win.agent_enable.click()
-    assert win.agent_link.mode == "ask" and win.agent_mode.currentData() == "ask"      # a new session starts at the beginning
+    assert win.agent_link.mode == "ask" and chosen() == ["ask"]                     # a new session starts at the beginning
+    win.agent_disable.click()
+    win.agent_modes["full"].click()                         # one click for the session and for full access
+    win.agent_allow.click()
+    assert win.agent_link.mode == "full" and win.agent_link.address
     win.agent_disable.click()
 
 

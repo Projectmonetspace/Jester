@@ -1,0 +1,19 @@
+{
+  "$comment": "For programs connected over MCP: what is asked about although you chose to be asked less. Whole words, any case, in any place of the request. Only words and names decide, never a model.",
+  "private": ["mail", "mails", "email", "emails", "e-mail", "e-mails", "inbox", "gmail", "outlook", "thunderbird", "message", "messages", "chat", "chats", "whatsapp",
+    "telegram", "signal", "slack", "teams", "discord", "messenger", "sms", "imessage", "conversation", "conversations", "bank", "banking", "balance", "paypal",
+    "statement", "statements", "invoice", "invoices", "salary", "payslip", "tax", "taxes", "wallet", "password", "passwords", "passkey", "credential", "credentials", "login",
+    "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "medical", "health", "doctor", "patient", "prescription", "diagnosis", "insurance", "passport",
+    "social security", "address book", "contacts", "calendar", "photos", "private", "personal", "confidential", "clipboard", "browsing history", "diary",
+    "my document", "my documents", "my file", "my files", "my notes", "my screen", "the screen", "on screen", "my name", "my address", "my phone number", "my account",
+    "correo", "correos", "mensaje", "mensajes", "banco", "contraseña", "nachricht", "nachrichten", "konto", "passwort", "kennwort", "posteingang", "courriel", "courriels",
+    "banque", "mot de passe", "compte", "mensagem", "mensagens", "senha", "conta", "ईमेल", "संदेश", "पासवर्ड", "बैंक", "खाता"],
+  "sensitive": ["terminal", "command prompt", "command line", "powershell", "cmd", "shell", "bash", "script", "sudo", "administrator", "admin", "registry", "regedit", "install",
+    "uninstall", "password", "passwords", "passkey", "log in", "login", "sign in", "settings", "control panel", "firewall", "antivirus", "defender", "vpn",
+    "format the", "factory reset", "remote desktop", "anydesk", "teamviewer", "contraseña", "ajustes", "configuración", "instalar", "passwort", "einstellungen", "installieren",
+    "installiere", "mot de passe", "paramètres", "installer", "senha", "configurações", "पासवर्ड", "सेटिंग"],
+  "vaults": ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "nordpass", "proton pass", "enpass", "roboform", "keeper", "credential manager",
+    "keychain access", "passwords", "seahorse", "kwalletmanager", "authenticator", "ledger live", "metamask"],
+  "reading_tools": ["tool:files.list", "tool:files.find", "tool:files.read", "tool:browser.tabs"],
+  "routine": ["=submit", "=apply", "=ok"]
+}

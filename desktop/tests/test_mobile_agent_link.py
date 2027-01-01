@@ -27,10 +27,7 @@ def test_two_devices_required_and_results_reviewed(pair, mobile):
     link = mobile.host
     assert "jester_android_task" in {t["name"] for t in mobile.tools()}
     ticket = submit(mobile)
-    assert ticket["state"] == "pending"
-    assert not pair.background.running
-    decide(link, True)
-    assert mobile.state == "running"
+    assert ticket["state"] == "running" and not link.box           # the phone asks. A question here as well would be the second one
     req = pair.phone.get("external_request")
     assert req["text"] == "Open Calculator"
     tid = req["id"]
@@ -46,13 +43,12 @@ def test_two_devices_required_and_results_reviewed(pair, mobile):
     decide(link, True)
     result = mobile.call("jester_status", args)
     assert result["device"] == "android" and result["summary"] == "Opened it"
-    assert result["calls"] == 1 and result["cost_usd"] == 0.005 and result["verified"]
+    assert result["asked"] == 1 and result["calls"] == 1 and result["cost_usd"] == 0.005 and result["verified"]
     assert not pair.seen
 
 
 def test_phone_revocation_and_late_approval(pair, mobile):
     submit(mobile)
-    decide(mobile.host, True)
     tid = pair.phone.get("external_request")["id"]
     pair.phone.say(dict(t="external_state", id=tid, state="pending"))
     mobile.host.disable()
@@ -80,7 +76,6 @@ def test_phone_never_uses_generic_queue(pair, mobile):
 @pytest.mark.parametrize("end", ["disconnect", "malformed", "stopped"])
 def test_phone_report_after_start(pair, mobile, end):
     args = {"task_id": submit(mobile)["task_id"]}
-    decide(mobile.host, True)
     tid = pair.phone.get("external_request")["id"]
 
     def report(state, **kw):

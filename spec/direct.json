@@ -31,6 +31,7 @@
   ],
   "calculators": ["calculator", "calc", "win32calc", "calculatorapp", "kcalc", "galculator", "qalculate", "gnome-calculator", "mate-calc", "rechner", "taschenrechner", "calculatrice", "calculadora", "calcolatrice", "rekenmachine", "kalkulator", "калькулятор", "कैलकुलेटर", "कैल्कुलेटर", "الحاسبة", "计算器", "計算機", "電卓", "계산기"],
   "calculator_words": ["windows", "microsoft", "gnome", "mate", "org", "the", "my", "app", "standard", "scientific", "system"],
+  "clear_keys": ["clearButton", "81"],
   "displays": {
     "$comment": "Windows: the one part of a calculator that is its display, by the name its maker gave it. The history is a list of its own.",
     "": ["CalculatorResults", "CalculatorAlwaysOnTopResults"],

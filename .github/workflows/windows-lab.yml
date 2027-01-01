@@ -4,7 +4,7 @@ name: windows-lab
 on:
   push:
     branches: ["claude/**"]
-    paths: [".github/workflows/windows-lab.yml", "bench/windows_lab.py"]
+    paths: [".github/workflows/windows-lab.yml", "bench/windows_lab.py", "bench/codex_lab.py"]
   workflow_dispatch:
 
 permissions:
@@ -39,6 +39,12 @@ jobs:
       - name: The calculator, without a model
         shell: pwsh
         run: uv run python bench/windows_lab.py calc
+      - name: The real Codex client, its model played, in all three modes
+        if: always()
+        shell: pwsh
+        run: |
+          mkdir codexcli; cd codexcli; npm init -y | Out-Null; npm i "@openai/codex@0.180.0" --no-audit --no-fund; cd ..
+          uv run python bench/codex_lab.py --codex codexcli/node_modules/@openai/codex/bin/codex.js --place "${{ matrix.os }}, GitHub machine" --out lab
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "lab-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}

@@ -36,7 +36,7 @@ from jester_core.tools.kit import Kit
 from jester_core.usage import UsageTracker
 
 from . import pdf
-from .background import APPROVAL_S, Background, Job
+from .background import APPROVAL_S, CARD_S, Background, Job
 from .device import DesktopDevice
 from .guard import DEFAULT_HOTKEYS, Guard
 from .link import ScreenLink
@@ -621,13 +621,16 @@ class Session:
             if self.control is control and self.running:
                 self._halt()            # only this one: what else waits, of you or of other programs, is still wanted
 
-    def start_external(self, task: str, epoch: int, on_end: Callable, direct: Any = None, agreed: frozenset[str] = frozenset()) -> AgentControl | None:
+    def start_external(self, task: str, epoch: int, on_end: Callable, direct: Any = None, agreed: frozenset[str] = frozenset(),
+                       routine: bool = False, ask_act: str = "", ask_closing: bool = False) -> AgentControl | None:
         """A locally approved MCP request uses the normal agent and its own cancellation handle. direct: exactly this is done, and
-        no model is asked. agreed: questions you have already answered in the same words."""
+        no model is asked. agreed: questions you have already answered in the same words. routine: you gave full access, plain form
+        buttons need no card. ask_act: this is still to be asked, when it is done. ask_closing: nobody asked you before it began, so closing is asked."""
         with self._lock:
             if self.cfg.mode != "act" or epoch != self._cancel_epoch or not self.free():
                 return None
-            if not self._launch(task, "act", on_end=on_end, external=True, direct=direct, agreed=agreed):
+            if not self._launch(task, "act", on_end=on_end, external=True, direct=direct, agreed=agreed, routine=routine, ask_act=ask_act,
+                                ask_closing=ask_closing):
                 return None
             return self.control
 
@@ -875,6 +878,7 @@ class Session:
                 on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
                 done: list[Any] | None = None, kept: dict[str, str] | None = None, *,
                 external: bool = False, direct: Any = None, agreed: frozenset[str] = frozenset(),
+                routine: bool = False, ask_act: str = "", ask_closing: bool = False,
                 budget: Budget | None = None, control: AgentControl | None = None) -> bool:
         """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
         something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept.
@@ -919,7 +923,8 @@ class Session:
         agent.given = list(given or [])
         agent.kept = dict(kept or {})
         agent.earlier = [d for d in done or [] if isinstance(d, dict)]
-        agent.direct, agent.agreed = direct, agreed
+        agent.direct, agent.agreed, agent.routine, agent.ask_act, agent.ask_closing = direct, agreed, routine, ask_act, ask_closing
+        agent.card_s = CARD_S if external else 0.0
         driver = getattr(self.device, "input", None)
         if driver is not None:           # Stop, or your own mouse, also ends a long text half-way
             driver.cancelled = lambda: self.control.stopped or self.control.paused
