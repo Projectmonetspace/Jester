@@ -3,6 +3,34 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## [0.14.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.0) (not released yet)
+
+Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each one once, with two clicks. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/docs/V0.14.md).
+
+**Connect once, then one click**
+
+- **Tools → External agents** finds these programs and shows a card for each: Connect, Renew access, Disconnect, Repair, Remove. It says what it will write, changes only its own entry, and keeps a copy of the file as it was.
+- **No more copying a configuration, and no key in it.** When access has ended, **Renew access** is one click; the program needn't start again.
+- **Six ticks show how far a connection got.** *Verified* appears only after the program itself asked Jester for something.
+- The configuration stays right after an update, and after you move a portable copy and start it once.
+- **You have to connect once more:** sessions copied from 0.13 and older end with this version.
+
+**Who thinks, and what it sees**
+
+- **Direct Control** (the start): the connected program thinks, Jester is its eyes and hands. No model of yours is asked, and you need no key in Jester. **Hybrid** may hand over whole jobs, **Jester Agent** always does.
+- **The screen is off until you turn it on**, per program: on demand, after every action, or a live view for programs that can follow one. It gets the window in front, not the whole screen, and a picture only where the list of buttons isn't enough.
+- Never shown: Jester's own windows, password managers, online banking, and what you name. A bar with **Stop** is there while a program may see your screen.
+- **Up to ten steps in one call**, answered with the screen afterwards. Also: waiting for a change, the web page in front, its error messages if you allow that, and your paired phone after a yes on the phone.
+
+**One provider for everything**
+
+- **Settings → Providers → Use for everything:** one provider does every job it can, and nothing goes to another. What it can't do is said. With a ChatGPT plan that is speech; a small model on your computer can hear you instead (English).
+- **Changed for everyone:** if your speech model fails, Jester no longer goes on to another company's by itself. Allow it under Privacy if you want that.
+
+**How it was tried:** the real Codex, Claude Code, OpenCode, OpenClaw and Cursor's command-line program were connected, renewed, repaired and removed on Linux, Windows 11, Windows Server and macOS (GitHub's machines). Their models were played in most runs, because real ones need an account. With a real model thinking in OpenCode, 847 × 36 was worked out on the real Calculator by clicking: three calls, the right result on the display, no model call by Jester. A smaller model couldn't do it: it mixed up the buttons.
+
+**Not checked** — A physical phone, a Pentium, a restart of the whole computer, a Mac used by hand, the windowed Cursor app, and a real ChatGPT plan. Seeing and using the screen on a Mac: a fault was found and its fix is still being checked.
+
 ## [0.13.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.13.0) (2027-01-01)
 
 Simple work without an AI model, external agents that don't wait, and the findings of the last audit. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/V0.13.md).

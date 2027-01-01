@@ -30,12 +30,25 @@ The sign-in is kept encrypted. Without a system keychain it lasts until Jester c
 **A Claude plan can't be used this way:** Anthropic allows its sign-in only in its own apps
 ([their rules](https://code.claude.com/docs/en/legal-and-compliance)), so Claude needs an API key.
 
+## One provider for everything
+
+**New in 0.14.0.** *Settings → Providers → Use for everything*, next to a provider, lets one provider do every job it can: planning, seeing the screen, finding the place to click, research and
+helpers, and speech where it has it. Before anything changes you see each job, which model does it, what goes there and whether it costs extra.
+
+- **Nothing goes to another AI provider after that**, also when yours can't answer. Jester tells you instead. Models on your own computer stay allowed.
+- **What your provider doesn't offer stays off, or is done on your computer.** A ChatGPT plan gives other apps no speech recognition, no spoken replies and no realtime voice
+  ([OpenAI's limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)). For hearing you, Jester offers a small model on your computer
+  (40 MB, English only); replies are read by your system's voice. Jester has no realtime voice with any provider.
+- *Choose models one by one* brings back what you had. On the phone it is in *Settings → Privacy*.
+
+It is about AI providers. The websites a task opens, the tools you connect and a program you let use Jester get what they need, as before. With a real ChatGPT plan it hasn't been tried yet.
+
 ## When a model can't answer
 
 Each job has a list of models. If the first can't answer, the next is asked. Before that is **another company**, Jester asks you: it would get
 your task and what is on the screen. Your answer holds for that task. Only a click or a tap says yes; no answer is a no.
 *Settings → Privacy → When your model's company can't answer* changes it to always or never. A model on your own computer is never asked about.
-Speech has its own list, which you choose yourself, and isn't asked about.
+From 0.14.0 that holds for speech too: before, the next speech model in your list was used without a word, also at another company.
 
 ## Local models
 

@@ -6,7 +6,7 @@ AI model you choose.
 It runs on Windows, macOS, Linux (X11) and Android 11 or later. It works with OpenRouter, OpenAI, Anthropic, Gemini, Ollama,
 LM Studio and any OpenAI-compatible server, including uncensored models. It asks before it sends, buys or deletes.
 
-**Using Jester 0.11?** [Find External agents, MCP, parallel tasks and other new controls](docs/TRY-1.0.md). The v0.10.0 download has a different menu.
+**Codex, Claude Code, Cursor, OpenCode or OpenClaw?** [Let it see and use your computer through Jester](docs/PHASE-6.md): two clicks, once. New in 0.14.0. [Other new controls](docs/TRY-1.0.md).
 
 ![Jester is asked to look up the height of the Eiffel Tower and write it down. It searches Wikipedia, opens the article, switches to a text editor and types the answer: 330 metres.](docs/images/jester-demo.gif)
 
@@ -55,6 +55,14 @@ in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web 
 In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
+
+### Jester 0.14.0 · Your coding agent sees and uses your computer
+
+Codex, Claude Code, Cursor, OpenCode and OpenClaw can see and use your computer through Jester. Connect each once under Tools → External agents, with two clicks; later one click renews access. No configuration to copy, and no key in it. In Direct Control the connected program does the thinking, and Jester asks no model and needs no key.
+
+What it may see is off until you turn it on, for each program by itself. Password managers and online banking are never shown, and deleting, sending, paying and passwords are still asked about. New too: one provider for everything, with nothing going to another. It was tested on Linux and on GitHub's Windows and Mac machines, not with a physical phone or a real ChatGPT plan.
+
+[Everything in 0.14.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/CHANGELOG.md)
 
 ### Jester 0.13.0 · Simple work without a model, and three buttons for how often it asks
 

@@ -339,3 +339,11 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 **From 0.12.2 to 0.13.0 inside Jester**, clicked through on Linux on a virtual screen: 0.13.0 was found, ready after 8 s, running after 4 s more. Going back took 4 s and left exactly the files of 0.12.2. The settings file didn't change.
 
 Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
+
+## 2027-01-01 UTC — 0.14: computer use for any agent
+
+Asked for: connect a program with a click and for good, one click to renew, proof by the real program, three ways of working (Jester Agent, Direct Control, Hybrid), the screen for any agent, one provider for everything, and measurements on real systems. [What is built, measured, what failed and what isn't checked](V0.14.md). The version number is 0.14.0. Nothing was merged, tagged or published: that waits for the user's word.
+
+- **Local checks on Linux** at 3b3e54c: Python 4,918 passed, none failed.
+- **Packaged programs for Windows and Linux** at 78445e2 (run 53198437904): built, updated, taken back, and moved to another folder with a program's configuration still right.
+- **Open:** seeing and using the screen on a Mac. Jester's own bar took the keyboard there from the program a task was using. The fix waits for a Mac of GitHub's.

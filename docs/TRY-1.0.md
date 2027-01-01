@@ -1,4 +1,4 @@
-# Find the 0.13.0 controls and follow 1.0 development
+# Find the 0.14.0 controls and follow 1.0 development
 
 The **v0.10.0** installer has **Tools → Connections**. It lets Jester call another MCP server. The **External agents** setup for letting a local MCP client call the running Jester is in **0.11.0** and later. The separate v0.10.0 command-line server has [limited controls](PHASE-6.md#standalone-server).
 
@@ -33,12 +33,12 @@ If Jester needs initial setup or voice preferences, close that window to continu
 
 ## Let an MCP client use the running app
 
-1. From the tray, open **Tools → Connections → External agents · Let an MCP client use Jester…**. The **External agents** sidebar item goes to the same page. Access starts off.
-2. In Act mode choose **Start session**. Leave the optional screen and phone permissions off for the first test. Choose your client, test the relay and use the generated entry in the client's private configuration. Reconnect the client.
-3. Choose how often you are asked: **Ask for approval**, **Approve for me** or **Full access** ([what each means](PHASE-6.md#how-often-you-are-asked)). Ask the client: “Use Jester to open Calculator and calculate 847 × 36.” In *Ask for approval* one question appears; denying it leaves Calculator closed.
-4. Choose **Disconnect** when finished. Closing the window leaves the session active until disconnected, expired or Jester exits.
+1. From the tray, open **Tools → External agents**. Jester shows the programs it found. Choose **Connect** on a card, read what will be written, then **Connect** again. This is once per program.
+2. If the card says so, start a new session in the program. Ticks show how far it got; the last one appears only when the program itself asked Jester for something.
+3. Choose who does the thinking (**Jester Agent**, **Direct Control** or **Hybrid**), what of the screen the program gets, and how often you are asked ([what each means](PHASE-6.md)). Ask the program: “Use Jester to open Calculator and calculate 847 × 36.” In *Ask for approval* one question appears; denying it leaves Calculator closed.
+4. Access ends by itself after the time shown. **Renew access** gives it again, **Disconnect** or **Stop everything now** ends it at once. The program's configuration stays as it is.
 
-Treat the temporary address as a credential. The client selector formats configuration. It cannot prove which process made a request. Use a trusted account, check every prompt and review results before sharing. Screen tasks may send data to your selected provider and incur charges. [Permissions, phone setup and client test evidence](PHASE-6.md).
+There is no key in the program's configuration. Another program running as your user could still pretend to be a connected one, so use a trusted account, check questions and review results before sharing. Pictures of your screen go to the company whose model the connected program uses. [Permissions, phone setup and test evidence](PHASE-6.md).
 
 ## Other controls to try
 
@@ -61,7 +61,7 @@ See [raw measurements](data/) and [test history](BUILD-STATUS.md). Results from 
 
 ## Optional separate Android development preview
 
-The regular 0.13.0 APK updates the release app. The following applies only to a separately built preview.
+The regular 0.14.0 APK updates the release app. The following applies only to a separately built preview.
 
 Choose **Jester Preview** in the launcher. This development APK for Android 11+ has a local development signature and its own app ID, preferences, pairings and grants. It does not update the store or GitHub release. Use one Jester accessibility service and one listener at a time. Keep the release's services off during preview tests. Grant only the capabilities needed for your test. Removing the preview deletes its app data. Forget the preview pairing on the computer too.
 

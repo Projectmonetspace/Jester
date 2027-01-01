@@ -55,7 +55,7 @@ Access also ends when its time is over and when Jester quits. Nothing but a clic
 | Tool | What it does, without a model |
 |---|---|
 | `jester_observe` | What is on the screen: the program in front, its controls with numbers, a picture |
-| `jester_act` | Up to ten steps in one call: click, drag, scroll, type, keys, open a program. By number or by place in the picture. It stops at the first that fails |
+| `jester_act` | Up to ten steps in one call: click, drag, scroll, type, keys, open a program. By number or by place in the picture, in pixels, or in thousandths with `places`. It stops at the first that fails |
 | `jester_wait` | Waits until the screen changes or a text appears or goes |
 | `jester_windows` | The open windows, without those left out |
 | `jester_page` | The web page in front, through [Jester's browser extension](SETUP.md): fields and links, text, tabs, or errors |

@@ -1,0 +1,8 @@
+run,place,client,case,jester_ready_s,clicks,button,setup_s,model,ended,seconds,tools,pictures_to_model,tokens_in,jester_has_a_model_key,display_right,answer_right,said,refused
+1,"Linux, cloud machine, virtual screen",opencode,real,0.27,3,Connect,2.24,google/gemini-3.1-flash-lite,0,24.8,windows observe observe act observe observe act act act act act type observe,2,172291,0,1,1,"The calculator display shows ""30492"".",
+2,"Linux, cloud machine, virtual screen",opencode,real,0.22,3,Connect,1.8,google/gemini-3.1-flash-lite,0,13.6,observe act observe act observe,0,62981,0,1,1,30492,
+3,"Linux, cloud machine, virtual screen",opencode,real,0.25,3,Connect,2.18,google/gemini-3.1-flash-lite,,240.5,observe act act act observe act act act act act act observe act act act act act act act act act act act act act act act act act act act act act act act act act act act act act act observe act act act act act act act act act act act act observe act observe act act act act act act act act act act act act act act act act act act act act observe act act act act act act act act act observe act act act act act act act act act act act act act act observe,2,2034880,0,0,0,,
+4,"Linux, cloud machine, virtual screen",opencode,real,0.25,3,Connect,1.9,google/gemini-3.1-flash-lite,,60.1,observe act act observe act act observe act act observe act act observe act act observe act act observe act,7,307878,0,0,0,,1
+5,"Linux, cloud machine, virtual screen",opencode,real,0.36,3,Connect,1.89,qwen/qwen4-35b-a3b,0,39.2,observe act observe,2,50018,0,1,1,"Done — 847 × 36 computed purely by clicking buttons (8, 4, 7, ×, 3, 6, =).
+
+The display shows the expression line **847×36 = 30492**, with **30492** in the result/input field (confirmed both by the sc",0

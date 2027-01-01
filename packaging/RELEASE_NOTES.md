@@ -1,56 +1,48 @@
-Jester 0.13.0 does simple work without an AI model, lets you choose how often it asks when programs such as Codex use it, and fixes what the audit of 0.12.1 found.
+Jester 0.14.0 lets Codex, Claude Code, Cursor, OpenCode and OpenClaw see and use your computer. You connect each once, and after that one click gives access.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/SETUP.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/docs/SETUP.md) · [Connect a program](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/docs/PHASE-6.md)
 
-## What’s new in 0.13.0
+## What’s new in 0.14.0
 
-Simple work without an AI model, external agents that don't wait, and the findings of the last audit. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/docs/V0.13.md).
+Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each one once, with two clicks. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/docs/V0.14.md).
 
-**Simple work is done without a model**
+**Connect once, then one click**
 
-- **Sums**, also shown in the calculator program, **opening programs, windows, one web address and plain file work** no longer ask an AI model when your request is exactly that. "Open Calculator and calculate 847 × 36" from Codex on a real Windows 11: 0.7 s with Calculator open, 1.4 s from closed, no model call (GitHub's machine, without the time for your answer and without Codex's own thinking). On the phone this holds for sums.
-- **On Windows, what Jester typed could be lost** while Calculator was still opening, and the task then went to a paid model without a word. Jester now waits for its display, looks only at that display and not at the list of earlier sums, and tries again. Ordinary ways to say it are understood too.
-- A wrong answer is less likely: Jester reads the calculator's display and compares it with its own result.
+- **Tools → External agents** finds these programs and shows a card for each: Connect, Renew access, Disconnect, Repair, Remove. It says what it will write, changes only its own entry, and keeps a copy of the file as it was.
+- **No more copying a configuration, and no key in it.** When access has ended, **Renew access** is one click; the program needn't start again.
+- **Six ticks show how far a connection got.** *Verified* appears only after the program itself asked Jester for something.
+- The configuration stays right after an update, and after you move a portable copy and start it once.
+- **You have to connect once more:** sessions copied from 0.13 and older end with this version.
 
-**External agents**
+**Who thinks, and what it sees**
 
-- **Single steps as tools:** sum, program, window, click, text, keys, browser, files. The agent gets the result in the same call.
-- **Three buttons decide how often you are asked**, for everything a program sends:
-  - **Ask for approval:** one question per task. It covers the simple steps that belong to it, and the answer.
-  - **Approve for me:** low-risk work begins by itself. You are asked about what is risky or private.
-  - **Full access:** you allow it once, for 15, 30 or 60 minutes. Then no routine questions.
-- Deleting, replacing, closing, sending, paying, passwords, terminal commands and what may be private are still asked, once each, in every mode. The page shows what is allowed and for how long, with **Revoke access** and **Stop everything now**, which is in the tray menu too.
-- **Codex and Claude Code no longer ask a second time.** What Jester gives you to connect them leaves the questions about its tools to Jester. **Copy the configuration again** for that.
-- **Nothing goes to a paid model by itself.** If a simple step fails, the program is told so, and only it can ask for a model.
-- **Several requests at once**, from up to four programs, each with its own number. One has the mouse; the others wait, and sums and files are done beside it. A weak computer does fewer at once.
-- Each answer says where the time went, how often you were asked and by which part of Jester.
-- The cost is always a number. Calls whose price isn't known are counted beside it.
+- **Direct Control** (the start): the connected program thinks, Jester is its eyes and hands. No model of yours is asked, and you need no key in Jester. **Hybrid** may hand over whole jobs, **Jester Agent** always does.
+- **The screen is off until you turn it on**, per program: on demand, after every action, or a live view for programs that can follow one. It gets the window in front, not the whole screen, and a picture only where the list of buttons isn't enough.
+- Never shown: Jester's own windows, password managers, online banking, and what you name. A bar with **Stop** is there while a program may see your screen.
+- **Up to ten steps in one call**, answered with the screen afterwards. Also: waiting for a change, the web page in front, its error messages if you allow that, and your paired phone after a yes on the phone.
 
-**From the audit of 0.12.1**
+**One provider for everything**
 
-- One request has **one spending limit**: planning, its parts, retries and another company's model share it.
-- **History:** too old is never shown, kept or shared, also while the page is open. Nothing is sent before both devices said yes; **both need this version for it**. Without a keychain nothing is kept unless you allow an unencrypted file.
-- **Updates:** a swap that was interrupted, also by a power cut, is put right at the next start.
-- **Files:** a file that another program made meanwhile is never overwritten.
-- **Lists of businesses** read no more websites than you allowed, need two signs that a website is the right one, and say for every contact where it is from.
-- **Several tasks from one request:** pausing and stopping hold for all parts, also for one that is just starting. A request is split only if you ask for it or if it should be clearly faster.
-- **The phone's own model** gets the whole request. A place trigger that Android refuses is said and tried again.
-- **Voice:** "new job" and the like are no longer taken for "new tab" (37 of 402 such sentences before, none now, synthetic voices).
-- An open History page uses 0.3% of a processor core, before it 8.7%. Weak computers read fewer websites at once.
+- **Settings → Providers → Use for everything:** one provider does every job it can, and nothing goes to another. What it can't do is said. With a ChatGPT plan that is speech; a small model on your computer can hear you instead (English).
+- **Changed for everyone:** if your speech model fails, Jester no longer goes on to another company's by itself. Allow it under Privacy if you want that.
 
-**On a real Windows PC**, with Codex and its own model: Calculator and a sum took 7 s of Jester's work, no model and no cost (26 s and 5 model calls before). That was the second try. In the first, the single-step tool stopped after 28 s because Calculator didn't come to the front; it did no sum and cost nothing. Two tasks at once, cancelling and a question also worked there.
+**How it was tried:** the real Codex, Claude Code, OpenCode, OpenClaw and Cursor's command-line program were connected, renewed, repaired and removed on Linux, Windows 11, Windows Server and macOS (GitHub's machines). Their models were played in most runs, because real ones need an account. With a real model thinking in OpenCode, 847 × 36 was worked out on the real Calculator by clicking: three calls, the right result on the display, no model call by Jester. A smaller model couldn't do it: it mixed up the buttons.
 
-**Not checked** — Why Calculator didn't come to the front on that PC: it is not fixed. A Pentium, a Mac or phone by hand, a real microphone, and an update between two releases on a real PC.
+**Not checked** — A physical phone, a Pentium, a restart of the whole computer, a Mac used by hand, the windowed Cursor app, and a real ChatGPT plan. Seeing and using the screen on a Mac: a fault was found and its fix is still being checked.
 
-**From 0.12:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay. To share history between phone and computer, update both. If you use Codex or Claude Code with Jester, copy the configuration or start command again.
+**From 0.13:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay. Then connect your programs once under **Tools → External agents**; the configuration you copied before no longer works. On Windows, start a connected program again after an update of Jester.
+
+### New in 0.13.0
+
+Sums, opening programs, windows, one web address and plain file work need no AI model, and three buttons decide how often Jester asks you when a program uses it. [Everything in 0.13.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/CHANGELOG.md).
 
 ### New in 0.12.2
 
-"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/CHANGELOG.md).
+"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/CHANGELOG.md).
 
 ### New in 0.12.1
 
-0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/CHANGELOG.md).
+0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/CHANGELOG.md).
 
 ### New in 0.12.0
 
@@ -58,7 +50,7 @@ Simple work without an AI model, external agents that don't wait, and the findin
 - **On the computer:** several tasks from one request, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start.
 - **On both:** a history that you can share and delete, and a question before another company gets your work.
 
-Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.13.0/CHANGELOG.md).
+Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/CHANGELOG.md).
 
 **Coming from 0.11.0 or older?** 0.11.1 closed another gap, in the question Jester asks before it sends or deletes.
 
