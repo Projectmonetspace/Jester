@@ -75,6 +75,9 @@ def role_config(cfg: Config, role: str) -> Config:
                    skills={"enabled": False}, memory={"enabled": False})
 
 
+TOGETHER = "Paused with the other tasks"
+
+
 class Orchestrator:
     """Owned by a single background job. Children never enter the command dispatcher."""
 
@@ -105,6 +108,15 @@ class Orchestrator:
             child.control.stop_event.wait(0.5)
         if held:
             child.doing = previous
+
+    def _paused(self, on: bool) -> None:
+        """You paused the research, or let it go on: so do its readers, between two steps. One that you paused by itself stays paused."""
+        for child in self.children:
+            control = child.control
+            if on and not control.paused and not control.stopped:
+                control.pause(TOGETHER)
+            elif not on and control.paused and control.pause_reason == TOGETHER:
+                control.resume()
 
     def finding(self, number: int) -> str:
         with self._lock:
@@ -142,8 +154,8 @@ class Orchestrator:
         from .background import Background, Job
         from .research_models import select
         cfg, _ = select(bg.session.cfg)
-        budget = Budget(cfg.limits, shared=True)
-        usage = UsageTracker()
+        budget = Budget.request(cfg.limits)
+        usage = bg.active_usage = budget.usage or UsageTracker()       # every call: the coordinator's and the readers'
         routers: list[Router] = []
 
         def router(config: Config) -> Router:
@@ -153,9 +165,6 @@ class Orchestrator:
             return r
 
         def finish(text: str, success: bool = False) -> TaskResult:
-            for r in routers:
-                for key in ("calls", "unknown_cost_calls", "cost_usd", "tokens_in", "tokens_out", "estimated_usd", "reasoning_tokens"):
-                    setattr(usage, key, getattr(usage, key) + getattr(r.usage, key))
             if timed_out.is_set():
                 return TaskResult("", "limit", "Research timed out.", False, 0, usage)
             if control.stopped or self._cancelled.is_set():
@@ -237,13 +246,13 @@ class Orchestrator:
         timer.daemon = True
         with self._lock:
             self._parent = control
+            control.on_pause = self._paused
             if self._cancelled.is_set() or control.stopped:
                 return finish("")
         timer.start()
         try:
             try:
                 coordinator = router(role_config(cfg, "coordinator"))
-                bg.active_usage = coordinator.usage
                 research_cfg = role_config(cfg, "research")
             except ValueError:
                 return finish("Check Orchestrator and research model settings. Use provider:model or leave them empty.")
@@ -289,6 +298,8 @@ class Orchestrator:
                     children.append(child)
                 self.children = tuple(children)
                 self.phase = f"Researching in {len(children)} tabs"
+            if control.paused:
+                self._paused(True)                    # you paused it while they were being made
             bg.session.tasks_changed()
             bg.doing = self.phase
             with ThreadPoolExecutor(max_workers=len(children), thread_name_prefix="jester-research") as pool:

@@ -37,6 +37,11 @@ def test_pausing_and_stopping_with_both_lanes_and_a_queue(rig):
     w.pause_all.click()
     assert b.control.paused and a.control.paused
     w.pause_all.click()
+    assert b.control.paused and not a.control.paused           # paused by itself before: that is still what you want
+    w.toggle.click()
+    assert not b.control.paused
+    w.pause_all.click()
+    w.pause_all.click()
     assert not b.control.paused and not a.control.paused
     w.end.click()
     assert b.control.stopped and not a.control.stopped and len(b.queue) == 1

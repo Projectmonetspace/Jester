@@ -134,6 +134,7 @@ class AgentControl:
         self._steering: queue.Queue[str] = queue.Queue()
         self._hold_until = 0.0
         self.disturbed_event = _Disturbed(self)
+        self.on_pause: Callable[[bool], None] | None = None      # one that stands for several tasks: they pause and go on with it
 
     def stop(self) -> None:
         self.stop_event.set()
@@ -141,14 +142,20 @@ class AgentControl:
 
     def pause(self, reason: str = "Paused") -> None:
         self.pause_reason = reason
+        was = self._paused.is_set()
         self._paused.set()
+        if self.on_pause is not None and not was:
+            self.on_pause(True)
 
     def user_activity(self) -> None:
         """Called by the device when the user moves the mouse / touches the screen: the agent yields at once."""
         self.pause("You took over")
 
     def resume(self) -> None:
+        was = self._paused.is_set()
         self._paused.clear()
+        if self.on_pause is not None and was:
+            self.on_pause(False)
 
     def hold(self, seconds: float) -> None:
         """You started talking: don't take the next action for up to `seconds` (or until release())."""
@@ -547,9 +554,9 @@ class Agent:
 
     def _check_cost(self) -> None:
         warn = float(self.cfg.limits.get("cost_warn_usd") or 0)
-        if warn and not self._warning and self.usage.cost_usd >= warn:
+        if warn and not self._warning and (spent := self.router.budget.spent(self.usage.cost_usd)) >= warn:
             cap = limit(self.cfg.limits, "max_cost_usd")
-            self._warning = f"Cost ${self.usage.cost_usd:.3f}" + (f" of ${cap:.2f} limit" if cap else "")
+            self._warning = f"Cost ${spent:.3f}" + (f" of ${cap:.2f} limit" if cap else "")
 
     def _time(self, step: int, key: str, ms: float) -> None:
         t = self._timing.setdefault(step, {k: 0.0 for k in TIMING_KEYS})
@@ -1356,10 +1363,11 @@ class Agent:
             st.force_image, st.no_change = True, None
             st.history.append(prompts.Step({"action": "wait", "reason": "user took over"},
                                            "the user used the device; re-check the screen"))
-        why = st.limits.exceeded(st.step, self.usage, st.failures)
+        spent = self.router.budget.spent(self.usage.cost_usd)
+        why = st.limits.exceeded(st.step, self.usage, st.failures, spent)
         if why:
             return _Finish("limit", f"Stopped: {why}", False)
-        st.low = st.limits.nearly(st.step, self.usage, st.turn)
+        st.low = st.limits.nearly(st.step, self.usage, st.turn, spent)
         return None
 
     def _observe(self, st: _State) -> tuple[Observation, float]:

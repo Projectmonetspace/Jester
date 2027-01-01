@@ -115,6 +115,18 @@ class BudgetTest {
         h.settle(0.01); b.reserve(0.06, 0.01).settle(0.0)
     }
 
+    /** What you say during a task is decided by a router of its own. It is the same request: one limit, one count (H1 of the 0.12.1 audit). */
+    @Test fun twoRoutersOfOneRequestShareItsLimitAndItsCount() {
+        val p = Priced("paid", List(9) { "ok" })
+        val task = router(mapOf("max_cost_usd" to 0.05), listOf(p), listOf("paid:mystery"))
+        val beside = Router(task.cfg, task.usage, providers = mapOf("paid" to p.fake), budget = task.budget)
+        task.complete("planner", say(3500)); beside.complete("planner", say(3500)); task.complete("planner", say(3500))      // $0.014 each
+        assertThrows<BudgetExceeded> { beside.complete("planner", say(3500)) }
+        assertThrows<BudgetExceeded> { task.complete("planner", say(3500)) }
+        assertEquals(3, p.calls); assertEquals(3, task.usage.calls)
+        assertEquals(task.usage.costUsd, task.budget.ledger.spentToday(), 1e-6)
+    }
+
     /** One paid provider ($5 in, $15 out per million tokens, the price for a model nobody knows). */
     private fun paid(name: String, answer: () -> ModelResponse): Router {
         val p = object : Provider("paid") {

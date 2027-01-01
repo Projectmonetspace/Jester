@@ -36,6 +36,7 @@ import dev.jester.agent.Step
 import dev.jester.agent.TaskResult
 import dev.jester.agent.Wake
 import dev.jester.agent.TaskStore
+import dev.jester.agent.UsageTracker
 import dev.jester.agent.asMap
 import dev.jester.agent.list
 import dev.jester.agent.num
@@ -176,6 +177,9 @@ object TaskRunner {
     /** Its sentence is over and wasn't a task, or couldn't be understood. Main thread. */
     fun forgetEarly() { takeEarly() }
 
+    /** What the running task asks its models with. */
+    @Volatile private var models: Router? = null
+
     /** Bind a partial to its final callback before the recognizer starts the next turn. */
     internal fun takeEarly(): Early? {
         val result = early
@@ -204,6 +208,7 @@ object TaskRunner {
             var i = 0
             router = Router(cfg, providers = mapOf("fake" to FakeProvider("fake", responder = { Thread.sleep(700); DEMO_SCRIPT[minOf(i++, DEMO_SCRIPT.lastIndex)] })))
         }
+        models = router
         val ctl = AgentControl()
         externalId = external
         control = ctl
@@ -306,7 +311,9 @@ object TaskRunner {
             val r = try {
                 val cfg = app.prefs.taskConfig(app)
                 if (cfg.chain("planner").firstOrNull()?.first == PhoneProvider.ID) throw IllegalStateException()       // busy with the task, and not good at this
-                val router = Router(cfg, budget = Budget(cfg.limits, app.ledger))
+                // Deciding what you meant belongs to the task it is about: one limit and one count for both.
+                val of = models.takeIf { thread === owner && isRunning }
+                val router = Router(cfg, of?.usage ?: UsageTracker(), budget = of?.budget ?: Budget(cfg.limits, app.ledger))
                 try { Conductor.route(text, current, waiting, router.takeIf { it.firstAvailable("planner") != null }) } finally { router.close() }
             } catch (e: Exception) { Conductor.fallback(text) }
             main.post {

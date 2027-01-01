@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 
 from .providers.base import Response
@@ -39,11 +40,23 @@ class UsageTracker:
     failed: dict[str, dict[str, str]] = field(default_factory=dict)  # job -> {model: why}, when no model answered
 
     last_latency_ms: float = 0.0
+    _lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)   # the workers of one request add at once
 
     def add(self, resp: Response, price_in: float | None, price_out: float | None, *, role: str = "",
             asked: str = "", skipped: dict[str, str] | None = None) -> float | None:
         """Record one call. Returns its cost, or None when neither the provider nor the catalogue knows it.
         role: the job it did. asked: the model id in the request. skipped: models tried before it, and why not."""
+        with self._lock:
+            return self._add(resp, price_in, price_out, role, asked, skipped)
+
+    def assume(self, usd: float) -> None:
+        """Nobody can say what a call cost: count this much for it."""
+        with self._lock:
+            self.cost_usd += usd
+            self.estimated_usd += usd
+
+    def _add(self, resp: Response, price_in: float | None, price_out: float | None, role: str, asked: str,
+             skipped: dict[str, str] | None) -> float | None:
         self.last_latency_ms = resp.latency_ms
         u = resp.usage
         cost = u.cost_usd

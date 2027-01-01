@@ -17,6 +17,8 @@ from .hud import theme
 from .hud.platform import exclude_from_capture
 from .orchestrator import RESEARCH
 
+ALL = "Paused with all tasks"
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -69,7 +71,7 @@ class Entry:
             lines.append(self.finding)
         return hide_secrets("\n".join(lines))
 
-    def apply(self, action):
+    def apply(self, action, together=False):
         owner = self.owner
         with owner._lock:
             if (owner.control is not self.control or owner.current is not self.job
@@ -92,6 +94,8 @@ class Entry:
                     owner.on_takeover("Paused in Active tasks")
                 else:
                     self.control.pause("Paused in Active tasks")
+                if together:
+                    self.control.pause_reason = ALL
             elif action == "resume" and self.control.paused:
                 if isinstance(self.job, str):
                     owner.resume_foreground()
@@ -133,7 +137,8 @@ def entries(session):
 
 
 def charge(rows):
-    uses = [r.usage for r in rows if r.usage is not None]
+    whole = {id(r.team) for r in rows if r.team and not r.number}          # its count includes that of its parts
+    uses = [r.usage for r in rows if r.usage is not None and not (r.number and id(r.team) in whole)]
     calls = sum(u.calls for u in uses)
     cost = sum(u.cost_usd for u in uses)
     partial = any(u.unknown_cost_calls for u in uses)
@@ -303,8 +308,10 @@ class ActiveTasks(QDialog):
         action = "resume" if self.pause_all.text() == "Resume all" else "pause"
         if action == "resume" and any(r.owner is self.session for r in rows):
             self.hide()
+        if action == "resume" and (ours := [r for r in rows if r.control.pause_reason == ALL and r.control.paused]):
+            rows = ours                         # one that you paused by itself, before, stays paused
         for row in rows:
-            row.apply(action)
+            row.apply(action, True)
         self.refresh_if_open()
 
     def stop_all(self):

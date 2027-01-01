@@ -15,8 +15,8 @@ class UsageTracker {
     /** Jobs no model answered: {role: {model: why}}. */
     val failed = LinkedHashMap<String, Map<String, String>>()
 
-    /** Record one call. Returns its cost, or null when neither the provider nor the catalogue knows it. */
-    fun add(resp: ModelResponse, priceIn: Double?, priceOut: Double?, role: String = "", asked: String = "",
+    /** Record one call, from any thread: what you say meanwhile is decided beside the task. Returns its cost, or null when neither the provider nor the catalogue knows it. */
+    @Synchronized fun add(resp: ModelResponse, priceIn: Double?, priceOut: Double?, role: String = "", asked: String = "",
             skipped: Map<String, String> = emptyMap()): Double? {
         val u = resp.usage
         var cost = u.costUsd
@@ -41,7 +41,7 @@ class UsageTracker {
     }
 
     /** Nobody could say what a call cost: count the worst case, so an unknown price never slips past a limit. */
-    fun addEstimate(usd: Double) { costUsd += usd; estimatedUsd += usd }
+    @Synchronized fun addEstimate(usd: Double) { costUsd += usd; estimatedUsd += usd }
 
     val tokens: Long get() = tokensIn + tokensOut
 

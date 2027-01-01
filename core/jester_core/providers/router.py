@@ -132,8 +132,10 @@ class Router:
         self._asking = threading.Lock()                               # one question at a time, also for its helpers
 
     def fork(self, cfg: Config) -> Router:
-        """Independent usage and routing for a child, retaining injected providers."""
+        """Independent usage and routing for a child, retaining injected providers. It spends the same request's money."""
         r = Router(cfg, providers=self._providers, clock=self._clock)
+        if self.budget.shared:
+            r.budget = self.budget
         r.may_leave, r._left, r._asking = self.may_leave, self._left, self._asking
         return r
 
@@ -404,12 +406,14 @@ class Router:
         if resp.usage.cost_usd is None and not resp.usage.tokens_in and pin != 0.0:
             pin = pout = None                    # the reply doesn't say how many tokens it used: that isn't none
         skipped = {a.ref: a.outcome for a in attempts or [] if a.outcome != "ok"}
+        whole = self.budget.usage                # of the request this is a part of
+        cost = None
         with self._counting:
-            cost = self.usage.add(resp, pin, pout, role=role, asked=info.model, skipped=skipped)
-            if cost is None and est > 0:
-                self.usage.cost_usd += est
-                self.usage.estimated_usd += est
-                cost = est
+            for usage in (self.usage, *([whole] if whole is not None and whole is not self.usage else [])):
+                cost = usage.add(resp, pin, pout, role=role, asked=info.model, skipped=skipped)
+                if cost is None and est > 0:
+                    usage.assume(est)
+                    cost = est
         if hold is not None:                     # after the task's own sum went up: never too little in between
             hold.settle(cost or 0.0)
         return cost

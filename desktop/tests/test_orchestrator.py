@@ -259,7 +259,7 @@ def test_local_split_skips_planning_and_keeps_workers_read_only(team, text, monk
     tasks = []
 
     def one(self, job, control, approved, *, research):
-        assert job.browser_only and not job.source and research.budget._shared
+        assert job.browser_only and not job.source and research.budget.shared
         self.sources.append("example.org")
         tasks.append(job.text)
         return TaskResult("", "done", "found", True, 1, UsageTracker())

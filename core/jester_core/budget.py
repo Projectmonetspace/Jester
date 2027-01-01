@@ -7,7 +7,8 @@ provider does not report what a call cost, that estimate is what gets recorded. 
 and all Jester programs on this computer, so two requests at once can't pass a cap together; when the reply is there, the
 real cost takes the estimate's place. If Jester is killed in between, the estimate stays counted. Two caps apply:
 
-- the task cap (`limits.max_cost_usd`): what one task may spend;
+- the task cap (`limits.max_cost_usd`): what one request may spend, with everything done for it: planning its tasks, each of
+  them, retries, other models, the checks at the end, and the one task it becomes when the plan is no good (`Budget.request`);
 - the daily cap (`limits.max_daily_usd`): everything Jester spends in a day, kept in
   <data dir>/spend.json so it holds across restarts.
 """
@@ -28,6 +29,7 @@ from typing import Any
 from .config import limit
 from .paths import data_dir
 from .providers.base import AllProvidersFailed, AuthError, BadRequest, RateLimited
+from .usage import UsageTracker
 
 log = logging.getLogger(__name__)
 
@@ -213,7 +215,7 @@ class Budget:
     """The task cap and the daily cap for one Router (one task, or the long-lived conductor)."""
 
     def __init__(self, limits: dict[str, Any] | None = None, ledger_: Ledger | None = None,
-                 task_limited: bool = True, *, shared: bool = False) -> None:
+                 task_limited: bool = True, *, shared: bool = False, usage: UsageTracker | None = None) -> None:
         lim = limits or {}
         self.task_cap = limit(lim, "max_cost_usd")          # None: no limit. 0: free models only
         self.daily_cap = limit(lim, "max_daily_usd")
@@ -221,7 +223,8 @@ class Budget:
         self.unknown = (float(u[0]), float(u[1]))
         self.ledger = ledger_ or ledger()
         self.task_limited = task_limited
-        self._shared = shared
+        self.shared = shared
+        self.usage = usage if usage is not None else UsageTracker() if shared else None    # all calls of one request, whoever made them
         self._settled = 0.0
         self._held = 0.0                         # set aside for calls of this task that are still running
         self._lock = threading.Lock()
@@ -233,13 +236,25 @@ class Budget:
         with self._lock:
             # Independent worker routers report only their own usage. Include
             # the whole group's settled calls and outstanding holds atomically.
-            spent = self._settled if self._shared else task_spent
+            spent = self._settled if self.shared else task_spent
             self.check(estimate, spent + self._held, what)
             day, today = self.ledger.take(estimate, self.daily_cap)
             if not day:                          # another program was quicker since check()
                 self._too_much_today(estimate, today, what)
             self._held += estimate
         return Hold(self, estimate, day)
+
+    @classmethod
+    def request(cls, limits: dict[str, Any] | None = None, usage: UsageTracker | None = None) -> Budget:
+        """The one budget of a request, made before anything is asked for it, and given to every router that works for it."""
+        return cls(limits, shared=True, usage=usage)
+
+    def spent(self, own: float) -> float:
+        """What the request has cost, for whoever spent `own` of it."""
+        if not self.shared or self.usage is None:
+            return own
+        with self._lock:
+            return max(own, self._settled, self.usage.cost_usd)
 
     def _too_much_today(self, estimate: float, today: float, what: str) -> None:
         raise BudgetExceeded(f"stopped before {what}: up to ${estimate:.4f} more would pass today's "

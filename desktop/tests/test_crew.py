@@ -142,14 +142,17 @@ class Played:
                 pass
             return played.end(job.lane, control.stopped)
 
-        def screen(text, given, on_end, remote=None):
+        def screen(text, given, on_end, remote=None, *, control, budget):
             n = next(i for i, p in enumerate(played.parts, 1) if p.text == text)
+            assert budget is session.background.current.team.budget
             played.begin(n, given)
-            session.control = SimpleNamespace(stop=lambda: None)
+            session.control = control
 
             def work():
-                played.go.wait(5)
-                on_end(played.end(n, False), False)
+                while not played.go.is_set() and not control.stop_event.wait(0.01):
+                    pass
+                on_end(played.end(n, control.stopped), False)
+                session.control = None
             threading.Thread(target=work, daemon=True).start()
             return True
         monkeypatch.setattr(Background, "_one", one)
@@ -253,6 +256,202 @@ def test_stop_one_pause_one_and_stop_all(able, monkeypatch):
     able.stop()
     until(lambda: able.background._thread is None)
     assert not able.told and played.order() == [1, 2] and not played.now
+
+
+# ------------------------------------------------------------------ controlled scheduling (M1 to M3 of the 0.12.1 audit)
+
+def test_a_task_whose_models_cant_be_set_up_ends_and_those_after_it_hear_at_once(able, monkeypatch):
+    played = Played(able, monkeypatch)
+    able.router.fork = lambda cfg: (_ for _ in ()).throw(RuntimeError("no models"))
+    began = time.monotonic()
+    made = run(able, played, Part("one", WEB), Part("two", FILES, (0,)))
+    until(lambda: able.told)
+    assert time.monotonic() - began < 2 and not played.log
+    assert made.outcome(1) == "Didn't finish" and made.outcome(2).startswith("Not started: it needs task 1")
+
+
+def test_one_that_cant_even_be_started_doesnt_end_the_others(able, monkeypatch):
+    played = Played(able, monkeypatch)
+    played.go.set()
+    made = Crew((Part("one", WEB), Part("two", WEB)), {})
+    played.parts, real = made.parts, made._start
+    made._start = lambda n, *a: (_ for _ in ()).throw(RuntimeError("no thread")) if n == 1 else real(n, *a)
+    able.background.start_crew("several", made)
+    until(lambda: able.told)
+    assert made.outcome(1) == "Didn't finish" and made.outcome(2) == "Finished"
+
+
+@pytest.mark.parametrize("place", [WEB, SCREEN])
+@pytest.mark.parametrize("which", [0, 2])
+def test_stop_between_choosing_a_task_and_starting_it(able, monkeypatch, place, which):
+    played, chosen, go = Played(able, monkeypatch), threading.Event(), threading.Event()
+    made = Crew((Part("one", WEB), Part("two", place)), {})
+    played.parts, real = made.parts, made._start
+
+    def held(n, *a):
+        if n == 2:
+            chosen.set()
+            go.wait(5)
+        real(n, *a)
+    made._start = held
+    able.background.start_crew("several", made)
+    assert chosen.wait(5)
+    until(lambda: played.now == {1})
+    other = able.control = SimpleNamespace(stop=lambda: pytest.fail("stopped something else"), stopped=False, paused=False)
+    assert made.stop(which)
+    able.control = None if able.control is other else able.control
+    go.set()
+    until(lambda: made.finished(2))
+    time.sleep(0.3)
+    assert played.order() == [1] and made.outcome(2) == "Stopped"          # not one action of it
+    if which:
+        assert played.now == {1}                                           # and nothing else was stopped
+        played.go.set()
+        until(lambda: able.told)
+        assert made.outcome(1) == "Finished"
+    else:
+        until(lambda: able.background._thread is None)
+
+
+def test_pausing_all_of_them_pauses_those_that_run_and_keeps_what_you_paused_yourself(able, monkeypatch):
+    played = Played(able, monkeypatch)
+    monkeypatch.setattr(able.background.admission, "research_slots", lambda policy: 3)
+    able.thread = None
+    made = run(able, played, Part("one", WEB), Part("two", WEB), Part("three", SCREEN), Part("four", FILES, (0,)))
+    until(lambda: len(played.now) == 3)
+    say, whole = able.background.swarm_control, able.background.control
+    say("pause task two")
+    able.thread = threading.current_thread()                                # the screen's task runs, as far as the session knows
+    whole.pause("Paused in Active tasks")
+    assert [made._control[n].paused for n in (1, 2, 3)] == [True] * 3
+    assert say("swarm status").count("Paused") == 3
+    played.outcome[1] = ("done", "x")
+    whole.resume()
+    assert [made._control[n].paused for n in (1, 2, 3)] == [False, True, False]
+    able.thread = None
+    made._control[2].resume()
+    played.go.set()
+    until(lambda: able.told)
+    assert able.told[-1][0] == "All tasks done"
+
+
+def test_one_that_starts_while_you_pause_them_all_is_paused_too(able, monkeypatch):
+    played, chosen, go = Played(able, monkeypatch), threading.Event(), threading.Event()
+    made = Crew((Part("one", WEB), Part("two", FILES, (0,))), {})
+    played.parts, real = made.parts, made._start
+
+    def held(n, *a):
+        chosen.set()
+        go.wait(5)
+        real(n, *a)
+    made._start = held
+    able.background.start_crew("several", made)
+    assert chosen.wait(5)
+    able.background.control.pause()
+    go.set()
+    until(lambda: made._control[1].paused)
+    able.background.control.resume()
+    assert not made._control[1].paused
+    played.go.set()
+    until(lambda: able.told)
+
+
+# ------------------------------------------------------------------ one spending limit (H1)
+
+def paid(able, monkeypatch, each=0.002):
+    """Every model of this session has a price, and says what it took."""
+    from jester_core.providers.base import Response, Usage
+    from jester_core.providers.fake import FakeProvider
+    from jester_core.providers import router
+    able.cfg.providers["paid"] = {"kind": "openai", "base_url": "https://example.invalid", "models": [{"id": "m", "price_in": 1.0, "price_out": 2.0}]}
+    able.cfg.roles = {"planner": ["paid:m"]}
+    able.cfg.limits.update(no_task_limit=False, no_daily_limit=False, cost_warn_usd=0)
+    sent = []
+
+    class Paid(FakeProvider):
+        def complete(self, req):
+            sent.append(req.messages)
+            r = super().complete(req)
+            return Response(r.text, "paid", "m", Usage(100, 10, cost_usd=each))
+    model = Paid("paid", responder=able.router.provider("fake").responder)
+    monkeypatch.setattr(router, "build_provider", lambda cfg, name: model)
+    able.router = None                                # as in the app: every part makes its own
+    return sent, model
+
+
+@pytest.mark.parametrize("limits", [{"max_cost_usd": 0, "max_daily_usd": 5.0}, {"max_cost_usd": 1.0, "max_daily_usd": 0}])
+def test_a_limit_of_nothing_also_holds_for_the_plan(able, monkeypatch, limits):
+    ran = []
+    able._launch = lambda text, mode, *a, **k: ran.append(k["budget"]) or True
+    sent, _ = paid(able, monkeypatch)
+    able.cfg.limits.update(limits)
+    able.submit(SAID)
+    until(lambda: ran)
+    assert not sent and ran[0].usage.calls == 0
+
+
+def test_the_plan_counts_when_it_was_no_good_and_the_request_becomes_one_task(able, monkeypatch):
+    sent, model = paid(able, monkeypatch, each=0.02)
+    able.cfg.limits.update(max_cost_usd=0.03, max_daily_usd=5.0)
+    from jester_core.datatypes import Observation
+    monkeypatch.setattr(able.kit, "box", able.kit.worker_box(True))
+    able.device.begin_task = lambda: None
+    able.device.observe = lambda: Observation("desktop", 100, 100, app="Notes", window_title="Notes")
+    model.responder = lambda req: '{"tasks": []}' if "One request may hold" in req.messages[0].text else reply(OPEN)
+    able.submit(SAID)
+    until(lambda: able.result is not None, 10)
+    assert able.result.status in ("limit", "error") and len(sent) <= 2
+    assert able._budget.usage.calls == len(sent) and able._budget.usage.cost_usd <= 0.04
+    assert able.result.usage.calls == len(sent)                             # what you are told includes the plan
+
+
+def test_several_at_once_and_the_plan_share_one_limit(able, monkeypatch):
+    """Ten cents for everything: the plan took four, and two tasks that ask at the same time can't both have the last one."""
+    from jester_core.budget import BudgetExceeded
+    sent, model = paid(able, monkeypatch, each=0.04)
+    able.cfg.limits.update(max_cost_usd=0.10, max_daily_usd=5.0)
+    model.responder = lambda req: json.dumps(PLAN)
+    from jester_core.budget import Budget
+    budget = Budget.request(able.cfg.limits)
+    made = Crew(*crew.plan(able, SAID, None, budget), budget)
+    assert len(sent) == 1 and budget.usage.cost_usd == 0.04
+    from jester_core.providers.router import Router
+    a, b = Router(able.cfg), Router(able.cfg)
+    a.budget = b.budget = made.budget
+    first = a._reserve("planner", "paid:m", 0.04)
+    with pytest.raises(BudgetExceeded):
+        b._reserve("planner", "paid:m", 0.04)
+    first.settle(0.0)
+    b._reserve("planner", "paid:m", 0.04).settle(0.04)
+    with pytest.raises(BudgetExceeded):
+        a._reserve("planner", "paid:m", 0.04)
+
+
+def test_finding_out_what_you_meant_is_paid_by_the_request_it_is_about(able, monkeypatch, busy):
+    from jester_core.budget import Budget
+    sent, model = paid(able, monkeypatch, each=0.01)
+    able.cfg.limits.update(max_cost_usd=0.05, max_daily_usd=5.0)
+    model.responder = lambda req: '{"intent": "steer"}'
+    able.current, able._budget = "write the letter", Budget.request(able.cfg.limits)
+    able.control = crew.AgentControl()
+    able._route("and the second page for the neighbours", None, able._cancel_epoch, able._gen)
+    assert len(sent) == 1 and able._budget.usage.calls == 1 and able._budget.usage.cost_usd == pytest.approx(0.01)
+    able._budget = Budget.request({**able.cfg.limits, "max_cost_usd": 0})
+    able._route("and the third page for the school", None, able._cancel_epoch, able._gen)
+    assert len(sent) == 1
+
+
+def test_a_plan_that_came_too_late_is_still_paid_for(able, monkeypatch):
+    from jester_core.budget import Budget
+    sent, model = paid(able, monkeypatch, each=0.01)
+    budget = Budget.request({**able.cfg.limits, "max_cost_usd": 1.0, "max_daily_usd": 5.0})
+    go = threading.Event()
+    model.responder = lambda req: go.wait(5) and json.dumps(PLAN)
+    with pytest.raises(NotSplit):
+        crew.plan(able, SAID, SimpleNamespace(is_set=lambda: bool(sent)), budget)
+    go.set()
+    until(lambda: budget.usage.calls == 1)
+    assert budget.usage.cost_usd == pytest.approx(0.01) and budget.spent(0) == pytest.approx(0.01)
 
 
 def test_your_own_task_goes_first_on_the_screen(able, busy, monkeypatch):

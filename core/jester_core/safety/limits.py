@@ -33,10 +33,12 @@ class Limits:
             got["max_cost_usd"] = limit(d, "max_cost_usd")
         return cls(**got, clock=clock)
 
-    def exceeded(self, steps: int, usage: UsageTracker, failures: int) -> str | None:
+    def exceeded(self, steps: int, usage: UsageTracker, failures: int, spent: float | None = None) -> str | None:
+        """spent: what the whole request has cost, if that is more than this task's own usage."""
+        cost = usage.cost_usd if spent is None else spent
         if steps >= self.max_steps:
             return f"reached the step limit ({self.max_steps})"
-        if self.max_cost_usd is not None and usage.cost_usd >= self.max_cost_usd and usage.cost_usd > 0:
+        if self.max_cost_usd is not None and cost >= self.max_cost_usd and cost > 0:
             return f"reached the cost limit (${self.max_cost_usd:.2f})"
         if (self.clock() - self.started) / 60 >= self.max_minutes:
             return f"reached the time limit ({self.max_minutes:g} min)"
@@ -44,12 +46,13 @@ class Limits:
             return f"{failures} steps in a row failed"
         return None
 
-    def nearly(self, steps: int, usage: UsageTracker, turns: int) -> str:
+    def nearly(self, steps: int, usage: UsageTracker, turns: int, spent: float | None = None) -> str:
         """What is almost used up (85%, or no room for another turn after this one), so the task can end cleanly; else ""."""
         if steps and steps >= min(NEARLY * self.max_steps, self.max_steps - 1):
             return f"steps ({max(0, self.max_steps - steps)} of {self.max_steps} left)"
-        cost = usage.cost_usd
-        if self.max_cost_usd and cost > 0 and (cost >= NEARLY * self.max_cost_usd or cost + cost / max(1, turns) >= self.max_cost_usd):
+        own = usage.cost_usd
+        cost = own if spent is None else spent
+        if self.max_cost_usd and cost > 0 and (cost >= NEARLY * self.max_cost_usd or cost + own / max(1, turns) >= self.max_cost_usd):
             return "money"
         left = self.max_minutes - (self.clock() - self.started) / 60
         if self.max_minutes and left <= (1 - NEARLY) * self.max_minutes:
