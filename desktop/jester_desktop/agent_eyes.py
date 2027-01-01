@@ -245,6 +245,8 @@ class Eyes:
             now = next((w for w in windows if w.app == now.app), now)
         if left_out(now.app, now.title, cfg):
             return Refused("The program in front is one the user doesn't share, so nothing of it is shown.")
+        if now.id and all(w.id != now.id for w in windows):         # one without a title, which isn't listed: it is in front all the same
+            windows = [now, *windows]
         return now, windows
 
     def look(self, t: Any, ready: Observation | None = None) -> Look | Refused:
@@ -301,7 +303,8 @@ class Eyes:
     def _tell(self, t: Any, obs: Observation, area: Any, elements: list[Element], hidden: list[Any], whole: bool) -> Look | Refused:
         session, cfg, ask = t.session, self.runner.cfg, t.ask
         detail = ask.get("detail", "auto")
-        may = cfg.observation.get("send_image", "auto") != "never" and obs.image is not None and area is not None
+        off = cfg.observation.get("send_image", "auto") == "never"
+        may = not off and obs.image is not None and area is not None
         if hidden and obs.image is not None:
             obs.image = mask(obs.image, hidden)
             elements = [e for e in elements if not any(x <= e.center[0] < x + w and y <= e.center[1] < y + h for x, y, w, h in hidden)]
@@ -310,7 +313,8 @@ class Eyes:
         picture = detail in ("image", "both") or "region" in ask or detail == "auto" and sparse
         if picture and not may:
             if detail != "auto":
-                return Refused("Pictures of the screen are off in the user's privacy settings, or this system can't show one window alone. Ask for detail “elements”.")
+                return Refused("Pictures of the screen are off in the user's privacy settings. Ask for detail “elements”." if off else
+                               f"There is no picture of the window in front ({obs.app[:80] or 'no name'}): it isn't on the screen, or this system can't show it alone. Ask for detail “elements”.")
             picture = False
         since = session.views.get(ask["since"]) if ask.get("since") else None
         last = next(reversed(session.views.values()), None)

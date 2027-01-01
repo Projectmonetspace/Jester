@@ -265,8 +265,9 @@ class Case:
         self.link.set_policy(p, "auto")
         from jester_desktop import launcher
         editor = "Notepad" if WIN else "TextEdit" if sys.platform == "darwin" else "Calculator"
-        opened = str(launcher.open_app(editor))
         self.app._tools.close()
+        self.until(lambda: False, 1)
+        opened = str(launcher.open_app(editor))
         self.until(lambda: False, 3)
         url = f"http://127.0.0.1:{m.server_address[1]}"
         env = {**os.environ, "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
