@@ -275,6 +275,12 @@ Not tested, still: a real phone, Windows PC, Mac or Pentium; a real microphone a
 
 a5b25fa passed everything in CI: Python, Mac and Android.
 
-**0.12.1 is prepared, not published.** Version numbers, changelog and release notes are in. The tag is a decision of its own, and this session can't push one.
+**0.12.1 is published** (2027-01-01, tag at 56027a6), with files for Windows, Linux, Mac and Android.
 
 Local Linux checks for 0.12.1: Python 4,312 passed, 43 skipped, none failed; both packages install into an empty environment and say 0.12.1. The Android code is the one checked above.
+
+Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof names commit 56027a6 and our workflows at the tag v0.12.1. The Android app has the certificate of 0.12.0 and says 0.12.1. All 18 links in the notes open. Both Python packages install into an empty environment. The programs from the `.deb` and the `.tar.gz` pass their self-test on a virtual screen.
+
+**The first update from one published version to the next**, clicked through on Linux on a virtual screen: 0.12.0 found 0.12.1, had it ready after 7 s (fast connection) and was running as 0.12.1 5 s after "Restart". "Go back" took 5 s and left exactly the files of 0.12.0. The settings file didn't change. Found: if no key is saved, the setup window opens by itself right after the update, and its About page doesn't show "Go back" until you press "Check for updates" or open the window again. Not fixed yet.
+
+Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
