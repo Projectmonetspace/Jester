@@ -167,7 +167,7 @@ def main() -> int:
                 bad = str(said.get("reason") or said.get("summary") or said.get("error"))[:160]
         mid = lambda key: round(statistics.median(x.get(key, 0) for x in parts), 1)        # noqa: E731
         row(profile, name, n=n, median_ms=round(statistics.median(times)), worst_ms=round(max(times)), cpu_ms=round(statistics.median(cpus)), text_bytes=round(statistics.median(texts)),
-            picture_bytes=round(statistics.median(pics)), grab_ms=mid("grab_ms"), controls_ms=mid("a11y_ms"), encode_ms=mid("encode_ms"), failed=bad)
+            picture_bytes=round(statistics.median(pics)), grab_ms=mid("grab_ms"), controls_ms=mid("a11y_ms"), encode_ms=mid("encode_ms"), memory_mb=round(memory_mb() or 0, 1), failed=bad)
         return said
 
     for profile, policy in (("as detected", "auto"), ("economy", "economy")):

@@ -506,14 +506,27 @@ def bridge(client: str) -> str:
                 p.stdout.close()
 
 
+def _end(p: subprocess.Popen[Any]) -> None:
+    """This program, and on Windows what it started too: a command there is often a script that starts the real one."""
+    if WIN:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        p.terminate()
+    try:
+        p.wait(5)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+
+
 def _codex(exe: str, name: str, others: list[str], cancelled: Callable[[], bool]) -> str:
     """Codex's own server part, which its windows use too, calls Jester's jester_info. Your other servers aren't started for it."""
     args = [exe, "app-server"]
     for n in others:
         if re.fullmatch(r"[\w-]+", n):
             args += ["-c", f"mcp_servers.{n}.enabled=false"]
-    with tempfile.TemporaryDirectory(prefix="jester-check-") as place:
-        p = subprocess.Popen(args, cwd=place, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+    with tempfile.TemporaryDirectory(prefix="jester-check-", ignore_cleanup_errors=True) as place, tempfile.TemporaryFile() as errors:
+        p = subprocess.Popen(args, cwd=place, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True, encoding="utf-8",
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         got: dict[int, Any] = {}
         end = threading.Event()
@@ -551,10 +564,11 @@ def _codex(exe: str, name: str, others: list[str], cancelled: Callable[[], bool]
             return ""
         except Trouble as e:
             return f"Codex says: {e}"
+        except (OSError, RuntimeError):
+            if not end.is_set():
+                raise
+            errors.seek(0)
+            said = " ".join(re.sub(rb"\x1b\[[0-9;]*m", b"", errors.read()).decode("utf-8", "replace").split())
+            return f"Codex ended during the check. {said[-200:]}".strip()
         finally:
-            p.terminate()
-            try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                p.wait()
+            _end(p)

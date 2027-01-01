@@ -61,7 +61,7 @@ def main(build: Path, work: Path) -> int:
         """What a connected program starts, as its configuration says, and keeps for hours."""
         def __init__(self) -> None:
             self.n, self.got = 0, queue.Queue()
-            self.p = subprocess.Popen([str(updater.program(place, "jester-cli")), "mcp-stdio", "--client", "codex"], env=updater.child_env(), cwd=home,
+            self.p = subprocess.Popen([str(updater.program(place, "jester-cli")), "mcp-stdio", "--client", "codex", "--at", str(home / "external-agents")], env=updater.child_env(), cwd=home,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             threading.Thread(target=lambda: [self.got.put(json.loads(line)) for line in self.p.stdout], daemon=True).start()
             self.ask("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "try", "version": "1"})
@@ -81,14 +81,25 @@ def main(build: Path, work: Path) -> int:
             print(f"the bridge {when}: {len(tools)} tools, says {said[:60]!r}", flush=True)
             assert "jester_info" in tools and self.p.poll() is None
 
-    (home / "agents").mkdir(exist_ok=True)
+        def ended(self, when: str) -> None:
+            print(f"the bridge {when}: ended with {self.p.wait(20)}", flush=True)
+            assert self.p.returncode == 0
+
+    (home / "external-agents").mkdir(exist_ok=True)
     bridge = Bridge()
     bridge.goes_on("before")
     copy(slot("0.0.2"))
     mark(slot("0.0.2"), "two")
     assert swap(slot("0.0.2"), "0.0.1", "0.0.2", False) == 0 and seen() == "two"
     assert json.loads((home / "updates" / "state.json").read_text())["previous"] == "0.0.1"
-    bridge.goes_on("after the update")
+    if sys.platform == "win32":     # no folder can be moved there while a program runs from it
+        bridge.ended("after the update")
+        age = home / "external-agents" / "leaving"
+        os.utime(age, (time.time() - 60,) * 2)
+        bridge = Bridge()
+        bridge.goes_on("started again after the update")
+    else:
+        bridge.goes_on("after the update")
     said = subprocess.run([str(updater.program(place, "jester-cli")), "update", "--back"], env=updater.child_env(), cwd=home, timeout=60,
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     print("back:", said.returncode, (said.stdout + said.stderr).strip(), flush=True)
@@ -99,10 +110,14 @@ def main(build: Path, work: Path) -> int:
     print(f"now {seen()!r}, {state()}", flush=True)
     assert seen() == "one" and not state()["previous"]
     close()
-    bridge.goes_on("after going back")
+    if sys.platform == "win32":
+        bridge.ended("after going back")
+        os.utime(age, (time.time() - 60,) * 2)
+    else:
+        bridge.goes_on("after going back")
     fresh = Bridge()                # a program that starts now gets the files that are there now
     fresh.goes_on("started anew")
-    for b in (bridge, fresh):
+    for b in (fresh,) if sys.platform == "win32" else (bridge, fresh):
         b.p.stdin.close()
         assert b.p.wait(20) == 0
     copy(slot("0.0.3"))

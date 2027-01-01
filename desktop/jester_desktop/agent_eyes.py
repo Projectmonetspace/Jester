@@ -145,6 +145,7 @@ class Eyes:
         self.timings: dict[str, float] = {}
         self.follows: dict[Any, Any] = {}   # connections that follow the live view, and what they last heard of
         self.comparing = False
+        self.over = False
 
     def _parts(self) -> tuple[int, int, float, float]:
         """How sharp and how often, by what this computer can do. The same profile as everywhere in Jester."""
@@ -168,7 +169,8 @@ class Eyes:
         return self.device
 
     def rest(self) -> None:
-        """Nobody has access any more."""
+        """Nobody has access any more. A look that is running lets go of it when it is done."""
+        self.over = True
         if not self.one.acquire(blocking=False):
             return
         try:
@@ -184,6 +186,13 @@ class Eyes:
 
     def do(self, t: Any) -> Look | Refused:
         """In a thread of its own. Nothing here touches Qt or the mouse."""
+        try:
+            return self._do(t)
+        finally:
+            if self.over:
+                self.rest()
+
+    def _do(self, t: Any) -> Look | Refused:
         ask = t.ask
         if t.kind == "phone":
             from . import agent_phone

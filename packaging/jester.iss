@@ -57,3 +57,22 @@ Type: filesandordirs; Name: "{localappdata}\jester\updates"
 [Registry]
 ; "Start Jester when I sign in" (Tools → Schedule) goes with the program. Your settings and memories in your profile stay.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Jester"; Flags: uninsdeletevalue dontcreatekey
+
+[Code]
+// An update over this one: the connector that Codex, Claude Code and the others started runs from this folder. It ends by itself when it
+// reads this file (agent_bridge.py), so no window and no program of yours has to be closed for it.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Place: String;
+begin
+  Place := GetEnv('JESTER_HOME');
+  if Place = '' then
+    Place := ExpandConstant('{userappdata}\jester');
+  Place := Place + '\external-agents';
+  if DirExists(Place) then
+  begin
+    SaveStringToFile(Place + '\leaving', 'update', False);
+    Sleep(2500);
+  end;
+  Result := '';
+end;

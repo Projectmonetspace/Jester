@@ -417,12 +417,21 @@ def _win_windows() -> list[Window] | None:
 
 
 def _front_windows(hwnd: int) -> None:
-    """Bring it to the front. Windows lets only the program in front do that, so this asks on its behalf."""
+    """Bring it to the front. Windows lets only the program in front do that, or the one that had the last input. So this asks on the
+    first one's behalf, and if that wasn't enough, after a key that no keyboard has and no program knows."""
     from . import native
     u, _ = native._win()
+
+    def there(limit: float) -> bool:
+        end = time.monotonic() + limit
+        while u.GetForegroundWindow() != hwnd:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.01)
+        return True
     if u.IsIconic(hwnd):
         u.ShowWindow(hwnd, 9)        # SW_RESTORE; a window that fills the screen stays that way
-    if u.GetForegroundWindow() == hwnd or u.SetForegroundWindow(hwnd):
+    if u.GetForegroundWindow() == hwnd or u.SetForegroundWindow(hwnd) and there(0.1):
         return
     k = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
     me, other = k.GetCurrentThreadId(), u.GetWindowThreadProcessId(u.GetForegroundWindow(), None)
@@ -431,6 +440,12 @@ def _front_windows(hwnd: int) -> None:
             u.SetForegroundWindow(hwnd)
         finally:
             u.AttachThreadInput(me, other, False)
+    if there(0.05):
+        return
+    for up in (0, 2):
+        u.keybd_event(0xE8, 0, up, 0)            # an unassigned key, marked as not from your keyboard
+    u.SetForegroundWindow(hwnd)
+    log.info("the window in front didn't give its place away at first; now: %s", there(0.1))
 
 
 def _otherwise_windows(name: str, driver: Any) -> tuple[bool, str]:

@@ -1184,3 +1184,30 @@ def test_external_task_isolated_from_personal_history(monkeypatch):
     assert seen == [(None, None, False, None)]
     assert s._last_good == ("previous", [], "") and s._last is None
     assert cfg.memory["enabled"] and cfg.skills["enabled"] and cfg.log["enabled"]
+
+
+def test_what_a_thread_used_to_grab_the_screen_is_closed_when_it_ends(monkeypatch):
+    import threading
+
+    from jester_desktop import capture
+    made = []
+
+    class Mss:
+        monitors = [{}, {"left": 0, "top": 0, "width": 10, "height": 10}]
+
+        def __init__(self):
+            made.append(self)
+            self.closed = 0
+
+        def close(self):
+            self.closed += 1
+    monkeypatch.setattr(capture, "new_mss", Mss)
+    one = capture.Capturer()
+    for _ in range(3):
+        t = threading.Thread(target=one.monitors)
+        t.start()
+        t.join()
+    one.monitors()
+    assert [m.closed for m in made] == [1, 1, 1, 0]
+    del one
+    assert made[3].closed == 1

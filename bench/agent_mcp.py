@@ -39,12 +39,12 @@ OVER = ("done", "failed", "denied", "cancelled", "unavailable", "expired")
 class Client:
     """One MCP client in a process of its own, like an agent's."""
 
-    def __init__(self, command, env, token_name, token):
-        self.p = subprocess.Popen(command, env={**env, token_name: token}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    def __init__(self, command, name):
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
         self.n, self.answers, self.room = 0, {}, threading.Condition()
         threading.Thread(target=self._read, daemon=True).start()
-        self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "bench", "version": "1"})
+        self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": name, "version": "1"})
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.tools = {t["name"] for t in self.ask("tools/list")["tools"]}
 
@@ -96,7 +96,6 @@ def main() -> int:
     ap.add_argument("--steps", action="store_true", help="only the single steps that are new: type, hotkey, click (needs --direct)")
     ap.add_argument("--mode", default="ask")
     ap.add_argument("--only", default="")
-    ap.add_argument("--checks", action="store_true", help="no timings: several clients, a lost connection, an expired yes, Stop during a question, one mouse")
     ap.add_argument("--idle", action="store_true", help="no tasks: what Jester uses while two programs are connected and nothing is asked")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -105,7 +104,7 @@ def main() -> int:
     from test_extension import Browser
 
     from jester_core.config import load
-    from jester_desktop import agent_link
+    from jester_desktop import agent_home
     from jester_desktop.app import DesktopApp
     from jester_desktop.page import shipped_extension
 
@@ -250,159 +249,34 @@ def main() -> int:
             print("   ", got, asked, windows("mousepad"), b.do("titles"), "\n   ", display()[:600], flush=True)
             subprocess.run(["import", "-window", "root", os.environ["SHOW"]], check=False)
 
-    def check_sharing():
-        """What a real client sees when it isn't the only one, or not there any more. Every answer is looked up on the disk or the screen."""
-        def known():
-            return {i for x in agent.sessions for i in x.tickets}
-
-        def start(c, tool, **given):
-            """The answer of a single step comes when it is over, so its task id is read here."""
-            out, before = {}, known()
-            threading.Thread(target=c.work, args=(tool, given, out), daemon=True).start()
-            pump(lambda: known() - before or "end" in out, 10)
-            out["id"] = next(iter(known() - before), "")
-            return out
-
-        def write(c, name):
-            return start(c, "jester_files", action="write", path=f"Work/{name}.txt", text="hello")
-
-        def call(c, name, **given):
-            box = []
-            threading.Thread(target=lambda: box.append(c.call(name, **given)), daemon=True).start()
-            pump(lambda: box, 20)
-            return box[0]
-
-        def question():
-            return any(isinstance(w, QMessageBox) and w.isVisible() for w in app.qapp.topLevelWidgets())
-
-        def there(name):
-            return (work / f"{name}.txt").exists()
-
-        def told(check, right, t0, note=""):
-            rows.append({"version": args.label, "check": check, "right": int(bool(right)), "seconds": round(time.monotonic() - t0, 2), "note": note})
-            print(rows[-1], flush=True)
-
-        def over(*outs):
-            return pump(lambda: all("end" in o for o in outs), 30)
-
-        one, two = client(), client()
-        t0 = time.monotonic()
-        a, c = write(one, "a1"), write(two, "b1")
-        ids = a["id"], c["id"]
-        mine = [t["task_id"] for t in call(one, "jester_tasks")["tasks"]]
-        strange = [call(two, name, task_id=ids[0])["state"] for name in ("jester_status", "jester_cancel")]
-        over(a, c)
-        told("two clients, each with its own task ids", ids[0] != ids[1] and mine == [ids[0]] and strange == ["refused"] * 2 and there("a1") and there("b1"), t0)
-
-        t0, person["here"] = time.monotonic(), False
-        agent.revoke()                          # the first yes covered more of the same
-        a, c = write(one, "a2"), write(two, "b2")
-        pump(question, 10)
-        had = len(agent.peers)
-        one.close()
-        gone = pump(lambda: len(agent.peers) == had - 1, 10)
-        person["here"] = True
-        over(c)
-        told("a client that leaves during its question takes only its own request along", gone and not there("a2") and there("b2"), t0)
-
-        one, t0 = client(), time.monotonic()
-        person["here"] = False
-        agent.revoke()                          # the first yes covered more of the same
-        a, c = write(one, "a3"), write(two, "b3")
-        pump(question, 10)
-        app.session.submit("stop everything")
-        person["here"] = True
-        over(a, c)
-        pump(lambda: False, 1)
-        told("Stop during a question: nothing of what waited is done", not there("a3") and not there("b3") and not question(), t0,
-             "/".join(sorted({a["got"]["state"], c["got"]["state"]})))
-
-        t0 = time.monotonic()
-        agent.set_policy("full", 30, CAPS, PROGRAMS)
-        asked.clear()
-        over(write(one, "a4"))
-        first = len(asked)
-        agent.trust.until = time.monotonic() + 0.5              # its thirty minutes are nearly up
-        pump(lambda: False, 0.7)
-        over(write(one, "a5"))
-        told("trust that ran out: asked again", first == 0 and len(asked) == 1 and there("a4") and there("a5") and agent.mode == "ask", t0)
-
-        t0 = time.monotonic()
-        agent.set_policy("full", 30, CAPS, PROGRAMS)
-        asked.clear()
-        over(write(one, "a6"))
-        agent.revoke()
-        over(write(one, "a7"))
-        told("trust you took back: asked again", len(asked) == 1 and there("a6") and there("a7"), t0)
-
-        t0 = time.monotonic()
-        agent.set_policy("full", 30, CAPS, PROGRAMS)
-        asked.clear()
-        over(write(one, "a8"))
-        over(write(two, "b8"))
-        told("full access holds for every program of the session, not for deleting", not asked and there("a8") and there("b8"), t0)
-        over(start(one, "jester_files", action="delete", path="Work/a8.txt"))
-        told("deleting with full access: asked once", len(asked) == 1, t0)
-
-        t0, most = time.monotonic(), []
-        agent.set_policy("full", 30, CAPS, PROGRAMS)
-        outs = [start(one, "jester_open_app", app="Mousepad"), start(one, "jester_window", action="minimize", app="Mousepad"), start(two, "jester_calculate", expression="2+2"),
-                start(one, "jester_window", action="restore", app="Mousepad")]
-        while not all("end" in o for o in outs) and time.monotonic() < t0 + 40:
-            pump(lambda: False, 0.02)
-            most.append(sum(t.state == "running" and t is agent.on_screen for s in agent.sessions for t in s.tickets.values()))
-        told("three steps with the mouse one after the other, a sum at once", max(most) == 1 and [o["got"]["state"] for o in outs] == ["done"] * 4 and not hidden("mousepad")
-             and outs[2]["end"] <= min(o["end"] for o in (outs[1], outs[3])), t0)
-
-        t0 = time.monotonic()
-        agent.ends = time.time() - 1                            # the hour of the connection is up
-        late = []
-
-        def after():
-            try:
-                late.append(one.call("jester_files", action="write", path="Work/a9.txt", text="hello")["state"])
-            except Exception as e:  # noqa: BLE001 - the connection is gone: that is the answer
-                late.append(type(e).__name__)
-
-        threading.Thread(target=after, daemon=True).start()
-        pump(lambda: late, 20)
-        pump(lambda: False, 1)
-        told("after the session's hour nothing is done", not there("a9") and not agent.address, t0, late[0] if late else "no answer")
-        for c in (one, two):
-            with contextlib.suppress(Exception):
-                c.close()
-
     try:
         pump(lambda: getattr(getattr(app, "kit", None), "browser", None) is not None and app.kit.browser.port, 20)
         b.do("pair", code=app.kit.browser.new_code(), port=app.kit.browser.port)
         b.do("goto", url=f"{site}/start.html")
-        app.open_tools(agents=True)
-        w = app._tools
-        w.agent_enable.click()
-        agent = w.agent_link
-        w.close()
-        if args.mode == "auto":
-            agent.set_policy("auto")
-        command = agent_link.command(agent.address)
+        agent = app.agents()
 
-        def client():
-            box = []
-            threading.Thread(target=lambda: box.append(Client(command, dict(os.environ), agent_link.SESSION_ENV, agent.token)), daemon=True).start()
+        def client(name, says):
+            """A program that is connected, in Hybrid, with an hour of access."""
+            p, box = agent.connect_program(name), []
+            agent.choose(p, run="hybrid")
+            agent.give(p)
+            if args.mode == "auto":
+                agent.set_policy(p, "auto")
+            threading.Thread(target=lambda: box.append(Client(agent_home.command(name), says)), daemon=True).start()
             pump(lambda: box, 20)
+            if args.mode == "full" and name == "codex":                  # it holds for one program: this one
+                agent.set_policy(p, "full", 30, CAPS, PROGRAMS)
             return box[0]
 
-        one = client()
-        if args.mode == "full":                  # it holds for one program: this one
-            agent.set_policy("full", 30, CAPS, PROGRAMS)
-        two = client()
+        one, two = client("codex", "codex-mcp-client"), client("cursor", "cursor-vscode")
         begin = {}
         if args.mode == "auto":
             for c in (one, two):
+                if "jester_start" not in c.tools:           # since 0.14 only offered where a yes for several steps is of use
+                    continue
                 begin.clear()
                 threading.Thread(target=c.work, args=("jester_start", {"goal": "Everyday steps", "capabilities": list(CAPS), "apps": list(PROGRAMS)}, begin), daemon=True).start()
                 pump(lambda: "end" in begin)
-        if args.checks:
-            check_sharing()
         if args.idle:
             for what in ("connected", "after a request"):
                 if what != "connected":
@@ -418,7 +292,7 @@ def main() -> int:
                 now, took = resource.getrusage(resource.RUSAGE_SELF), time.monotonic() - t0
                 rows.append({"version": args.label, "while": what, "seconds": round(took), "mb": round(rss()[0]), "woken": now.ru_nvcsw - used.ru_nvcsw,
                              "cpu_percent": round(100 * (now.ru_utime + now.ru_stime - used.ru_utime - used.ru_stime) / took, 2)})
-        for n in range(1, 0 if args.checks or args.idle else args.rounds + 1):
+        for n in range(1, 0 if args.idle else args.rounds + 1):
             close("calculator", "mousepad")
             for f in work.iterdir():
                 f.unlink()

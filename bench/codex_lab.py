@@ -304,6 +304,8 @@ class Lab:
         for t in ts:
             if t.state == "failed":
                 print("   failed:", t.outcome.get("summary"), t.outcome.get("reason"), flush=True)
+                if WIN:
+                    self.in_front()
         for who, q in self.asked:
             print("   asked:", who, "|", " ".join(q.split())[:110], flush=True)
         if len(c.calls) > 8:
@@ -313,6 +315,14 @@ class Lab:
         return ts
 
     # ---------------------------------------------------------------- the desktop
+
+    def in_front(self):
+        """On GitHub's machine only its own programs are open: which one has the front, and what else is there."""
+        from jester_desktop import launcher, native
+        from jester_desktop.a11y.uia import _window_info
+        front = native._win()[0].GetForegroundWindow()
+        print("   in front:", front, _window_info(front) if front else "nothing", "ours" if front and native._pid(front) == os.getpid() else "", flush=True)
+        print("   open:", [(w.id, w.app, w.title) for w in launcher._list() or []], "not to be seen:", [(a, t) for h, a, t in native.windows() if launcher._asleep(h)], flush=True)
 
     def close_calculator(self):
         if WIN:
@@ -406,6 +416,10 @@ class Lab:
             for start in ("program closed", "program open"):
                 self.turn(f"sum by seven clicks, screen {share}", SUM, sum_ if start == "program closed" or share == "demand" else sum_[1:], start=start, right=self.shown)
                 print("   answers, characters:", [len(json.dumps(x)) for x in self.played.seen], "buttons found by name:", getattr(self, "found", 0), flush=True)
+                if WIN and not self.rows[-1]["right"]:
+                    self.in_front()
+                    texts = re.findall(r"\[\d+\] [^\[]{0,60}", json.dumps(self.played.seen[-1], ensure_ascii=False))       # of the Calculator, no pictures
+                    print("   what it read:", "".join(texts)[:3500], flush=True)
         had = json.dumps(self.played.seen[-1]).count("data:image")
         self.link.choose(self.p, share="off")
         self.turn("looks while the screen is off", "Look", [[("jester_observe", {})]], right=lambda: json.dumps(self.played.seen[-1]).count("data:image") <= had)

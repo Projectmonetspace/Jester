@@ -1,6 +1,7 @@
 """The About page: what Jester is, where its code and credits are, and who makes it."""
 from __future__ import annotations
 
+import sys
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -45,6 +46,13 @@ class LinkRow(QPushButton):
         p.end()
 
 
+def _connected() -> str:
+    """On Windows a program's files can't be replaced while it runs, so the connector that Codex and the others started ends with an update."""
+    from . import agent_home
+    names = [str(v.get("name") or k) for k, v in agent_home.programs().items()] if sys.platform == "win32" else []
+    return f" If {' or '.join(names)} is open, start it again afterwards to use Jester there. Its configuration stays." if names else ""
+
+
 class UpdateBox(QWidget):
     """Look for a new version, get it, restart into it, go back. Each is a click."""
 
@@ -86,7 +94,7 @@ class UpdateBox(QWidget):
     def show_state(self, text: str = "") -> None:
         now, back = updater.ready(), updater.previous()
         if now and not text:
-            text = f"Jester {now} is ready. Restarting takes about half a minute; your settings, keys and memories stay."
+            text = f"Jester {now} is ready. Restarting takes about half a minute; your settings, keys and memories stay." + _connected()
         self.note.setText(text)
         self.note.setVisible(bool(text))
         self.bar.setVisible(self._busy)

@@ -181,9 +181,15 @@ def _drop_key(client: str, have: dict[str, Any]) -> None:
 
 # ------------------------------------------------------------------------------------------ where a running Jester is
 
+def clear_out() -> None:
+    """The bridges run from Jester's folder, and its files are about to be replaced or taken away: they end."""
+    if folder().is_dir():
+        write(folder() / "leaving", "")
+
+
 def leave() -> None:
-    """Jester is being uninstalled. Its bridges run from its folder: they end, and the link to that folder goes."""
-    write(folder() / "leaving", "")
+    """Jester is being uninstalled. Its bridges end, and the link to its folder goes."""
+    clear_out()
     try:
         link = _link()
         if sys.platform == "win32":
@@ -194,8 +200,12 @@ def leave() -> None:
         pass
 
 
-def leaving(at: Path) -> bool:
-    return (at / "leaving").exists()
+def leaving(at: Path, seconds: float = float("inf")) -> bool:
+    """Has that been said, in the last so many seconds?"""
+    try:
+        return time.time() - (at / "leaving").stat().st_mtime < seconds
+    except OSError:
+        return False
 
 
 def here(server: str) -> None:

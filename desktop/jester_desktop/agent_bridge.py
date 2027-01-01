@@ -304,6 +304,9 @@ def run(client: str, at: str | None) -> int:
     folder = Path(at) if at else agent_home._usual()
     if not folder.is_dir():
         folder = agent_home.folder()
+    if agent_home.leaving(folder, 30):      # Jester's files are being replaced right now
+        print("Jester is being updated. Start this again in a minute.", file=sys.stderr)
+        return 3
     app = QCoreApplication.instance() or QCoreApplication(["jester-bridge"])
     # A reader of its own: the thread may still be waiting in it when the program ends, and Python has to close sys.stdin itself.
     bridge = Bridge(app, client, folder, io.open(os.dup(sys.stdin.fileno()), "rb"), sys.stdout.buffer)

@@ -488,6 +488,9 @@ def swap(plan_file: str, wait_s: float = 60, starts_s: float = STARTS_S) -> int:
         except OSError:
             pass                                      # then only the next Jester that opens can put it right
         _bring(source, place)
+        if sys.platform == "win32":                   # no folder there can be moved while a program runs from it, and the connected ones
+            from . import agent_home                  # (Codex, …) run Jester's connector: it ends, and comes back when they start it again
+            agent_home.clear_out()
         _at("exchange")
         _exchange(place)
     except OSError as e:

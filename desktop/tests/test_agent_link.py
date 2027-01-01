@@ -652,3 +652,41 @@ def test_a_bridge_needs_nothing_more_from_its_files_once_it_runs(tmp_path):
     code = ("import sys, jester_desktop.agent_bridge as b; before = {m for m in sys.modules if m.startswith('jester')}; b.HOW, b.away(), b.Launcher.current(); "
             "print({m for m in sys.modules if m.startswith('jester')} - before)")
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60).stdout.strip() == "set()"
+
+
+def test_bridges_end_before_windows_files_are_replaced_and_none_starts_in_that_moment(link):
+    c = Client()
+    until(lambda: link.here(link.p))
+    agent_home.clear_out()
+    until(lambda: c.proc.poll() is not None)
+    assert c.close() == (0, "")
+    late = subprocess.run(agent_home.command("codex"), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    assert late.returncode == 3 and "being updated" in late.stderr
+    at = agent_home.folder() / "leaving"
+    os.utime(at, (time.time() - 60,) * 2)           # nobody took the word back: a minute later it doesn't count any more
+    c = Client()
+    until(lambda: link.here(link.p))
+    assert c.close() == (0, "")
+
+
+def test_a_look_that_outlasts_the_access_lets_go_of_the_screen_itself(link):
+    import threading
+    from types import SimpleNamespace
+
+    from jester_desktop.agent_eyes import Eyes
+    eyes, ended, go, began = Eyes(link), [], threading.Event(), threading.Event()
+    eyes.device = SimpleNamespace(page=None, end_task=lambda: ended.append(1))
+
+    def look(t):
+        with eyes.one:
+            began.set()
+            go.wait(5)
+    eyes._do = look
+    one = threading.Thread(target=eyes.do, args=(None,))
+    one.start()
+    began.wait(5)
+    eyes.rest()
+    assert not ended
+    go.set()
+    one.join(5)
+    assert ended and eyes.device is None

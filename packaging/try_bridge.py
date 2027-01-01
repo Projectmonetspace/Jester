@@ -19,7 +19,8 @@ def main(what: str, cli: str) -> int:
         clients.connect("codex").apply()
         print(clients.status("codex").state, clients.config("codex").read_text(encoding="utf-8"))
         return 0
-    p = subprocess.Popen([cli, "mcp-stdio", "--client", "codex"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    from jester_desktop import agent_home
+    p = subprocess.Popen([cli, "mcp-stdio", "--client", "codex", "--at", str(agent_home.folder())], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     for doc in ({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "codex-mcp-client", "version": "1"}}},
                 {"method": "notifications/initialized"}):
         p.stdin.write(json.dumps({"jsonrpc": "2.0", **doc}).encode() + b"\n")

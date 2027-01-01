@@ -166,6 +166,7 @@ jobs:
           & "$dir\jester-cli.exe" selftest --out selftest-again.txt
           if (-not (Select-String -Quiet '^PASS$' selftest-again.txt)) { Write-Error "broken after installing again"; exit 1 }
           Stop-Process $hold -Force -ErrorAction SilentlyContinue
+          (Get-Item "$env:JESTER_HOME\external-agents\leaving").LastWriteTime = (Get-Date).AddMinutes(-2)      # no connector starts for half a minute
           $hold = Start-Process uv -ArgumentList 'run','python','packaging/try_bridge.py','hold',"$dir\jester-cli.exe" -PassThru -NoNewWindow
           Start-Sleep 15
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait

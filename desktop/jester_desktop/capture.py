@@ -110,6 +110,20 @@ def mask_rects(img: Image.Image, rects: list[tuple[float, float, float, float]])
     return out
 
 
+class _Grabber:
+    """mss for one thread. It closes what it holds when the thread ends: on Windows that is a picture of the whole screen, and mss doesn't
+    close itself. Every task and every look has a thread of its own."""
+
+    def __init__(self) -> None:
+        self.sct = new_mss()
+
+    def __del__(self) -> None:
+        try:
+            self.sct.close()
+        except Exception:  # noqa: BLE001 - there may be no screen any more, or it never opened
+            pass
+
+
 class Capturer:
     """Grabs one monitor. 'active' picks the monitor under the pointer when a task starts and keeps it."""
 
@@ -119,10 +133,10 @@ class Capturer:
         self._locked: Monitor | None = None
 
     def _sct(self) -> Any:
-        sct = getattr(self._local, "sct", None)
-        if sct is None:  # mss handles are per thread
-            sct = self._local.sct = new_mss()
-        return sct
+        mine = getattr(self._local, "grabber", None)
+        if mine is None:  # mss handles are per thread
+            mine = self._local.grabber = _Grabber()
+        return mine.sct
 
     def monitors(self) -> list[Monitor]:
         return list_monitors(self._sct())
