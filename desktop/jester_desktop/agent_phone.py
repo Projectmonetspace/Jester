@@ -153,11 +153,11 @@ def request(session: Any, name: str, args: dict[str, Any], epoch: int, Ticket: A
     else:
         steps = args.get("steps")
         observe = args.get("observe", "auto" if host.shares(p) in ("after", "live") else "none")
-        if set(args) - {"steps", "view", "observe"} or not isinstance(steps, list) or not 1 <= len(steps) <= agent_tools.MAX_STEPS \
+        if set(args) - {"steps", "view", "observe", "places"} or not isinstance(steps, list) or not 1 <= len(steps) <= agent_tools.MAX_STEPS \
                 or observe not in ("none", *agent_tools.DETAILS):
             raise ValueError("That isn't a list of steps Jester knows.")
         view = session.view(args.get("view"), phone=True)
-        made = [_step(s, view) for s in steps]
+        made = [_step(s, view) for s in agent_tools.counted(args, view)]
         ask = {"detail": observe, "steps": [a for a, _ in made], "view": view.name if view is not None else ""}
         said = "On the phone: " + "; ".join(words for _, words in made)
     t = Ticket(session, "phone", Work(said, lane="phone"), epoch)
@@ -232,7 +232,7 @@ def _look(eyes: Any, t: Any, got: dict[str, Any]) -> Look:
     name = str(got.get("view") or "")[:12]
     if got.get("unchanged") is True and name in t.session.phone_views:
         old = t.session.phone_views[name]
-        return Look({"view": name, "app": old.seen.app[:80], "unchanged": True})
+        return Look({"view": name, "app": old.seen.app[:80], "unchanged": "It looks as in this view, which you have."})
     try:
         w, h = int(got["width"]), int(got["height"])
         elements = [Element.from_dict(e) for e in got.get("elements") or () if isinstance(e, dict)][:200]

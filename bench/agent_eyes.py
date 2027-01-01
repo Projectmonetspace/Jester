@@ -171,8 +171,8 @@ def main() -> int:
     def timed(profile, name, tool, n=args.rounds, **asked):
         times, cpus, texts, pics, parts, bad = [], [], [], [], [], ""
         for _ in range(n):
-            if len(asked.get("steps", ())) > 1:          # 28 digits don't fit: a full display shows no change
-                run(lambda: c.call("jester_act", steps=[{"do": "keys", "keys": ["escape"]}], observe="none"))
+            if len(asked.get("steps", ())) > 1:          # 28 digits do not fit. Seen cleared, or it ends as the time before: nothing new to show
+                run(lambda: c.call("jester_act", steps=[{"do": "keys", "keys": ["escape"]}], observe="image"))
             cpu, t0 = time.process_time(), time.monotonic()
             said, text, pic = run(lambda: c.call(tool, **asked))
             times.append(1000 * (time.monotonic() - t0))

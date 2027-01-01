@@ -346,6 +346,21 @@ def test_steps_that_make_no_sense(link, steps):
     assert not link.runner.actions
 
 
+def test_a_place_counted_in_thousandths(link):
+    """Real models said y 631 in a picture 510 high: many of them count in thousandths, whatever the size."""
+    s = session(link)
+    see(s, detail="image")
+    link.set_policy(link.p, "full", 15, ["control"])
+    steps = [{"do": "click", "x": 500, "y": 631}]
+    with pytest.raises(ValueError, match="400 × 300 pixels.* places: “thousandths”"):
+        s.call("jester_act", {"steps": steps})
+    assert s.call("jester_act", {"steps": steps, "places": "thousandths"})["state"] == "running"
+    assert link.runner.direct.steps[0]["target"] == {"x": pytest.approx((100 + 200) / 800, abs=0.002), "y": pytest.approx((100 + 189.3) / 600, abs=0.002)}
+    for bad in ({"places": "inches"}, {"places": "thousandths", "steps": [{"do": "click", "x": 1001, "y": 5}]}, {"steps": [{"do": "click", "element": 1, "x": 98, "y": 31}]}):
+        with pytest.raises(ValueError):
+            s.call("jester_act", {"steps": steps, **bad})
+
+
 def test_what_is_asked_about_steps(link, screen):
     """Ask for approval: one question for all of them, in words. What leads out of the program or closes something isn't covered by an earlier yes."""
     s = session(link)

@@ -318,7 +318,7 @@ class Eyes:
             if (old.seen.app, old.seen.window_title, [line(e) for e in old.seen.elements]) == (obs.app, obs.window_title, [line(e) for e in obs.elements]) \
                     and old.area == area and (old.size is not None or not picture) and "region" not in ask and not (
                         old.seen.image is not None and obs.image is not None and area is not None and differs(_crop(old.seen.image, area), _crop(obs.image, area))):
-                return Look({"view": old.name, "app": obs.app[:80], "unchanged": True})
+                return Look({"view": old.name, "app": obs.app[:80], "unchanged": "It looks as in this view, which you have."})
         self.count += 1
         view = View(f"v{self.count}", obs, area)
         out: dict[str, Any] = {"view": view.name, "app": obs.app[:80], "window": privacy.clean(obs.window_title)[:160]}
@@ -327,8 +327,8 @@ class Eyes:
             lines = most(elements)
             if len(lines) < len(elements):
                 out["more"] = len(elements) - len(lines)
-            if not lines and not picture:
-                out["note"] = "This program names no controls" + ("." if may else ", and a picture isn't possible here.")
+            if sparse and not picture:
+                out["note"] = f"This program names {'few of its' if lines else 'no'} controls" + (": detail “image” shows them." if may else ", and a picture isn't possible here.")
         image = None
         if picture:
             began = time.monotonic()

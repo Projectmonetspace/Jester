@@ -280,6 +280,56 @@ class Case:
             self.row |= {"ended": run.returncode, "seconds": round(time.monotonic() - t0, 2), "asked_for_the_screen": int(m.asked), "looked_it_up_first": int(m.searched), "pictures_to_model": len(m.pictures),
                          "picture_bytes": max(m.pictures, default=0), "said": err.read()[-160:].decode(errors="replace").replace("\n", " ") if run.returncode else ""}
 
+    def real(self) -> None:
+        """A real model with eyes thinks in OpenCode, and Jester is only its eyes and hands: 847 × 36 on the real Calculator. Costs a few cents, so only with --real."""
+        from jester_core import direct
+        from jester_desktop import agent_work, launcher
+        from jester_desktop.device import DesktopDevice
+        self.connect(sees=True)
+        p, model = self.link.programs[self.client], os.environ["LAB_MODEL"]
+        self.link.choose(p, run="direct")
+        self.link.set_policy(p, "full", 60, agent_work.SINGLE)
+        launcher.open_app("Calculator")
+        self.app._tools.close()
+        self.until(lambda: False, 3)
+        path = self.c.config(self.client)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc |= {"model": f"lab/{model}", "provider": {"lab": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "https://openrouter.ai/api/v1", "apiKey": "{env:LAB_MODEL_KEY}"}, "models": {
+            model: {"attachment": True, "tool_call": True, "modalities": {"input": ["text", "image"], "output": ["text"]}, "limit": {"context": 200000, "output": 4000}}}}}}
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        cmd = [self.card.status.exe, "run", "--format", "json", "Test the buttons of the Calculator window that is open: work out 847 × 36 only by clicking its buttons with jester_act, never by typing and never with "
+               "jester_calculate. Get a picture of the window first to see where the buttons are. At the end look at the display again and tell me exactly what it shows."]
+        t0, tokens, tools, said, looks, wrong = time.monotonic(), 0, [], "", [], 0
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as out, tempfile.TemporaryFile("w+", encoding="utf-8") as err:
+            run = subprocess.Popen(cmd, env=dict(os.environ), cwd=Path.home(), stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+            self.until(lambda: run.poll() is not None, 90)
+            if run.poll() is None:
+                run.kill()
+            out.seek(0)
+            err.seek(0)
+            for line in out:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                part = e.get("part") or {}
+                if e.get("type") == "tool_use":
+                    wrong += bool((part.get("state") or {}).get("error"))
+                    tools.append(str(part.get("tool")).rpartition("jester_")[2])
+                    looks += [1 for a in (part.get("state") or {}).get("attachments") or () if str(a.get("mime")).startswith("image/")]
+                    if os.environ.get("SHOW"):
+                        print(part.get("tool"), json.dumps((part.get("state") or {}).get("input"))[:700], "->", str((part.get("state") or {}).get("output") or (part.get("state") or {}).get("error"))[:500], file=sys.stderr, flush=True)
+                elif e.get("type") == "text":
+                    said = str(part.get("text"))
+                elif e.get("type") == "step_finish":
+                    tokens += int((part.get("tokens") or {}).get("input") or 0) + int(((part.get("tokens") or {}).get("cache") or {}).get("read") or 0)
+            bad = err.read()[-300:]
+        o = DesktopDevice().observe()
+        shown = "30492" in "".join(c for e in o.elements for x in (e.name, e.value) for c in str(x or "") if c.isdigit()) if direct.calculator_in_front(o) else False
+        self.row |= {"model": model, "ended": run.returncode, "seconds": round(time.monotonic() - t0, 1), "tools": " ".join(tools), "pictures_to_model": len(looks), "refused": wrong, "tokens_in": tokens,
+                     "jester_has_a_model_key": 0, "display_right": int(shown), "answer_right": int("30492" in said.replace(",", "").replace(" ", "")),
+                     "said": said[:200] or bad.replace("\n", " ")}
+
     def remove(self) -> None:
         before, _, _ = self.servers()
         self.click(self.card.manage_btn)
@@ -299,6 +349,7 @@ def main() -> int:
     ap.add_argument("--clients", default="codex,claude-code,opencode,openclaw,cursor")
     ap.add_argument("--case", default="")
     ap.add_argument("--only", default="", help="only these homes: first, busy, twice, sees")
+    ap.add_argument("--real", default="", metavar="MODEL", help="only OpenCode with this model of OpenRouter; needs OPENROUTER_API_KEY and costs a few cents")
     args = ap.parse_args()
     if args.case:                                   # the inner process: one line of JSON, then it is gone
         case = None
@@ -318,7 +369,7 @@ def main() -> int:
 
     def one(client: str) -> None:
         from jester_desktop import clients
-        for home_of, cases in (("first", ("first", "restart")), ("busy", ("busy", "remove")), ("twice", ("twice",)), *((("sees", ("sees",)),) if client in ("claude-code", "opencode") else ())):
+        for home_of, cases in (("real", ("real",)),) if args.real else (("first", ("first", "restart")), ("busy", ("busy", "remove")), ("twice", ("twice",)), *((("sees", ("sees",)),) if client in ("claude-code", "opencode") else ())):
             if args.only and home_of not in args.only.split(","):
                 continue
             home = Path(tempfile.mkdtemp(prefix=f"jester-{client}-")).resolve()
@@ -329,6 +380,8 @@ def main() -> int:
             env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "ANTHROPIC", "XDG_CONFIG", "XDG_DATA", "OPENCLAW", "OPENCODE", "OPENROUTER", "OPENAI"))}
             env |= {"HOME": str(home), "USERPROFILE": str(home), **codex, "JESTER_HOME": str(home / "jester"), "PYTHONFAULTHANDLER": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1", "DISABLE_AUTOUPDATER": "1",
                     "PATH": os.pathsep.join([*map(str, args.bin), env["PATH"]])}
+            if args.real:
+                env |= {"LAB_MODEL": args.real, "LAB_MODEL_KEY": os.environ["OPENROUTER_API_KEY"]}
             if home_of in ("busy", "twice"):
                 was = dict(os.environ)
                 os.environ.update(HOME=str(home), USERPROFILE=str(home), **codex)
@@ -345,6 +398,8 @@ def main() -> int:
                 row = {k: v.replace(str(home), "~") if isinstance(v, str) else v for k, v in row.items()}
                 rows.append(row)
                 print({k: v for k, v in row.items() if k != "place" and v != ""}, flush=True)
+                if os.environ.get("SHOW"):
+                    print("\n".join(x for x in got.stderr.split("\n") if "jester_" in x)[:6000], flush=True)
             shutil.rmtree(home, ignore_errors=True)
     for client in args.clients.split(","):          # one after the other: they share a screen
         found = any(shutil.which(x, path=os.pathsep.join([*args.bin, os.environ["PATH"]])) for x in __import__("jester_desktop.clients", fromlist=["x"]).CLIENTS[client].exes)

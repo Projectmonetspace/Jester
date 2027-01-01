@@ -52,6 +52,7 @@ TASKS = hint(tool("jester_tasks", "This session's requests and their states, and
 INFO = TOOLS[0]
 
 _NUM = {"type": "number"}
+_PLACES = {"type": "string", "enum": ["pixels", "thousandths"], "description": "How you count x and y: thousandths if you go from 0 to 1000 whatever the picture's size. Usual: pixels"}
 _DETAIL = {"type": "string", "enum": list(DETAILS), "description": "auto: the controls, and a picture only where they don't say enough"}
 _AREA = {"type": "string", "enum": ["window", "screen"], "description": "The window in front (usual) or the whole screen, if the user allows that"}
 _REGION = {"type": "array", "items": _NUM, "minItems": 4, "maxItems": 4, "description": "x, y, width, height in the last picture: only this part, sharper"}
@@ -79,11 +80,11 @@ _STEP = {"type": "object", "required": ["do"], "additionalProperties": False, "p
     "direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "amount": {"type": "integer", "minimum": 1, "maximum": 20},
     "seconds": {"type": "number", "minimum": 0.1, "maximum": 10}, "app": {"type": "string", "minLength": 1, "maxLength": 80}}}
 ACT = hint(_need(tool("jester_act", "Do up to 10 steps in order on what you saw: click, double_click, right_click, middle_click, drag (to_…), scroll (direction), type, keys, wait "
-                      "(seconds), open_app (app). Say where with element, or with x and y in the picture of that view. It stops at the first step that fails or whose "
+                      "(seconds), open_app (app). Say where with element, or with x and y in pixels of that view's picture. It stops at the first step that fails or whose "
                       "target isn't there any more, and says how many were done. The answer also shows the screen afterwards, if the user shares it.",
                       steps={"type": "array", "minItems": 1, "maxItems": MAX_STEPS, "items": _STEP},
                       view={"type": "string", "maxLength": 12, "description": "The view your numbers and places are from. Usual: the last one you got"},
-                      observe={"type": "string", "enum": ["none", *DETAILS], "description": "What to answer with afterwards"}), "steps"), destroys=True, world=True)
+                      places=_PLACES, observe={"type": "string", "enum": ["none", *DETAILS], "description": "What to answer with afterwards"}), "steps"), destroys=True, world=True)
 WINDOWS = hint(tool("jester_windows", "The open windows: program and title, the one in front first."), reads=True)
 PAGE = hint(_need(tool("jester_page", "The web page in front, through Jester's browser extension: snapshot (headings, text, fields and links as a list), text, tabs, or errors "
                        "(what its console reported since you first asked, if the user allows that).",
@@ -97,9 +98,9 @@ _PHONE_STEP = {"type": "object", "required": ["do"], "additionalProperties": Fal
 PHONE_SEE = hint(_need(tool("jester_phone_observe", "See the paired Android phone's screen: the app in front, its controls with numbers, and a picture if it helps.",
                             detail=_DETAIL, since=_SINCE)), reads=True)
 PHONE_ACT = hint(_need(tool("jester_phone_act", "Do up to 10 steps in order on the phone: tap, long_press, swipe (direction), type, back, home, recents, wait, open_app. "
-                            "Where: element, or x and y in the picture of the last phone view. Stops at the first step that fails.",
+                            "Where: element, or x and y in pixels of the last phone view's picture. Stops at the first step that fails.",
                             steps={"type": "array", "minItems": 1, "maxItems": MAX_STEPS, "items": _PHONE_STEP},
-                            view={"type": "string", "maxLength": 12}, observe={"type": "string", "enum": ["none", *DETAILS]}), "steps"), destroys=True, world=True)
+                            view={"type": "string", "maxLength": 12}, places=_PLACES, observe={"type": "string", "enum": ["none", *DETAILS]}), "steps"), destroys=True, world=True)
 EYES = {t["name"]: t for t in (OBSERVE, WAIT, WINDOWS, PAGE)}
 PHONE = {t["name"]: t for t in (PHONE_SEE, PHONE_ACT)}
 
@@ -145,18 +146,38 @@ def look(args: dict[str, Any], whole: bool) -> dict[str, Any]:
     return out
 
 
+def counted(args: dict[str, Any], view: Any) -> list[Any]:
+    """The steps with their places in pixels. Many models that see count in thousandths of a picture, whatever its size."""
+    steps, how = args["steps"], args.get("places", "pixels")
+    if how == "pixels":
+        return steps
+    if how != "thousandths" or view is None or view.size is None:
+        raise ValueError("places is “pixels” or “thousandths” of a picture you got with jester_observe, detail image.")
+    size = {"x": view.size[0], "to_x": view.size[0], "y": view.size[1], "to_y": view.size[1]}
+    return [{k: _number(v, 1000) * size[k] / 1000 if k in size else v for k, v in s.items()} if isinstance(s, dict) else s for s in steps]
+
+
 def _place(step: dict[str, Any], view: Any, to: str = "") -> dict[str, Any] | None:
     """Where, for Jester's own actions: an element of that view, or a share of its picture."""
     number, x, y = step.get(f"{to}element"), step.get(f"{to}x"), step.get(f"{to}y")
     if number is not None:
-        if x is not None or y is not None or type(number) is not int or view is None or view.seen.element(number) is None:
-            raise ValueError("There is no such element in that view. Look again with jester_observe.")
+        if x is not None or y is not None:
+            raise ValueError("Say where with element, or with x and y, not with both.")
+        if type(number) is not int or view is None or view.seen.element(number) is None:
+            raise ValueError("There is no such element in that view. Look again with jester_observe, or say where with x and y in the pixels of its picture.")
         return {"element": number}
     if x is None and y is None:
         return None
     if view is None or view.size is None or x is None or y is None:
         raise ValueError("x and y are places in a picture: get one first with jester_observe, detail image.")
-    return view.place(_number(x, view.size[0]), _number(y, view.size[1]))
+    try:
+        return view.place(_number(x, view.size[0]), _number(y, view.size[1]))
+    except ValueError:
+        wide, high = view.size
+        said = f"That place isn't in the picture. It is {wide} × {high} pixels, counted from its top left corner."
+        if all(type(v) in (int, float) and 0 <= v <= 1000 for v in (x, y)):
+            said += " If you count from 0 to 1000, send the same again with places: “thousandths”."
+        raise ValueError(said) from None
 
 
 def _called(step: dict[str, Any], view: Any, to: str = "") -> str:
@@ -169,9 +190,10 @@ def _called(step: dict[str, Any], view: Any, to: str = "") -> str:
 def act(args: dict[str, Any], view: Any) -> agent_work.Work:
     """A call of jester_act as one piece of work. ValueError says what is wrong with it."""
     steps = args.get("steps")
-    if set(args) - {"steps", "view", "observe"} or not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS \
+    if set(args) - {"steps", "view", "observe", "places"} or not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS \
             or args.get("observe", "none") not in ("none", *DETAILS):
         raise ValueError("That isn't a list of steps Jester knows.")
+    steps = counted(args, view)
     app = view.seen.app if view is not None else ""
     if own(app):
         raise ValueError("Jester's own windows are only for the user.")

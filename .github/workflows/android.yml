@@ -14,7 +14,7 @@ on:
     branches: ["**"]
     tags: ["v*"]
     paths: ["android/**", "spec/**", "core/jester_core/__init__.py", "desktop/jester_desktop/peer.py", "desktop/jester_desktop/together.py",
-            "desktop/jester_desktop/agent_link.py", "desktop/tests/whole_computer.py", ".github/workflows/android.yml"]
+            "desktop/jester_desktop/agent_link.py", "desktop/jester_desktop/agent_phone.py", "desktop/tests/whole_computer.py", ".github/workflows/android.yml"]
   pull_request:
     paths: ["android/**", "spec/**"]
 
