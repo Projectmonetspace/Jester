@@ -41,8 +41,9 @@ class Runner:
     def cancel_external(self, control):
         control.stop()
 
-    def start_external(self, task, epoch, callback):
+    def start_external(self, task, epoch, callback, direct=None, agreed=frozenset()):
         self.actions.append(task)
+        self.direct, self.agreed = direct, agreed
         self.finished = callback
         self.control = AgentControl()
         return self.control
@@ -99,7 +100,7 @@ def test_the_saved_configuration_is_private_and_goes_with_the_session(link):
     assert not other.exists()
 
 
-def task(s, text="Open Firefox"):
+def task(s, text="Write a poem"):
     return s.call("jester_task", {"task": text})
 
 
@@ -114,14 +115,12 @@ def decide(link, yes):
 
 @pytest.mark.parametrize("share", [True, False])
 def test_local_approval_and_result_review(link, share):
-    s = link.session = DesktopSession(link)
+    s = DesktopSession(link)
     ticket = task(s)
     assert not link.runner.actions
     assert not link.box.button(QMessageBox.StandardButton.Yes).isEnabled()
-    with pytest.raises(ValueError):
-        task(s)
     decide(link, True)
-    assert link.runner.actions == ["Open Firefox"]
+    assert link.runner.actions == ["Write a poem"]
     link.runner.finished(TaskResult("a", "done", "Example", True, 2, UsageTracker()), False)
     until(lambda: s.state == "review")
     assert "summary" not in status(s, ticket)
@@ -132,7 +131,7 @@ def test_local_approval_and_result_review(link, share):
 
 
 def test_late_decision_busy_stopped_denied_and_revoke(link):
-    s = link.session = DesktopSession(link)
+    s = DesktopSession(link)
     for bad in ("", "\n", "a" * 1001, [], "abc\u202eend"):
         with pytest.raises(ValueError):
             task(s, bad)
@@ -145,7 +144,7 @@ def test_late_decision_busy_stopped_denied_and_revoke(link):
     t = task(s)
     link.runner._cancel_epoch += 1
     decide(link, True)
-    assert s.state == "denied" and not link.runner.actions
+    assert s.state in ("denied", "cancelled") and not link.runner.actions
     with pytest.raises(ValueError):
         status(DesktopSession(link), t)
     task(s)
@@ -172,6 +171,9 @@ def test_status_waits_for_the_end_while_other_messages_go_on(link, monkeypatch):
     def ask(n, name, **args):
         say("tools/call", n, name=name, arguments=args)
 
+    def session():
+        return next(iter(link.peers.values()))
+
     def answer():
         until(lambda: not got.empty())
         reply = got.get()
@@ -181,9 +183,9 @@ def test_status_waits_for_the_end_while_other_messages_go_on(link, monkeypatch):
         say("initialize", 1, protocolVersion="2025-11-25", capabilities={}, clientInfo={})
         say("notifications/initialized")
         assert answer() == (1, None)
-        ask(2, "jester_task", task="Open Firefox")
+        ask(2, "jester_task", task="Write a poem")
         assert answer() == (2, "pending")
-        ticket = link.session.task_id
+        ticket = session().latest.id
         t0 = time.monotonic()
         ask(3, "jester_status", task_id=ticket)
         say("ping", 4)
@@ -199,10 +201,10 @@ def test_status_waits_for_the_end_while_other_messages_go_on(link, monkeypatch):
         ask(7, "jester_status", task_id=ticket)
         ask(8, "jester_cancel", task_id=ticket)
         assert sorted([answer(), answer()]) == [(7, "cancelled"), (8, "cancelled")]
-        ask(9, "jester_task", task="Open Firefox")
+        ask(9, "jester_task", task="Write a poem")
         assert answer() == (9, "pending")
         decide(link, True)
-        ask(10, "jester_status", task_id=link.session.task_id)
+        ask(10, "jester_status", task_id=session().latest.id)
         until(lambda: link.waiting)
         p.stdin.close()
         t0 = time.monotonic()
@@ -233,11 +235,11 @@ def test_stdio_to_resident_and_disconnect(link, monkeypatch):
                 return json.loads(request(server.call, tools[name], kwargs))
 
             assert call("jester_info")["tasks"]
-            t = call("jester_task", task="Open Firefox")
+            t = call("jester_task", task="Write a poem")
             assert t["state"] == "pending"
             assert call("jester_cancel", task_id=t["task_id"])["state"] == "cancelled"
             assert not link.runner.actions and link.box is None
-            t = call("jester_task", task="Open Firefox")
+            t = call("jester_task", task="Write a poem")
             decide(link, True)
             assert call("jester_status", task_id=t["task_id"])["state"] == "running"
         finally:
@@ -271,7 +273,7 @@ def test_sharing_is_optional_and_rechecked_after_capture(link, monkeypatch):
     out = io.BytesIO()
     Image.new("RGB", (80, 40), "green").save(out, "PNG")
     link.runner.cfg = SimpleNamespace(mode="act", observation={}, safety={}, desktop={})
-    s = link.session = DesktopSession(link)
+    s = DesktopSession(link)
     with pytest.raises(ValueError):
         s.call("jester_screenshot", {})
     link.preview = True
@@ -285,10 +287,10 @@ def test_sharing_is_optional_and_rechecked_after_capture(link, monkeypatch):
     s.call("jester_screenshot", {})
     decide(link, True)
     until(lambda: s.state == "review")
-    assert not s.image
+    assert not s.latest.image
     link.runner.cfg.observation["send_image"] = "never"
     decide(link, True)
-    assert s.state == "denied" and not s.image
+    assert s.state == "denied" and not s.latest.image
     link.runner.cfg.observation.clear()
     t = s.call("jester_screenshot", {})
     decide(link, True)
@@ -317,7 +319,8 @@ def test_catalog_peer_disconnect_cannot_take_over_or_cancel_another_request(link
     first, other = link.peers.values()
     ticket = task(first)
     assert other.call("jester_info", {})["tasks"]
-    assert task(other)["state"] == "unavailable"
+    late = task(other)
+    assert late["state"] == "queued" and late["position"] == 1             # its turn comes after the first
     for name in ("jester_status", "jester_cancel"):
         with pytest.raises(ValueError):
             other.call(name, {"task_id": ticket["task_id"]})
@@ -325,7 +328,7 @@ def test_catalog_peer_disconnect_cannot_take_over_or_cancel_another_request(link
     until(lambda: other.closed)
     assert first.state == "pending" and link.box
     decide(link, True)
-    assert link.runner.actions == ["Open Firefox"]
+    assert link.runner.actions == ["Write a poem"]
     link.expiry.start(1)
     until(lambda: first.closed)
     assert link.runner.control.stopped and not link.address and not link.peers
@@ -395,7 +398,7 @@ def test_a_wrong_key_and_the_right_one(link):
     code, out, err = relayed(link.address, "0" * 64)
     assert code == 1 and not out and "didn't accept the key" in err
     until(lambda: not link.pending)
-    assert not link.peers and link.session is None
+    assert not link.peers and not link._sessions()
     code, out, err = relayed(link.address, link.token)
     assert code == 0 and json.loads(out)["result"] == {} and not err
 
@@ -513,7 +516,7 @@ def test_a_corrected_clock_does_not_end_the_session(link, monkeypatch):
 
 def test_an_approval_after_the_hour_starts_nothing(link, monkeypatch):
     from jester_desktop import agent_link
-    s = link.session = DesktopSession(link)
+    s = DesktopSession(link)
     task(s)
     now = time.time()
     monkeypatch.setattr(agent_link, "time", SimpleNamespace(time=lambda: now + 2 * 3600, monotonic=time.monotonic))

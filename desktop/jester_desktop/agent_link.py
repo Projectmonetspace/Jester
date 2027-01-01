@@ -13,7 +13,11 @@ import secrets
 import shlex
 import sys
 import time
+import weakref
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QCoreApplication, QMimeData, QObject, QTimer, Signal, Slot, Qt
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -22,18 +26,22 @@ from PySide6.QtWidgets import QMessageBox
 from jester_core.paths import config_dir
 from jester_core.secrets import hide_secrets
 
+from . import agent_work
+from .agent_work import Grant, Work
 from .mcp_stdio import MAX_LINE, TASK_ID, Session, TOOLS, tool
 
-REQUEST = tool("jester_task", "Ask the person at this desktop to run one task in Jester. "
-               "Then call jester_status with the returned task_id until it is over. Never retry a pending action.",
-               task={"type": "string", "minLength": 1, "maxLength": 1000})
+REQUEST = tool("jester_task", "Ask for one task on this desktop in plain words. Several may be open: each has its own task_id and waits its turn. "
+               "Then call jester_status with it until it is over. Never retry a pending action. For a single step use the tool made for it: "
+               "it is faster and needs no model.", task={"type": "string", "minLength": 1, "maxLength": 1000})
 ANDROID = tool("jester_android_task", "Ask to run one task on the paired Android phone. Requires separate "
                "approval on both devices. Then call jester_status with the task_id until it is over. Do not retry.",
                task={"type": "string", "minLength": 1, "maxLength": 1000})
 INSPECT = tool("jester_inspect", "Ask to read locally reviewed app and control labels. Then call jester_status.")
 PICTURE = tool("jester_screenshot", "Ask to share one reviewed monitor preview. Then call jester_status for the image.")
-STATUS = tool("jester_status", "Get the state of this session's latest request. Waits for the end by itself, up to 20 seconds a call, "
-              "so don't sleep between calls: call it again while the state is pending, running or review.", task_id=TASK_ID)
+STATUS = tool("jester_status", "Get the state of one of this session's requests. Waits for the end by itself, up to 20 seconds a call, "
+              "so don't sleep between calls: call it again while the state is queued, pending, running or review.", task_id=TASK_ID)
+CANCEL = tool("jester_cancel", "Cancel one of this session's requests. The others go on.", task_id=TASK_ID)
+TASKS = tool("jester_tasks", "This session's requests and their states, and what it may do now without asking again.")
 CLIENTS = ("Claude Code", "Codex", "Cursor", "OpenCode", "OpenClaw", "Custom MCP client")
 
 
@@ -50,9 +58,13 @@ def command(address):
 SESSION_ENV = "JESTER_MCP_SESSION"
 SESSION_S = 60 * 60
 PROVE_MS = 5000
-ACTIVE = ("pending", "running", "review")
+ACTIVE = ("queued", "pending", "running", "review")
+MAX_OPEN = 8            # requests of one client that aren't over
+MAX_KEPT = 32           # of them remembered, with the finished ones
+QUEUE_S = 600.0         # then a request that never got its turn is given up
+TURN_MS = 200           # how often a waiting request looks whether it can begin. Nothing looks while none waits
 STATUS_S = 20           # how long jester_status waits for the end. Clients give up on a tool after 30 to 60 seconds
-MAX_WAITING = 4         # of a client's questions; one more is answered at once
+MAX_WAITING = 8         # of a client's questions; one more is answered at once
 MAX_CLIENTS = 4         # that proved they hold the key
 MAX_UNPROVEN = 4        # still to prove it: these never take a client's place
 FRESH = "Open Tools → External agents in Jester, start a session and use Copy configuration."
@@ -281,97 +293,181 @@ def private_text(text):
     return data
 
 
+@dataclass(eq=False)
+class Ticket:
+    """One request of one client: its own number, state, result and cost."""
+    session: Any
+    kind: str                       # work | android | jester_inspect | jester_screenshot | grant
+    work: Work
+    epoch: int
+    words: bool = False             # asked in words: a model may try what can't be done without one, after a question of its own
+    id: str = field(default_factory=lambda: secrets.token_hex(12))
+    state: str = "queued"
+    until: float = field(default_factory=lambda: time.monotonic() + QUEUE_S)
+    outcome: dict = field(default_factory=dict)
+    image: bytes | None = None
+    control: Any = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+    approved: bool = False          # you said yes to exactly this
+    free: bool = False              # it was covered by what you allowed before
+    checked: bool = False           # whether its file operation needs a question is known
+    asks: int = 0                   # how many questions it cost you here (cards on the screen are not among them)
+    since: float = 0.0
+    spent: float = 0.0              # working, without waiting for its turn or for you
+    grant: Grant | None = None      # what a yes to it allows
+
+    @property
+    def over(self):
+        return self.state not in ACTIVE
+
+    def pending(self):
+        return not self.session.closed and self.state == "pending"
+
+
 class DesktopSession(Session):
+    """One connected client."""
+
     def __init__(self, host):
         super().__init__()
         self.host = host
-        self.outcome = {}
-        self.control = None
-        self.android = False
-        self.image = None
+        self.tickets = {}
+        self.grant = None           # of the one task you agreed to
+        self.latest = None
+        host.sessions.add(self)
+
+    @property
+    def state(self):
+        return self.latest.state if self.latest else "idle"
+
+    @state.setter
+    def state(self, value):
+        pass
 
     def tools(self):
-        return [TOOLS[0], REQUEST, STATUS, *(t for t in TOOLS[2:] if t["name"] != "jester_status"), *([ANDROID] if self.host.phone else []),
-                *(t for t in (INSPECT, PICTURE) if self.host.allows(t["name"]))]
+        return [TOOLS[0], REQUEST, STATUS, CANCEL, TASKS, *agent_work.TOOLS.values(), agent_work.START, agent_work.FINISH,
+                *([ANDROID] if self.host.phone else []), *(t for t in (INSPECT, PICTURE) if self.host.allows(t["name"]))]
+
+    def _open(self, args):
+        """The request this question is about, if it isn't over."""
+        t = self.tickets.get(args.get("task_id")) if set(args) == {"task_id"} and isinstance(args["task_id"], str) else None
+        return t if t is not None and not t.over else None
 
     def waits(self, msg):
         """Is this a question about a request that isn't over yet?"""
         if not (self.ready and isinstance(msg, dict) and msg.get("method") == "tools/call" and type(msg.get("id")) in (int, str)):
             return False
         params = msg.get("params")
-        return (isinstance(params, dict) and params.get("name") == "jester_status"
-                and params.get("arguments") == {"task_id": self.task_id} and self.state in ACTIVE)
+        return (isinstance(params, dict) and params.get("name") == "jester_status" and isinstance(params.get("arguments"), dict)
+                and self._open(params["arguments"]) is not None)
 
     def rpc(self, msg):
         reply = super().rpc(msg)
         if reply and msg.get("method") == "tools/call" and "result" in reply:
             result = reply["result"]
             if not result.get("isError"):
-                result["structuredContent"] = json.loads(result["content"][0]["text"])
-                if (msg["params"].get("name") == "jester_status" and self.image
-                        and self.state == "done" and self.host.allows("jester_screenshot")):
+                got = result["structuredContent"] = json.loads(result["content"][0]["text"])
+                t = self.tickets.get(got.get("task_id"))
+                if (msg["params"].get("name") == "jester_status" and t and t.image
+                        and t.state == "done" and self.host.allows("jester_screenshot")):
                     result["content"].append({"type": "image", "mimeType": "image/png",
-                                              "data": base64.b64encode(self.image).decode("ascii")})
-                    self.image = None
+                                              "data": base64.b64encode(t.image).decode("ascii")})
+                    t.image = None
         return reply
 
     def call(self, name, args):
         if self.closed:
             raise ValueError
-        if name == "jester_info" and not args:
-            return {"tasks": True, "android": self.host.phone_ready(), "confirmation": "local per task", "screen_access": self.host.allows("jester_screenshot"),
-                    "result": "status, usage and locally reviewed summary"}
-        visual = name in ("jester_inspect", "jester_screenshot") and not args and self.host.allows(name)
-        android = name == "jester_android_task" and bool(self.host.phone)
-        if visual or ((android or name == "jester_task") and set(args) == {"task"}):
-            if android and not self.host.phone_ready():
-                return {"state": "unavailable", "reason": "The selected phone must be connected."}
-            text = name if visual else args["task"]
-            if (not isinstance(text, str) or not text.strip() or len(text) > 1000
-                    or not text.isprintable() or self.state in ("pending", "running", "review")):
+        if name in ("jester_status", "jester_cancel"):
+            t = self.tickets.get(args["task_id"]) if set(args) == {"task_id"} and isinstance(args["task_id"], str) else None
+            if t is None:
                 raise ValueError
-            if self.host.session and self.host.session.state in ("pending", "running", "review"):
-                return {"state": "unavailable", "reason": "Another request is active."}
-            if not self.host.available():
-                return {"state": "unavailable", "reason": "Jester must be idle in Act mode."}
-            self.android = android
-            self.epoch = self.host.runner._cancel_epoch
-            self.host.session = self
-            self.task_id = secrets.token_hex(12)
-            self.state, self.outcome = "pending", {}
-            self.image = None
-            if visual:
-                self.host.ask_preview(self, name)
-            else:
-                self.host.ask(self, text)
-        elif (name in ("jester_status", "jester_cancel") and set(args) == {"task_id"}
-              and self.task_id and args["task_id"] == self.task_id):
             if name == "jester_cancel":
-                self.cancel()
+                self.host.cancel(t)
+            return self.report(t)
+        if name == "jester_info" and not args:
+            return {"tasks": True, "android": self.host.phone_ready(), "confirmation": agent_work.MODES[self.host.mode],
+                    "screen_access": self.host.allows("jester_screenshot"), "most_open_requests": MAX_OPEN,
+                    "result": "status, usage and locally reviewed summary"}
+        if name == "jester_tasks" and not args:
+            grant = self.host.grant_of(self)
+            return {"tasks": [self.report(t) for t in self.tickets.values()],
+                    "allowed": {"what": grant.line(), "seconds_left": grant.left_s, "steps_left": grant.steps} if grant else None}
+        if name == "jester_finish" and set(args) == {"task_id"}:
+            if self.grant is None or args["task_id"] != self.grant.task_id:
+                raise ValueError
+            steps, self.grant = self.grant.used, None
+            self.host.granted.emit()
+            return {"task_id": args["task_id"], "state": "done", "steps": steps}
+        t = self._request(name, args)
+        if isinstance(t, dict):
+            return t
+        if sum(not x.over for x in self.tickets.values()) >= MAX_OPEN:
+            return {"state": "unavailable", "reason": f"{MAX_OPEN} requests are open. Wait until one is over."}
+        for old in [k for k, x in self.tickets.items() if x.over][: max(0, len(self.tickets) - MAX_KEPT + 1)]:
+            del self.tickets[old]
+        self.tickets[t.id] = self.latest = t
+        self.host.add(t)
+        return self.report(t)
+
+    def _request(self, name, args):
+        """The request in this call, or what to answer when there can't be one. ValueError: it makes no sense."""
+        host = self.host
+        epoch = host.runner._cancel_epoch
+        if name in ("jester_inspect", "jester_screenshot") and not args and host.allows(name):
+            t = Ticket(self, name, Work(name), epoch)
+        elif name == "jester_task" or name == "jester_android_task" and host.phone:
+            text = args.get("task") if set(args) == {"task"} else None
+            if not isinstance(text, str) or not text.strip() or len(text) > 1000 or not text.isprintable():
+                raise ValueError
+            if name == "jester_android_task":
+                if not host.phone_ready():
+                    return {"state": "unavailable", "reason": "The selected phone must be connected."}
+                t = Ticket(self, "android", Work(text), epoch)
+            else:
+                t = Ticket(self, "work", agent_work.from_words(text) or Work(text), epoch, words=True)
+        elif name == "jester_start":
+            if host.mode != "task":
+                return {"state": "unavailable", "reason": f"The user chose “{agent_work.MODES[host.mode]}”. Use the tools; Jester asks where it has to."}
+            goal, caps, where = args.get("goal"), args.get("capabilities"), args.get("apps")
+            if set(args) != {"goal", "capabilities", "apps"} or not isinstance(caps, list) or not isinstance(where, list) or not caps \
+                    or not all(isinstance(c, str) and c in agent_work.CAPABILITIES for c in caps) or len(where) > agent_work.MAX_APPS \
+                    or any(agent_work.own(str(a)) for a in where):
+                raise ValueError
+            if not where and set(caps) & set(agent_work.NEEDS_APPS):
+                return {"state": "unavailable", "reason": "Name the programs these capabilities are for in apps."}
+            goal = agent_work._name(goal, 300)
+            t = Ticket(self, "grant", Work(goal), epoch)
+            t.grant = Grant.make(caps, where, agent_work.TASK_S, epoch, goal=goal, steps=agent_work.TASK_STEPS, owner=self, task_id=t.id)
+        elif name in agent_work.TOOLS:
+            try:
+                t = Ticket(self, "work", agent_work.read(name, args), epoch)
+            except (KeyError, TypeError):
+                raise ValueError from None
         else:
             raise ValueError
-        if self.android and self.state == "running" and self.control is not None:
-            return {"task_id": self.task_id, "state": self.state, "device": "android",
-                    "stage": self.control.phone_stage or "contacting"}
-        return {"task_id": self.task_id, "state": self.state, **self.outcome}
+        if t.work.lane != "sum" and host.runner.cfg.mode != "act":
+            return {"state": "unavailable", "reason": "Jester must be in Act mode."}
+        return t
 
-    def cancel(self):
-        if self.state in ("pending", "running", "review"):
-            self.state = "cancelled"
-            if self.control:
-                if self.android:
-                    bg = self.host.runner.background
-                    bg.drop(lambda job: job is self.control)
-                    bg.stop_current(self.control)
-                else:
-                    self.host.runner.cancel_external(self.control)
-            self.host.dismiss()
+    def report(self, t):
+        out = {"task_id": t.id, "state": t.state, **t.outcome}
+        if t.state == "queued":
+            out["position"] = self.host.line.index(t) + 1 if t in self.host.line else 1
+        elif t.state == "running" and t.kind == "android" and t.control is not None:
+            out |= {"device": "android", "stage": t.control.phone_stage or "contacting"}
+        elif t.state == "running" and t is self.host.on_screen and (n := getattr(self.host.runner, "step", 0)):
+            out["steps"] = n
+        if t.kind == "grant" and t.state == "done" and self.grant is not None and self.grant.task_id == t.id:
+            out |= {"allowed": self.grant.line(), "seconds_left": self.grant.left_s, "steps_left": self.grant.steps}
+        return out
 
     def close(self):
         self.closed = True
-        self.cancel()
-        self.outcome.clear()
-        self.image = None
+        self.grant = None
+        for t in self.tickets.values():
+            self.host.cancel(t)
+            t.outcome, t.image = {}, None
+        self.host.left(self)
 
 
 log = logging.getLogger(__name__)
@@ -379,8 +475,9 @@ log = logging.getLogger(__name__)
 
 class AgentLink(QObject):
     changed = Signal(str)
-    completed = Signal(object, str, object)
-    captured = Signal(object, str, str, int, object)
+    granted = Signal()                      # what is allowed without asking has changed
+    completed = Signal(object, object)      # a request, how it ended
+    captured = Signal(object, object)
 
     def __init__(self, runner, parent=None):
         super().__init__(parent)
@@ -395,11 +492,20 @@ class AgentLink(QObject):
         self.completed.connect(self._finish, Qt.ConnectionType.QueuedConnection)
         self.peers = {}
         self.pending = {}
-        self.waiting = []       # (client, its question, until when)
+        self.waiting = []       # (client, its question, until when, the request it made)
         self.waiter = QTimer(self)
-        self.waiter.setInterval(100)
+        self.waiter.setInterval(20)
         self.waiter.timeout.connect(self._answer)
-        self.session = self.box = None
+        self.sessions = weakref.WeakSet()
+        self.line = []          # requests that haven't begun, the oldest first
+        self.on_screen = None   # the one that has the mouse and the keyboard
+        self.beside = []        # file work that needs neither
+        self.turn = QTimer(self)
+        self.turn.setInterval(TURN_MS)
+        self.turn.timeout.connect(self.pump)
+        self.mode, self.trust = "ask", None
+        self.asked = Counter()  # questions by kind, for you and for measurements
+        self.box = None
         self.address = ""
         self.token = ""
         self.ends = 0.0         # by the clock on the wall: the timer stands still while the computer sleeps
@@ -454,11 +560,12 @@ class AgentLink(QObject):
         self.expiry.stop()
         self.server.close()
         self.phone = ""
+        self.set_policy("ask")
         for pipe in (*self.pending, *self.peers):
             self._drop(pipe)
-        if self.session:
-            self.session.close()
-            self.session = None
+        for session in self._sessions():
+            session.close()
+        self.dismiss()
         self.changed.emit("Off")
 
     def _over(self):
@@ -483,8 +590,6 @@ class AgentLink(QObject):
             return
         self.waiting = [w for w in self.waiting if w[0] is not pipe]
         session.close()
-        if session is self.session:
-            self.session = None
         pipe.abort()
         pipe.deleteLater()
         if self.address and not self.peers:
@@ -544,11 +649,15 @@ class AgentLink(QObject):
                     raise ValueError
                 msg = json.loads(line)
                 if self.peers[pipe].waits(msg) and sum(w[0] is pipe for w in self.waiting) < MAX_WAITING:
-                    self.waiting.append((pipe, msg, time.monotonic() + STATUS_S))
+                    self.waiting.append((pipe, msg, time.monotonic() + STATUS_S, None))
                     self.waiter.start()
                     continue
                 if isinstance(msg, dict) and msg.get("method") == "notifications/cancelled" and isinstance(msg.get("params"), dict):
-                    self.waiting = [w for w in self.waiting if w[0] is not pipe or w[1]["id"] != msg["params"].get("requestId")]
+                    gone = [w for w in self.waiting if w[0] is pipe and w[1]["id"] == msg["params"].get("requestId")]
+                    self.waiting = [w for w in self.waiting if w not in gone]
+                    for w in gone:
+                        if w[3] is not None:        # the call that made the request is taken back, and the request with it
+                            self.cancel(w[3])
                 self._reply(pipe, msg)
             except (ValueError, RecursionError, TypeError):
                 self._drop(pipe)
@@ -556,8 +665,19 @@ class AgentLink(QObject):
         QTimer.singleShot(0, self, lambda: self._read(pipe))
 
     def _reply(self, pipe, msg):
-        reply = self.peers[pipe].rpc(msg)
-        if reply:
+        session = self.peers[pipe]
+        reply = session.rpc(msg)
+        t = None
+        if reply and isinstance(msg, dict) and msg.get("method") == "tools/call" and "structuredContent" in reply.get("result", {}):
+            t = session.tickets.get(reply["result"]["structuredContent"].get("task_id"))
+        if (t is not None and not t.over and t.work.what is not None and msg["params"]["name"] not in ("jester_status", "jester_cancel", "jester_tasks")
+                and sum(w[0] is pipe for w in self.waiting) < MAX_WAITING):
+            # A single step is soon over: its own call answers with the result, and the client needn't ask again.
+            about = {**msg, "params": {"name": "jester_status", "arguments": {"task_id": t.id}}}
+            self.waiting.append((pipe, about, time.monotonic() + STATUS_S, t))
+            self.waiter.start()
+            return
+        if reply and pipe in self.peers:
             pipe.write(json.dumps(reply).encode() + b"\n")
 
     def _answer(self):
@@ -565,26 +685,264 @@ class AgentLink(QObject):
         now = time.monotonic()
         ready = [w for w in self.waiting if now >= w[2] or not self.peers[w[0]].waits(w[1])]
         self.waiting = [w for w in self.waiting if w not in ready]
-        for pipe, msg, _ in ready:
+        for pipe, msg, *_ in ready:
             if pipe in self.peers:
                 self._reply(pipe, msg)
         if not self.waiting:
             self.waiter.stop()
 
+    # ------------------------------------------------------------ what you allowed
+
+    def set_policy(self, mode, minutes=30, capabilities=(), apps=()):
+        """How often you are asked. Only ever called by your click in Tools; no tool of a client leads here."""
+        if mode not in agent_work.MODES:
+            raise ValueError(mode)
+        self.mode, self.trust = mode, None
+        for s in self._sessions():
+            s.grant = None
+        if mode == "session":
+            owner = next(iter(self.peers.values())) if len(self.peers) == 1 else None
+            self.trust = Grant.make(capabilities, apps, min(60, max(1, minutes)) * 60, self.runner._cancel_epoch, owner=owner)
+            if not self.trust.capabilities:
+                self.mode, self.trust = "ask", None
+        self.granted.emit()
+
+    def revoke(self):
+        """Nothing more without asking. What runs now goes on; Stop ends that."""
+        self.set_policy("ask")
+
+    def _sessions(self):
+        return [s for s in self.sessions if not s.closed]
+
+    def left(self, session):
+        """This client is gone, and what was allowed to it."""
+        if self.trust is not None and self.trust.owner is session:
+            self.mode, self.trust = "ask", None
+        self.granted.emit()
+
+    def grant_of(self, session):
+        """What this client may do now without a question."""
+        if self._over():
+            return None
+        epoch = self.runner._cancel_epoch
+        if self.mode == "task":
+            if session.grant is not None and session.grant.over(epoch):
+                session.grant = None
+                self.granted.emit()
+            return session.grant
+        if self.trust is not None and self.trust.over(epoch):
+            self.mode, self.trust = "ask", None
+            self.granted.emit()
+        return self.trust if self.trust is not None and self.trust.owner in (None, session) else None
+
+    def grants(self):
+        """(what, seconds left, what it was used for) of everything allowed now, for you to see."""
+        found = [g for s in self._sessions() if (g := self.grant_of(s))]
+        if self.trust is not None and not self.trust.over(self.runner._cancel_epoch):
+            found.append(self.trust)            # nobody has used it yet
+        return [(g.line(), g.left_s, list(g.last)) for g in dict.fromkeys(found)]
+
+    # ------------------------------------------------------------ whose turn it is
+
     def available(self):
+        """Nobody needs the screen: you aren't talking to Jester, and no task of yours runs or waits."""
         r = self.runner
+        phones = [t.control for t in self.beside if t.kind == "android"]
         return (r.cfg.mode == "act" and r.free() and not r.background.asking
-                and not any(b.running or b.queue for b in r.background._lanes()))
+                and not any((b.running and getattr(b, "current", None) not in phones) or b.queue for b in r.background._lanes()))
+
+    def add(self, t):
+        if t.work.lane == "sum":                    # touches nothing and tells nothing but what was asked
+            t.outcome = {"summary": agent_work.direct.answer(t.work.what), "steps": 0, "calls": 0, "cost_usd": 0.0, "verified": True, "asked": 0}
+            t.state = "done"
+            return
+        self.line.append(t)
+        self.pump()
+
+    def pump(self):
+        """Begin what can begin. File work goes beside the screen, as much at once as this computer takes; everything else one after the other."""
+        if self._over():
+            return
+        for t in list(self.line):
+            if t.epoch != self.runner._cancel_epoch:
+                self._end(t, "cancelled", reason="Stopped on the computer")
+            elif time.monotonic() > t.until:
+                self._end(t, "expired", reason="It never got its turn")
+        idle = self.box is None and self.on_screen is None and self.available()
+        for t in list(self.line):
+            allowed = self._allowed(t)
+            if allowed and t.work.lane == "files":
+                if len([x for x in self.beside if x.kind == "work"]) < self._slots():
+                    self._begin(t)
+            elif idle:
+                idle = False
+                if allowed:
+                    self._begin(t)
+                else:
+                    self._ask(t)
+                    if self.box is None and self.on_screen is None:
+                        idle = self.available()
+        if self.line and not self.turn.isActive():
+            self.turn.start()
+        elif not self.line:
+            self.turn.stop()
+
+    def _slots(self):
+        admission = getattr(self.runner.background, "admission", None)
+        return admission.light_slots(self.runner.cfg.browser.get("capacity", "auto")) if admission is not None else 1
+
+    def _allowed(self, t):
+        """May it begin without a question?"""
+        if t.approved:
+            return True
+        if t.kind != "work" or t.work.what is None:
+            return False
+        if t.work.lane == "files" and not t.checked:
+            t.checked = True
+            t.work.always = t.work.always or agent_work.question(self._box(), self.runner.cfg, t.work)
+        if t.work.reads and not t.work.always:
+            return True                             # what it says is shown to you, and that is the question
+        grant = self.grant_of(t.session)
+        t.free = grant is not None and grant.covers(t.work)
+        return t.free
+
+    def _box(self):
+        kit = getattr(self.runner, "kit", None)
+        return kit.worker_box(True) if kit is not None else None
+
+    def _ask(self, t):
+        self.line.remove(t)
+        t.state = "pending"
+        t.asks += 1
+        self.asked["task"] += 1
+        if t.kind in ("jester_inspect", "jester_screenshot"):
+            picture = t.kind == "jester_screenshot"
+            text = "Capture one monitor for review?" if picture else "Read foreground app controls for review?"
+            title, note = "Jester · External observation", ("An external client is requesting this. You can decline after seeing the preview. "
+                                                            "A monitor may include private information and other windows.")
+        elif t.kind == "android":
+            phone = self.runner.together.peers.phones.get(self.phone, "Android")
+            title, text = "Jester · Send request to Android?", t.work.said
+            note = (f"Send this request to {phone}? Open Jester on that phone and review it there. "
+                    "The phone uses its own models and budget. Its answer returns here for review.")
+        elif t.kind == "grant":
+            title, text = "Jester · Allow this task?", f"{t.grant.goal}\n\nWithout asking again:\n" + "\n".join(
+                f"· {agent_work.CAPABILITIES[c]}" for c in agent_work.CAPABILITIES if c in t.grant.capabilities) + (
+                f"\n\nOnly in: {', '.join(t.grant.apps)}" if t.grant.apps else "")
+            note = (f"For {int(agent_work.TASK_S / 60)} minutes and at most {agent_work.TASK_STEPS} steps. The goal is what the program says, not "
+                    "something Jester checks. Deleting, replacing, closing, sending, paying and passwords are still asked every time. Stop ends it.")
+        elif t.work.what is not None:
+            title, text = "Jester · External request", t.work.said + (f"\n\n{t.work.always}" if t.work.always else "")
+            note = "A program you connected asks for this one thing. Jester does it by itself, and no model is asked."
+        else:
+            title, text = "Jester · Run this external task?", t.work.said
+            note = ("A local MCP client requests desktop control. Your configured models may receive screen data "
+                    "and incur charges. Check the entire request. Results require separate review.")
+
+        def decide(allow):
+            if not t.pending():
+                return
+            if not allow or t.epoch != self.runner._cancel_epoch or not (t.kind == "grant" or self.available()):
+                self._end(t, "denied")
+            elif t.kind == "grant":
+                if self.mode != "task":
+                    self._end(t, "denied")
+                else:
+                    # The time begins with your yes, not while the question waited.
+                    t.grant.until, t.grant.wall = time.monotonic() + agent_work.TASK_S, time.time() + agent_work.TASK_S
+                    t.session.grant = t.grant
+                    self._end(t, "done")
+                    self.granted.emit()
+            else:
+                t.approved = True
+                self._begin(t)
+            self.pump()
+
+        self.confirm(title, text, note, decide, ticket=t)
+
+    def _begin(self, t):
+        if t in self.line:
+            self.line.remove(t)
+        t.state, t.since = "running", time.monotonic()
+        if t.free and not t.approved and (grant := self.grant_of(t.session)) is not None:
+            grant.owner = grant.owner or t.session
+            grant.take(t.work)
+            self.granted.emit()
+        if t.kind in ("jester_inspect", "jester_screenshot"):
+            self.on_screen = t
+            return self._capture(t)
+        if t.kind == "work" and t.work.lane == "files":
+            self.beside.append(t)
+            box, hide = self._box(), self.runner.cfg.observation.get("hide_sensitive", True)
+            threading.Thread(target=lambda: self.completed.emit(t, agent_work.do_files(box, t.work, t.cancel, hide)),
+                             name="jester-agent-files", daemon=True).start()
+            return
+        try:
+            def finished(result, _):
+                self.completed.emit(t, result)
+
+            if t.kind == "android":
+                t.control = self.runner.background.start_external_phone(self.phone, t.work.said, t.epoch, finished) if self.phone_ready() else None
+                self.beside.append(t)
+            else:
+                self.on_screen = t
+                agreed = frozenset({t.work.always} if t.approved and t.work.always else ())
+                more = {"direct": t.work.what, "agreed": agreed} if t.work.what is not None else {}
+                t.control = self.runner.start_external(t.work.said, t.epoch, finished, **more)
+        except Exception:
+            log.exception("couldn't start a request")
+            t.control = None
+        if t.control is None:
+            self._end(t, "failed")
+
+    def _end(self, t, state, **more):
+        """This request is over. What another one holds isn't touched."""
+        for group in (self.line, self.beside):
+            if t in group:
+                group.remove(t)
+        if self.on_screen is t:
+            self.on_screen = None
+        if t.since:
+            t.spent += time.monotonic() - t.since
+            t.since = 0.0
+        if not t.over:
+            t.state = state
+            if state in ("denied", "cancelled", "expired"):
+                t.outcome = {k: v for k, v in t.outcome.items() if k != "summary"}
+            t.outcome |= {**more, "asked": t.asks, **({"worked_s": round(t.spent, 2)} if t.spent else {})}
+        if self.line:
+            QTimer.singleShot(0, self, self.pump)
+
+    def cancel(self, t):
+        """Take back this one request."""
+        if t.over:
+            return
+        if t in self.beside and t.kind == "work" and not t.session.closed:
+            t.cancel.set()                      # its thread says whether it was already done: never call a made file cancelled
+            return
+        t.cancel.set()
+        asking = self.box is not None and getattr(self.box, "ticket", None) is t
+        handle, t.control = t.control, None
+        self._end(t, "cancelled")
+        if handle is not None:
+            if t.kind == "android":
+                bg = self.runner.background
+                bg.drop(lambda job: job is handle)
+                bg.stop_current(handle)
+            else:
+                self.runner.cancel_external(handle)
+        if asking:
+            self.dismiss()
 
     def dismiss(self):
         box, self.box = self.box, None
         if box:
             box.reject()
 
-    def confirm(self, title, text, note, callback, image=None):
+    def confirm(self, title, text, note, callback, image=None, ticket=None):
         box = QMessageBox(QMessageBox.Icon.Question, title, "", QMessageBox.StandardButton.Yes |
                           QMessageBox.StandardButton.No)
-        self.box = box
+        self.box, box.ticket = box, ticket
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(text)
         box.setInformativeText(note)
@@ -606,6 +964,7 @@ class AgentLink(QObject):
             if self.box is box:
                 self.box = None
                 callback(not self._over() and value == QMessageBox.StandardButton.Yes)
+                self.pump()
             box.deleteLater()
 
         box.finished.connect(done)
@@ -617,128 +976,107 @@ class AgentLink(QObject):
         from .agent_preview import permitted
         return permitted(self.runner.cfg, name == "jester_screenshot")
 
-    def ask_preview(self, session, name):
-        ticket = session.task_id
-        epoch = self.runner._cancel_epoch
-        picture = name == "jester_screenshot"
+    def _capture(self, t):
+        cfg, picture = self.runner.cfg, t.kind == "jester_screenshot"
+        if not self.allows(t.kind):
+            return self._end(t, "denied")
 
-        def decide(allow):
-            if session is not self.session or not session.pending(ticket):
-                return
-            if not allow or epoch != self.runner._cancel_epoch or not self.available() or not self.allows(name):
-                session.state = "denied"
-                return
-            session.state = "running"
-            cfg = self.runner.cfg
+        def read():
+            from .agent_preview import capture
+            try:
+                data = capture(cfg, picture)
+            except Exception:
+                data = None
+            self.captured.emit(t, data)
 
-            def read():
-                from .agent_preview import capture
-                try:
-                    data = capture(cfg, picture)
-                except Exception:
-                    data = None
-                self.captured.emit(session, ticket, name, epoch, data)
+        threading.Thread(target=read, daemon=True).start()
 
-            threading.Thread(target=read, daemon=True).start()
+    def _stopped(self, t):
+        return t.epoch != self.runner._cancel_epoch
 
-        self.confirm("Jester · External observation",
-                     "Capture one monitor for review?" if picture else "Read foreground app controls for review?",
-                     "An external client is requesting this. You can decline after seeing the preview. "
-                     "A monitor may include private information and other windows.", decide)
-
-    def review_preview(self, session, ticket, name, epoch, data):
-        if session is not self.session or session.task_id != ticket or session.state != "running":
+    def review_preview(self, t, data):
+        if t.state != "running":
             return
-        if not data or not self.available() or epoch != self.runner._cancel_epoch or not self.allows(name):
-            session.state = "failed"
-            return
+        if not data or not self.available() or self._stopped(t) or not self.allows(t.kind):
+            return self._end(t, "failed")
         payload, image = data
-        session.state = "review"
 
         def share(allow):
-            if session is not self.session or session.task_id != ticket or session.state != "review":
+            if t.state != "review":
                 return
-            if allow and self.allows(name) and self.available() and epoch == self.runner._cancel_epoch:
-                session.outcome, session.image = payload, image
-                session.state = "done"
-                def expire():
-                    if session.task_id == ticket:
-                        session.outcome = {}
-                        session.image = None
-                QTimer.singleShot(60000, self, expire)
-            else:
-                session.state = "denied"
+            if not (allow and self.allows(t.kind) and self.available() and not self._stopped(t)):
+                return self._end(t, "denied")
+            t.outcome, t.image = payload, image
+            self._end(t, "done")
 
-        self.confirm("Jester · Share this preview?", "Share this image?" if image else
-                     json.dumps(payload, ensure_ascii=False), "Check the preview for private data. "
-                     "Only choose Yes to send this to the external client.", share, image)
+            def expire():
+                t.outcome, t.image = {}, None
+            QTimer.singleShot(60000, self, expire)
 
-    def ask(self, session, task):
-        ticket = session.task_id
-        epoch = self.runner._cancel_epoch
+        self._review(t, "Jester · Share this preview?", "Share this image?" if image else json.dumps(payload, ensure_ascii=False),
+                     "Check the preview for private data. Only choose Yes to send this to the external client.", share, image)
 
-        def decide(allow):
-            if session is not self.session or not session.pending(ticket):
-                return
-            if not allow or epoch != self.runner._cancel_epoch or not self.available():
-                session.state = "denied"
-                return
-            session.state = "running"
-            try:
-                def finished(result, _):
-                    self.completed.emit(session, ticket, result)
-
-                if session.android:
-                    if self.phone_ready():
-                        session.control = self.runner.background.start_external_phone(self.phone, task, epoch, finished)
-                else:
-                    session.control = self.runner.start_external(task, epoch, finished)
-            except Exception:
-                session.control = None
-            if session.control is None:
-                session.state = "failed"
-
-        if session.android:
-            phone = self.runner.together.peers.phones.get(self.phone, "Android")
-            self.confirm("Jester · Send request to Android?", task,
-                         f"Send this request to {phone}? Open Jester on that phone and review it there. "
-                         "The phone uses its own models and budget. Its answer returns here for review.", decide)
+    def _review(self, t, title, text, note, share, image=None):
+        """Show it to you before it is given away. Another request's question comes first if one is open."""
+        t.state = "review"
+        if t.since:
+            t.spent, t.since = t.spent + time.monotonic() - t.since, 0.0
+        if self.box is not None or self.on_screen not in (None, t) or not self.available():
+            if not self._over() and t.state == "review":
+                QTimer.singleShot(TURN_MS, self, lambda: t.state == "review" and (
+                    self._end(t, "cancelled") if self._stopped(t) else self._review(t, title, text, note, share, image)))
             return
-        self.confirm("Jester · Run this external task?", task,
-                     "A local MCP client requests desktop control. Your configured models may receive screen data "
-                     "and incur charges. Check the entire request. Results require separate review.", decide)
+        t.asks += 1
+        self.asked["share"] += 1
+        self.confirm(title, text, note, share, image, t)
 
-    def _finish(self, session, ticket, result):
-        if session is not self.session or session.task_id != ticket or session.state != "running":
+    def _finish(self, t, result):
+        if t.state != "running":
             return
-        handle, session.control = session.control, None
-        if result is None or session.epoch != self.runner._cancel_epoch:
-            session.state = "cancelled"
-            return
-        session.outcome = dict(steps=result.steps, calls=result.usage.calls, verified=result.verified,
-                               cost_usd=None if result.usage.unknown_cost_calls else result.usage.cost_usd)
-        if session.android:
-            session.outcome["device"] = "android"
+        handle, t.control = t.control, None
+        if result is None or self._stopped(t):
+            return self._end(t, "cancelled")
+        usage = result.usage
+        # A number you can add up, and beside it how many calls nobody knows the price of. Nothing unknown is called free.
+        t.outcome = dict(steps=result.steps, calls=usage.calls, verified=result.verified, cost_usd=round(usage.cost_usd, 6),
+                         calls_without_a_price=usage.unknown_cost_calls)
+        if t.kind == "android":
+            t.outcome["device"] = "android"
             if handle and handle.phone_stage in ("unknown", "starting", "running"):
-                session.state = "failed"
-                session.outcome = dict(device="android", steps=None, calls=None, cost_usd=None, verified=None,
-                                       reason="No final phone report. Check the phone before retrying.")
-                return
+                t.outcome = dict(device="android", steps=None, calls=None, cost_usd=None, calls_without_a_price=None, verified=None)
+                return self._end(t, "failed", reason="No final phone report. Check the phone before retrying.")
             if result.status in ("unavailable", "denied", "expired"):
-                session.state = result.status
-                return
+                return self._end(t, result.status)
         final = "done" if result.success else "cancelled" if result.status in ("stopped", "cancelled") else "failed"
         summary = hide_secrets(result.summary or "")[:1500]
+        if final == "failed" and t.words and t.work.what is not None and t.work.what.tool != "files.delete" and result.plain and not t.cancel.is_set():
+            return self._let_a_model(t, summary)
+        if final == "done" and t.work.lane == "files" and not t.approved and not t.work.reads and (tell := getattr(self.runner, "_toast", None)):
+            tell(f"For a connected program: {summary}")
         if not summary or final == "cancelled":
-            session.state = final
-            return
-        session.state = "review"
+            return self._end(t, final)
+        if result.plain and not t.work.reads:
+            return self._end(t, final, summary=summary.replace(str(Path.home()), "~"))
 
         def share(allow):
-            if session is self.session and session.state == "review" and session.task_id == ticket:
-                if allow and session.epoch == self.runner._cancel_epoch:
-                    session.outcome["summary"] = summary
-                session.state = final
+            if t.state == "review":
+                more = {"summary": summary} if allow and not self._stopped(t) else {}
+                self._end(t, final, **more)
 
-        self.confirm("Jester · Share this result?", summary,
+        if self.on_screen is t:
+            self.on_screen = None
+        self._review(t, "Jester · Share this result?", (t.work.said + ":\n\n" if t.work.reads else "") + summary,
                      "Yes shares this text with the external client. No shares only task status and usage.", share)
+
+    def _let_a_model(self, t, why):
+        """It can't be done the short way. Whether a model may try is a new question, because it costs money and sees the screen."""
+        t.spent, t.since = t.spent + time.monotonic() - t.since, 0.0
+        for group in (self.line, self.beside):
+            if t in group:
+                group.remove(t)
+        if self.on_screen is t:
+            self.on_screen = None
+        t.work, t.approved, t.free, t.state, t.until = Work(t.work.said), False, False, "queued", time.monotonic() + QUEUE_S
+        t.outcome = {"note": why.replace(str(Path.home()), "~")}
+        self.line.insert(0, t)
+        self.pump()

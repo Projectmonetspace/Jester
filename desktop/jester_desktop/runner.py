@@ -603,14 +603,15 @@ class Session:
         """Never stop a newer task or discard unrelated work waiting behind this one."""
         with self._lock:
             if self.control is control and self.running:
-                self._stop_current()
+                self._halt()            # only this one: what else waits, of you or of other programs, is still wanted
 
-    def start_external(self, task: str, epoch: int, on_end: Callable) -> AgentControl | None:
-        """A locally approved MCP request uses the normal agent and its own cancellation handle."""
+    def start_external(self, task: str, epoch: int, on_end: Callable, direct: Any = None, agreed: frozenset[str] = frozenset()) -> AgentControl | None:
+        """A locally approved MCP request uses the normal agent and its own cancellation handle. direct: exactly this is done, and
+        no model is asked. agreed: questions you have already answered in the same words."""
         with self._lock:
             if self.cfg.mode != "act" or epoch != self._cancel_epoch or not self.free():
                 return None
-            if not self._launch(task, "act", on_end=on_end, external=True):
+            if not self._launch(task, "act", on_end=on_end, external=True, direct=direct, agreed=agreed):
                 return None
             return self.control
 
@@ -774,6 +775,9 @@ class Session:
 
     def _stop_current(self) -> None:
         self._cancel_epoch += 1
+        self._halt()
+
+    def _halt(self) -> None:
         self.hush()
         if self.control is not None and self.running:
             self._soft_stop = True
@@ -850,7 +854,7 @@ class Session:
     def _launch(self, task: str, mode: str | None, given: list[Any] | None = None,
                 on_end: Callable[[TaskResult | None, bool], None] | None = None, remote: RemoteAsk | None = None,
                 done: list[Any] | None = None, kept: dict[str, str] | None = None, *,
-                external: bool = False) -> bool:
+                external: bool = False, direct: Any = None, agreed: frozenset[str] = frozenset()) -> bool:
         """on_end: nobody may be watching this one (a schedule, your phone); it is called with the result and whether
         something you approved was done. done: the steps of an earlier run that `task` tells about. kept: the exact values it had kept."""
         words = task.partition(MARK)[0]
@@ -889,6 +893,7 @@ class Session:
         agent.given = list(given or [])
         agent.kept = dict(kept or {})
         agent.earlier = [d for d in done or [] if isinstance(d, dict)]
+        agent.direct, agent.agreed = direct, agreed
         driver = getattr(self.device, "input", None)
         if driver is not None:           # Stop, or your own mouse, also ends a long text half-way
             driver.cancelled = lambda: self.control.stopped or self.control.paused

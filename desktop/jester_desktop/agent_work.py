@@ -12,17 +12,23 @@ addresses and keys that lead out of a program are asked every time.
 """
 from __future__ import annotations
 
+import logging
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from jester_core import apps, direct
+from jester_core import apps, direct, privacy, tools
 from jester_core.direct import Direct
+from jester_core.loop import TaskResult
+from jester_core.safety.gate import RiskGate
 from jester_core.tools.browser import ask_open
+from jester_core.usage import UsageTracker
 
 from .mcp_stdio import tool
 
+log = logging.getLogger(__name__)
 CAPABILITIES = {"calculate": "Use the calculator", "apps": "Open programs", "windows": "Minimize, maximize and switch windows",
                 "control": "Click, type and press keys", "browser": "Open web pages", "files": "Make, move and read files in your folders"}
 NEEDS_APPS = ("apps", "windows", "control")
@@ -82,6 +88,7 @@ class Work:
     what: Direct | None = None          # None: a model works it out
     always: str = ""                    # why it is asked each time, whatever was allowed
     reads: bool = False                 # its result is yours: shown to you before it is given away
+    blocked: str = ""                   # why your settings never allow it
     lane: str = "screen"                # screen: one at a time, it has the mouse. files, sum: beside it
 
 
@@ -183,7 +190,7 @@ def _file(args: dict[str, Any]) -> Work:
         return Work(f"{op.capitalize()} {path} to {to}", "files", "",
                     Direct("files", tool="files.move", args={"from": path, "to": to, **({"copy": True} if op == "copy" else {})}), lane="files")
     if op == "delete":
-        return Work(f"Delete {path}", "files", "", Direct("files", tool="files.delete", args={"path": path}), "It deletes something.")
+        return Work(f"Delete {path}", "files", "", Direct("files", tool="files.delete", args={"path": path}), lane="files")
     if op == "open":
         return Work(f"Open {path}", "files", "", Direct("files", tool="files.open", args={"path": path}))
     what = {"query": _name(args["query"], 200), **({"path": path} if path else {})} if op == "find" else {"path": path}
@@ -203,8 +210,7 @@ def from_words(text: str) -> Work | None:
             ask = ask_open({"url": d.url})
             return Work(text, "apps" if d.app else "browser", d.app, d, ask.prompt if ask else "")
         reads = d.tool in ("files.list", "files.read", "files.find")
-        return Work(text, "files", "", d, "It deletes something." if d.tool == "files.delete" else "", reads,
-                    "screen" if d.folder or d.tool in ("files.open", "files.delete") else "files")
+        return Work(text, "files", "", d, "", reads, lane="screen" if d.tool == "files.open" else "files")
     from jester_core import fastpath
 
     from .window_commands import OPERATIONS, commands
@@ -217,9 +223,51 @@ def from_words(text: str) -> Work | None:
     return None
 
 
+# ------------------------------------------------------------------------------------------------ files, without the screen
+
+def question(box: Any, cfg: Any, work: Work) -> str:
+    """What has to be asked before this file operation, by the same rules as for your own tasks. "" if nothing."""
+    d = work.what
+    tool = box.own(d.tool) if box is not None and d is not None else None
+    if d is None or tool is None or tools.missing(tool, d.args):
+        return ""
+    got = RiskGate(cfg.safety.get("extra_risk_words") or None, cfg.safety).evaluate_tool({"action": "tool", "name": d.tool, "args": d.args}, tool.check(d.args))
+    work.blocked = got.reason if got.decision == "block" else ""
+    return got.prompt if got.decision == "approve" else ""
+
+
+def do_files(box: Any, work: Work, cancel: threading.Event, hide: bool = True) -> TaskResult:
+    """One file operation in a thread of its own. What was asked about is what is done: nothing is checked anew in between."""
+    d, usage = work.what, UsageTracker()
+
+    def end(ok: bool, said: str) -> TaskResult:
+        if cancel.is_set() and not ok:
+            return TaskResult("", "stopped", "Stopped by you", False, 0, usage, plain=True)
+        return TaskResult("", "done" if ok else "failed", said, ok, 1, usage, verified=ok or None, plain=ok and not work.reads or not ok)
+    tool = box.own(d.tool) if box is not None and d is not None else None
+    if d is None or tool is None:
+        return end(False, "Jester may not use any folder. The user can allow one in Tools.")
+    try:
+        if work.blocked:
+            raise tools.ToolError(work.blocked)
+        if cancel.is_set():
+            return end(False, "")
+        if d.folder and box.own("files.list").run({"path": d.folder}, cancel) is None:
+            raise tools.ToolError("no such folder")
+        got = str(tool.run(d.args, cancel))
+    except tools.ToolError as e:
+        return end(False, f"Not done: {e}"[:300])
+    except Exception as e:
+        log.exception("a file operation failed")
+        return end(False, f"Not done: {type(e).__name__}")
+    finally:
+        box.release()                       # its file is free for the next one
+    return end(True, (privacy.clean(got) if hide else got) if work.reads else got.split("\n")[0][:300])
+
+
 # ------------------------------------------------------------------------------------------------ what you allowed
 
-@dataclass
+@dataclass(eq=False)
 class Grant:
     """What you said yes to. Made only from a question you answered or from the window where you chose it."""
     capabilities: frozenset[str]
@@ -262,6 +310,7 @@ class Grant:
         self.last = [*self.last, work.said.split("\n")[0][:80]][-5:]
 
     def line(self) -> str:
-        what = ", ".join(CAPABILITIES[c].lower() for c in CAPABILITIES if c in self.capabilities)
-        where = f" in {', '.join(self.apps)}" if self.apps else ""
-        return f"{self.goal + ': ' if self.goal else ''}{what}{where}"
+        there = [CAPABILITIES[c].lower() for c in NEEDS_APPS if c in self.capabilities]
+        rest = [text.lower() for c, text in CAPABILITIES.items() if c in self.capabilities and c not in NEEDS_APPS]
+        what = "; ".join(filter(None, (", ".join(there) + f" in {', '.join(self.apps)}" if there else "", ", ".join(rest))))
+        return f"{self.goal}: {what}" if self.goal else what

@@ -4,6 +4,7 @@ Everything here is off until you turn it on, and applies from the next task.
 """
 from __future__ import annotations
 
+import json
 import logging
 import sys
 import threading
@@ -502,13 +503,51 @@ class ToolsWindow(QDialog):
     def _agents_tab(self, lay):
         from .agent_link import CLIENTS
         lay.setSpacing(8)
-        lay.addWidget(_label("Let a local MCP client request tasks from this Jester. You approve each task on this "
-                             "computer. Your models and spending limits apply. Review the answer before sharing it."))
+        from .agent_work import CAPABILITIES, MINUTES, MODES
+        lay.addWidget(_label("Let a local MCP client request tasks from this Jester. You decide here how often you are asked. "
+                             "Your models and spending limits apply. Review the answer before sharing it."))
         self.agent_status = _label("Off", "status")
         self.agent_enable = _button("Start session", self.enable_agents, True)
         self.agent_disable = _button("Disconnect", self.disconnect_agents)
         self.agent_disable.setEnabled(False)
         lay.addLayout(_row(self.agent_status, None, self.agent_enable, self.agent_disable))
+        self.agent_mode = QComboBox()
+        self.agent_mode.setAccessibleName("How often external programs ask you")
+        for key, name in MODES.items():
+            self.agent_mode.addItem(name, key)
+        self.agent_mode.activated.connect(self._agent_mode_chosen)
+        self.agent_mode.setEnabled(False)
+        lay.addLayout(_row(_label("Questions", "dim"), self.agent_mode, None))
+        self.agent_trust = QWidget()
+        box = QVBoxLayout(self.agent_trust)
+        box.setContentsMargins(12, 0, 0, 0)
+        box.setSpacing(4)
+        box.addWidget(_label("Choose what the connected program may do without asking, and where. It holds for one program: the one that "
+                             "is connected, or the first that uses it.", "dim"))
+        self.agent_caps = {}
+        for key, name in CAPABILITIES.items():
+            self.agent_caps[key] = tick = QCheckBox(name)
+            box.addWidget(tick)
+        self.agent_apps = QLineEdit()
+        self.agent_apps.setPlaceholderText("Only in these programs, for example: Notepad, Excel")
+        self.agent_apps.setAccessibleName("Programs it may use, separated by commas")
+        box.addWidget(self.agent_apps)
+        self.agent_minutes = QComboBox()
+        self.agent_minutes.setAccessibleName("For how long")
+        for n in MINUTES:
+            self.agent_minutes.addItem(f"For {n} minutes", n)
+        self.agent_minutes.setCurrentIndex(1)
+        self.agent_allow = _button("Allow this", self.trust_agent, True)
+        box.addLayout(_row(self.agent_minutes, self.agent_allow, None))
+        self.agent_trust.hide()
+        lay.addWidget(self.agent_trust)
+        self.agent_allowed = _label("", "status")
+        self.agent_allowed.setTextFormat(Qt.TextFormat.PlainText)
+        self.agent_revoke = _button("Revoke", self.revoke_agents)
+        self.agent_revoke.hide()
+        lay.addLayout(_row(self.agent_allowed, self.agent_revoke, None))
+        lay.addWidget(_label("Deleting, replacing, closing, sending, paying and passwords are asked every time, and so is what it may see of your "
+                             "files and screen. Stop ends everything that is allowed.", "dim"))
         self.agent_preview = QCheckBox("Allow requests for reviewed screenshots and app controls")
         lay.addWidget(self.agent_preview)
         lay.addWidget(_label("Blocked apps disable previews. Your screenshot privacy setting also applies.", "dim"))
@@ -564,6 +603,7 @@ class ToolsWindow(QDialog):
             self.agent_link = AgentLink(self.runner, self)
             self.agent_link.changed.connect(self.agent_status.setText)
             self.agent_link.changed.connect(self._agent_state)
+            self.agent_link.granted.connect(self._agent_grants)
         phone = ""
         if self.agent_phone.isChecked():
             t = self.runner.together
@@ -581,7 +621,49 @@ class ToolsWindow(QDialog):
         self.agent_preview.setEnabled(False)
         self.agent_enable.setEnabled(False)
         self.agent_disable.setEnabled(True)
+        self.agent_mode.setEnabled(True)
         self.agent_config()
+
+    def _agent_mode_chosen(self, _=0):
+        """Asking less begins only with a click of its own: for a task, or with Allow this. Asking more begins at once."""
+        mode = self.agent_mode.currentData()
+        self.agent_trust.setVisible(mode == "session")
+        if self.agent_link:
+            self.agent_link.set_policy("task" if mode == "task" else "ask")
+
+    def trust_agent(self):
+        from .agent_work import NEEDS_APPS
+        caps = [key for key, tick in self.agent_caps.items() if tick.isChecked()]
+        names = [a.strip() for a in self.agent_apps.text().split(",") if a.strip()]
+        if not caps or not self.agent_link or not self.agent_link.address:
+            self.agent_note.setText("Tick at least one thing it may do.")
+            return
+        if set(caps) & set(NEEDS_APPS) and not names:
+            self.agent_note.setText("Name the programs in which it may do that.")
+            return
+        try:
+            self.agent_link.set_policy("session", self.agent_minutes.currentData(), caps, names)
+        except ValueError:
+            self.agent_note.setText("One of these programs' names can't be read.")
+            return
+        self.agent_note.clear()
+        self.agent_trust.hide()
+
+    def revoke_agents(self):
+        if self.agent_link:
+            self.agent_link.revoke()
+
+    def _agent_grants(self):
+        """What is allowed now, and for how long still."""
+        link = self.agent_link
+        now = link.grants() if link and link.address else []
+        self.agent_allowed.setText("\n".join(f"Allowed without asking: {what}. {left // 60}:{left % 60:02} left." + (
+            f" Last: {last[-1]}" if last else "") for what, left, last in now))
+        self.agent_revoke.setVisible(bool(now))
+        mode = link.mode if link else "ask"
+        if not (mode == "ask" and self.agent_trust.isVisibleTo(self)):       # not while you are still choosing
+            self.agent_mode.setCurrentIndex(self.agent_mode.findData(mode))
+            self.agent_trust.hide()
 
     def disconnect_agents(self):
         if self.agent_link:
@@ -597,6 +679,10 @@ class ToolsWindow(QDialog):
         self.agent_preview.setEnabled(True)
         self.agent_preview.setChecked(False)
         self.agent_enable.setEnabled(True)
+        self.agent_mode.setCurrentIndex(0)
+        self.agent_mode.setEnabled(False)
+        self.agent_trust.hide()
+        self._agent_grants()
         self.agent_config()
 
     def copy_agents(self):
@@ -658,7 +744,7 @@ class ToolsWindow(QDialog):
             try:
                 server.connect()
                 tools = {t["name"]: t for t in server.raw_tools}
-                ok = "jester_task" in tools and "local per task" in server.call(tools["jester_info"], {})
+                ok = "jester_task" in tools and json.loads(server.call(tools["jester_info"], {})).get("tasks") is True
             except Exception:
                 pass
             finally:
@@ -1105,6 +1191,8 @@ class ToolsWindow(QDialog):
         self.discard.setVisible(bool(tracker and tracker.draft))
         if self.shell.pages.currentIndex() == self.parallel_index:
             self._parallel_state()
+        if self.agent_link and self.shell.pages.currentIndex() == self.agents_index:
+            self._agent_grants()
         if self.shell.pages.currentIndex() == self.history_index:
             self.history.refresh()
         link = kit.browser

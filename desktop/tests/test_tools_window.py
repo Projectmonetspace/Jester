@@ -343,6 +343,45 @@ def test_external_agent_page_can_test_and_revoke_a_live_session(win, qapp):
     assert not win.agent_link.address and not win.agent_text.toPlainText()
 
 
+def test_asking_less_is_your_choice_and_ends_with_a_click(win, qapp):
+    from types import SimpleNamespace
+
+    from jester_desktop.agent_link import DesktopSession
+    from jester_desktop.agent_work import read
+    win.runner = SimpleNamespace(_cancel_epoch=0, cfg=win.cfg())
+    win.shell.show_page(win.agents_index)
+    assert not win.agent_mode.isEnabled() and win.agent_trust.isHidden()
+    win.agent_enable.click()
+    link = win.agent_link
+
+    def choose(mode):
+        win.agent_mode.setCurrentIndex(win.agent_mode.findData(mode))
+        win.agent_mode.activated.emit(win.agent_mode.currentIndex())
+    assert link.mode == "ask" and win.agent_mode.currentData() == "ask"
+    choose("session")
+    assert link.mode == "ask" and not win.agent_trust.isHidden()                 # nothing is allowed yet
+    win.agent_allow.click()
+    assert link.mode == "ask" and "at least one" in win.agent_note.text()
+    win.agent_caps["apps"].setChecked(True)
+    win.agent_allow.click()
+    assert link.mode == "ask" and "Name the programs" in win.agent_note.text()
+    win.agent_apps.setText("Notepad, Calculator")
+    win.agent_allow.click()
+    client = DesktopSession(link)
+    assert link.grant_of(client).covers(read("jester_open_app", {"app": "Notepad"}))
+    assert "open programs in Notepad, Calculator" in win.agent_allowed.text() and "left" in win.agent_allowed.text()
+    assert not win.agent_revoke.isHidden() and win.agent_mode.currentData() == "session"
+    win.refresh()
+    win.agent_revoke.click()
+    assert link.grant_of(client) is None and win.agent_revoke.isHidden() and not win.agent_allowed.text()
+    choose("task")
+    assert link.mode == "task" and not link.grants()
+    win.agent_disable.click()
+    win.agent_enable.click()
+    assert win.agent_link.mode == "ask" and win.agent_mode.currentData() == "ask"      # a new session starts at the beginning
+    win.agent_disable.click()
+
+
 def test_one_command_starts_the_client_with_the_session(win, qapp):
     from PySide6.QtGui import QGuiApplication
     from jester_desktop.agent_link import config_file

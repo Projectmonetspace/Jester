@@ -516,6 +516,7 @@ class Agent:
         self.app_rules = [str(r) for r in cfg.instructions.get("apps") or []]
         self.own_prompts = cfg.prompts
         self.direct: direct.Direct | None = None      # exactly this is to be done (an external agent's request), whatever the words are
+        self.agreed: frozenset[str] = frozenset()     # questions of tools that were already answered, word for word, before this began
         self.local_only = False                       # never ask a model: what can't be done without one has failed
         self.done_hide_ms = 3000   # 0: the "done" pill stays (the resident app moves on to its ready state)
 
@@ -2278,7 +2279,10 @@ class Agent:
             st.failures += 1
             st.history.append(prompts.Step(action, f"failed: {wrong}"[:400]))
             return _END
-        decision = self.gate.evaluate_tool(action, tool.check(args))
+        ask = tool.check(args)
+        decision = self.gate.evaluate_tool(action, ask)
+        if ask is not None and decision.decision == "approve" and decision.prompt in self.agreed:
+            decision = replace(decision, decision="allow")
         weighty = decision.category if decision.decision == "approve" else ""
         twice = self._repeat(st, decision) if weighty else ""
         stop = self._gated(st, action, decision, decision.prompt + tools.details(args) + (f"\n\n{twice}" if twice else ""))

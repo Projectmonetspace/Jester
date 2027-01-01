@@ -28,6 +28,8 @@ const [, , ext, profile] = process.argv;
     },
     async goto({ url }) { page = ctx.pages()[0]; await page.bringToFront(); await page.goto(url); return {}; },
     async eval({ js }) { return page.evaluate(js); },
+    async titles() { return Promise.all(ctx.pages().map((p) => p.title())); },
+    async only({ url }) { const [first, ...rest] = ctx.pages(); for (const p of rest) await p.close(); page = first; await first.goto(url); return {}; },
     async close() { await ctx.close(); return {}; },
   };
   say({ ready: true, id });

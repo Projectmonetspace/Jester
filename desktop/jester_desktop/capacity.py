@@ -344,6 +344,17 @@ class Admission:
                 return 1
             return 3 if self.free >= 8 * GIB else 2
 
+    def light_slots(self, policy: str) -> int:
+        """How many small jobs without a screen or a model (a file to write) may run at once. Read only when one is waiting."""
+        try:
+            with self._lock:
+                if self._sample(policy, True):
+                    return 1
+            tier = PROFILES.index(profile(processor(), logical_processors(), memory()[0], policy))
+        except (OSError, ValueError, ImportError, KeyError, AttributeError):
+            return 1
+        return tier + 1
+
     def check(self, policy: str, *, active: bool = False) -> str:
         with self._lock:
             return self._sample(policy, active)
