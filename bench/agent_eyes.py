@@ -166,7 +166,7 @@ def main() -> int:
     print("opened:", said.get("state"), said.get("summary") or said.get("reason"), flush=True)
     run(lambda: time.sleep(2))
     if sys.platform == "darwin":                        # names of programs only
-        run(lambda: print("in front:", mac(), flush=True))
+        print("in front:", run(mac), flush=True)
 
     def timed(profile, name, tool, n=args.rounds, **asked):
         times, cpus, texts, pics, parts, bad = [], [], [], [], [], ""

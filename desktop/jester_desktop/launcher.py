@@ -522,10 +522,37 @@ def _x_bounds(ids: list[int]) -> dict[int, tuple[float, float, float, float]]:
     return out
 
 
+def _front_mac(w: Window) -> None:
+    """Give this program the keyboard. `open` alone raises its window, but while Jester itself is the active program it may stay that."""
+    import Quartz
+    from AppKit import NSRunningApplication, NSWorkspace
+    from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
+    got = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, w.id) or []
+    pid = next((int(x["kCGWindowOwnerPID"]) for x in got), 0)
+    if not pid:
+        return
+
+    def there(limit: float) -> bool:
+        end = time.monotonic() + limit
+        while (now := NSWorkspace.sharedWorkspace().frontmostApplication()) is None or now.processIdentifier() != pid:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.02)
+        return True
+    if there(0.1):
+        return
+    AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost", True)
+    if not there(0.3) and (app := NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)) is not None:
+        app.activateWithOptions_(2)
+        log.info("the program in front didn't give its place away at first; now: %s", there(0.3))
+
+
 def _to_front(w: Window) -> None:
     if sys.platform == "win32":
         _front_windows(w.id)
-    elif sys.platform != "darwin":
+    elif sys.platform == "darwin":
+        _front_mac(w)
+    else:
         _x_windows(front=w.id)
 
 
@@ -599,7 +626,7 @@ def _choose(name: str, open_now: list[Window]) -> Window | App | None:
     a window with the word somewhere in its title."""
     found = find_app(name)
     app = found[0] if found else None
-    if sys.platform != "darwin" and (w := next((w for w in open_now if _belongs(w, name, app)), None)):
+    if w := next((w for w in open_now if _belongs(w, name, app)), None):
         return w
     if found and found[1]:
         return app
@@ -621,8 +648,8 @@ def _wait(name: str, app: App | None, before: list[Window] | None, cancelled: Ca
         w = next((w for w in (*new, *came) if _belongs(w, name, app)), None) or \
             next((w for w in new if at - strange.setdefault(w.id, at) >= STRANGER_S), None)
         if w is not None:
-            if sys.platform == "win32":
-                _front_windows(w.id)       # it was started from behind the window you were in
+            if sys.platform in ("win32", "darwin"):
+                _to_front(w)               # it was started from behind the window you were in
             return True
         time.sleep(0.03)
     return False

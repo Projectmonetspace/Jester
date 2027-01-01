@@ -177,7 +177,8 @@ class Eyes:
             from .device import DesktopDevice
             from .page import PageLink
             mine = self.runner.device
-            self.device = DesktopDevice(dict(getattr(mine, "cfg", {})), getattr(mine, "link", None), getattr(mine, "injected", None), MOST_LINES + 80)
+            self.device = DesktopDevice(dict(getattr(mine, "cfg", {})), getattr(mine, "link", None), getattr(mine, "injected", None), MOST_LINES + 80,
+                                        hands=getattr(mine, "input", None))
             self.device.hears = getattr(mine, "hears", lambda: False)
             self.page = PageLink
         page = getattr(self.runner.device, "page", None)

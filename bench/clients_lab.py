@@ -407,7 +407,7 @@ def main() -> int:
             for case in cases:
                 got = subprocess.run([sys.executable, __file__, "--case", case, "--clients", client], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=400)
                 line = next((x for x in got.stdout.splitlines() if x.startswith("ROW ")), "")
-                row = {"place": args.place, "client": client, "case": case, **(json.loads(line[4:]) if line else {"failed": f"ended with {got.returncode}: " + " ".join(x for x in got.stderr.split("\n") if "qt.qpa" not in x)[-500:]})}
+                row = {"place": args.place, "client": client, "case": case, **(json.loads(line[4:]) if line else {"failed": f"ended with {got.returncode}: " + " ".join(x for x in got.stderr.split("\n") if "qt.qpa" not in x)[-1500:]})}
                 row = {k: v.replace(str(home), "~") if isinstance(v, str) else v for k, v in row.items()}
                 rows.append(row)
                 print({k: v for k, v in row.items() if k != "place" and v != ""}, flush=True)
@@ -431,4 +431,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform == "darwin" and "--case" in sys.argv:       # where it was, if macOS ends it or it hangs
+        import faulthandler
+        import signal
+        faulthandler.register(signal.SIGTRAP, all_threads=True, chain=True)
+        faulthandler.dump_traceback_later(150, exit=True)
     sys.exit(main())

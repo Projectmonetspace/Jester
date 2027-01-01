@@ -53,14 +53,17 @@ class DesktopDevice:
     hears: Any = staticmethod(lambda: False)              # set by the runner: is it told when you use the mouse or keyboard?
 
     def __init__(self, cfg: dict[str, Any] | None = None, link: ScreenLink | None = None,
-                 injected: InjectionLog | None = None, max_elements: int = 150) -> None:
+                 injected: InjectionLog | None = None, max_elements: int = 150, hands: InputDriver | None = None) -> None:
         cfg = cfg or {}
         self.cfg = cfg
         self.capturer = Capturer(cfg.get("monitor", "active"))
         self.a11y = a11y.backend() if cfg.get("accessibility", True) else a11y.NoBackend()
         self.injected = injected or InjectionLog()
-        self.input = InputDriver(self.injected)
-        self.input.still_full = self._still_full
+        # hands: those of another device, for one that only looks. A Mac ends the whole program if a keyboard is set up outside the main thread.
+        self._own_hands = hands is None
+        self.input = InputDriver(self.injected) if hands is None else hands
+        if hands is None:
+            self.input.still_full = self._still_full
         self.link = link
         self.max_elements = max_elements
         self.map: ScreenMap | None = None
@@ -81,7 +84,8 @@ class DesktopDevice:
     def end_task(self) -> None:
         self.seen.clear()
         self.capturer.unlock()
-        self.input.release_all()
+        if self._own_hands:
+            self.input.release_all()
         if self._beside is not None:
             self._beside.shutdown(wait=False)        # its thread goes, and the screen handle with it
             self._beside = None

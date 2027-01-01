@@ -1,0 +1,33 @@
+# Temporary: one real program and the looks on a Mac, without the long rest. Goes before the branch is finished.
+name: mac-try
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/mac-try.yml", "bench/agent_eyes.py", "desktop/jester_desktop/launcher.py", "desktop/jester_desktop/device.py"]
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "24"}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked --python 3.13 && npm i -g @anthropic-ai/claude-code opencode-ai --no-audit --no-fund --loglevel error
+      - name: Look and act
+        run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab
+      - name: The real programs look
+        if: always()
+        run: uv run python bench/clients_lab.py --place "${{ matrix.os }}, GitHub machine" --out lab --clients claude-code,opencode --only sees
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "try-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}

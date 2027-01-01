@@ -45,6 +45,13 @@ def test_the_app_that_is_open_already_comes_to_the_front(desk):
     assert desk.did == [("switch", "News - Google Chrome")]
 
 
+def test_on_a_mac_it_gets_the_keyboard_too_open_or_not(desk, monkeypatch):
+    monkeypatch.setattr(launcher.sys, "platform", "darwin")
+    desk.app("Calculator", shows=[Window(5, "Calculator", "Calculator")])
+    assert launcher.open_app("Calculator") == (True, "started Calculator") and desk.did == [("start", "Calculator"), ("switch", "Calculator")]
+    assert launcher.open_app("Calculator") == (True, "switched") and desk.did[2:] == [("switch", "Calculator")]
+
+
 def test_word_is_known_by_the_end_of_its_title(desk):
     desk.open += [Window(1, "Word of the day - Mozilla Firefox", "firefox"), Window(2, "Letter.docx - Word", "WINWORD")]
     desk.app("Word")

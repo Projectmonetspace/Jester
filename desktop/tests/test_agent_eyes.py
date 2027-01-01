@@ -390,3 +390,16 @@ def test_what_is_asked_about_steps(link, screen):
 def test_the_list_of_tools_stays_small():
     """A program pays for it in every one of its model's turns."""
     assert len(json.dumps(agent_tools.offered("direct", "demand", False, False))) < 12_500
+
+
+def test_looking_sets_up_no_keyboard_of_its_own(monkeypatch):
+    """A look runs beside the main thread, and there macOS ends a program that sets up a keyboard."""
+    from jester_desktop import device
+    hands = SimpleNamespace(release_all=lambda: pytest.fail("a look let go of what an action holds"))
+    monkeypatch.setattr(device, "InputDriver", lambda *a: pytest.fail("a second keyboard"))
+    mine = SimpleNamespace(cfg={}, input=hands)
+    eyes = agent_eyes.Eyes.__new__(agent_eyes.Eyes)
+    eyes.device, eyes.page, eyes.runner = None, None, SimpleNamespace(device=mine)
+    got = eyes._device()
+    assert got.input is hands
+    got.end_task()
