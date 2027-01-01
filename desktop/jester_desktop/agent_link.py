@@ -427,6 +427,7 @@ class AgentLink(QObject):
         self.box = None
         self.address = ""
         self.eyes = None        # agent_eyes.Eyes, once a program has looked
+        self.phones = None      # agent_phone.Phones, once a program has asked for your phone
         self.expiry = QTimer(self)
         self.expiry.setSingleShot(True)
         self.expiry.timeout.connect(self._ended)
@@ -508,6 +509,8 @@ class AgentLink(QObject):
                 raise ValueError(k)
             setattr(p, k, v)
         agent_home.remember(p.id, **{k: v for k, v in what.items()})
+        if "phone" in what and self.phones is not None:
+            self.phones.end(p.id)
         if what.get("share") == "off" or what.get("whole") is False:
             for s in self._sessions(p):
                 s.views, s.watching = {}, False
@@ -579,6 +582,8 @@ class AgentLink(QObject):
         p.trust = None
         for s in self._sessions(p):
             s.rest()
+        if self.phones is not None:
+            self.phones.end(p.id)
         self._time()
         self._knocked(p)
         self._eyes_rest()

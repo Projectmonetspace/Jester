@@ -60,7 +60,9 @@ object Together {
 
     private val voice = WebVoice()
     data class Web(val single: String, val pair: String, val research: String = "Update Jester on the computer.")
-    data class External(val id: String, val text: String, val since: Long = SystemClock.elapsedRealtime(), val accepted: Boolean = false)
+    data class External(val id: String, val text: String, val since: Long = SystemClock.elapsedRealtime(), val accepted: Boolean = false,
+                        /** The program that asks to see and use this phone itself. Empty: it only gives one task. */
+                        val who: String = "")
     private var runningExternal: String? = null
     data class View(val computer: String? = null, val connected: Boolean = false, val there: List<There> = emptyList(),
                     val ask: Ask? = null, val web: Web? = null, val external: External? = null)
@@ -308,6 +310,10 @@ object Together {
             "external_request" -> requestExternal(msg)
             "external_start" -> startExternal(msg.str("id"))
             "external_stop" -> revokeExternal(msg.str("id"))
+            "hands_request" -> requestHands(msg)
+            "hands_do" -> hands?.ask(msg)
+            "hands_cancel" -> hands?.cancel(msg)
+            "hands_stop" -> revokeExternal(msg.str("id"))
             "task" -> take(msg)
             "stop" -> stopHere(msg.str("id"))
             "answer" -> active?.second?.answer(msg)
@@ -394,7 +400,10 @@ object Together {
 
     private fun revokeExternal(id: String? = null) {
         val ui = _view.value
-        if (id == null || ui.external?.id == id) _view.value = ui.copy(external = null)
+        if (id == null || ui.external?.id == id) {
+            if (ui.external?.who?.isNotEmpty() == true) notes.cancel(NOTE_ASK)
+            _view.value = ui.copy(external = null)
+        }
         runningExternal?.let {
             if (id == null || it == id) {
                 runningExternal = null
@@ -421,8 +430,59 @@ object Together {
         }, 60_000)
     }
 
+    // ------------------------------------------------------------------ a program that uses this phone itself
+
+    private var hands: Hands? = null
+
+    private fun reportHands(id: String, state: String, leftS: Long = 0) {
+        send(mapOf("t" to "hands_state", "id" to id, "state" to state, "left_s" to leftS))
+    }
+
+    private fun requestHands(msg: Map<String, Any?>) {
+        val id = msg.str("id")
+        val who = msg.str("who").trim()
+        if (!Regex("[a-f0-9]{16}").matches(id) || !known.add(id)) return
+        while (known.size > 200) known.remove(known.first())
+        if (!externalAvailable() || _view.value.external != null || who.isEmpty() || who.length > 60 ||
+            who.any { it.isISOControl() || it.category == CharCategory.FORMAT }) return reportHands(id, "unavailable")
+        _view.value = _view.value.copy(external = External(id, "", who = who))
+        reportHands(id, "pending")
+        // No Allow on the notification: what is allowed has to be read first, in the app.
+        post(null, NOTE_ASK, Scheduled.builder("$who wants to use this phone", "Tap to decide", JesterApp.CHANNEL_REMIND)
+            .setContentIntent(open("computer")).setTimeoutAfter(60_000))
+        main.postDelayed({
+            if (_view.value.external?.id == id) {
+                revokeExternal(id)
+                reportHands(id, "expired")
+            }
+        }, 60_000)
+    }
+
+    /** Your tap. [minutes] 0: no. */
+    fun decideHands(req: External, minutes: Int) {
+        if (_view.value.external !== req || req.who.isEmpty()) return
+        val age = SystemClock.elapsedRealtime() - req.since
+        if (minutes > 0 && age < SETTLE_MS) return
+        _view.value = _view.value.copy(external = null)
+        notes.cancel(NOTE_ASK)
+        if (minutes <= 0) return reportHands(req.id, "denied")
+        if (!externalAvailable() || age >= 60_000) return reportHands(req.id, "unavailable")
+        val h = Hands(req.id) { send(it) }
+        val error = TaskRunner.startHands(req.id, req.who, h.wishes) {
+            if (runningExternal == req.id) runningExternal = null
+            if (hands === h) hands = null
+            reportHands(req.id, "off")
+        }
+        if (error != null) return reportHands(req.id, "unavailable")
+        runningExternal = req.id
+        hands = h
+        reportHands(req.id, "on", minutes * 60L)
+        main.postDelayed({ revokeExternal(req.id) }, minutes * 60_000L)
+        MainActivity.current?.moveTaskToBack(true)        // it is never shown Jester itself
+    }
+
     fun decideExternal(req: External, allow: Boolean) {
-        if (_view.value.external !== req) return
+        if (_view.value.external !== req || req.who.isNotEmpty()) return
         val age = SystemClock.elapsedRealtime() - req.since
         if (!allow || !externalAvailable() || age >= 60_000) {
             revokeExternal(req.id)
@@ -435,7 +495,7 @@ object Together {
 
     private fun startExternal(id: String) {
         val req = _view.value.external ?: return
-        if (req.id != id || !req.accepted) return
+        if (req.id != id || !req.accepted || req.who.isNotEmpty()) return
         _view.value = _view.value.copy(external = null)
         if (!externalAvailable() || SystemClock.elapsedRealtime() - req.since >= 60_000)
             return reportExternal(id, "unavailable")

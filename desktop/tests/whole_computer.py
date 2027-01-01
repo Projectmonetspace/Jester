@@ -47,7 +47,7 @@ def mobile_client(session):
     app = ensure_qapp()
     link = AgentLink(session)
     p = link.connect_program("x-lab", "Lab")
-    link.choose(p, run="hybrid", phone=session.together.peers.pick())
+    link.choose(p, run="hybrid", share="demand", phone=session.together.peers.pick())
     link.give(p)
     command = agent_home.command("x-lab")
     client = Server("jester", {"command": command[0], "args": command[1:]})
@@ -64,7 +64,14 @@ def mobile_client(session):
         while req["state"] in ("queued", "pending", "running", "review") and time.monotonic() < end:
             time.sleep(0.04)
             req = call("jester_status", task_id=req["task_id"])
-        say(event="mobile_result", status=req["state"], summary=req.get("summary"), calls=req.get("calls"),
+        if req["state"] == "done":                # and now the phone itself, without its model
+            look = call("jester_phone_observe", detail="elements")
+            end = time.monotonic() + 25
+            while look["state"] in ("queued", "running") and time.monotonic() < end:
+                time.sleep(0.04)
+                look = call("jester_status", task_id=look["task_id"])
+            req["looked"] = {k: look.get(k) for k in ("state", "reason", "app", "view", "screen")}
+        say(event="mobile_result", looked=req.get("looked"), status=req["state"], summary=req.get("summary"), calls=req.get("calls"),
             device=req.get("device"), desktop_calls=session.router.usage.calls)
 
     try:

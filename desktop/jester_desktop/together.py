@@ -247,6 +247,7 @@ class Together:
         self._history_at: Any = None
         self._takes: dict[str, int] = {}          # the phones that said they want what you asked: in which connection
         self.conversation = None
+        self.hands: Callable[[str, dict[str, Any]], None] | None = None
         self._born = time.monotonic()
         self._locked: tuple[float, bool] = (0.0, False)
         self._lock = threading.RLock()
@@ -723,6 +724,9 @@ class Together:
                 there = self._there.get(str(msg.get("id")))
                 if there and there.external and there.who == who:
                     there.box.put(msg)
+        elif t in ("hands_state", "hands_did"):        # a program sees or uses the phone itself (agent_phone.py)
+            if self.hands is not None:
+                self.hands(who, msg)
         elif t in ("state", "ask", "asked"):
             with self._lock:
                 there = self._there.get(str(msg.get("id")))

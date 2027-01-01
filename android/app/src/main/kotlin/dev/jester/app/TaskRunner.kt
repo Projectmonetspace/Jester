@@ -119,6 +119,12 @@ object TaskRunner {
         return launch(JesterApp.instance, text, "act", false, null, { result, _ -> finished(result) }, external = id)
     }
 
+    /** A program on your computer uses this phone itself, as you allowed here for a time: no model, and the same pill, Stop and questions. */
+    internal fun startHands(id: String, who: String, wishes: java.util.concurrent.LinkedBlockingQueue<dev.jester.agent.Wish>, finished: () -> Unit): String? {
+        if (isRunning || starting || JesterApp.instance.prefs.showMode) return "Phone unavailable"
+        return launch(JesterApp.instance, "$who can see and use this phone", "act", false, null, { _, _ -> finished() }, external = id, serve = who to wishes)
+    }
+
     private var externalId: String? = null
     internal fun stopExternal(id: String) {
         if (externalId == id && isRunning) {
@@ -189,7 +195,8 @@ object TaskRunner {
     }
 
     private fun launch(context: Context, task: String, mode: String, demo: Boolean, resumed: Map<String, Any?>?,
-                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null, external: String? = null): String? {
+                       onEnd: ((TaskResult?, Boolean) -> Unit)? = null, remote: Together.Remote? = null, begun: Early? = null, external: String? = null,
+                       serve: Pair<String, java.util.concurrent.LinkedBlockingQueue<dev.jester.agent.Wish>>? = null): String? {
         if (Together.reviewing) return "Close Shared conversation before starting a task"
         if (!demo && onEnd == null && resumed == null && handleMemory(task, mode == "act") != null) return null
         Talker.stop()  // a new task: stop reading the last answer
@@ -244,6 +251,7 @@ object TaskRunner {
                     } else note("I opened ${begun.app}, but that isn't what you said. It stays open")
                 }
                 res = when {
+                    serve != null -> agent.serve(serve.first, serve.second, app.packageName)
                     launch != EarlyDispatch.Result.UNCERTAIN -> agent.run(task, mode)
                     ctl.stopped -> TaskResult("", "stopped", "Stopped by you", false, 0, router.usage)
                     else -> {

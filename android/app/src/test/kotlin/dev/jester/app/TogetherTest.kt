@@ -192,7 +192,12 @@ class TogetherTest {
         assertFalse(TaskRunner.isRunning)
         pass(900)
         Together.decideExternal(request, true)
+        // The same program then looks at this phone itself: a question of its own.
+        until("asks to see it") { Together.view.value.external?.who?.isNotEmpty() == true }
+        pass(900)
+        Together.decideHands(Together.view.value.external!!, 15)
         val result = sees("mobile_result")
+        assertTrue(result.toString(), result["looked"].asMap()!!.str("state") in listOf("done", "unavailable"))
         assertEquals("android", result.str("device"))
         assertEquals("done", result.str("status"))
         assertEquals("Ready", result.str("summary"))
@@ -223,6 +228,68 @@ class TogetherTest {
         assertNull(TaskRunner.lastTask)
         assertNull(app.tasks.current())
         Together.message(mapOf("t" to "external_start", "id" to id))
+        assertFalse(TaskRunner.isRunning)
+    }
+
+    /** A program on the computer sees and uses this phone itself: only after your tap, without a model, until you stop it. */
+    @Test fun aProgramUsesThePhoneOnlyAfterYourTap() {
+        app.prefs.showMode = false
+        connectService()
+        val id = "2000000000000001"
+        tell("t" to "hands_request", "id" to id, "who" to "Codex")
+        assertEquals("pending", hears("hands_state").str("state"))
+        val req = Together.view.value.external!!
+        assertEquals("Codex", req.who)
+        tell("t" to "hands_do", "id" to id, "n" to 1, "detail" to "auto")           // not allowed yet: nothing happens
+        repeat(20) { Thread.sleep(20); pass(1) }
+        Together.decideExternal(req, true)                                         // the other question's yes isn't this one's
+        Together.decideHands(req, 15)                                              // too quick to have been read
+        pass(200)
+        assertFalse(TaskRunner.isRunning)
+        pass(900)
+        Together.decideHands(req, 15)
+        val on = hears("hands_state")
+        assertEquals(listOf<Any?>("on", 900), listOf(on.str("state"), on.num("left_s")!!.toInt()))
+        until("the pill says so") { TaskRunner.hud.value.str("text") == "Codex can see and use this phone" }
+        tell("t" to "hands_do", "id" to id, "n" to 2, "detail" to "auto")
+        val look = hears("hands_did")
+        assertEquals(2, look.num("n")!!.toInt())
+        assertTrue(look.toString(), look["screen"] != null || look.str("why").isNotEmpty())
+        tell("t" to "hands_do", "id" to id, "n" to 3, "detail" to "none", "steps" to listOf(mapOf("action" to "ask_user", "question" to "Password?")))
+        assertEquals(0, hears("hands_did").num("done")!!.toInt())
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        tell("t" to "hands_do", "id" to id, "n" to 4, "detail" to "auto")
+        assertTrue("locked" in hears("hands_did").str("why"))
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
+        TaskRunner.stop()
+        assertEquals("off", hears("hands_state").str("state"))
+        assertNull(TaskRunner.lastTask)
+        tell("t" to "hands_do", "id" to id, "n" to 5, "detail" to "auto")
+        pass(300)
+        assertFalse(TaskRunner.isRunning)
+    }
+
+    @Test fun aProgramsTimeOnThePhoneEnds() {
+        app.prefs.showMode = false
+        connectService()
+        val id = "2000000000000002"
+        tell("t" to "hands_request", "id" to id, "who" to "Codex")
+        assertEquals("pending", hears("hands_state").str("state"))
+        pass(900)
+        Together.decideHands(Together.view.value.external!!, 15)
+        assertEquals("on", hears("hands_state").str("state"))
+        pass(15 * 60_000L + 100)
+        assertEquals("off", hears("hands_state").str("state"))
+        until("it is over") { !TaskRunner.isRunning }
+        // No answer within a minute, and no.
+        tell("t" to "hands_request", "id" to "2000000000000003", "who" to "Codex")
+        assertEquals("pending", hears("hands_state").str("state"))
+        pass(61_000)
+        assertEquals("expired", hears("hands_state").str("state"))
+        tell("t" to "hands_request", "id" to "2000000000000004", "who" to "Codex")
+        assertEquals("pending", hears("hands_state").str("state"))
+        Together.decideHands(Together.view.value.external!!, 0)
+        assertEquals("denied", hears("hands_state").str("state"))
         assertFalse(TaskRunner.isRunning)
     }
 

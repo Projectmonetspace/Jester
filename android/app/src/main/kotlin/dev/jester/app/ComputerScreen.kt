@@ -78,6 +78,7 @@ internal fun ComputerCard(onOpen: () -> Unit) {
 
 @Composable
 private fun ExternalRequest(request: Together.External) {
+    if (request.who.isNotEmpty()) return HandsRequest(request)
     var ready by remember(request.id) { mutableStateOf(false) }
     LaunchedEffect(request.id) { delay(800); ready = true }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -90,6 +91,24 @@ private fun ExternalRequest(request: Together.External) {
             Button(onClick = { Together.decideExternal(request, true) }, enabled = ready && !request.accepted) {
                 Text(if (request.accepted) "Waiting for computer" else "Run on this phone")
             }
+        }
+    }
+}
+
+/** A program on your computer wants to use this phone itself. */
+@Composable
+internal fun HandsRequest(request: Together.External) {
+    var ready by remember(request.id) { mutableStateOf(false) }
+    LaunchedEffect(request.id) { delay(800); ready = true }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text("${request.who} wants to see and use this phone", fontWeight = FontWeight.SemiBold)
+        Note("It runs on your paired computer. What is on this screen goes there, and from there to the company behind ${request.who}. " +
+            "Sending, deleting, paying and the like still need your tap here. Passwords and blocked apps aren't shown. " +
+            "A pill stays on the screen while it is on: Stop ends it at once, and touching the phone makes it wait.")
+        Row {
+            TextButton(onClick = { Together.decideHands(request, 0) }) { Text("Don't allow") }
+            TextButton(onClick = { Together.decideHands(request, 60) }, enabled = ready) { Text("1 hour") }
+            Button(onClick = { Together.decideHands(request, 15) }, enabled = ready) { Text("15 minutes") }
         }
     }
 }
@@ -238,8 +257,8 @@ private fun Connected(v: Together.View) {
     v.ask?.let { Spacer(Modifier.height(10.dp)); Card { AskCard(it) } }
 
     Section("External agents (MCP)")
-    Note("To allow a request, start a session in Tools → External agents on your computer and select this phone. " +
-        "Keep this screen open and unlocked. Each request needs your tap and expires after one minute.")
+    Note("A program you connected on your computer can give this phone a task, or see and use it itself. Choose this phone for it there, " +
+        "in Tools → External agents → Manage. Nothing begins without your tap here, and a request ends after one minute.")
     Section("Do something on ${v.computer}")
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("e.g. find last month's invoice and rename it") })
     Button(onClick = { said = Together.give(text.trim()); text = "" }, enabled = text.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) { Text("Start there") }

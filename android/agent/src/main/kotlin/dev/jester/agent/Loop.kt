@@ -75,12 +75,15 @@ class AgentControl {
 
     val stopped: Boolean get() = stopLatch.count == 0L
 
-    fun stop() { stopLatch.countDown(); paused = false }
-    fun pause(reason: String = "Paused") { pauseReason = reason; paused = true }
+    /** Called after a stop, a pause and a resume: what waits for orders needn't look again and again. */
+    @Volatile var onChange: (() -> Unit)? = null
+
+    fun stop() { stopLatch.countDown(); paused = false; onChange?.invoke() }
+    fun pause(reason: String = "Paused") { pauseReason = reason; paused = true; onChange?.invoke() }
 
     /** Called when the user touches the screen: the agent yields at once. */
     fun userActivity() = pause("You took over")
-    fun resume() { paused = false }
+    fun resume() { paused = false; onChange?.invoke() }
 
     @Volatile private var holdUntil = 0L
     /** You started talking: don't take the next action for up to [seconds] (or until [release]). */
@@ -197,6 +200,20 @@ private class LoopState(val log: StepLog, val limits: Limits, val mode: String) 
     var moved = 0                          // times in a row a step wasn't done because its target had moved or gone
     var verifyRetries = 0                  // times "done" was sent back because the screen didn't show it
 }
+
+/** What a program on your computer wants of this phone: [steps] (none: only look), planned on the look [seen]. */
+class Wish(val steps: List<Map<String, Any?>>, val seen: Observation?, val cancelled: () -> Boolean = { false }, val tell: (Did) -> Unit) {
+    companion object { internal val WAKE = Wish(emptyList(), null) {} }
+}
+
+/** What came of it: how many steps were [done], [why] the next one wasn't, and the screen now (null: it isn't shown). */
+class Did(val done: Int, val why: String = "", val changed: Boolean = false, val screen: Observation? = null)
+
+private const val PAUSED = "the user is using the phone now. It goes on when they tap Resume there"
+private const val NOT_SHARED = "the app in front is one the user doesn't share, so nothing of it is shown"
+private val HANDS = setOf("tap", "long_press", "swipe", "type", "back", "home", "recents", "wait", "open_app")
+/** They need nothing of what was seen, and lead to another screen. */
+private val ELSEWHERE = setOf("back", "home", "recents", "open_app")
 
 /** An app that was opened while you were still speaking, and what is left of the task (Clauses.rest). */
 data class Begun(val app: String, val rest: String, val changed: Boolean = false)
@@ -440,6 +457,81 @@ class Agent(
             log.write(st.step, "error", "message" to "${e.javaClass.simpleName}: ${e.message}")
             return finish(Finish("error", "Internal error: ${e.message}", false))
         }
+    }
+
+    /**
+     * A program on your computer decides and this phone does: no model. [who] is its name on the pill. Each step passes the same gate as
+     * a model's, and what it would ask you about it asks here. Returns when you stop it, or its time is over (control.stop).
+     */
+    fun serve(who: String, wishes: java.util.concurrent.LinkedBlockingQueue<Wish>, own: String = ""): TaskResult {
+        said = who
+        gate.setTask(null)                     // nobody's words allow anything in advance: whatever leaves a mark is asked
+        val log = StepLog(StepLog.newTaskId(), logDir, logScreenshots, logDir != null, logKeepDays)
+        val st = LoopState(log, Limits.from(cfg.limits, clock), "act")
+        control.onChange = { wishes.offer(Wish.WAKE) }
+        try {
+            while (!control.stopped) {
+                hudSteps.clear()
+                if (control.paused) hud("paused", "$who waits while you use the phone", "buttons" to listOf("resume", "stop"))
+                else hud("acting", "$who can see and use this phone")
+                val w = wishes.take()
+                if (w === Wish.WAKE || control.stopped) continue
+                w.tell(try { grant(st, w, own) } catch (e: Exception) { Did(0, "the phone had a problem: ${e.javaClass.simpleName}") })
+            }
+        } finally {
+            control.onChange = null
+            generateSequence { wishes.poll() }.forEach { if (it !== Wish.WAKE) it.tell(Did(0, "the user ended it on the phone")) }
+            log.close()
+        }
+        return TaskResult("", "stopped", "", false, st.step, usage)
+    }
+
+    private fun grant(st: LoopState, w: Wish, own: String): Did {
+        if (control.paused) return Did(0, PAUSED)
+        st.closed.clear(); st.failures = 0; st.noChange = null; st.pendingVerify = null
+        var seen = w.seen
+        var done = 0
+        fun end(why: String, obs: Observation? = null) = Did(done, why, screen = obs?.takeIf { !leftOut(it, own) })
+        for (raw in w.steps) {
+            if (control.paused) return end(PAUSED)
+            if (control.stopped) return end("the user ended it on the phone")
+            if (w.cancelled()) return end("it was cancelled")
+            var action: Map<String, Any?> = try { Parse.normalise(raw, platform) } catch (e: ParseError) { return end("invalid: ${e.message}") }
+            val name = action["action"] as String
+            if (name !in HANDS) return end("“$name” isn't something a program can do here")
+            if (name == "wait") { control.sleep((action.num("ms") ?: 500.0) / 1000); done++; continue }
+            val (obs, _) = observe(st)
+            if (name !in ELSEWHERE && leftOut(obs, own)) return end(NOT_SHARED)
+            val there = name == "type" && "target" !in action && done > 0                     // where its own step put the keyboard
+            if (name !in ELSEWHERE && !there) {
+                val (found, why) = Again.find(action, seen ?: return end("another screen came up. Look again", obs), obs)
+                action = found ?: return end((Again.WHY[why] ?: "the screen changed") + ". Look again", obs)
+            }
+            st.step++
+            val before = st.history.size
+            val out = execute(st, action, true, obs)
+            if (control.stopped) return end("the user ended it on the phone")
+            if (out is Finish) return end(if (out.status == "cancelled") "the user said no to it on the phone" else "the user has to do this on the phone")
+            if (control.paused) return end(PAUSED)
+            val said = st.history.drop(before).joinToString("; ") { it.outcome }
+            if (!said.startsWith("ok")) return end(said.removePrefix("failed: ").ifEmpty { "it didn't work" }, observe(st).first)
+            done++
+            if (name in ELSEWHERE) seen = null
+        }
+        var (now, _) = observe(st)
+        if (w.steps.isNotEmpty() && st.noChange != null) {          // slow apps show it only now
+            control.sleep(0.4)
+            now = observe(st).first
+        }
+        return if (leftOut(now, own)) Did(done, if (w.steps.isEmpty()) NOT_SHARED else "", st.noChange == null) else Did(done, "", st.noChange == null, now)
+    }
+
+    /** Never shown to a program, whatever you allow: Jester itself, apps for passwords or money, and those you blocked. */
+    private fun leftOut(obs: Observation, own: String): Boolean {
+        if (own.isNotEmpty() && obs.app == own) return true
+        val words = Spec.loadJson("agents.json")
+        val where = "${obs.app} ${runCatching { device.appName(obs.app) }.getOrNull().orEmpty()} ${obs.windowTitle}".lowercase()
+        return (words.strings("vaults") + words.strings("vault_titles") + cfg.safety.strings("blocked_apps")).any { it.isNotBlank() && it.lowercase() in where }
     }
 
     /**
