@@ -267,22 +267,9 @@ class Case:
         editor = "Notepad" if WIN else "TextEdit" if sys.platform == "darwin" else "Calculator"
         self.app._tools.close()
         self.until(lambda: False, 1)
-        fronts, done = [], []
-        front = lambda: (launcher.with_keyboard() or launcher.Window(0, "", "?")).app or "Jester or nobody"  # noqa: E731
-
-        def watch():
-            while len(done) < 2:
-                if (now := front()) != (fronts[-1].split(" ", 1)[1] if fronts else None):
-                    fronts.append(f"{time.monotonic() - t_open:.2f} {now}")
-                time.sleep(0.01)
-        t_open = time.monotonic()
-        threading.Thread(target=watch, daemon=True).start()
-        threading.Thread(target=lambda: done.append(str(launcher.open_app(editor))), daemon=True).start()       # where Jester does it too: beside its windows
-        self.until(lambda: done, 20)
+        opened = str(launcher.open_app(editor))
         self.until(lambda: False, 3)
-        opened = done[0]
-        done.append("")
-        self.row["in_front"] = " > ".join(fronts)[:300]
+        self.row["in_front_before"] = (launcher.with_keyboard() or launcher.Window(0, "", "?")).app
         url = f"http://127.0.0.1:{m.server_address[1]}"
         env = {**os.environ, "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
         name, exe = next(iter(self.c.status(self.client).names)), self.card.status.exe
