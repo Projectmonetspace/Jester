@@ -36,7 +36,7 @@ class Model(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self):
-        self.pictures, self.asked, self.searched, self.wanted = [], False, False, ""
+        self.pictures, self.answers, self.asked, self.searched, self.wanted = [], [], False, False, ""
         super().__init__(("127.0.0.1", 0), _Says)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -72,6 +72,7 @@ class _Says(http.server.BaseHTTPRequestHandler):
         tool = next((t for t in tools if t and t.endswith("jester_observe")), "")
         s.pictures += [n for m in doc.get("messages", []) if isinstance(m.get("content"), list) for c in m["content"] for n in _pictures(c)]
         args = json.dumps({"detail": "both"})
+        s.answers += [x for m in doc.get("messages", []) if m.get("role") == "tool" or isinstance(m.get("content"), list) for x in _texts(m) if '"app"' in x or "window" in x.lower()][:1]
         if not tool and "ToolSearch" in tools and not s.searched:          # Claude Code names most MCP tools only when its model looks for them
             s.searched, tool, call, args = True, "ToolSearch", True, json.dumps({"query": "select:" + s.wanted})
         else:
@@ -90,6 +91,17 @@ class _Says(http.server.BaseHTTPRequestHandler):
             base = {"id": "x", "object": "chat.completion.chunk", "model": "played"}
             self._events({**base, "choices": [{"index": 0, "delta": {"role": "assistant", **part}}]},
                          {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if call else "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}, names=False)
+
+
+def _texts(c):
+    """What a tool answered, as far as it is text."""
+    if isinstance(c, str):
+        return [c]
+    if isinstance(c, list):
+        return [t for x in c for t in _texts(x)]
+    if isinstance(c, dict):
+        return [c["text"]] if c.get("type") == "text" else _texts(c.get("content") or [])
+    return []
 
 
 def _pictures(c):
@@ -253,7 +265,7 @@ class Case:
         self.link.set_policy(p, "auto")
         from jester_desktop import launcher
         editor = "Notepad" if WIN else "TextEdit" if sys.platform == "darwin" else "Calculator"
-        print("opened", launcher.open_app(editor))
+        opened = str(launcher.open_app(editor))
         self.app._tools.close()
         self.until(lambda: False, 3)
         url = f"http://127.0.0.1:{m.server_address[1]}"
@@ -278,7 +290,7 @@ class Case:
                 run.kill()
             err.seek(0)
             self.row |= {"ended": run.returncode, "seconds": round(time.monotonic() - t0, 2), "asked_for_the_screen": int(m.asked), "looked_it_up_first": int(m.searched), "pictures_to_model": len(m.pictures),
-                         "picture_bytes": max(m.pictures, default=0), "said": err.read()[-160:].decode(errors="replace").replace("\n", " ") if run.returncode else ""}
+                         "picture_bytes": max(m.pictures, default=0), "opened": opened[:80], "answer": " ".join((m.answers or [""])[-1].split())[:260], "said": err.read()[-160:].decode(errors="replace").replace("\n", " ") if run.returncode else ""}
 
     def real(self) -> None:
         """A real model with eyes thinks in OpenCode, and Jester is only its eyes and hands: 847 × 36 on the real Calculator. Costs a few cents, so only with --real."""
