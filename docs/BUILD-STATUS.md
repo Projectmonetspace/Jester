@@ -272,3 +272,9 @@ Splitting a request is not faster on small look-ups, which was the hope; it cost
 Local Linux checks: Python 4,312 passed, 43 skipped, none failed; the Kotlin agent's tests passed, with the real Gemma 4 E2B among them; all 78 tests of the Android app passed, the 24 for the link between the devices three times more. The first Android run had 10 failures. Jester gave up on a server that answers Ollama's address in another way; it now asks it the usual way, and the tests' own server says at that address that it isn't there.
 
 Not tested, still: a real phone, Windows PC, Mac or Pentium; a real microphone and person; real sign-ins; local models of 8B and 30B; an update clicked through between two versions; battery and graphics cards. No signing identities were bought.
+
+a5b25fa passed everything in CI: Python, Mac and Android.
+
+**0.12.1 is prepared, not published.** Version numbers, changelog and release notes are in. The tag is a decision of its own, and this session can't push one.
+
+Local Linux checks for 0.12.1: Python 4,312 passed, 43 skipped, none failed; both packages install into an empty environment and say 0.12.1. The Android code is the one checked above.

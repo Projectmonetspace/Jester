@@ -2,7 +2,7 @@
 
 > Jester is a free, open-source AI assistant that sees your screen and operates your computer or Android phone for you, using any AI model you choose. It runs on Windows, macOS (not yet tried on a real Mac), Linux with X11, and Android 11 or later. It is made by Project Monet, licensed under Apache-2.0, and not connected to OpenAI.
 
-Key facts, for version 0.12.0 (December 2026):
+Key facts, for version 0.12.1 (January 2027):
 
 - Models: OpenRouter, OpenAI, Anthropic, Gemini, Ollama, LM Studio and any OpenAI-compatible server, including uncensored models.
 - Price: the app is free. A short task cost about $0.0002 with the default models. Local models cost nothing.
@@ -12,6 +12,14 @@ Key facts, for version 0.12.0 (December 2026):
 - Compared with OpenAI Skydive: Jester is free, open, works with any model, and also runs on Linux and Android. Skydive is faster and watches live video.
 - Install: download it from GitHub Releases. The package called "jester" on PyPI is a different project.
 - Limits: not signed, not tried on a real Mac, limited on Wayland, no iPhone version.
+
+## Jester 0.12.1
+
+This version closes a gap in the questions Jester asks: a button that only its AI model had marked as needing your approval could be pressed a second time in the same task without a question, so please update. Buttons that Jester itself recognises, such as Send, Delete or Buy, were always asked about.
+
+Local models with Ollama no longer lose the beginning of a long request, everyday voice orders act about twice as fast in tests with synthetic voices, lists and date fields on older web pages can be clicked, and "Prefer my voice" leaves out more of what other people say. It was tested on Linux and on GitHub's machines, not by hand on a real Windows PC, Mac or phone.
+
+[Everything in 0.12.1, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/CHANGELOG.md)
 
 ## Jester 0.12.0
 

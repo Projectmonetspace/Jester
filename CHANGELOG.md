@@ -3,17 +3,21 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## Not released yet
+## [0.12.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.1) (2027-01-01)
 
+**Please update: this version closes a gap in the questions Jester asks.** Otherwise it makes what 0.12.0 brought faster and more reliable. Tested on Linux and on GitHub's machines, not by hand on a real Windows PC, Mac or phone.
+
+- **What you approved once is asked about again** if Jester wants to do it a second time in the same task. Until now, when only its AI model had said that a button needs your approval ("Save entry"), the model could call the same button harmless the second time, and Jester pressed it without a question. Buttons that Jester itself knows, such as Send, Delete or Buy, were always asked about. Jester also repeats a save less often when a page shows no sign that it worked; it still happens.
 - **Local models with Ollama** lost the beginning of long questions without a word, your request included. Jester now says how much room it needs, on the phone too, and never lets a question be cut. The setup guide offers versions of the 4B, 8B and 30B models that answer at once; the 4B ones it offered before could never pass its own check.
 - **Everyday orders by voice** act sooner: a median of 420 ms after you stop speaking, before it 807 (synthetic voices, Linux).
-- **Short commands** are no longer lost by the first speech model in the list; a newer one comes first.
+- **Short commands** are no longer lost by the first speech model in the list: it lost 14 of 40 in our test, the newer one that now comes first none.
 - **Prefer my voice** leaves out 87% of other people's 3-second sentences, before it 69%, and kept all of the owner's in the recordings. You don't have to teach it again.
 - **Lists, dates and sliders on older web pages** can be clicked, and are set in one step.
-- **One request, several tasks** works with the default model: 17 to 19 of 20 test requests are split, before it 1. On small look-ups it costs less but takes longer than one task.
+- **One request, several tasks** works with the default model: 17 to 19 of 20 test requests are split, before it 1. On small look-ups it costs about half but takes longer than one task, so it stays off until you turn it on.
 - **Lists of businesses** survive a short trouble of the map service.
-- **What you approved once is asked about again** if Jester wants to do it a second time in the same task. Until now its model could call the same button harmless, and it was pressed without a question. Jester also repeats a save less often when a page shows no sign that it worked.
 - **External agents** get the answer when a task ends, without asking again and again.
+
+**Not checked** — A real Windows PC, Mac or phone, a real microphone, signing in with a real account, the 8B and 30B local models, any local model with a graphics card, a private calendar link, battery use, and an update from 0.12.0 to this version from inside Jester, which is the first one possible. Local models without a graphics card are slow and make mistakes: the 4B one did 4 of 6 simple simulated tasks. [What was measured](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/docs/BUILD-STATUS.md#tuning-first-round).
 
 ## [0.12.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.12.0) (2026-12-31)
 

@@ -56,6 +56,14 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
 
+### Jester 0.12.1 · Safety fix, local models that read your whole request, and faster voice orders
+
+This version closes a gap in the questions Jester asks: a button that only its AI model had marked as needing your approval could be pressed a second time in the same task without a question, so please update. Buttons that Jester itself recognises, such as Send, Delete or Buy, were always asked about.
+
+Local models with Ollama no longer lose the beginning of a long request, everyday voice orders act about twice as fast in tests with synthetic voices, lists and date fields on older web pages can be clicked, and "Prefer my voice" leaves out more of what other people say. It was tested on Linux and on GitHub's machines, not by hand on a real Windows PC, Mac or phone.
+
+[Everything in 0.12.1, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/CHANGELOG.md)
+
 ### Jester 0.12.0 · A model on the phone, several tasks from one request, and updates inside Jester
 
 This version adds a lot at once, most of it off until you turn it on. On the phone: a small model that works without internet, and schedules that wait for a place or a notification. On the computer: several tasks from one request side by side, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start. On both: a history that you can share and delete.

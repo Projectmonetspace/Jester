@@ -1,39 +1,34 @@
-Jester 0.12.0 can run a small model on your phone without internet, does several tasks of one request at once, and asks before another company gets your work.
+Jester 0.12.1 closes a gap in the questions Jester asks before it acts, stops local models from losing part of your request, and reacts faster to voice. Please update.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/SETUP.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/docs/SETUP.md)
 
-## What’s new in 0.12.0
+## What’s new in 0.12.1
 
-**Nobody has tried this version by hand on a real Windows PC, Mac or phone yet.** It adds a lot at once, tested on Linux and on GitHub's machines. Most of it is off until you turn it on.
+**Nobody has tried this version by hand on a real Windows PC, Mac or phone yet.** It was tested on Linux and on GitHub's machines.
 
-**What changes by itself**
+- **What you approved once is asked about again** if Jester wants to do it a second time in the same task. Until now, when only its AI model had said that a button needs your approval ("Save entry"), the model could call the same button harmless the second time, and Jester pressed it without a question. Buttons that Jester itself knows, such as Send, Delete or Buy, were always asked about. Jester also repeats a save less often when a page shows no sign that it worked; it still happens.
+- **Local models with Ollama** lost the beginning of long questions without a word, your request included. Jester now says how much room it needs, on the phone too, and never lets a question be cut. The setup guide offers versions of the 4B, 8B and 30B models that answer at once; the 4B ones it offered before could never pass its own check.
+- **Everyday orders by voice** act sooner: a median of 420 ms after you stop speaking, before it 807 (synthetic voices, Linux).
+- **Short commands** are no longer lost by the first speech model in the list: it lost 14 of 40 in our test, the newer one that now comes first none.
+- **Prefer my voice** leaves out 87% of other people's 3-second sentences, before it 69%, and kept all of the owner's in the recordings. You don't have to teach it again.
+- **Lists, dates and sliders on older web pages** can be clicked, and are set in one step.
+- **One request, several tasks** works with the default model: 17 to 19 of 20 test requests are split, before it 1. On small look-ups it costs about half but takes longer than one task, so it stays off until you turn it on.
+- **Lists of businesses** survive a short trouble of the map service.
+- **External agents** get the answer when a task ends, without asking again and again.
 
-- **Jester asks before another company gets your work.** When your model's company can't answer, a card names the next one and what it would get. Until now Jester went on to the next one in your list without a word. *Settings → Privacy* has the rule, on the phone too.
-- **Your words on the pill** while you speak, from a small recogniser on your computer, if you got its files. An app that opened too soon goes away again when you change your mind. On a Mac it stays open.
-- **Browser orders are faster.** "New tab" and the like took a median of 4 ms from the words to the key press, before it 116, in Chromium on Linux (24 trials before, 30 after, all right). Speech recognition is not in that number. "Go back" now presses the key that Mac browsers use; not tried on a Mac.
-- **Twelve everyday orders by voice** ("Jester, new tab", "Jester, volume up") send no sound when hands-free is on and your computer is sure it understood. English only. In synthetic voices of 40 people it understood 336 of 480, and carried out one that wasn't said in 5 of 1,920 recordings, which is why only harmless orders are in.
-- **OpenClaw** can use the configuration that External agents copies. The one from 0.11.0 and 0.11.1 didn't work there.
+**Not checked** — A real Windows PC, Mac or phone, a real microphone, signing in with a real account, the 8B and 30B local models, any local model with a graphics card, a private calendar link, battery use, and an update from 0.12.0 to this version from inside Jester, which is the first one possible. Local models without a graphics card are slow and make mistakes: the 4B one did 4 of 6 simple simulated tasks. [What was measured](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/docs/BUILD-STATUS.md#tuning-first-round).
 
-**On the computer, when you want it**
+**From 0.12.0:** tray icon → **Check for updates…**, or install this version over it. Settings and keys stay.
 
-- **Updates inside Jester.** *Settings → About* gets a new version, proves that it was built from this repository, tries it, and puts the old one back if it doesn't start. This works from 0.12.0 on; install this version by hand.
-- **One request, several tasks.** "Find three flights to Goa, check the weather there and put both into trip.xlsx." The parts run side by side, share what they found, and never write the same file. [How to turn it on](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/BACKGROUND.md#several-tasks-in-one-request).
-- **Lists of businesses in Excel**, checked on their own websites. Asked for 100 dental clinics in Pune, it found 88 and could confirm 8 of them. What is missing stays empty and is counted.
-- **Sign in** with OpenRouter, or use your ChatGPT plan. A Claude plan can't be offered: Anthropic doesn't allow it.
-- **Prefer my voice.** Hands-free leaves out sentences that are clearly someone else's. On recordings it kept all 66 sentences of the owner and left out 206 of 300 from others. It is not a lock.
-- **A morning briefing** by itself, with your appointments and reminders. No AI model reads them.
-- **Larger local models** that see the screen, offered by the memory your computer has free.
+### New since 0.12.0
 
-**On the phone, when you want it**
+- **On the phone:** a small model that answers without internet, and schedules that wait for a place or a notification.
+- **On the computer:** several tasks from one request, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start.
+- **On both:** a history that you can share and delete, and a question before another company gets your work.
 
-- **A model on the phone itself.** After a download of 0.5 or 2.5 GB, Jester answers questions without internet. With the larger one, for phones with about 6 GB of memory, it also takes simple steps. It makes many more mistakes than the models online. [What it can do](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/PHASE-7.md#a-model-on-the-phone-itself).
-- **"When I get home, …" and "when I get a notification from …"** Each needs an Android permission of its own, which Jester asks for only when you make such a schedule.
+Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.1/CHANGELOG.md).
 
-**On both:** a **history** of what you asked and what Jester answered, off until you choose how long to keep it. Shared between paired devices only if you want, and deleted on both.
-
-**Not checked** — Beside the devices above: a real microphone, signing in with a real account, a ChatGPT plan in use, the larger local models, how well a real model splits a request, an update from one published version to the next, a private calendar link, and battery use of the phone features. [What is built and what is still to be shown](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/docs/ROADMAP-1.0.md#where-it-stands-2026-12-31).
-
-**Coming from 0.11.0 or older?** 0.11.1 closed a gap in the question Jester asks before it sends or deletes, so please update. [Changes in 0.11.1 and 0.11.0](https://github.com/Projectmonetspace/Jester/blob/v0.12.0/CHANGELOG.md).
+**Coming from 0.11.0 or older?** 0.11.1 closed another gap, in the question Jester asks before it sends or deletes.
 
 ### Also available since 0.8.0
 
