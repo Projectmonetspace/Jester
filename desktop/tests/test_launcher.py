@@ -235,10 +235,17 @@ def test_the_window_with_the_keyboard_is_not_always_the_one_on_top():
     from Xlib.protocol.event import ClientMessage
 
     from jester_desktop.device import DesktopDevice
-    d = Display()
-    for left in ("_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"):                 # by the window manager of an earlier test
-        d.screen().root.delete_property(d.intern_atom(left))
-    d.sync()
+    for last in (False, False, True):
+        try:
+            d = Display()
+            for left in ("_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"):         # by the window manager of an earlier test
+                d.screen().root.delete_property(d.intern_atom(left))
+            d.sync()
+            break
+        except Exception:               # the virtual screen starts again when its last program leaves
+            if last:
+                raise
+            time.sleep(0.5)
     assert launcher.with_keyboard() is None                               # nobody to say it
     started = [subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
 

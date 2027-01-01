@@ -269,6 +269,7 @@ class Case:
         self.until(lambda: False, 1)
         opened = str(launcher.open_app(editor))
         self.until(lambda: False, 3)
+        self.row["in_front_before"] = (launcher.with_keyboard() or launcher.Window(0, "", "?")).app
         url = f"http://127.0.0.1:{m.server_address[1]}"
         env = {**os.environ, "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
         name, exe = next(iter(self.c.status(self.client).names)), self.card.status.exe
