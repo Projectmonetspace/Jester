@@ -45,6 +45,16 @@ def test_a_nameless_window_is_still_used_when_it_is_all_there_is():
     assert Desk({"xfwm4": [("", ACTIVE)], "Files": [("Home", SHOWING)]}).active_window()[1:] == ("xfwm4", "")
 
 
+def test_a_browser_that_goes_on_saying_it_is_active_doesnt_hide_the_program_in_front(monkeypatch):
+    monkeypatch.setattr(atspi, "in_front", lambda: ("gnome-calculator", "Calculator"))
+    both = {"Chromium": [("Start", ACTIVE | SHOWING)], "gnome-calculator": [("Calculator", ACTIVE | SHOWING)]}
+    assert Desk(both).active_window()[1:] == ("gnome-calculator", "Calculator")
+    quiet = {"Chromium": [("Start", ACTIVE | SHOWING)], "gnome-calculator": [("Calculator", SHOWING)]}
+    assert Desk(quiet).active_window()[1:] == ("gnome-calculator", "Calculator")
+    monkeypatch.setattr(atspi, "in_front", lambda: ("", ""))             # Wayland doesn't say: the first that says it is active
+    assert Desk(both).active_window()[1:] == ("Chromium", "Start")
+
+
 class Calculator(atspi.AtspiBackend):
     """A GTK 4 app: asked where a part is on the screen it always says 0, 0; from its window's corner it knows."""
     inside = {"/win": (0, 0, 346, 488), "/seven": (16, 290, 62, 44)}

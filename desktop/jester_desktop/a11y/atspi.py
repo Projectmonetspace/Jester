@@ -177,9 +177,11 @@ class AtspiBackend:
     def active_window(self) -> tuple[tuple[str, str], str, str] | None:
         """(window ref, app name, window title) of the active top-level window.
 
-        A browser that was already in front when something first read it never says it is active; then the window
-        manager's word counts, by the window's title. Some window managers (Xfce's) have an active window of their own, always and
-        without a name: it counts only when nothing better is found."""
+        A browser that was already in front when something first read it never says it is active, and one that was says so long after
+        another program came to the front. So the window manager's word counts first, by the window's title. Some window managers
+        (Xfce's) have an active window of their own, always and without a name: it counts only when nothing better is found."""
+        title: str | None = None
+        says: tuple[tuple[str, str], str, str] | None = None
         nameless: tuple[tuple[str, str], str, str] | None = None
         showing: list[tuple[tuple[str, str], tuple[str, str]]] = []
         for app in self._children(("org.a11y.atspi.Registry", ROOT)):
@@ -195,14 +197,20 @@ class AtspiBackend:
                     if _has(bits, S_ACTIVE):
                         found = w, self._name(app), self._name(w)
                         if found[2]:
-                            return found
-                        nameless = nameless or found
+                            if title is None:
+                                title = in_front()[1]
+                            if not title or found[2] == title:
+                                return found
+                            says = says or found
+                        else:
+                            nameless = nameless or found
                         continue
                     if _has(bits, S_SHOWING):
                         showing.append((app, w))
                 except Exception:
                     continue
-        title = in_front()[1] if showing else ""
+        if title is None and showing:
+            title = in_front()[1]
         if title:
             for app, w in showing:
                 try:
@@ -210,7 +218,7 @@ class AtspiBackend:
                         return w, self._name(app), title
                 except Exception:
                     continue
-        return nameless
+        return says or nameless
 
     def snapshot(self, max_nodes: int = 3000, budget_s: float = 0.8) -> Snapshot | None:
         timer = Timer(budget_s)

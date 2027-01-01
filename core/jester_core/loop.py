@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from . import chooser, clauses, closing, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
+from . import apps, chooser, clauses, closing, direct, fastpath, kept, privacy, prompts, search, skills, slots, spec, taskstore, tools, voice
 from .config import Config, ModelInfo, limit
 from .datatypes import ActionResult, DeviceLost, Element, Observation
 from .grounding.batch import TERMINAL, Batch, BatchStreamParser, parse_batch
@@ -46,11 +46,13 @@ from .safety.gate import GateDecision, RiskGate, says_nothing, target_element
 from .safety.limits import Limits
 from .skills import Skills
 from .stats import TIMING_KEYS, Moments
+from .tools.browser import check_url
 from .usage import UsageTracker
 
 log = logging.getLogger("jester.loop")
 
 Point = tuple[int, int]
+APP_THERE_S = 4.0        # so long a program that was just opened may take to come to the front
 PILL_CHARS = 40          # what the pill shows of an approval; a longer one is shown whole on the card under it
 
 
@@ -223,6 +225,7 @@ class TaskResult:
     took_ms: float = 0.0
     silences: int = 0        # how often a model didn't answer at all
     kept: dict[str, str] = field(default_factory=dict)   # the exact values it kept (kept.py), for a task that needs its result
+    plain: bool = False      # the summary has nothing in it but what was asked and what Jester worked out: nothing read from your screen or files
 
     def where_the_time_went(self) -> str:
         """For the log, when somebody says it was slow. No names and no words in it."""
@@ -396,6 +399,7 @@ class _Finish:
     success: bool
     verified: bool | None = None  # True: the screen shows the claimed result; False: it doesn't; None: not checked
     evidence: str = ""
+    plain: bool = False           # see TaskResult.plain
 
 
 _DOES = {"click", "tap", "long_press", "double_tap", "type", "hotkey", "drag", "open_app"}      # not: scrolling, going back, waiting
@@ -511,6 +515,8 @@ class Agent:
         self.wishes = str(cfg.instructions.get("text") or "").strip()     # yours, for every task; the gate never reads them
         self.app_rules = [str(r) for r in cfg.instructions.get("apps") or []]
         self.own_prompts = cfg.prompts
+        self.direct: direct.Direct | None = None      # exactly this is to be done (an external agent's request), whatever the words are
+        self.local_only = False                       # never ask a model: what can't be done without one has failed
         self.done_hide_ms = 3000   # 0: the "done" pill stays (the resident app moves on to its ready state)
 
     # ---------------------------------------------------------------- HUD
@@ -601,7 +607,8 @@ class Agent:
 
         # Your words are the scope of what this task may do (a resumed task: the original words only, not the
         # recovery note, which names send/delete to forbid repeating them).
-        self.gate.set_task(said)
+        # What an external agent named exactly has no words of yours in it: you are asked instead.
+        self.gate.set_task(None if self.direct is not None else said)
         began = time.monotonic()
         logger.write(0, "task_start", message=task,
                      action={"mode": mode, "platform": self.platform, "profile": self.cfg.profile})
@@ -616,7 +623,7 @@ class Agent:
             models = slots.ran_lines(rows) or ["No model was needed for this one."]
             res = TaskResult(task_id, f.status, f.summary, f.success, st.step, self.usage, str(logger.dir) if logger.enabled else "", st.history,
                              [{"step": s, **t} for s, t in sorted(self._timing.items())], st.chooser_steps, f.verified, f.evidence, models, moments,
-                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept))
+                             (time.monotonic() - began) * 1000, getattr(self.router, "silences", 0), dict(st.kept), f.plain)
             logger.write(st.step, "task_end", message=f.summary,
                          result={"ok": f.success, "verified": f.verified},
                          action={"status": f.status, "usage": self.usage.summary(), "models": models, "moments": moments.ms(),
@@ -673,7 +680,25 @@ class Agent:
                 summaries.append(result.data.get("summary") or result.error)
                 if not result.ok:
                     return finish(_Finish("failed", " ".join(summaries), False, False))
-            return finish(_Finish("done", " ".join(summaries), True, True))
+            return finish(_Finish("done", " ".join(summaries), True, True, plain=True))
+
+        # A sum, a web address, a file: whole requests with one meaning, done without a model. None: nothing was done that the model
+        # would have to know about, or it is in the history, and it goes on from there.
+        if not (mark or self._skill or self.given or self.earlier or self.control.disturbed):
+            sure = self.direct or direct.match(task, begun.app if begun is not None and not begun.undone else "")
+            if sure is not None and (sure.kind == "sum" or mode == "act"):
+                try:
+                    result = self._directly(st, sure)
+                except DeviceLost as e:
+                    result = _Finish("error", str(e)[:1].upper() + str(e)[1:], False)
+                except Exception:
+                    log.exception("local work failed")
+                    result = None
+                if result is not None:
+                    return finish(result)
+            if sure is not None and (self.direct is not None or self.local_only):
+                last = st.history[-1].outcome if st.history else "it can't be done that way here"
+                return finish(_Finish("failed", f"Not done: {last.removeprefix('failed: ')}"[:300], False))
 
         if (mode == "act" and self.platform == "desktop"
                 and not (begun or mark or self._skill or self.given or self.earlier or self.control.disturbed)
@@ -722,14 +747,14 @@ class Agent:
         if first:
             queued = [{"action": "open_app", "name": first, "reason": f"Opening {first}"[:60]}]      # then it is looked at again
         tapped: list[str] = []
-        direct = not tried_search and web is not None and hasattr(self.device, "search")
+        unread = not tried_search and web is not None and hasattr(self.device, "search")
 
         try:
             while True:
                 # A complete local command needs no tool catalogue. Discovery may
                 # wait for MCP servers. Pick once if a failure or interruption
                 # sends us back here for a planner turn, before taking its screen.
-                if toolbox is not None and not queued and web is None and page is None and not self.control.stopped:
+                if toolbox is not None and not queued and web is None and page is None and not self.control.stopped and not self.local_only:
                     self._tools = toolbox.pick(said)
                     toolbox = None
                 gate = self._between_steps(st)
@@ -763,8 +788,8 @@ class Agent:
                     if isinstance(out, _Finish):
                         return finish(out)
                     continue
-                if direct and web is not None:
-                    direct = False
+                if unread and web is not None:
+                    unread = False
                     if not notes and (out := self._search_directly(st, web, opened, obs)) is not None:
                         return finish(out)
                 if page is not None:
@@ -795,6 +820,9 @@ class Agent:
                     logger.write(st.step + 1, "model", message="fast path", action={"actions": batch})
                     batch = [dict(a, _local=True) if a.get("action") == "done" else a for a in batch]
                     out = self._run_batch(st, obs, capture_ms, ((a, False) for a in batch), None, trusted=True)
+                elif self.local_only:
+                    last = st.history[-1].outcome if st.history else "it needs a model"
+                    return finish(_Finish("failed", f"Not done: {last.removeprefix('failed: ')}"[:300], False))
                 elif toolbox is not None:
                     # The local search fell through. Discover tools, recheck stop
                     # and take a fresh observation before the first planner call.
@@ -866,6 +894,190 @@ class Agent:
             return _Finish("done", f"Selected {tab.name}.", True, True)
         return _Finish("failed", "I clicked the tab, but couldn't verify its selection.", False, False)
 
+    def _directly(self, st: _State, d: direct.Direct) -> _Finish | None:
+        """One of direct.py's whole requests. None: a model has to look at it."""
+        self._model = "local fast path"
+        if stop := self._between_steps(st):
+            return stop
+        st.logger.write(st.step + 1, "model", message="local work", action={"action": d.kind, "name": d.tool or d.app})
+        if d.kind == "sum":
+            return _Finish("done", direct.answer(d), True, True, plain=True)
+        if d.kind == "calculator":
+            return self._calculate(st, d) if self.platform == "desktop" else None
+        if d.kind == "go_to":
+            return self._go_to(st, d)
+        if d.kind == "control":
+            return self._control(st, d)
+        return self._file_work(st, d)
+
+    def _own_tool(self, st: _State, name: str, args: dict[str, Any], why: str) -> tools.Result | _Finish | None:
+        """One of Jester's own tools, by the same rules as when a model asks for it."""
+        tool = self.tools.own(name) if self.tools is not None and self.platform in spec.actions()["tool"]["platforms"] else None
+        if tool is None:
+            return None
+        self._tools = {name: tool}
+        st.step += 1
+        before = len(st.results.items)
+        out = self._tool(st, {"action": "tool", "name": name, "args": args, "reason": why})
+        if isinstance(out, _Finish):
+            return out
+        if self.control.stopped:
+            return _Finish("stopped", "Stopped by you", False)
+        return st.results.items[-1] if st.results.items and (len(st.results.items) > before or st.history[-1].outcome.startswith("ok")) else None
+
+    def _file_work(self, st: _State, d: direct.Direct) -> _Finish | None:
+        if d.folder and self.tools is not None:                      # a folder that isn't there is a question, not a new folder
+            look = self.tools.own("files.list")
+            try:
+                if look is None or look.run({"path": d.folder}, self.control.stop_event) is None:
+                    return None
+            except tools.ToolError:
+                st.history.append(prompts.Step({"action": "tool", "name": d.tool}, f"failed: there is no folder “{d.folder[:60]}” I may use"))
+                return None
+        got = self._own_tool(st, d.tool, d.args, direct.reason(d))
+        if got is None or isinstance(got, _Finish):
+            return got
+        if not got.ok:
+            return _Finish("failed", got.text[:300], False) if d.tool == "files.delete" else None
+        reads = d.tool in ("files.list", "files.read", "files.find")
+        return _Finish("done", got.text if reads else got.text.split("\n")[0][:300], True, None if d.tool == "files.open" else True, plain=not reads)
+
+    def _go_to(self, st: _State, d: direct.Direct) -> _Finish | None:
+        url = d.url if "://" in d.url else f"https://{d.url}"
+        if any(b in url.lower() for b in self.gate.blocked_apps):
+            return _Finish("failed", "That site is blocked in your settings.", False)
+        if not d.app or self.platform == "browser":
+            got = self._own_tool(st, "browser.open", {"url": url}, direct.reason(d))
+            if isinstance(got, _Finish):
+                return got
+            if got is not None:
+                return _Finish("done", f"Opened {d.url}", True, True, plain=True) if got.ok else None
+        show = getattr(self.device, "open_url", None)
+        if show is None or self.gate.evaluate({"action": "open_app", "name": d.app or "browser"},
+                                              Observation(self.platform, 0, 0, app=d.app or "browser")).decision != "allow":
+            return None
+        text = direct.reason(d)
+        self._hud_step(text, "running")
+        self._hud("acting", text)
+        self.control.wait_hold()
+        if self.control.stopped or self.control.paused or self.control.disturbed:
+            return None
+        self._about_to(st.step + 1, text, "")
+        t0 = time.monotonic()
+        self._moments.mark("act", t0)
+        try:
+            result = show(check_url(url), d.app)
+        except Exception as e:  # noqa: BLE001 - the model can still do it
+            log.warning("couldn't open the address", exc_info=True)
+            result = ActionResult(False, str(e)[:200])
+        if result is None:
+            return None
+        st.step += 1
+        self._time(st.step, "action_ms", (time.monotonic() - t0) * 1000)
+        action = {"action": "open_app", "name": d.app or "browser", "url": url, "reason": text}
+        st.logger.write(st.step, "action", action=action, result={"ok": result.ok, "error": result.error}, message="local work")
+        st.history.append(prompts.Step(action, "ok" if result.ok else f"failed: {result.error}"))
+        # Which page a browser without the extension shows can't be told here, only that it was handed the address.
+        return _Finish("done", f"Opened {d.url}", True, plain=True) if result.ok else None
+
+    def _step(self, st: _State, action: dict[str, Any], obs: Observation) -> _Finish | bool:
+        """One action by the usual rules: True when it was done."""
+        st.step += 1
+        before = len(st.history)
+        st.logger.write(st.step, "action", action=action)
+        out = self._type_then_enter(st, action, obs) if action.get("submit") and action.get("text") else self._act(st, action, obs, settle_s=0.05)
+        if isinstance(out, _Finish):
+            return out
+        if self.control.stopped:
+            return _Finish("stopped", "Stopped by you", False)
+        return len(st.history) > before and st.history[-1].outcome.startswith("ok")
+
+    def _wait_for(self, st: _State, there: Callable[[Observation], bool], limit: float) -> tuple[Observation, bool]:
+        end = time.monotonic() + limit
+        while True:
+            st.pending_verify = None                 # what counts here is what is looked for, not whether anything moved
+            obs, ms = self._observe(st)
+            self._time(st.step, "capture_ms", ms)
+            if there(obs):
+                return obs, True
+            if time.monotonic() > end or not self.control.sleep(0.05) or self.control.paused or self.control.disturbed:
+                return obs, False
+
+    def _calculate(self, st: _State, d: direct.Direct) -> _Finish | None:
+        """Type the sum into the calculator program, and read there what it says. Done only when the display shows what Jester worked
+        out by itself."""
+        press = direct.keys(d.sum)
+        have = self._app_names()
+        name = d.app if not have or clauses.whole(apps.words(d.app), have) is not None else next(
+            (h for h in have if direct.is_calculator(h)), "")
+        if not press or not name or d.value is None:
+            return None
+        obs, _ = self._observe(st)
+
+        def front(o: Observation) -> bool:
+            return direct.is_calculator(o.app) or direct.is_calculator(o.window_title) and not search.is_browser(o.app)
+        if not front(obs):
+            if (ok := self._step(st, {"action": "open_app", "name": name, "reason": f"Opening {name}"}, obs)) is not True:
+                return ok or None
+            obs, there = self._wait_for(st, front, APP_THERE_S)
+            if not there:
+                return None
+        for action in ({"action": "hotkey", "keys": ["escape"], "reason": "Clearing the calculator"},
+                       {"action": "type", "text": press, "reason": direct.reason(d)},
+                       {"action": "hotkey", "keys": ["enter"], "reason": "Equals"}):
+            if stop := self._between_steps(st):
+                return stop
+            if (ok := self._step(st, action, obs)) is not True:
+                return ok or None
+            if self.control.disturbed:
+                return None
+            obs, there = self._wait_for(st, front, 1.0)
+            if not there:                            # another window came to the front: nothing more is typed
+                return None
+        value = d.value
+
+        def shown(o: Observation) -> bool:
+            # The line that was typed has the result in it too on some: what counts is a part that says it.
+            return front(o) and any(direct.shows(t, value) for e in o.elements for t in (e.name, e.value, e.description) if t and not t.strip() == press)
+        if not shown(obs):
+            obs, there = self._wait_for(st, shown, direct.DISPLAY_WAIT_S)
+            if not there:
+                st.history.append(prompts.Step({"action": "look"}, "failed: the calculator doesn't show the result"))
+                return None
+        st.failures, st.pending_verify = 0, None
+        return _Finish("done", f"{direct.answer(d)}. {name} shows it.", True, True, plain=True)
+
+    def _control(self, st: _State, d: direct.Direct) -> _Finish | None:
+        """Press, type or click what an external agent named, in the one program it named, and nowhere else."""
+        def front(o: Observation) -> bool:
+            want = set(apps.bare(d.app))
+            return bool(want) and want <= set(apps.words(f"{o.app} {o.window_title}"))
+
+        def fail(why: str) -> None:
+            st.history.append(prompts.Step({"action": "look"}, f"failed: {why}"))
+        for raw in d.steps:
+            if stop := self._between_steps(st):
+                return stop
+            obs, there = self._wait_for(st, front, 1.0)
+            if not there:
+                return fail(f"{d.app} isn't the program in front")  # type: ignore[func-returns-value]
+            action = dict(raw)
+            if want := " ".join(str(action.pop("control", "")).split()).casefold():
+                typing = action["action"] == "type"
+                hits = [e for e in obs.elements if e.enabled and (e.editable if typing else e.clickable or e.editable)
+                        and want in (" ".join(t.split()).casefold() for t in (e.name, e.label()) if t)]
+                if len(hits) != 1:
+                    return fail(f"{len(hits) or 'no'} control{'' if len(hits) == 1 else 's'} here called “{want[:60]}”")  # type: ignore[func-returns-value]
+                action["target"] = {"element": hits[0].id}
+            try:
+                action = normalise(action, platform=self.platform)
+            except ParseError as e:
+                return fail(str(e)[:200])  # type: ignore[func-returns-value]
+            if (ok := self._step(st, action, obs)) is not True:
+                return ok or None
+        self._wait_for(st, lambda o: True, 0)
+        return _Finish("done", "Done", True, None, plain=True)
+
     def _app_names(self) -> list[str]:
         try:
             return list(self.device.app_names()) if hasattr(self.device, "app_names") else []
@@ -915,7 +1127,7 @@ class Agent:
                 self.on_checkpoint(st.step, text, "")
             except Exception:  # a full disk must not stop the task
                 log.debug("checkpoint failed", exc_info=True)
-        return _Finish("done", search.summary(web), True)
+        return _Finish("done", search.summary(web), True, plain=True)
 
     def _press_in_browser(self, st: _State, keys: list[dict[str, Any]]) -> Any:
         """"New tab": one key press, where the device can say that a browser has the keyboard without a picture of the screen.
@@ -968,7 +1180,7 @@ class Agent:
                 self.on_checkpoint(st.step, text, "")
             except Exception:  # a full disk must not stop the task
                 log.debug("checkpoint failed", exc_info=True)
-        return _Finish("done", done["summary"], True)
+        return _Finish("done", done["summary"], True, plain=True)
 
     def _find_search(self, st: _State, web: search.Search, tapped: list[str], obs: Observation, capture_ms: float, opened: bool
                      ) -> tuple[list[dict[str, Any]] | None, Observation, float]:
@@ -1655,7 +1867,7 @@ class Agent:
                 summary = f"{summary} (My first try saved it in the wrong folder; that file is still at {st.misplaced}.)".strip()
             return _Finish("done" if success else "failed", summary, success,
                            verified if isinstance(verified, bool) else None,
-                           " ".join(str(action.get("evidence") or "").split()) if verified is True else "")
+                           " ".join(str(action.get("evidence") or "").split()) if verified is True else "", plain=bool(raw.get("_local")))
         if name == "look":
             st.look = True
             st.history.append(prompts.Step(action, "screenshot attached next turn"))

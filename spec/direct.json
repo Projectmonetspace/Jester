@@ -1,0 +1,57 @@
+{
+  "$comment": "Work that needs no model: a sum, a sum shown in a calculator program, a web address, a plain file operation. Whole requests only: anything more than one of these goes to the model. Used by core/jester_core/direct.py and Direct.kt with fixtures/direct.json. Patterns match the whole request, in any case, after runs of spaces became one space and the final . ! ? or । is gone. They work the same in Python and in Java. {sum}, {calc}, {url}, {app}, {name} and {folder} stand for the patterns below.",
+  "polite": "(?:(?:hey |ok |okay )?jester[,:]? )?(?:(?:can|could|would) you )?(?:please,? )?",
+  "thanks": "(?:,? please)?",
+  "sum": "(.{3,120}?)",
+  "calc": "(?:the |my )?(calculator|calc|calculator app|windows calculator|gnome calculator|कैलकुलेटर)",
+  "name": "(?:\"([^\"]{1,120})\"|“([^”]{1,120})”|'([^']{1,120})'|([^\\s\"“'/\\\\:*?<>|][^\"“/\\\\:*?<>|]{0,100}?\\.[a-z0-9]{1,5}))",
+  "folder": "(?:the |my )?(?:\"([^\"]{1,160})\"|“([^”]{1,160})”|([^\\s\"“:*?<>|][^\"“:*?<>|]{0,100}?))(?: (?:folder|directory))?",
+  "url": "(https?://\\S{3,1900}|(?:[a-z0-9](?:[a-z0-9-]{0,62})\\.)+[a-z]{2,24}(?::\\d{1,5})?(?:[/?#]\\S*)?)",
+  "app": "(?:the |my )?(?:web )?(browser|chrome|google chrome|chromium|firefox|edge|microsoft edge|brave|safari)",
+  "ask_sum": [
+    "(?:calculate|compute|work out|evaluate|add up) {sum}",
+    "how much (?:is|are) {sum}",
+    "{sum} (?:kitna hota hai|kitna hoga|कितना होता है|कितना होगा)",
+    "{sum} ?="
+  ],
+  "ask_sum_plainly": ["what(?:'s|’s| is| are) {sum}", "{sum}"],
+  "sum_in_app": [
+    "open {calc}(?:,? and(?: then)?|,? then|,|[.;]) (?:calculate|compute|work out|evaluate|type|enter|find|do|solve) {sum}",
+    "(?:launch|start|use) {calc}(?:,? and(?: then)?|,? then|,|[.;]| to) (?:calculate|compute|work out|evaluate|type|enter|find|do|solve) {sum}"
+  ],
+  "sum_then_app": ["(?:calculate|compute|work out|evaluate|solve) {sum} (?:in|on|with|using) {calc}"],
+  "go_to": [
+    "(?:go to|open|visit|navigate to|browse to|take me to|load) {url}",
+    "(?:go to|open|visit|navigate to|browse to|load) {url} (?:in|on|with|using) {app}",
+    "{url} (?:kholo|khol do|खोलो|खोल दो)"
+  ],
+  "app_go_to": ["(?:open|launch|start) {app}(?:,? and(?: then)?|,? then|,) (?:go to|open|visit|navigate to|browse to|load) {url}"],
+  "operators": [
+    ["(?<=[0-9)%])\\s*(?:multiplied by|times|guna|गुना|×|✕|✖|·|⋅|x|\\*)\\s*(?=[0-9(.-])", "*"],
+    ["(?<=[0-9)%])\\s*(?:divided by|over|÷|∕|⁄|/)\\s*(?=[0-9(.-])", "/"],
+    ["(?<=[0-9)%])\\s*(?:plus|जोड़|\\+)\\s*(?=[0-9(.-])", "+"],
+    ["(?<=[0-9)%])\\s*(?:minus|घटा|−|–|-)\\s*(?=[0-9(.-])", "-"],
+    ["(?<=[0-9)])\\s*(?:to the power of|raised to|\\^|\\*\\*)\\s*(?=[0-9(])", "^"],
+    ["(?<=[0-9)])\\s*(?:%|percent|per cent|प्रतिशत)\\s*of\\s*(?=[0-9(])", "%*"]
+  ],
+  "no_sum_plainly": "[0-9]+(?:[-–/][0-9]+)+",
+  "write": [
+    "(?:create|make|write|save) (?:me )?(?:a |an |the )?(?:new )?(?:text )?file (?:called |named )?{name} (?:in|inside|into) {folder} (?:with (?:the )?(?:text|words|content|contents)|containing|that says|saying):? {text}",
+    "(?:create|make|write|save) (?:me )?(?:a |an |the )?(?:new )?(?:text )?file (?:called |named )?{name} (?:with (?:the )?(?:text|words|content|contents)|containing|that says|saying):? {text}"
+  ],
+  "write_empty": [
+    "(?:create|make) (?:me )?(?:a |an )?(?:new )?(?:empty |text )?file (?:called |named )?{name}(?: (?:in|inside) {folder})?"
+  ],
+  "text": "(?:\"([^\"]{1,900})\"|“([^”]{1,900})”|'([^']{1,900})'|([^\"“].{0,899}))",
+  "text_goes_on": "\\b(?:and|then|after that|afterwards|also|open it|send it)\\b|[;\\n]",
+  "rename": ["rename (?:the )?(?:file )?{name}(?: (?:in|from) {folder})? (?:to|as) {name}"],
+  "move": ["(move|copy) (?:the )?(?:file )?{name}(?: from {folder})? (?:to|into) {folder}"],
+  "delete": ["(?:delete|remove) (?:the )?file {name}(?: (?:in|from) {folder})?"],
+  "open_file": ["open (?:the )?(?:file )?{name}(?: (?:in|from) {folder})?"],
+  "list": ["(?:list|show)(?: me)? (?:all )?(?:the )?files (?:in|inside) {folder}"],
+  "documents": ["docx", "xlsx", "pptx", "pdf", "doc", "xls", "ppt"],
+  "longest_sum": 120,
+  "most_digits": 30,
+  "most_power": 64,
+  "display_wait_s": 2.5
+}

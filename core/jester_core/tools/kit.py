@@ -37,7 +37,7 @@ class Kit:
             # The link outlives a settings change: a browser stays connected through it.
             self.browser = link if link is not None and link.port == port else browser.Link(port)
         self._never = [str(a) for a in cfg.safety.get("blocked_apps") or []]
-        self.box.add_source(lambda: browser.tools(self.browser, self._never) if self.browser else [])
+        self.box.add_source(lambda: browser.tools(self.browser, self._never) if self.browser else [], near=True)
 
     def _own_files(self, box: ToolBox, tools: Iterable[Tool]) -> None:
         view, tools = View(self.claims, self.files), list(tools)

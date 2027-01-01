@@ -109,14 +109,30 @@ class ToolBox:
     def __init__(self, tools: Iterable[Tool] = ()) -> None:
         self._fixed = {t.name: t for t in tools}
         self._sources: list[Callable[[], Iterable[Tool]]] = []
+        self._near: list[Callable[[], Iterable[Tool]]] = []
         self.release: Callable[[], None] = lambda: None      # the task is over: its files are free for others (claims.py)
 
     def add(self, *tools: Tool) -> None:
         self._fixed.update((t.name, t) for t in tools)
 
-    def add_source(self, fn: Callable[[], Iterable[Tool]]) -> None:
-        """A live source, asked when a task first needs the catalogue (an MCP server may have come or gone)."""
+    def add_source(self, fn: Callable[[], Iterable[Tool]], near: bool = False) -> None:
+        """A live source, asked when a task first needs the catalogue (an MCP server may have come or gone). near: it answers at
+        once, from this computer."""
         self._sources.append(fn)
+        if near:
+            self._near.append(fn)
+
+    def own(self, name: str) -> Tool | None:
+        """One of Jester's own tools, without waiting for the servers you connected."""
+        if name in self._fixed:
+            return self._fixed[name]
+        for fn in self._near:
+            try:
+                if got := next((t for t in fn() if t.name == name), None):
+                    return got
+            except Exception:
+                log.warning("a tool source failed", exc_info=True)
+        return None
 
     def all(self) -> dict[str, Tool]:
         out = dict(self._fixed)

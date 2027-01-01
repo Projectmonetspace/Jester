@@ -150,6 +150,11 @@ class DesktopDevice:
         got = None if inside else launcher.search(app, query, getattr(self.input, "cancelled", None) or (lambda: False))
         return None if got is None else ActionResult(True, data={"window": got[0]})
 
+    def open_url(self, url: str, app: str = "") -> ActionResult | None:
+        """Hand a web address to this browser, or to the one you use. No keys and no mouse. None: not possible here."""
+        got = launcher.open_url(url, app, getattr(self.input, "cancelled", None) or (lambda: False))
+        return None if got is None else ActionResult(got[0], "" if got[0] else "the browser didn't come to the front", data={"window": got[0]})
+
     # ---------------------------------------------------------------- observe
 
     def observe(self) -> Observation:

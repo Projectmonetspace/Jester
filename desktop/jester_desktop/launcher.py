@@ -718,15 +718,60 @@ def search(name: str, query: str, cancelled: Callable[[], bool] = lambda: False,
     which, argv = how
     # One argument, never read as an option: it begins with "?", or comes right after --search.
     _popen([*argv, "--search", query] if which in ("firefox", "librewolf") else [*argv, f"? {query}"])
+    return _comes_to_front(which, cancelled, limit), which
+
+
+_MAC_BROWSERS = {"chrome": "Google Chrome", "chromium": "Chromium", "edge": "Microsoft Edge", "msedge": "Microsoft Edge", "brave": "Brave Browser",
+                 "vivaldi": "Vivaldi", "firefox": "Firefox", "safari": "Safari"}
+
+
+def open_url(url: str, name: str = "", cancelled: Callable[[], bool] = lambda: False, limit: float = WINDOW_S) -> tuple[bool, str] | None:
+    """Open this http(s) address in the browser of that name, or in the one you use. (is a browser in front?, its name). None: nothing
+    was done. The address is one argument and begins with http, so no program takes it for an option."""
+    if not url.lower().startswith(("http://", "https://")):
+        return None
+    known = [k for k in _MAC_BROWSERS if k in apps.words(name)]
+    if name and len(known) != 1 or len(known) > 1:
+        return None
+    which = known[0] if known else ""
+    if sys.platform == "win32":
+        if which:
+            exe = _program(_PROGRAMS.get(which, ""))
+            if exe is None:
+                return None
+            _popen([exe, url])
+        else:
+            os.startfile(url)  # type: ignore[attr-defined]  # noqa: S606
+    elif sys.platform == "darwin":
+        _popen(["open", *(["-a", _MAC_BROWSERS[which]] if which else []), url])
+    elif which:
+        entry = find_desktop_entry(name)
+        if entry is None or which not in _norm(entry[0] + entry[1][0]):
+            return None
+        _popen([*_own_profile(entry[1]), url])
+    else:
+        opener = shutil.which("xdg-open")
+        if opener is None:
+            return None
+        _popen([opener, url])
+    if _list() is None:
+        return True, which
+    return _comes_to_front(which, cancelled, limit), which
+
+
+def _comes_to_front(which: str, cancelled: Callable[[], bool], limit: float) -> bool:
+    """Wait for that browser's window ("": any browser's), and bring it forward when it is there behind another."""
+    def fits(w: Window) -> bool:
+        return which in _norm(w.app) if which else any(k in _norm(w.app) for k in _MAC_BROWSERS)
     end, seen = time.monotonic() + limit, None
     while time.monotonic() < end and not cancelled():
         now = _list() or []
-        if now and which in _norm(now[0].app):
-            return True, which
-        mine = next((w for w in now if which in _norm(w.app)), None)
+        if now and fits(now[0]):
+            return True
+        mine = next((w for w in now if fits(w)), None)
         if mine is not None:
             seen = seen or time.monotonic()
             if time.monotonic() - seen > STRANGER_S:      # it is there, behind another window
                 _to_front(mine)
         time.sleep(0.03)
-    return False, which
+    return False
