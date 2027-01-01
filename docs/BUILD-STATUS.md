@@ -332,4 +332,10 @@ The user tried the test build with Codex on Windows: 50 s, 26 s of it Jester's w
 - **The user's own Windows PC, with Codex and its own model:** the single-step tool failed once after 28.19 s, because Calculator didn't come to the front. In words it then worked: 7.05 s of work, no model call, $0. Two tasks at once, cancelling and a question worked. The user asked for the release and for no more work on this.
 - **Not checked:** a Pentium, and why Calculator stayed behind on that PC.
 
-**0.13.0 is prepared.** Version numbers, changelog and release notes are in.
+**0.13.0 is published** (2027-01-01, tag at a75700e), with files for Windows, Linux, Mac and Android. All tests and builds for the tag passed on GitHub's machines.
+
+Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof names commit a75700e and the tag v0.13.0. The Android app has the certificate of the earlier releases and says 0.13.0. All 18 links in the notes open. Both Python packages install into an empty environment. The programs from the `.deb` and the `.tar.gz` pass their self-test on a virtual screen.
+
+**From 0.12.2 to 0.13.0 inside Jester**, clicked through on Linux on a virtual screen: 0.13.0 was found, ready after 8 s, running after 4 s more. Going back took 4 s and left exactly the files of 0.12.2. The settings file didn't change.
+
+Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
