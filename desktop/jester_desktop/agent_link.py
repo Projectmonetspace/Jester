@@ -805,7 +805,7 @@ class AgentLink(QObject):
         r = self.runner
         mine = [t.control for t in self.beside if t.control is not None]
         return (r.cfg.mode == "act" and r.free() and not r.background.asking
-                and not any((b.running and getattr(b, "current", None) not in mine) or b.queue for b in r.background._lanes()))
+                and not any((b.running and getattr(b, "current", None) not in mine) or any(j not in mine for j in b.queue) for b in r.background._lanes()))
 
     def add(self, t):
         if t.work.lane == "sum":                    # touches nothing and tells nothing but what was asked

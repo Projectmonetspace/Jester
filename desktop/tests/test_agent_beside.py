@@ -48,7 +48,9 @@ def test_one_question_in_ask_mode_and_cancel_ends_only_this_one(link, rig):
     s = DesktopSession(link)
     t = s.call("jester_task", {"task": "Find the first flight to Goa", "background": True})
     assert t["state"] == "pending"
-    decide(link, True)
+    with rig.background._lock:                                           # its worker can't have picked it up yet
+        decide(link, True)
+        assert rig.background.queue and link.available()
     assert s.state == "running"
     epoch = rig._cancel_epoch
     assert link.available()                                              # the screen is free: its own background work doesn't hold it
