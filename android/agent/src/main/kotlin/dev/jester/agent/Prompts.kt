@@ -175,14 +175,24 @@ object Prompts {
         return fill(Spec.loadText("prompts/actor.md"), v).trim()
     }
 
-    /** The same for a small model on the phone, whose whole memory is about 4,000 tokens: the most useful part of a long screen. */
-    fun phonePrompt(ctx: PromptContext, screenTokens: Int, steps: Int): String {
-        fun tokens(s: String) = s.sumOf { if (it.code < 128) 0.5 else 1.0 }
+    /** A careful guess for a small model on the phone: rather too many than too few. */
+    fun tokens(s: String): Double = s.sumOf { if (it.code < 128) 0.5 else 1.0 }
+
+    /**
+     * The same for a small model on the phone, whose whole memory is about 4,000 tokens: the most useful part of a long screen. What you
+     * asked and what you said since are always whole; the screen makes room for them, at the cost of its less useful parts. The result
+     * can still be longer than [room] tokens: then it is too long for this model, and the caller says so.
+     */
+    fun phonePrompt(ctx: PromptContext, screenTokens: Int, steps: Int, room: Double = Double.MAX_VALUE): String {
         var most = minOf(ctx.maxElements, 90)
         while (most > 8 && tokens(Som.render(ctx.obs, most)) > screenTokens) most = most * 3 / 4
-        val v = common(PromptContext(ctx.task.take(1500), ctx.platform, ctx.obs, ctx.history, "", ctx.steering.takeLast(3), ctx.mode, maxElements = most,
-            historyLimit = steps, memory = ctx.memory.take(5), kept = ctx.kept, appRules = ctx.appRules, today = ctx.today))
-        return fill(Spec.loadText("prompts/actor.md"), v).trim()
+        while (true) {
+            val v = common(PromptContext(ctx.task, ctx.platform, ctx.obs, ctx.history, "", ctx.steering, ctx.mode, maxElements = most,
+                historyLimit = steps, memory = ctx.memory.take(5), kept = ctx.kept, appRules = ctx.appRules, today = ctx.today))
+            val text = fill(Spec.loadText("prompts/actor.md"), v).trim()
+            if (most <= 8 || tokens(text) <= room) return text
+            most = most * 3 / 4
+        }
     }
 
     fun uitarsPrompt(ctx: PromptContext): String {

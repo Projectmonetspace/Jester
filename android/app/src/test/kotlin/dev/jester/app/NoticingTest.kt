@@ -100,6 +100,26 @@ class NoticingTest {
         assertEquals(emptyList<Any>(), Scheduled.schedules.items)
     }
 
+    /** Android can refuse although the permission is there (M6 of the 0.12.1 audit). */
+    @Test @Config(shadows = [PickyLocations::class]) fun whatAndroidRefusedIsSaidAndTriedAgain() {
+        PickyLocations.taken.clear(); PickyLocations.refuses = setOf("gym")
+        assertNull(Noticing.places.save("home", 28.6, 77.2)); assertNull(Noticing.places.save("gym", 28.0, 77.0))
+        TaskRunner.handleMemory("remind me to call Mum when I get home")
+        TaskRunner.handleMemory("remind me to stretch when I leave the gym")
+        assertEquals(emptyList<String>(), PickyLocations.taken)                   // no permission: nothing is asked of Android
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        shadowOf(app.getSystemService(LocationManager::class.java)).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        Noticing.arm()
+        assertEquals(listOf("home"), PickyLocations.taken)
+        assertTrue("isn't watching “gym”" in Noticing.problem()!!)
+        Noticing.arm(); Noticing.again()
+        assertEquals("one that is watched isn't asked for again", listOf("home"), PickyLocations.taken)
+        PickyLocations.refuses = emptySet()
+        Scheduled.tick()
+        assertEquals(listOf("home", "gym"), PickyLocations.taken)
+        assertNull(Noticing.problem())
+    }
+
     @Test fun aNotificationStartsYourTaskAndItsTextStaysOut() {
         installed("Swiggy", "in.swiggy")
         assertTrue("no app called" in TaskRunner.handleMemory("when I get a notification from Zomato, open Zomato")!!)
@@ -129,4 +149,17 @@ class NoticingTest {
         assertFalse("stretch" in shown)
         assertEquals(emptyList<Any>(), Noticing.places.all)
     }
+}
+
+/** Android, when it doesn't take every place. */
+@org.robolectric.annotation.Implements(LocationManager::class)
+class PickyLocations : org.robolectric.shadows.ShadowLocationManager() {
+    @org.robolectric.annotation.Implementation
+    fun addProximityAlert(latitude: Double, longitude: Double, radius: Float, expiration: Long, intent: PendingIntent) {
+        val name = shadowOf(intent).savedIntent.data!!.schemeSpecificPart
+        if (name in refuses) throw SecurityException("not allowed")
+        taken += name
+    }
+
+    companion object { var refuses = setOf<String>(); val taken = mutableListOf<String>() }
 }

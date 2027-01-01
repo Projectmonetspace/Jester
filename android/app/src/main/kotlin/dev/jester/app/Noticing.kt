@@ -55,6 +55,7 @@ object Noticing {
     val places: Places get() = store ?: Places(File(app.filesDir, "places.json")).also { store = it }
     private val listener get() = ComponentName(app, NoticeService::class.java)
     private var watched = setOf<String>()
+    private var refused = setOf<String>()                // wanted, but Android didn't take them: tried again at every [arm]
 
     private fun has(p: String) = app.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
     val here: Boolean get() = has(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -80,6 +81,7 @@ object Noticing {
     fun problem(): String? = when {
         waits("place").isNotEmpty() && !always -> "Allow location “all the time” for Jester (Behaviour → Places), or it won't notice."
         waits("place").isNotEmpty() && !locations.isLocationEnabled -> "Turn on the phone's location, or Jester won't notice."
+        refused.isNotEmpty() -> "Android isn't watching ${refused.joinToString(" and ") { "“$it”" }} now, so Jester won't notice. It tries again when you open Jester or a task ends."
         waits("notice").isNotEmpty() && !reads -> "Give Jester notification access (Behaviour → Places and notifications), or it won't notice."
         else -> null
     }
@@ -91,10 +93,13 @@ object Noticing {
     fun arm() {
         val want = if (always) waits("place").mapNotNull { places.find(it.str("place"))?.name }.toSet() else emptySet()
         for (n in watched - want) runCatching { locations.removeProximityAlert(wake(n)) }
+        // Only what Android really took counts as watched. The permission can go between the question above and this line.
+        val now = (want intersect watched).toMutableSet()
         for (n in want - watched) places.find(n)?.let { p ->
-            try { locations.addProximityAlert(p.lat, p.lon, Places.RADIUS_M, -1, wake(n)) } catch (_: SecurityException) {}
+            if (runCatching { locations.addProximityAlert(p.lat, p.lon, Places.RADIUS_M, -1, wake(n)) }.isSuccess) now += n
         }
-        watched = want
+        watched = now
+        refused = want - now
         val notices = waits("notice").isNotEmpty()
         if (notices && NoticeService.on == null && reads) runCatching { NotificationListenerService.requestRebind(listener) }
         if (!notices) NoticeService.on?.let { runCatching { it.requestUnbind() } }
@@ -109,6 +114,9 @@ object Noticing {
         val low = text.lowercase(Locale.ROOT)
         Scheduled.take(Scheduled.schedules.happened("notice") { it.str("package") == pkg && it.str("words").lowercase(Locale.ROOT) in low })
     }
+
+    /** Something that may have changed Android's mind: try again what it refused, and only that. */
+    fun again() { if (refused.isNotEmpty()) arm() }
 
     /** Where the phone is now, once: (latitude, longitude, metres it may be off), or null. */
     @android.annotation.SuppressLint("MissingPermission")
@@ -142,11 +150,12 @@ object Noticing {
     fun forget(name: String) {
         runCatching { locations.removeProximityAlert(wake(name)) }
         watched = watched - name
+        refused = refused - name
         places.remove(name)
     }
 
     /** As after a restart of the app. For the tests. */
-    internal fun restart() { store = null; watched = emptySet() }
+    internal fun restart() { store = null; watched = emptySet(); refused = emptySet() }
 }
 
 class PlaceReceiver : BroadcastReceiver() {
@@ -182,7 +191,15 @@ internal fun PlacesAndNotifications() {
     var name by remember { mutableStateOf("") }
     var told by remember { mutableStateOf("") }
     var may by remember { mutableStateOf(Triple(Noticing.here, Noticing.always, Noticing.reads)) }
-    LaunchedEffect(Unit) { while (true) { may = Triple(Noticing.here, Noticing.always, Noticing.reads); delay(1000) } }     // given in Android's settings
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {          // given or taken away in Android's settings
+        while (true) {
+            val now = Triple(Noticing.here, Noticing.always, Noticing.reads)
+            if (now != may) { may = now; Noticing.arm() }
+            problem = Noticing.problem()
+            delay(1000)
+        }
+    }
     fun save() { told = "Looking where you are…"; Noticing.saveHere(name) { told = it; list = Noticing.places.all; if (it.startsWith("Saved")) name = "" } }
     val askHere = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (Noticing.here) save() else told = "Without precise location Jester can't save a place."
@@ -202,6 +219,7 @@ internal fun PlacesAndNotifications() {
         if (Noticing.here) save() else askHere.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }) { Text("Save where I am now") }
     if (told.isNotEmpty()) Note(told)
+    problem?.takeIf { may.second }?.let { Note(it) }
     if (list.isNotEmpty() && !may.second) {
         Note("To notice it while you use other apps, Android asks for location “all the time”. Android watches the place; Jester keeps only the points you save, on this phone.")
         TextButton(onClick = {

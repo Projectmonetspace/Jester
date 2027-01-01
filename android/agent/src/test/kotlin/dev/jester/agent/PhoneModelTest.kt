@@ -282,6 +282,30 @@ class PhoneModelTest {
         assertTrue(text.length < 6000 && "[1] button" in text, "${text.length}")
     }
 
+    /** What decides may come late. Before, everything after character 2,000 (1,500 for a step) was left out without a word (M5 of the audit). */
+    @Test fun theEndOfALongRequestCounts() {
+        val long = "Here is some background. ".repeat(110)
+        val (r, e) = run("$long What is the capital of France? Answer in Hindi only.", "small", listOf("""{"kind":"question"}""", "पेरिस"))
+        assertTrue(r.success && e.asked.size == 2 && e.asked.all { "Answer in Hindi only." in it.second }, why)
+        val phone = Phone()
+        val (_, s) = run("$long Turn on dark theme, but never touch Delete all data.", "big", listOf("""{"kind":"phone"}""", """{"do":"tap","n":1,"risk":"none"}""",
+            """{"finished":true,"text":"Dark theme is on."}"""), phone, LoopTest.UI(ok = true))
+        assertTrue(s.asked.size == 3 && s.asked.all { "never touch Delete all data" in it.second } && phone.dark, why)
+        // And a crowded screen makes room for it, not the other way round.
+        val obs = Observation("android", 400, 800, (1..90).map { Element(it, "button", listOf(0.0, it.toDouble(), 300.0, it + 1.0), name = "A button with a rather long name $it") }, app = "x")
+        val text = Prompts.phonePrompt(PromptContext("$long LAST", "android", obs, steering = List(5) { "wish $it" }), 2200, 8, 3000.0)
+        assertTrue("LAST" in text && (0..4).all { "wish $it" in text } && Prompts.tokens(text) <= 3000 && "[1] button" in text, "${Prompts.tokens(text)}")
+    }
+
+    @Test fun aRequestThatDoesNotFitIsNotCutButSaidSo() {
+        for (model in listOf("small", "big")) {
+            val phone = Phone()
+            val (r, e) = run("x ".repeat(6000) + "but only on Sunday", model, emptyList(), phone)
+            assertTrue(!r.success && "too long for the model on this phone" in r.summary && "characters shorter" in r.summary, r.summary)
+            assertTrue(e.asked.isEmpty() && phone.did.isEmpty())
+        }
+    }
+
     /** With JESTER_TEST_LITERTLM (the engine for this computer) and JESTER_TEST_PHONE_MODEL (Gemma's file): real answers through Kotlin. */
     @Test fun theRealEngine() {
         val lib = System.getenv("JESTER_TEST_LITERTLM"); val file = System.getenv("JESTER_TEST_PHONE_MODEL")

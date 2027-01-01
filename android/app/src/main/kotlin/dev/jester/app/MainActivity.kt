@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Noticing.again()
         // Android only lets a visible app open the microphone: (re)start hands-free while Jester is on screen.
         val prefs = JesterApp.instance.prefs
         if (prefs.onboarded && prefs.handsFree && !ListenService.active.value) ListenService.start(this)

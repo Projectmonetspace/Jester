@@ -100,6 +100,7 @@ object Scheduled {
     /** Look what is due: called by the alarm, at start-up, when the service connects and when a task ends. */
     fun tick() {
         if (first) { first = false; recover() }
+        Noticing.again()
         take(schedules.due())
     }
 

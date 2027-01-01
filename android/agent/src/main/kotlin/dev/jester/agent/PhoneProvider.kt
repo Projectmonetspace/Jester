@@ -80,24 +80,44 @@ class Mini(private val spec: Map<String, Any?>, private val model: PhoneModel, p
         Parse.firstObject(ask(prompt, user, Json.write(spec.map("schemas")[form]), maxTokens)) { true }
             ?: throw ParseError("the model on this phone gave no usable answer")
 
+    private val context = spec.num("context")!!
+
+    /** How many tokens are left for what you said, beside these rules and an answer of [out]. */
+    private fun room(system: String, out: Int) = context - out - SPARE - Prompts.tokens(system)
+
+    /** It is never cut: the end may be what matters ("… but not on Sunday"). Null when it fits. */
+    private fun tooLong(text: String, room: Double, yours: String): Map<String, Any?>? {
+        val over = Prompts.tokens(text) - room
+        if (over <= 0) return null
+        val each = if (yours.isEmpty()) 1.0 else Prompts.tokens(yours) / yours.length
+        val chars = minOf(Math.ceil(over / each / 100).toInt() * 100, yours.length)
+        return done("This is too long for the model on this phone, and I don't want to leave out a part of it by myself. " +
+            "Make it about $chars characters shorter, ask for one part at a time, or use another model for it.", false)
+    }
+
     /** The next action. [first]: nothing has been done for this task and it isn't being taken up again. */
     fun next(ctx: PromptContext, first: Boolean): Map<String, Any?> {
         if (first && ctx.mode == "act" && ctx.steering.isEmpty()) {
-            val question = json(prompts.str("sort"), ctx.task.take(MOST), "sort", 30)["kind"] == "question"
+            tooLong(ctx.task, room(prompts.str("sort"), 30), ctx.task)?.let { return it }
+            val question = json(prompts.str("sort"), ctx.task, "sort", 30)["kind"] == "question"
             if (question) {
-                val text = ask(prompts.str("answer") + "\n" + Prompts.todayLine(ctx.today) + Memory.block(ctx.memory), ctx.task.take(MOST), null, 300)
+                val rules = prompts.str("answer") + "\n" + Prompts.todayLine(ctx.today) + Memory.block(ctx.memory)
+                tooLong(ctx.task, room(rules, 300), ctx.task)?.let { return it }
+                val text = ask(rules, ctx.task, null, 300)
                 if (text.isBlank()) throw ParseError("the model on this phone gave no answer")
                 return done(text)
             }
         }
         if (!model.steps) return done(spec.str("only_answers"), false)
-        val screen = Prompts.phonePrompt(ctx, spec.num("screen_tokens")!!.toInt(), spec.num("history")!!.toInt())
+        val rules = prompts.str("step") + Prompts.wishes(ctx.wishes)
+        val room = minOf(room(rules, 160), room(prompts.str("check"), 120))
+        val screen = Prompts.phonePrompt(ctx, spec.num("screen_tokens")!!.toInt(), spec.num("history")!!.toInt(), room)
+        tooLong(screen, room, ctx.task + ctx.steering.joinToString(""))?.let { return it }
         val last = ctx.history.lastOrNull { Spec.actions().map(it.action.str("action")).str("kind") in listOf("act", "show") }
         if (last != null && ctx.steering.isEmpty()) {
             val c = json(prompts.str("check"), screen, "check", 120)
             if (c["finished"] == true) return done(c.str("text")) - "_local"
         }
-        val rules = prompts.str("step") + Prompts.wishes(ctx.wishes)
         var step = act(json(rules, screen, "step", 160), ctx)
         // A small model likes to do its last step again, which would turn a switch off that it has just turned on.
         if (last != null && same(step, last)) {
@@ -134,5 +154,5 @@ class Mini(private val spec: Map<String, Any?>, private val model: PhoneModel, p
         }
     }
 
-    private companion object { const val MOST = 2000 }
+    private companion object { const val SPARE = 48 }         // for the model's own marks around each message
 }
