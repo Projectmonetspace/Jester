@@ -1,0 +1,44 @@
+# The everyday tasks of external agents on a real Windows 11 desktop (GitHub's), with the real Calculator. Measurements only.
+name: windows-lab
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/windows-lab.yml", "bench/windows_lab.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-11-arm, python: "3.13"}
+          - {os: windows-2025, python: "3.13"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: What is here
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture | Format-List
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors | Format-List
+          Get-AppxPackage *Calc* | Select-Object Name, Version, Status | Format-List
+          Get-StartApps | Where-Object Name -match 'calc|notepad|edge' | Format-Table
+          query session
+          node --version; npm --version
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: uv sync --all-packages --locked --python cpython-${{ matrix.python }}-windows-x86_64-none
+      - name: Look
+        shell: pwsh
+        run: uv run python bench/windows_lab.py look
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "lab-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}
