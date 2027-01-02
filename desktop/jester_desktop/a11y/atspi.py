@@ -20,6 +20,7 @@ ACC = "org.a11y.atspi.Accessible"
 COMP = "org.a11y.atspi.Component"
 TEXT = "org.a11y.atspi.Text"
 VALUE = "org.a11y.atspi.Value"
+TABLE = "org.a11y.atspi.Table"
 PROPS = "org.freedesktop.DBus.Properties"
 ROOT = "/org/a11y/atspi/accessible/root"
 NULL = "/org/a11y/atspi/null"
@@ -39,6 +40,9 @@ WINDOW_ROLES = {16, 23, 69, 28}  # dialog, frame, window, internal frame
 PASSWORD_ROLE = 40
 TOGGLE_ROLE = 62
 TERMINAL_ROLE = 60
+CELL = 56
+MANY = {31, 55, 65, 66, 97}  # list, table, tree, tree table, spreadsheet: these can have millions of parts
+MOST_CHILDREN = 1000
 
 
 def _bits(states: Any) -> int:
@@ -294,9 +298,50 @@ class AtspiBackend:
                     n = self._node(ref, role_n, bits, self._name(ref))
                     if n:
                         out.append(n)
-                q.extend(self._children(ref))
+                if role_n in MANY and int(self._prop(ref[0], ref[1], ACC, "ChildCount")) > MOST_CHILDREN:
+                    out.extend(self._cells(ref, timer))
+                else:
+                    q.extend(self._children(ref))
             except Exception:
                 continue
+        return out
+
+    def _cells(self, table: tuple[str, str], timer: Timer) -> list[Node]:
+        """What is written in the part of a huge table that you see. LibreOffice Calc's sheet has more cells than a number here can
+        say, and asked for all of them, as for the parts of any other control, it makes that list and never answers again."""
+        out: list[Node] = []
+        box = self._extents(table)
+        columns = int(self._prop(table[0], table[1], TABLE, "NColumns"))
+        if box is None or columns < 1:
+            return out
+
+        def at(x: float, y: float) -> tuple[int, int]:
+            cell = self._call(table[0], table[1], COMP, "GetAccessibleAtPoint", "iiu", (int(x), int(y), 0))[0]
+            if cell[1] == NULL or self._role(tuple(cell)) != CELL:
+                raise LookupError
+            return divmod(int(self._call(cell[0], cell[1], ACC, "GetIndexInParent")[0]), columns)
+
+        def corner(x: float, y: float, step: int) -> tuple[int, int]:
+            for off in (4, 30, 60):                 # its headings lie along the edge
+                try:
+                    return at(x + step * off, y + step * off)
+                except (LookupError, RuntimeError):
+                    continue
+            raise LookupError
+        try:
+            (top, left), (bottom, right) = corner(box[0], box[1], 1), corner(box[0] + box[2], box[1] + box[3], -1)
+        except LookupError:
+            return out
+        for row in range(top, bottom + 1):
+            for column in range(left, right + 1):
+                if timer.over:
+                    return out
+                cell = tuple(self._call(table[0], table[1], TABLE, "GetAccessibleAt", "ii", (row, column))[0])
+                focused = _has(self._state(cell), S_FOCUSED)
+                if (text := self._text(cell)) or focused:
+                    where = self._extents(cell)
+                    if where is not None and where[2] > 0 and where[3] > 0:
+                        out.append(Node(role="list_item", bounds=where, name=self._name(cell), value=text, focused=focused, native_id=cell[1]))
         return out
 
     def _from_cache(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node] | None:

@@ -204,7 +204,9 @@ class RiskGate(
             if ("enter" !in keys || "shift" in keys) return false  // Shift+Enter starts a new line
             (obs.focused() ?: typedIn).also { if (it != null && it.role in rules.map("enter_not_typing").strings("roles")) return false }
         }
-        return !onlySearches(on) && (writesToPeople(on, obs) || sendButton(obs))
+        val docs = rules.map("documents")  // their Share and Comment buttons are always there; Enter doesn't press them
+        val but = if (hasPhrase(obs.app, docs.strings("apps")) != null) docs.strings("not_posting") + docs.strings("remarks") else emptyList()
+        return !onlySearches(on) && (writesToPeople(on, obs) || sendButton(obs, but))
     }
 
     /**

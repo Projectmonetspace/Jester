@@ -226,6 +226,7 @@ def probe(out: Path) -> int:
     said = ask("report a bug", "jester_report", tried="Try the report", happened="Nothing happened")
     check("shown, and nothing opened by itself", said.get("state") == "shown" and link.bug is not None and link.bug.isVisible() and not opened)
     ask("notepad in front", "jester_window", action="focus", app="Notepad")
+    u.SetWindowPos(int(link.bug.winId()), -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)      # above the others without the keyboard, wherever Windows put it
     time.sleep(1)
     spot = wintypes.RECT()
     u.GetWindowRect(int(link.bug.winId()), ctypes.byref(spot))
@@ -237,7 +238,16 @@ def probe(out: Path) -> int:
     ask("look at the whole screen", "jester_observe", area="screen", detail="image")
     wide, high = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
     said = ask("press its button", "jester_act", places="thousandths", steps=[{"do": "click", "x": round(1000 * at[0] / wide), "y": round(1000 * at[1] / high)}])
-    check("only you can press it", said.get("state") == "failed" and "only for the user" in said.get("summary", "") and not opened and link.bug is not None)
+    check("no agent presses it", said.get("state") == "failed" and not opened and link.bug is not None)      # its picture has a black area there, and the click is refused for that
+    device = link.runner.device
+
+    def straight():
+        device.observe()
+        x, y = device.map.from_input(*at)
+        return device.perform({"action": "click", "target": {"x": 0.5, "y": 0.5}}, {"target": (round(x), round(y))})
+    got = run(straight)
+    print("straight at it:", got, flush=True)
+    check("only you can press it", not got.ok and "only for the user" in got.error and not opened and link.bug is not None)
     link.bug.open_btn.click()
     check("your own click opens the form", len(opened) == 1 and "issues/new" in opened[0].toString() and link.bug is None)
     from jester_desktop import window_commands

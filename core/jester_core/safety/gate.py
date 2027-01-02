@@ -650,7 +650,9 @@ class RiskGate:
             on = obs.focused() or typed_in
             if on is not None and on.role in self.rules["enter_not_typing"]["roles"]:
                 return False
-        return not self._only_searches(on) and (self._writes_to_people(on, obs) or self._send_button(obs))
+        docs = self.rules["documents"]                      # Word's and Excel's Share and Comment buttons are always there; Enter doesn't press them
+        but = [*docs["not_posting"], *docs["remarks"]] if _has_phrase(obs.app, docs["apps"]) else None
+        return not self._only_searches(on) and (self._writes_to_people(on, obs) or self._send_button(obs, but))
 
     def _line_breaks(self, text: str, field: Element | None, obs: Observation, breaks: str) -> str:
         """What to do about the line breaks in a text. "": nothing, they can be typed as Enter. "shift", "text": type

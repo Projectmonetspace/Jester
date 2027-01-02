@@ -585,14 +585,15 @@
     ]
   },
   "documents": {
-    "$comment": "Where a line break is only a line break, although a button that posts (Share, Comment) is on the screen: a field with one of `fields`, an app of `apps`, or a web page whose title ends in one of `sites`. A message field is never one.",
+    "$comment": "Where a line break is only a line break, although a button that posts (Share, Comment) is on the screen: a field with one of `fields`, an app of `apps`, or a web page whose title ends in one of `sites`. A message field is never one. In one of `apps`, Enter as a key asks neither because of a button with a word of `not_posting` or `remarks` (Share and Comment are always there), but still because of Send or Reply.",
     "fields": [
       "document content", "page 1 content", "=document", "text editor", "editor content", "note body", "code editor", "rich text area"
     ],
     "apps": [
       "soffice", "libreoffice", "libreoffice writer", "winword", "microsoft word", "=word", "wordpad", "notepad", "notepad++", "text editor", "gedit",
       "gnome-text-editor", "textedit", "kate", "kwrite", "mousepad", "xed", "pluma", "featherpad", "leafpad", "=pages", "=notes", "sticky notes",
-      "onenote", "obsidian", "evernote", "joplin", "=code", "vscodium", "visual studio code", "sublime text", "onlyoffice"
+      "onenote", "obsidian", "evernote", "joplin", "=code", "vscodium", "visual studio code", "sublime text", "onlyoffice", "excel", "=et", "=numbers",
+      "gnumeric", "powerpnt", "powerpoint"
     ],
     "sites": [
       "google docs", "word online", "notion", "onenote", "google keep", "overleaf", "dropbox paper"
@@ -600,6 +601,9 @@
     "not_posting": [
       "share", "publish", "forward", "शेयर करें", "साझा करें", "प्रकाशित करें", "compartir", "publicar", "partager", "publier", "teilen",
       "veröffentlichen", "weiterleiten", "compartilhar", "partilhar", "encaminhar", "مشاركة", "شارك", "نشر"
+    ],
+    "remarks": [
+      "comment", "comentar", "commenter", "kommentieren", "टिप्पणी करें"
     ]
   },
   "other_languages": {
