@@ -1164,7 +1164,7 @@ class Agent:
         if work is None:
             return None
         op, t0 = str(d.args.get("op") or ""), time.monotonic()
-        self._hud("acting", f"{op.capitalize()} {d.app}"[:60])
+        self._hud("acting", f"{op.replace('_', ' ').capitalize()} {d.app}".strip()[:60])
         result = work(op, d.app, self.gate.blocked_apps, self.control)
         st.step += 1
         self._time(st.step, "action_ms", (time.monotonic() - t0) * 1000)

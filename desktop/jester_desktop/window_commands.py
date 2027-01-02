@@ -24,6 +24,10 @@ def named(op: str, app: str) -> tuple[str, str]:
     return op, _ALIASES.get(name, name)
 
 
+DESKTOP = ("desktop", "the desktop", "program manager", "progman")
+NO_WINDOW = "The desktop is no window. show_desktop minimizes everything in front of it."
+
+
 def spoken(platform: str) -> tuple[str, ...]:
     if platform == "win32":
         return SPOKEN
@@ -128,7 +132,8 @@ def commands(text: str, *, unix: bool = False) -> list[tuple[str, str]] | None:
 
 def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool], *,
         inventory: dict[int, tuple[str, str, int]] | None = None,
-        wait: Callable[[], bool] | None = None) -> ActionResult:
+        wait: Callable[[], bool] | None = None, first: bool = False) -> ActionResult:
+    """first: of several windows of this program take the front one that isn't so yet, instead of asking which (an external agent can't bring one to the front)."""
     op, name = command
     u, _ = native._win()
     front = u.GetForegroundWindow()
@@ -147,8 +152,17 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
 
     matches = [(h, app, title) for h, app, title in windows if (app.casefold() == name if name else h == front)
                and allowed(h, app, title)]
+    if not matches and name:
+        # A Store program (Calculator, Settings, Photos) runs in a frame that isn't called like it, and others say their name only in the title.
+        from . import launcher
+        matches = [(h, native.called(app, title), title) for h, app, title in windows
+                   if app.casefold() not in native.BROWSERS and name in native._friendly(app, title) and allowed(h, app, title) and not launcher._asleep(h)]
     if not matches:
         return ActionResult(False, f"No open {name or 'active'} window found.")
+    others = len(matches) - 1
+    if first and others and op != "close":
+        so = {"minimize": lambda h: u.IsIconic(h), "restore": lambda h: not u.IsIconic(h)}.get(op, lambda h: False)
+        matches = ([w for w in matches if not so(w[0])] or matches)[:1]
     if len(matches) > 1:
         matches = [w for w in matches if w[0] == front]
         if not matches:
@@ -202,8 +216,54 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
     deadline = time.monotonic() + (CLOSE_S if op == "close" else 0.6)
     while not cancelled() and (op == "close" or native._pid(hwnd) == pid):
         if reached():
-            return ActionResult(True, data={"summary": f"{op.capitalize()}{'ed' if op == 'focus' else 'd'} {app}."})
+            more = f" {others} more of its windows {'is' if others == 1 else 'are'} open." if first and others else ""
+            return ActionResult(True, data={"summary": f"{op.capitalize()}{'ed' if op == 'focus' else 'd'} {app}.{more}"})
         if time.monotonic() >= deadline:
             break
         time.sleep(0.01)
     return ActionResult(False, f"{app} is still open. It may be asking you something." if op == "close" else f"Windows didn't confirm {op} for {app}.")
+
+
+def show_desktop(blocked: list[str], cancelled: Callable[[], bool], limit: float = 1.5) -> ActionResult:
+    """Minimize what is on the taskbar, Jester's own settings too. Programs you blocked aren't touched, and a question of Jester's stays:
+    it has no button to minimize it."""
+    import os
+
+    from . import launcher
+    u, _ = native._win()
+    desktop, todo, kept = 0, [], 0
+    for h in native._top_level():
+        kind = native._class(h)
+        if kind == "Progman":
+            desktop = h
+        # Without an owner, or marked for the taskbar: one that isn't there could not be brought back.
+        style = u.GetWindowLongW(h, -20)
+        if kind in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd") or u.IsIconic(h) or style & 0x80 \
+                or u.GetWindow(h, 4) and not style & 0x40000 or launcher._asleep(h):
+            continue
+        app, title = native.named(h)
+        if not title or native._pid(h) == os.getpid() and not u.GetWindowLongW(h, -16) & 0x20000:
+            continue
+        if blocked and (app.casefold() in native.BROWSERS or any(b.casefold() in f"{app} {title}".casefold() for b in blocked)):
+            kept += 1
+            continue
+        todo.append((h, native._pid(h)))
+    if cancelled():
+        return ActionResult(False, "Window command interrupted.")
+    for h, _ in todo:
+        u.ShowWindowAsync(h, 7)
+    end = time.monotonic() + limit
+    while (left := [h for h, pid in todo if u.IsWindow(h) and native._pid(h) == pid and not u.IsIconic(h)]) and time.monotonic() < end and not cancelled():
+        time.sleep(0.02)
+    if desktop and not left and not kept:
+        launcher._front_windows(desktop)
+    return shown(len(todo), len(left), kept)
+
+
+def shown(all_: int, left: int, kept: int, done: str = "minimized") -> ActionResult:
+    open_ = ([f"{left} window{'s' if left > 1 else ''} didn't close down"] if left else []) + (
+        [f"{kept} stay{'s' if kept == 1 else ''} open because of your blocked apps setting"] if kept else [])
+    said = f"{all_ - left} window{'' if all_ - left == 1 else 's'} {done}" if all_ else "No window was open" if not kept else "Nothing was minimized"
+    if open_:
+        return ActionResult(False, f"{said}, but {' and '.join(open_)}.")
+    return ActionResult(True, data={"summary": f"{said}. The desktop is in front.", "already": not all_})

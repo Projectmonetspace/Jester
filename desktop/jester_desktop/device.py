@@ -137,10 +137,15 @@ class DesktopDevice:
 
     def window(self, op: str, app: str, blocked: list[str], control: Any) -> ActionResult:
         """One window of a program that was named exactly."""
-        from .window_commands import OPERATIONS, named
+        from .window_commands import DESKTOP, NO_WINDOW, OPERATIONS, named
+        if op == "show_desktop":
+            return self.run_window_command((op, ""), blocked, control)
         if op not in OPERATIONS or not app.strip():
             return ActionResult(False, "Unsupported local window command.")
-        return self.run_window_command(named(op, app), blocked, control)
+        if sys.platform == "win32" and " ".join(app.casefold().split()) in DESKTOP:
+            return ActionResult(False, NO_WINDOW)
+        got = self.run_window_command(named(op, app), blocked, control, first=True)
+        return ActionResult(False, got.error + " jester_windows lists the open ones.") if got.error.startswith("No open ") else got
 
     def window_batch(self) -> Any:
         from functools import partial
@@ -149,20 +154,26 @@ class DesktopDevice:
         return partial(self.run_window_command, inventory={})
 
     def run_window_command(self, command: tuple[str, str], blocked: list[str], control: Any, *,
-                           inventory: dict[int, tuple[str, str, int]] | None = None) -> ActionResult:
+                           inventory: dict[int, tuple[str, str, int]] | None = None, first: bool = False) -> ActionResult:
         def cancelled() -> bool:
             return bool(control.disturbed or control.paused or control.held)
 
         control.wait_hold()
         if cancelled():
             return ActionResult(False, "Window command interrupted.")
-        if sys.platform == "win32":
+        if sys.platform == "win32" and command[0] != "show_desktop":
             from .window_commands import run
-            return run(command, blocked, cancelled, inventory=inventory, wait=lambda: self._wait_for_you(keys_only=True))
-        from .unix_windows import run
+            return run(command, blocked, cancelled, inventory=inventory, wait=lambda: self._wait_for_you(keys_only=True), first=first)
         if not self._wait_for_you(keys_only=True):
             return ActionResult(False, "Window command interrupted.")
-        return run(command, blocked, cancelled)
+        if command[0] == "show_desktop":
+            if sys.platform == "win32":
+                from .window_commands import show_desktop
+            else:
+                from .unix_windows import show_desktop
+            return show_desktop(blocked, cancelled)
+        from .unix_windows import run
+        return run(command, blocked, cancelled, first)
 
     def app_names(self) -> list[str]:
         return [a.name for a in launcher.installed_apps()]

@@ -35,13 +35,13 @@ class Window:
 
 
 def _matches(name: str, app: str) -> bool:
-    return name == app or (name == "explorer" and app in _FILES)
+    return name == app or (name == "explorer" and app in _FILES) or bool(app) and name.endswith(" " + app)      # "Navigator firefox": both names of X11
 
 
 _PAST = {"minimize": "Minimized", "restore": "Restored", "maximize": "Maximized", "focus": "Focused", "close": "Closed"}
 
 
-def _change(name, windows, blocked, cancelled, valid, reached, send, op) -> ActionResult:
+def _change(name, windows, blocked, cancelled, valid, reached, send, op, first=False) -> ActionResult:
     """reached(window): is it as asked? None: it can't be told. windows: from the back to the front."""
     restore = op == "restore"
     active = next((w for w in windows if w.active), None)
@@ -50,6 +50,8 @@ def _change(name, windows, blocked, cancelled, valid, reached, send, op) -> Acti
         return ActionResult(False, f"No open {name or 'active'} window found.")
     if len(matches) > 1 and op in ("focus", "maximize"):
         matches = [active if active in matches else matches[-1]]        # the one you used last
+    if first and len(matches) > 1 and op in ("minimize", "restore"):
+        matches = [w for w in matches if reached(w) is False][-1:] or matches[-1:]
     if len(matches) > 1 and (restore or active not in matches):
         if restore:
             return ActionResult(False, "Several windows match. Choose one in your task switcher.")
@@ -78,7 +80,7 @@ def _change(name, windows, blocked, cancelled, valid, reached, send, op) -> Acti
                         else f"Couldn't confirm {op} for {target.app}.")
 
 
-def _mac(name, blocked, cancelled, op="minimize"):
+def _mac(name, blocked, cancelled, op="minimize", first=False):
     import ApplicationServices as ax
     from AppKit import NSWorkspace
 
@@ -162,10 +164,10 @@ def _mac(name, blocked, cancelled, op="minimize"):
         ax.AXUIElementPerformAction(w.handle, "AXRaise")
         return bool(mine and mine.activateWithOptions_(2))      # NSApplicationActivateIgnoringOtherApps
 
-    return _change(name, windows, blocked, cancelled, valid, reached, send, op)
+    return _change(name, windows, blocked, cancelled, valid, reached, send, op, first)
 
 
-def _x11(name, blocked, cancelled, op="minimize"):
+def _x11(name, blocked, cancelled, op="minimize", first=False):
     if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" and not os.environ.get("JESTER_VIRTUAL"):
         return ActionResult(False, "Wayland restricts window control. Local window control needs an X11 session.")
     from Xlib import X, Xutil
@@ -237,13 +239,72 @@ def _x11(name, blocked, cancelled, op="minimize"):
                 d.flush()
             return True
 
-        return _change(name, windows, blocked, cancelled, valid, reached, send, op)
+        return _change(name, windows, blocked, cancelled, valid, reached, send, op, first)
     finally:
         d.close()
 
 
-def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool]) -> ActionResult:
+def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bool], first: bool = False) -> ActionResult:
     op, name = command
     if op not in _PAST or (op != "minimize" and not name):
         return ActionResult(False, "Unsupported local window command.")
-    return (_mac if sys.platform == "darwin" else _x11)(name, blocked, cancelled, op)
+    return (_mac if sys.platform == "darwin" else _x11)(name, blocked, cancelled, op, first)
+
+
+def show_desktop(blocked: list[str], cancelled: Callable[[], bool], limit: float = 2.0) -> ActionResult:
+    """Everything out of the way, without a key or a click. On a Mac the programs are hidden, as with its own “Hide”."""
+    from .window_commands import shown
+    if sys.platform == "darwin":
+        return _mac_desktop(blocked, cancelled, limit, shown)
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" and not os.environ.get("JESTER_VIRTUAL"):
+        return ActionResult(False, "Wayland restricts window control. Local window control needs an X11 session.")
+    from Xlib import X
+    from Xlib.display import Display
+    from Xlib.protocol.event import ClientMessage
+
+    from . import launcher
+    found = launcher._x_windows()
+    if found is None or cancelled():
+        return ActionResult(False, "This system doesn't tell which windows are open.")
+    if blocked and any(any(n in w.app.casefold() for n in _BROWSER) or any(b.casefold() in f"{w.app} {w.title}".casefold() for b in blocked) for w in found):
+        return ActionResult(False, "Nothing was minimized: a window belongs to your blocked apps, or can't be told apart from them.")
+    d = Display()
+    try:
+        root, atom = d.screen().root, d.intern_atom("_NET_SHOWING_DESKTOP")
+
+        def there():
+            now = root.get_full_property(atom, X.AnyPropertyType)
+            return now is not None and bool(now.value) and now.value[0] == 1
+        if there():
+            return shown(0, 0, 0)
+        root.send_event(ClientMessage(window=root, client_type=atom, data=(32, [1, 0, 0, 0, 0])), event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.sync()
+        end = time.monotonic() + limit
+        while time.monotonic() < end and not cancelled():
+            if there():
+                return shown(len(found), 0, 0, "out of the way")
+            time.sleep(0.02)
+    finally:
+        d.close()
+    return ActionResult(False, "This desktop doesn't show itself when asked. Minimize the windows one by one, by the names jester_windows gives.")
+
+
+def _mac_desktop(blocked, cancelled, limit, shown):
+    from AppKit import NSWorkspace
+    todo, kept = [], 0
+    for app in NSWorkspace.sharedWorkspace().runningApplications():
+        label = str(app.localizedName() or "")
+        if app.activationPolicy() != 0 or app.processIdentifier() == os.getpid() or app.isHidden():
+            continue
+        if blocked and (_NAMES.get(label.casefold(), label.casefold()) in _BROWSER or any(b.casefold() in label.casefold() for b in blocked)):
+            kept += 1
+            continue
+        todo.append(app)
+    if cancelled():
+        return ActionResult(False, "Window command interrupted.")
+    for app in todo:
+        app.hide()
+    end = time.monotonic() + limit
+    while (left := [a for a in todo if not a.isHidden() and not a.isTerminated()]) and time.monotonic() < end and not cancelled():
+        time.sleep(0.05)
+    return shown(len(todo), len(left), kept, "hidden")

@@ -169,6 +169,14 @@ def test_x11_window_state(monkeypatch):
         front = root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType).value[0]
         assert front == handles[0].id and handles[0].get_wm_state().state == Xutil.NormalState
         told("focus", "jestertestfiles", already=True)
+        told("minimize", "x jestertestbrowser")             # as jester_windows names it where the two names differ
+        got = uw.show_desktop([], lambda: False)
+        assert got.ok and "desktop" in got.data["summary"], got
+        d.sync()
+        assert root.get_full_property(d.intern_atom("_NET_SHOWING_DESKTOP"), X.AnyPropertyType).value[0] == 1
+        assert uw.show_desktop([], lambda: False).data["already"]
+        assert not uw.show_desktop(["jestertestchat"], lambda: False).ok
+        told("focus", "jestertestfiles")
         monkeypatch.setattr(uw, "CLOSE_S", 0.3)
         # These windows never answer a polite request to close, as a program that asks "Save changes?" doesn't.
         assert "still open" in told("close", "jestertestfiles", ok=False).error

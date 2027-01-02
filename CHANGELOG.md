@@ -3,6 +3,16 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Unreleased
+
+For programs connected under **Tools → External agents**, after a real Codex on a real Windows PC had to be told “use the cursor” and “look at the live view”.
+
+- **They know by themselves what they can do.** The first thing Jester tells a program is now that it sees your screen and has your mouse cursor and keyboard, and that it should look, act and check without being told which tool to use. `jester_info` says what you allow at this moment and how to use it, and where you can change it.
+- **Calculator, Settings and other Store programs are found by the name you see.** Windows calls all of them the same inside, so “No open calculator window found” came back with the Calculator on the screen.
+- **Show the desktop.** One step minimizes every window. Programs you blocked stay as they are, and so does a question Jester is asking you. What is seen then is called the desktop, not “an Explorer window”.
+- With several windows of one program, minimize and restore take the front one that fits and say how many more there are, instead of giving up.
+- Asked for the whole screen, Jester answers with a picture, if you share it. Programs are told to describe pictures, not to paste their data into the chat.
+
 ## [0.14.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.1) (2027-01-02)
 
 Two faults fixed under **Tools → External agents**. Nothing else has changed.

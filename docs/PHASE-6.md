@@ -61,13 +61,15 @@ Access also ends when its time is over and when Jester quits. Nothing but a clic
 | `jester_windows` | The open windows, without those left out |
 | `jester_page` | The web page in front, through [Jester's browser extension](SETUP.md): fields and links, text, tabs, or errors |
 | `jester_calculate` | A sum; with `show_in`, typed into that calculator and read back from its display |
-| `jester_open_app`, `jester_window`, `jester_close` | Open a program; minimize, maximize, restore or focus a window; close one |
+| `jester_open_app`, `jester_window`, `jester_close` | Open a program; minimize, maximize, restore or focus a window, or `show_desktop` to minimize all of them; close one |
 | `jester_click`, `jester_type`, `jester_hotkey` | One control by its exact name, text, or keys, in one named program |
 | `jester_browser` | Open an address, back, forward, reload, new tab |
 | `jester_files` | One file operation in the folders you allowed |
 | `jester_phone_observe`, `jester_phone_act` | The same on [your paired phone](#your-phone) |
 | `jester_task` | Only in Hybrid and Jester Agent: anything in words |
-| `jester_info`, `jester_tasks`, `jester_status`, `jester_cancel` | What is allowed now, and this program's own requests |
+| `jester_info`, `jester_tasks`, `jester_status`, `jester_cancel` | What the program may see and do now and how, and its own requests |
+
+**You needn't explain the tools to the program.** Jester tells it at the start that it can see the screen and use the cursor. Say what you want done. If it still says that it can't see anything, look at the card: under **Manage**, sharing may be off.
 
 **If a step without a model fails**, it fails and says so. Jester doesn't send the screen to a paid model instead.
 

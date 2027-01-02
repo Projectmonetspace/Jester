@@ -21,7 +21,7 @@ from jester_core.grounding.som import INTERACTIVE_ROLES
 from jester_core.log import mask
 from jester_core.observe.frames import encode
 
-from . import agent_tools, agent_work
+from . import agent_tools, agent_work, native
 from .agent_work import Work
 from .capture import mask_rects
 from .hud.platform import capture_exclusion_supported
@@ -39,6 +39,9 @@ HEAVY = 260_000             # bytes of a picture; above it, it is made smaller
 @dataclass
 class Refused:
     why: str
+
+
+EMPTY = Refused("No window of another program is in front now. Jester's own windows are only for the user.")
 
 
 @dataclass
@@ -241,7 +244,7 @@ class Eyes:
         if now is None:
             return Refused("This system doesn't say which window is in front, so only the whole screen can be shared. The user can allow that in Tools → External agents.")
         if not now.app and not now.title:
-            return Refused("No window of another program is in front now. Jester's own windows are only for the user.")
+            return EMPTY
         if not now.id:
             now = next((w for w in windows if w.app == now.app), now)
         if left_out(now.app, now.title, cfg):
@@ -252,14 +255,15 @@ class Eyes:
 
     def look(self, t: Any, ready: Observation | None = None) -> Look | Refused:
         """The screen now, or the one an action has just left (`ready`)."""
+        from . import launcher
         session, p, cfg, ask = t.session, t.session.program, self.runner.cfg, t.ask
         whole = p.whole and ask.get("area") == "screen"
         began = time.monotonic()
         with self.one:
             front = self._front(cfg)
-            if isinstance(front, Refused) and not (whole and "which window" in front.why):
+            if isinstance(front, Refused) and not (whole and ("which window" in front.why or front is EMPTY and not launcher.ours())):
                 return front
-            now, windows = front if not isinstance(front, Refused) else (None, [])
+            now, windows = front if not isinstance(front, Refused) else (None, launcher._list() or [])
             device = self._device()
             obs = ready
             if obs is None or obs.image is None:
@@ -268,7 +272,7 @@ class Eyes:
             else:
                 smap = self.runner.device.map
             self.timings = {**getattr(device, "timings", {}), "look_ms": (time.monotonic() - began) * 1000}
-            if obs.width and now is not None and now.id:
+            if obs.width and (now is None or now.id):
                 places = self._places(windows, smap)
             else:
                 places = {}
@@ -311,7 +315,8 @@ class Eyes:
             elements = [e for e in elements if not any(x <= e.center[0] < x + w and y <= e.center[1] < y + h for x, y, w, h in hidden)]
             obs.elements = elements
         sparse = not obs.a11y_available or sum(e.clickable or e.editable for e in elements) < 2
-        picture = detail in ("image", "both") or "region" in ask or detail == "auto" and sparse
+        picture = detail in ("image", "both") or "region" in ask or detail == "auto" and (
+            sparse or whole and "until" not in ask)             # the controls are only those of the window in front, and it asked for all
         if picture and not may:
             if detail != "auto":
                 return Refused("Pictures of the screen are off in the user's privacy settings. Ask for detail “elements”." if off else
@@ -326,7 +331,9 @@ class Eyes:
                 return Look({"view": old.name, "app": obs.app[:80], "unchanged": "It looks as in this view, which you have."})
         self.count += 1
         view = View(f"v{self.count}", obs, area)
-        out: dict[str, Any] = {"view": view.name, "app": obs.app[:80], "window": privacy.clean(obs.window_title)[:160]}
+        desktop = native.is_desktop(obs.app, obs.window_title)
+        out: dict[str, Any] = {"view": view.name, "app": native.called(obs.app, obs.window_title)[:80],
+                               "window": "the desktop itself, no window" if desktop else privacy.clean(obs.window_title)[:160]}
         lines: list[str] = []
         if detail in ("auto", "elements", "both"):
             lines = most(elements)
@@ -442,7 +449,9 @@ class Eyes:
         cfg, whole = self.runner.cfg, t.session.program.whole
         seen = [w for w in found if not left_out(w.app, w.title, cfg)]
         # Titles are names of documents and pages: of the other windows only if you share the whole screen.
-        return Look({"windows": [{"app": w.app[:60], **({"title": privacy.clean(w.title)[:120]} if whole or i == 0 else {})} for i, w in enumerate(seen[:40])]})
+        seen = [w for w in seen if not native.is_desktop(w.app, w.title)]
+        return Look({"windows": [{"app": native.called(w.app, w.title)[:60], **({"title": privacy.clean(w.title)[:120]} if whole or i == 0 else {})}
+                                 for i, w in enumerate(seen[:40])]})
 
     def page_words(self, t: Any, what: str) -> Look | Refused:
         page = getattr(self.runner.device, "page", None)

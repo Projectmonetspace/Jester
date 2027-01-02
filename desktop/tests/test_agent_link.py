@@ -168,7 +168,7 @@ def test_the_command_of_a_program_holds_no_secret_and_stays(link):
 def test_access_ends_and_is_renewed_and_jester_starts_again_while_the_program_stays_up(link):
     """The whole point: no new configuration, no restart of the program, whatever happens to Jester."""
     with Client() as c:
-        assert c.hello["result"]["serverInfo"]["name"] == "Jester" and "eyes and hands" in c.hello["result"]["instructions"]
+        assert c.hello["result"]["serverInfo"]["name"] == "Jester" and "mouse cursor" in c.hello["result"]["instructions"]
         until(lambda: link.here(link.p))
         assert link.p.last["name"] == "codex-mcp-client" and link.p.last["version"] == "1.2"
         assert "jester_task" in c.tools() and json.loads(said(c.call("jester_info")))["access"] == "on"
@@ -318,6 +318,33 @@ def test_direct_control_never_reaches_a_model(link):
     assert s.call("jester_info", {})["tasks"] is False
     link.choose(link.p, run="agent")
     assert s.call("jester_open_app", {"app": "Notepad"})["state"] == "unavailable"
+
+
+def test_it_is_told_that_it_can_see_and_has_a_cursor(link):
+    """A real user had to write "use the cursor" and "use the live view" into every request."""
+    first = agent_tools.HOW[:512]                       # Codex decides by these
+    assert all(w in first for w in ("see", "screen", "mouse cursor", "keyboard", "jester_observe", "jester_act", "live view", "do it yourself")) and "\n" in first
+    assert "show_desktop" in agent_tools.HOW and "never write their data" in agent_tools.HOW and len(agent_tools.HOW) < 2200
+    tools = {t["name"]: t["description"] for t in agent_tools.offered("direct", "live", False, False)}
+    assert "cursor" in tools["jester_act"] and "live view" in tools["jester_observe"]
+
+
+def test_info_says_what_it_can_do_now_and_how(link):
+    s = session(link)
+
+    def how(**chosen):
+        link.choose(link.p, **chosen)
+        return s.call("jester_info", {})["how"]
+    got = how(run="direct", share="live", whole=True)
+    assert "live view" in got and "mouse cursor" in got and "area: screen" in got and "jester_task" not in got
+    got = how(share="demand", whole=False)
+    assert "live view" not in got and "not the rest of the screen" in got and "jester_act" in got
+    got = how(share="off")
+    assert "can't see" in got and "External agents" in got and "jester_observe" not in got and "jester_act" not in got
+    got = how(run="agent", share="off")
+    assert "jester_task" in got and "jester_act" not in got
+    link.take(link.p)
+    assert s.call("jester_info", {})["how"] == agent_link.OFF
 
 
 # ---------------------------------------------------------------- whole tasks

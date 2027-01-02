@@ -48,7 +48,7 @@ _A = spec.load_json("agents.json")
 _GATE = RiskGate()
 TASK_S, TASK_STEPS = 600.0, 40
 MAX_APPS = 12
-WINDOW = ("minimize", "maximize", "restore", "focus")
+WINDOW = ("minimize", "maximize", "restore", "focus", "show_desktop")
 PAGES = {"back": ["alt", "left"], "forward": ["alt", "right"], "reload": ["ctrl", "r"], "new_tab": ["ctrl", "t"]}
 PAGES_MAC = {"back": ["cmd", "["], "forward": ["cmd", "]"], "reload": ["cmd", "r"], "new_tab": ["cmd", "t"]}
 FILE_ACTIONS = ("write", "move", "copy", "delete", "open", "list", "read", "find")
@@ -70,8 +70,8 @@ TOOLS = {t["name"]: t for t in (
                                      "types the sum there and checks its display: no need to open it first." + END,
                                      expression=_text(120, "For example 847 * 36"), show_in=_APP))),
     hint(tool("jester_open_app", "Open a program, or bring it to the front." + END, app=_APP)),
-    hint(tool("jester_window", "Minimize, maximize, restore or focus one window of an open program." + END,
-              action={"type": "string", "enum": list(WINDOW)}, app=_APP)),
+    hint(_some(("action",), tool("jester_window", "Minimize, maximize, restore or focus one window of an open program (app). show_desktop minimizes every window, "
+                                 "without app." + END, action={"type": "string", "enum": list(WINDOW)}, app=_APP))),
     hint(tool("jester_close", "Close one window of an open program. The user is asked each time." + END, app=_APP), destroys=True),
     hint(tool("jester_click", "Click the one control with exactly this name, in this program. It must be in front." + END,
               app=_APP, control=_text(120)), destroys=True, world=True),
@@ -166,6 +166,10 @@ def read(name: str, args: dict[str, Any]) -> Work:
         op = args["action"]
         if op not in WINDOW:
             raise ValueError
+        if op == "show_desktop":
+            return Work("Minimize every window, to show the desktop", "windows", "", Direct("window", args={"op": op}))
+        if not app:
+            raise ValueError("Say which program with app, as jester_windows names it.")
         return Work(f"{op.capitalize()} {app}", "windows", app, Direct("window", app=app, args={"op": op}))
     if name == "jester_close":
         return Work(f"Close {app}", "windows", app, Direct("window", app=app, args={"op": "close"}), CLOSES)
@@ -375,6 +379,8 @@ class Grant:
             return "tasks" in self.capabilities and (self.anywhere or not self.apps)
         if work.capability and work.capability not in self.capabilities or work.out and not self.anywhere:
             return False
+        if not work.app and work.capability == "windows":       # every window: not what a yes for some programs meant
+            return self.anywhere
         if not work.app or work.capability == "calculate" or self.anywhere:
             return True
         want = apps.bare(work.app)

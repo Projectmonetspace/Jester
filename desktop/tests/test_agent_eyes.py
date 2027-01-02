@@ -148,6 +148,36 @@ def test_the_whole_screen_only_if_you_allow_it(link):
     assert image.size == SIZE and near(image.getpixel((790, 590)), (0, 128, 0))
 
 
+def test_the_desktop_is_called_that(link, screen, monkeypatch):
+    """Codex said that it saw "an Explorer window with desktop items"."""
+    link.choose(link.p, whole=True)
+    screen.windows[0] = Window(1, "Program Manager", "explorer")
+    got, _ = see(session(link))
+    assert "desktop" in got["window"]
+    assert [w["app"] for w in see(session(link), "jester_windows")[0]["windows"]] == ["mail"]
+    screen.windows[0] = Window(1, "Calculator", "ApplicationFrameHost")
+    assert see(session(link), "jester_windows")[0]["windows"][0]["app"] == see(session(link))[0]["app"] == "Calculator"
+
+
+def test_the_empty_desktop_can_be_seen_but_not_jesters_own_window(link, screen, monkeypatch):
+    nobody = Window(0, "", "")
+    monkeypatch.setattr(launcher, "with_keyboard", lambda: nobody)
+    monkeypatch.setattr(launcher, "ours", lambda: False)
+    got, image = see(session(link), area="screen")
+    assert got["state"] == "unavailable" and image is None                     # the whole screen isn't shared
+    link.choose(link.p, whole=True)
+    link.runner.cfg.observation["never_share"] = ["mail"]
+    got, image = see(session(link), area="screen")
+    assert got["state"] == "done" and image.size == SIZE and near(image.getpixel((790, 590)), (0, 0, 0))      # what you left out stays out
+    monkeypatch.setattr(launcher, "ours", lambda: True)
+    assert see(session(link), area="screen")[0]["state"] == "unavailable"
+
+
+def test_asking_for_the_whole_screen_shows_it(link):
+    link.choose(link.p, whole=True)
+    assert see(session(link), area="screen")[1].size == SIZE and see(session(link))[1] is None
+
+
 @pytest.mark.parametrize("app,title,setting", [("KeePassXC", "x", {}), ("editor", "x", {"blocked_apps": ["editor"]}), ("firefox", "Online Banking - Firefox", {}),
                                                ("editor", "x", {"never_share": ["edit"]})])
 def test_what_is_never_shown(link, screen, app, title, setting):

@@ -6,7 +6,7 @@ from jester_core.config import load
 from jester_core.loop import Agent
 from jester_core.providers.fake import FakeProvider
 from jester_core.providers.router import Router
-from jester_desktop import native, window_commands
+from jester_desktop import launcher, native, window_commands
 from jester_desktop.device import DesktopDevice
 
 
@@ -242,3 +242,80 @@ def test_minimize_batch_scans_once_skips_typing_wait_and_rejects_reused_handle(w
     monkeypatch.setattr(native, "_pid", lambda h: 500)
     assert not run("chrome").ok
     assert u.sent == [(2, 7), (4, 7)]
+
+
+@pytest.fixture
+def store(win, monkeypatch):
+    u, windows = win
+    windows += [(10, "ApplicationFrameHost", "Calculator"), (11, "ApplicationFrameHost", "Settings"), (12, "chrome", "Calculator - Search - Google Chrome")]
+    asleep = set()
+    monkeypatch.setattr(launcher, "_asleep", lambda h: h in asleep)
+    u.asleep = asleep
+    return u, windows
+
+
+def test_a_store_program_is_found_by_the_name_you_see(store):
+    """Codex was told "No open calculator window found" with the Calculator on the screen: it runs in ApplicationFrameHost."""
+    u, windows = store
+    got = window_commands.run(("minimize", "calculator"), [], lambda: False)
+    assert got.ok and u.sent == [(10, 7)] and "Calculator" in got.data["summary"]
+    assert native.called("ApplicationFrameHost", "Calculator") == "Calculator" and native.called("notepad", "a - Notepad") == "notepad"
+    assert native.called("gnome-calculator gnome-calculator", "x") == "gnome-calculator" and native.called("Navigator firefox", "x") == "Navigator firefox"
+    u.asleep.add(11)                                    # closed, though Windows still has its window
+    assert not window_commands.run(("minimize", "settings"), [], lambda: False).ok
+    windows[:] = [w for w in windows if w[0] != 10]
+    assert not window_commands.run(("minimize", "calculator"), [], lambda: False).ok      # a page writes its title itself
+    windows.append((13, "ApplicationFrameHost", "Calculator"))
+    assert not window_commands.run(("minimize", "calculator"), ["calculator"], lambda: False).ok
+
+
+def test_an_agent_gets_the_front_one_of_several(win, monkeypatch):
+    """It can't be told to bring the right one to the front first: that is what it asked for."""
+    from jester_desktop import device
+    u, windows = win
+    windows += [(4, "explorer", "Downloads"), (5, "explorer", "Pictures")]
+    monkeypatch.setattr(device, "sys", SimpleNamespace(platform="win32"))
+    dev = DesktopDevice.__new__(DesktopDevice)
+    dev._wait_for_you = lambda **_: True
+    control = SimpleNamespace(disturbed=False, paused=False, held=False, wait_hold=lambda: None)
+
+    def do(op, app="File Explorer"):
+        return dev.window(op, app, [], control)
+    for hwnd in (2, 4, 5):
+        got = do("minimize")
+        assert got.ok and u.sent[-1] == (hwnd, 7) and "2 more" in got.data["summary"]
+    assert do("minimize").data["already"]
+    assert do("restore").ok and u.sent[-1] == (2, 9)
+    assert "several" in do("close").error.lower()
+    assert "show_desktop" in do("minimize", "Program Manager").error
+    assert "jester_windows" in do("minimize", "Paint").error
+
+
+@pytest.mark.parametrize("blocked", [[], ["notes"]])
+def test_show_desktop(store, monkeypatch, blocked):
+    import os
+    u, windows = store
+    kinds = {3: "Progman", 20: "Shell_TrayWnd"}
+    monkeypatch.setattr(native, "_class", lambda h: kinds.get(h, "Window"))
+    monkeypatch.setattr(native, "_pid", lambda h: os.getpid() if h in (30, 31) else h + 101)
+    names = {h: (a, t) for h, a, t in windows} | {20: ("explorer", ""), 21: ("tool", "Palette"), 22: ("notepad", "Save as"), 30: ("python", "Jester"),
+                                                 31: ("python", "Jester · Codex")}
+    monkeypatch.setattr(native, "named", names.get)
+    monkeypatch.setattr(native, "_top_level", lambda: list(names))
+    u.asleep.add(11)
+    u.state[2] = 6
+    u.IsWindow = lambda h: True
+    u.GetWindow = lambda h, _: 1 if h == 22 else 0                                          # belongs to the Notepad window
+    u.GetWindowLongW = lambda h, i: (0x80 if h == 21 else 0) if i == -20 else 0 if h == 31 else 0x20000
+    raised = []
+    monkeypatch.setattr(launcher, "_front_windows", raised.append)
+    got = window_commands.show_desktop(blocked, lambda: False, limit=0.05)
+    if blocked:
+        assert not got.ok and "2 stay open" in got.error and (1, 7) not in u.sent and (12, 7) not in u.sent and not raised
+    else:
+        # Not the taskbar, a palette, what is minimized or asleep, nor a question of Jester's that waits for you.
+        assert got.ok and sorted(h for h, _ in u.sent) == [1, 10, 12, 30] and raised == [3]
+        assert "4 windows" in got.data["summary"]
+        assert window_commands.show_desktop([], lambda: False, limit=0.05).data["already"]
+    sent = len(u.sent)
+    assert not window_commands.show_desktop([], lambda: True).ok and len(u.sent) == sent

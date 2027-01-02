@@ -255,7 +255,8 @@ class DesktopSession(Session):
             return {"access": "on" if on else "off", "access_seconds_left": p.left_s, "works_as": agent_tools.RUNS[p.run],
                     "screen_access": agent_tools.SHARES[self.host.shares(p)], "whole_screen": p.whole, "confirmation": agent_work.MODES[p.mode],
                     "tasks": p.run != "direct", "android": self.host.phone_ready(p), "most_open_requests": MAX_OPEN,
-                    "result": "status, usage and answer; the user looks first at what may be private", **({} if on else {"how": OFF})}
+                    "result": "status, usage and answer; the user looks first at what may be private",
+                    "how": agent_tools.now(p.run, self.host.shares(p), p.whole) if on else OFF}
         if not self.host.on(p):
             raise ValueError(ENDED if name in ("jester_status", "jester_cancel", "jester_tasks") and self.tickets else NO if p.quiet > time.monotonic() else OFF)
         if name in ("jester_status", "jester_cancel"):

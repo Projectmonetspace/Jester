@@ -53,7 +53,7 @@ class Program:
         self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.got, self.n = queue.Queue(), 0
         threading.Thread(target=self._read, daemon=True).start()
-        self.ask("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "codex-mcp-client", "version": "1"})
+        self.hello = self.ask("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "codex-mcp-client", "version": "1"})
         self._say({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.ready = time.monotonic() - t0
         self.ask("tools/list")
@@ -169,6 +169,35 @@ def main() -> int:
     run(lambda: time.sleep(2))
     if sys.platform == "darwin":                        # names of programs only
         print("in front:", run(mac), flush=True)
+
+    def windows():
+        """What a real user's Codex couldn't do: minimize the program it sees, show the desktop and say that it is the desktop."""
+        calc = next((w["app"] for w in call("jester_windows").get("windows", ()) if "alc" in w["app"]), "")
+        desktop = {"win32": "the desktop itself", "darwin": "", "linux": ""}[sys.platform]
+
+        def call_ok(name, tool, right=lambda said: True, **asked):
+            t0 = time.monotonic()
+            said, _, pic = run(lambda: c.call(tool, **asked))
+            ok = said.get("state") in ("done", None) and "error" not in said and right(said) and (asked.get("area") != "screen" or pic > 0)
+            row("", "windows: " + name, n=1, median_ms=round(1000 * (time.monotonic() - t0)), said=str(said.get("summary") or said.get("window") or said.get("windows") or "")[:160],
+                failed="" if ok else str({k: v for k, v in said.items() if k != "controls"})[:300])
+        call_ok("listed by the name you see", "jester_windows", lambda said: bool(calc))
+        call_ok("minimize the calculator", "jester_window", action="minimize", app=calc or "Calculator")
+        call_ok("restore it", "jester_window", action="restore", app=calc or "Calculator")
+        call_ok("show the desktop", "jester_window", action="show_desktop")
+        call_ok("see that it is the desktop", "jester_observe", lambda said: desktop in str(said.get("window")), area="screen", detail="both")
+        call_ok("show it again", "jester_window", lambda said: "No window" in said.get("summary", ""), action="show_desktop")
+        call_ok("the calculator again", "jester_window", action="focus", app=calc or "Calculator")
+        call_ok("it is in front", "jester_observe", lambda said: "alc" in said.get("app", ""))
+
+    def call(tool, **asked):
+        return run(lambda: c.call(tool, **asked))[0]
+
+    row("", "told at the start that it can see and has a cursor", n=1, failed="" if "mouse cursor" in c.hello["instructions"][:512] else "no")
+    link.choose(p, whole=True)
+    row("", "told by jester_info what it can do now", n=1, failed="" if "area: screen" in call("jester_info").get("how", "") else "no")
+    windows()
+    link.choose(p, whole=False)
 
     def timed(profile, name, tool, n=args.rounds, **asked):
         times, cpus, texts, pics, parts, bad = [], [], [], [], [], ""

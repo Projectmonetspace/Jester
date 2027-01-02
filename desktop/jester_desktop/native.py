@@ -34,6 +34,19 @@ def _friendly(app: str, title: str) -> set[str]:
     return {n.casefold() for n in (app, tail) if len(n) >= 3 and n.casefold() not in ("applicationframehost", "explorer")}
 
 
+def called(app: str, title: str) -> str:
+    """The name to tell others: for a Store program the one in its title ("Calculator"), not that of the frame it runs in. X11 has two
+    for each window, most often the same one twice."""
+    words = app.split()
+    if (half := len(words) // 2) and [w.casefold() for w in words[:half]] == [w.casefold() for w in words[half:]]:
+        return " ".join(words[half:])
+    return re.split(r"\s[-–—]\s", title)[-1].strip() or app if app.casefold() == "applicationframehost" else app
+
+
+def is_desktop(app: str, title: str) -> bool:
+    return app.casefold() == "explorer" and title == "Program Manager"
+
+
 def pick(text: str, windows: list[tuple[int, str, str]]) -> tuple[int, str, str] | None:
     """(window, its name, the task) if the words start with an open program: "in Notepad, write …"."""
     m = re.match(r"^(?:in|with|using|on) (?:the |my )?(.+)$", text.strip(), re.I | re.S)
@@ -126,6 +139,11 @@ def windows() -> list[tuple[int, str, str]]:
         if title and _pid(h) != os.getpid():
             out.append((h, app, title))
     return out
+
+
+def named(hwnd: int) -> tuple[str, str]:
+    from .a11y.uia import _window_info
+    return _window_info(hwnd)
 
 
 def _pid(hwnd: int) -> int:

@@ -54,6 +54,23 @@ def over(s, t):
     return s.call("jester_status", {"task_id": t["task_id"]})
 
 
+def test_showing_the_desktop_is_every_window(link):
+    w = read("jester_window", {"action": "show_desktop"})
+    assert w.capability == "windows" and w.what.args == {"op": "show_desktop"} and not w.app
+    s = session(link)
+    with pytest.raises(ValueError, match="which program"):
+        s.call("jester_window", {"action": "minimize"})
+    trust(link, "windows")
+    s.call("jester_window", {"action": "show_desktop"})
+    until(lambda: link.runner.actions)
+    assert link.box is None
+    ends(link)
+    trust(link, "windows", apps=["Notepad"])            # a yes for some programs is none for all windows
+    s.call("jester_window", {"action": "show_desktop"})
+    until(lambda: link.box is not None)
+    decide(link, False)
+
+
 # ---------------------------------------------------------------- what a request is
 
 @pytest.mark.parametrize("name,args", [
