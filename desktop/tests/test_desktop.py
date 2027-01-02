@@ -267,6 +267,31 @@ def test_esc_twice_stops_while_jester_types():
     assert not calls
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="X11")
+def test_the_same_key_twice_is_pressed_twice(monkeypatch):
+    """LibreOffice took two quick presses of one key for a held one: 599.1 was written into the sheet as 59.1."""
+    pytest.importorskip("Xlib")
+    from jester_desktop import input as inp
+    did = []
+
+    class Keys:
+        press = staticmethod(lambda k: did.append("down"))
+        release = staticmethod(lambda k: did.append("up"))
+    try:
+        from pynput.keyboard import KeyCode  # noqa: F401
+    except Exception:
+        pytest.skip("pynput needs an X11 screen")
+    d = inp.InputDriver.__new__(inp.InputDriver)
+    d.kb, d.log = Keys(), inp.InjectionLog()
+    monkeypatch.setattr(d, "_x11_keys", lambda: {c: (ord(c), False) for c in "59.1ab"}, raising=False)
+    monkeypatch.setattr(inp.time, "sleep", lambda s: did.append("wait"))
+    d._type("599.1")
+    assert did == ["down", "up", "down", "up", "wait", "down", "up", "down", "up", "down", "up"]
+    did.clear()
+    d._type("ab")
+    assert "wait" not in did           # ordinary text isn't slower
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux") or not os.environ.get("DISPLAY"), reason="X11")
 def test_jesters_own_keys_and_clicks_never_pause_it():
     """The whole way round: sent to the X server, heard by the listeners, with the time window long over."""

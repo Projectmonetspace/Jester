@@ -191,6 +191,55 @@ def test_the_screen_stays_visible_without_a_compositor():
     assert r.returncode == 0, r.stdout + r.stderr
 
 
+NOTHING_TO_DRAW = """
+import sys
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QApplication, QWidget
+from jester_desktop.hud import platform as plat
+app = QApplication([])
+if app.platformName() != "xcb" or plat.composited():
+    sys.exit(77)
+bare = Qt.WindowType.FramelessWindowHint | Qt.WindowType.X11BypassWindowManagerHint
+back = QWidget(None, bare)
+back.setStyleSheet("background: #00aa00")
+back.resize(400, 300)
+back.show()
+class Glass(QWidget):
+    draws = True
+    def __init__(self):
+        super().__init__(None, bare)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.cut = plat.CutOut(self)
+        self.resize(400, 300)
+        self.cut.check()
+    def paintEvent(self, e):
+        self.cut.paint(QPainter(self), lambda p: p.fillRect(50, 50, 40, 40, QColor("#ff0000")) if self.draws else None)
+glass, seen = Glass(), []
+glass.show()
+def look():
+    screen = app.primaryScreen().grabWindow(0).toImage()
+    seen.append((screen.pixelColor(300, 200).name(), screen.pixelColor(60, 60).name()))
+    glass.draws = not glass.draws
+    glass.update()
+    QTimer.singleShot(400, look) if len(seen) < 3 else app.quit()
+QTimer.singleShot(600, look)
+app.exec()
+print(seen)
+sys.exit(0 if seen == [("#00aa00", "#ff0000"), ("#00aa00", "#00aa00"), ("#00aa00", "#ff0000")] else 1)
+"""
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") or sys.platform != "linux", reason="needs an X11 screen")
+def test_nothing_to_draw_isnt_a_black_screen_without_a_compositor():
+    """An empty shape meant no shape: the whole screen was black while Jester's pointer was hidden, for up to three seconds."""
+    r = subprocess.run([sys.executable, "-c", NOTHING_TO_DRAW], env={**os.environ, "QT_QPA_PLATFORM": "xcb"},
+                       capture_output=True, text=True, timeout=40)
+    if r.returncode == 77 or "could not connect to display" in r.stderr or "no Qt platform plugin" in r.stderr:
+        pytest.skip("a compositor is running, or Qt has no X11 here")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 CLICKS = """
 import shutil, subprocess, sys, time
 from PySide6.QtCore import QPoint, Qt

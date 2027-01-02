@@ -14,6 +14,7 @@ from typing import Any
 
 MAC = sys.platform == "darwin"
 LINE_BREAK = re.compile(r"\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]")
+SAME_KEY_S = 0.012
 
 _NAMED = {
     "ctrl": "ctrl", "control": "ctrl", "alt": "alt", "option": "alt", "opt": "alt", "altgr": "alt_gr",
@@ -273,8 +274,12 @@ class InputDriver:
             self.kb.type(text)
             return
         from pynput.keyboard import Key, KeyCode
+        before = ""
         for ch in text:
             keysym, shift = real.get(ch, (0, False))
+            if ch.lower() == before:        # some programs take the same key, let go and pressed in one moment, for one that is held
+                time.sleep(SAME_KEY_S)      # down, and drop it: 599.1 arrived as 59.1
+            before = ch.lower()
             if not keysym:
                 self.log.expect(*[{"\n": 0xFF0D, "\r": 0xFF0D, "\t": 0xFF09}[c] for c in ch if c in "\n\r\t"])
                 self.kb.type(ch)

@@ -152,7 +152,7 @@ class CutOut:
             draw(p)
             return
         from PySide6.QtCore import Qt
-        from PySide6.QtGui import QBitmap, QImage, QPainter
+        from PySide6.QtGui import QBitmap, QImage, QPainter, QRegion
         w, dpr = self.widget, self.widget.devicePixelRatioF()
         img = QImage(w.size() * dpr, QImage.Format.Format_ARGB32_Premultiplied)
         img.setDevicePixelRatio(dpr)
@@ -166,7 +166,9 @@ class CutOut:
             self._mask = mask
             small = mask if dpr == 1 else mask.scaled(w.size())
             small.setDevicePixelRatio(1)
-            w.setMask(QBitmap.fromImage(small))
+            shape = QRegion(QBitmap.fromImage(small))
+            w.setMask(shape if not shape.isEmpty() else QRegion(0, 0, 1, 1))     # an empty one means "no mask": the whole screen was black
+            w.update()      # this paint was cut to the old shape: what is new in the shape would stay black
 
 
 class _XRect(ctypes.Structure):
