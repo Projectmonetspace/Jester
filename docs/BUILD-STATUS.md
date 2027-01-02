@@ -414,3 +414,9 @@ The user's Codex used Jester 0.14.2 without being told how: it opened Chrome, ma
 On a fresh Windows 11 a dialog of Windows itself stayed in front after “show the desktop”, and Jester said “The desktop is in front”. It now says that a window is still there.
 
 Full suite on Linux: 4,953 passed. Not checked: this on the user's own PC, and `jester_load` on a real Mac beyond its test.
+
+**0.14.3 is published** (2027-01-02, tag `v0.14.3` on `b29aadd`). Before that, on the same code: 4,887 tests on GitHub's Mac, all tests on Windows and Linux, the Windows labs on both machines. The lab with the real programs on a Mac didn't run: no free machine.
+
+Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof of origin names this tag and commit. The 19 links of the notes open. The APK has the same signing certificate as 0.14.2. The archive and the .deb pass their self-test (18 of 18), the wheels install with pip and offer `jester_load`, and 0.14.2 updates to 0.14.3 and goes back with the same files and settings.
+
+Not checked: an update on Windows, a Mac or a phone, and the new tool with the user's own Codex.
