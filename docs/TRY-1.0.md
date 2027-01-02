@@ -1,4 +1,4 @@
-# Find the 0.14.4 controls and follow 1.0 development
+# Find the 0.14.5 controls and follow 1.0 development
 
 The **v0.10.0** installer has **Tools → Connections**. It lets Jester call another MCP server. The **External agents** setup for letting a local MCP client call the running Jester is in **0.11.0** and later. The separate v0.10.0 command-line server has [limited controls](PHASE-6.md#standalone-server).
 
@@ -61,7 +61,7 @@ See [raw measurements](data/) and [test history](BUILD-STATUS.md). Results from 
 
 ## Optional separate Android development preview
 
-The regular 0.14.4 APK updates the release app. The following applies only to a separately built preview.
+The regular 0.14.5 APK updates the release app. The following applies only to a separately built preview.
 
 Choose **Jester Preview** in the launcher. This development APK for Android 11+ has a local development signature and its own app ID, preferences, pairings and grants. It does not update the store or GitHub release. Use one Jester accessibility service and one listener at a time. Keep the release's services off during preview tests. Grant only the capabilities needed for your test. Removing the preview deletes its app data. Forget the preview pairing on the computer too.
 

@@ -440,7 +440,7 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 
 **Open, found by the lab on a Mac:** once, right after “show the desktop”, a look at the screen named `loginwindow` as the program in front and no desktop. The next steps worked. Nothing in 0.14.4 touches this; 0.14.3 had no Mac lab run to compare with. The same name is there when a Mac is locked, so it can't simply be called the desktop.
 
-## 2027-01-02 UTC — No ChatGPT models after signing in (after 0.14.4, not released)
+## 2027-01-02 UTC — No ChatGPT models after signing in (prepared as 0.14.5)
 
 - Reported from a real Windows PC on 0.14.4: signed in, the list of models empty, “couldn't be listed yet. Press Test beside it”.
 - **Was it the update?** `git diff v0.14.3 v0.14.4` changes nothing in the sign-in, the providers, the catalogue or this window's logic. Jester's request is the one OpenAI's guide describes today. What OpenAI answered on that PC isn't known: Jester kept the reason to itself. Since December people with paid plans report `403 subscription_sharing_user_not_eligible` in other apps too.

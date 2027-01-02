@@ -61,6 +61,12 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
 
+### Jester 0.14.5 · Your ChatGPT plan's models, or the reason there are none
+
+After signing in with your ChatGPT plan, its models could be missing, and Jester didn't say why. Now **Test** and **Use for everything** bring them, short failures are asked again, and if OpenAI gives no models you see its reason. Tried with the answers OpenAI documents, not with a real ChatGPT plan.
+
+[Everything in 0.14.5, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.5/CHANGELOG.md)
+
 ### Jester 0.14.4 · Full access to everything, and help for a stuck agent
 
 Next to Full access there is now **Restart as administrator** (Windows), so that Codex, Claude Code and other connected programs can also use Task Manager and installers, if you allow it. The Tools window can be minimized and made full-screen. A connected program that is stuck can read [a guide](https://github.com/Projectmonetspace/Jester/blob/main/spec/agent-guide.md) and write a problem report, which only you can send. Tried on Windows 11, Windows Server, macOS, Linux and Android without a person, not yet by hand on a real PC.
