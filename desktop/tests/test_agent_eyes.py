@@ -13,7 +13,7 @@ from jester_core.config import load
 from jester_core.datatypes import Element, Observation
 from jester_core.loop import TaskResult
 from jester_core.usage import UsageTracker
-from jester_desktop import agent_eyes, agent_tools, launcher
+from jester_desktop import agent_eyes, agent_tools, launcher, native
 from jester_desktop.app import ensure_qapp
 from jester_desktop.launcher import Window
 from test_agent_link import Runner, decide, linked, session, until
@@ -423,6 +423,35 @@ def test_what_is_asked_about_steps(link, screen):
     for steps in ([{"do": "keys", "keys": ["cmd" if sys.platform == "darwin" else "ctrl", "w"]}], [{"do": "keys", "keys": ["super", "r"]}], [{"do": "open_app", "app": "Terminal"}, {"do": "type", "text": "ls"}]):
         assert s.call("jester_act", {"steps": steps})["state"] == "pending", steps
         decide(link, False)
+
+
+@pytest.mark.parametrize("app", ["Taskmgr", "setup"])
+def test_a_window_with_administrator_rights_is_shown_and_said_so(link, screen, monkeypatch, app):
+    """Codex opened a real Task Manager and could only say that its details weren't exposed."""
+    screen.windows[0] = Window(1, "Task Manager", app)
+    monkeypatch.setattr(native, "above", lambda h: h == 1)
+    got, image = see(session(link))
+    assert image is not None and "administrator" in got["note"] and ("jester_load" in got["note"]) == (app == "Taskmgr")
+    assert "administrator" in see(session(link), detail="elements")[0]["note"]
+    monkeypatch.setattr(native, "above", lambda h: False)
+    assert "note" not in see(session(link))[0]
+
+
+def test_what_keeps_the_computer_busy(link, screen, monkeypatch):
+    from jester_desktop import load
+    link.runner.cfg.observation["never_share"] = ["diary"]
+    asked = []
+
+    def read(hidden, cancelled, seconds=1.0):
+        asked.append([n for n in ("chrome", "diary", "KeePass", "Jester") if hidden(n)])
+        return {"processor_percent": 97, "programs": [{"app": "chrome", "processor_percent": 90.0, "memory_mb": 2000}]}
+    monkeypatch.setattr(load, "read", read)
+    got = see(session(link), "jester_load")[0]
+    assert got["state"] == "done" and got["programs"][0]["app"] == "chrome" and asked == [["diary", "KeePass"]] and not screen.looks
+    monkeypatch.setattr(load, "read", lambda *a: (_ for _ in ()).throw(OSError("x")))
+    assert see(session(link), "jester_load")[0]["state"] == "unavailable"
+    link.choose(link.p, share="off")
+    assert "jester_load" not in {t["name"] for t in session(link).tools()}
 
 
 def test_the_list_of_tools_stays_small():

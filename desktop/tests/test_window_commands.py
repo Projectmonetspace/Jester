@@ -291,6 +291,47 @@ def test_an_agent_gets_the_front_one_of_several(win, monkeypatch):
     assert "jester_windows" in do("minimize", "Paint").error
 
 
+@pytest.mark.parametrize("op,how,asked", [("minimize", 7, 0xF020), ("restore", 9, 0xF120), ("maximize", 3, 0xF030)])
+def test_a_window_with_administrator_rights_is_asked_as_by_its_title_bar(win, monkeypatch, op, how, asked):
+    """A real Windows ignores ShowWindowAsync for Task Manager, and lets its own title bar's request through."""
+    u, _ = win
+    posted = []
+
+    def post(h, msg, what, _):
+        posted.append((h, msg, what))
+        u.state[h] = {0xF020: 7, 0xF120: 9, 0xF030: 3}[what]
+    u.ShowWindowAsync = lambda *a: None
+    u.PostMessageW = post
+    u.state[1] = 7 if op == "restore" else 9
+    monkeypatch.setattr(native, "above", lambda h: h == 1)
+    got = window_commands.run((op, "notepad"), [], lambda: False)
+    assert got.ok and posted == [(1, 0x112, asked)], got
+    monkeypatch.setattr(native, "above", lambda h: False)
+    u.state[1] = 7 if op == "restore" else 9
+    assert not window_commands.run((op, "notepad"), [], lambda: False).ok and len(posted) == 1
+
+
+def test_no_click_or_key_is_called_done_in_a_window_that_drops_them(win, monkeypatch):
+    """Jester said "1 step done" for a click in a real Task Manager, where nothing had happened."""
+    from jester_desktop import device
+    dev = DesktopDevice.__new__(DesktopDevice)
+    sent = []
+    dev.seen, dev._refs, dev.page, dev.pointer, dev.link = SimpleNamespace(clear=lambda: None), {}, None, "own", None
+    dev._wait_for_you = lambda **_: True
+    dev._pt = lambda points, key: points[key]
+    dev.injected = dev.on_hands = None
+    dev.input = SimpleNamespace(hotkey=sent.append, click=lambda *a, **k: sent.append(a))
+    dev._on_it = lambda points, ref: points["target"]
+    asked = []
+    monkeypatch.setattr(device.native, "barred", lambda at=None: asked.append(at) or "Taskmgr " + native.ABOVE)
+    for action, points in (({"action": "click", "target": {}}, {"target": (5, 6)}), ({"action": "hotkey", "keys": ["tab"]}, {}), ({"action": "drag"}, {"from": (1, 2), "to": (3, 4)})):
+        got = dev.perform(action, points)
+        assert not got.ok and "administrator rights" in got.error
+    assert asked == [(5, 6), None, (1, 2)] and not sent
+    monkeypatch.setattr(device.native, "barred", lambda at=None: "")
+    assert dev.perform({"action": "hotkey", "keys": ["tab"]}, {}).ok and sent == [["tab"]]
+
+
 @pytest.mark.parametrize("blocked", [[], ["notes"]])
 def test_show_desktop(store, monkeypatch, blocked):
     import os

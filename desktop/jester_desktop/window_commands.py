@@ -206,13 +206,15 @@ def run(command: tuple[str, str], blocked: list[str], cancelled: Callable[[], bo
     if not reached():
         if op == "close":
             u.PostMessageW(hwnd, 0x0010, 0, 0)      # WM_CLOSE, as its own X button: it may still ask you to save
+            if native.above(hwnd):
+                u.PostMessageW(hwnd, 0x0112, 0xF060, 0)     # SC_CLOSE, the X button itself
         elif op == "focus":
             if u.IsIconic(hwnd):
-                u.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
+                native.show(hwnd, 9)  # SW_RESTORE
             u.SetForegroundWindow(hwnd)
         else:
             # SW_SHOWMINNOACTIVE leaves the window you're typing in active.
-            u.ShowWindowAsync(hwnd, 7 if inactive else {"minimize": 6, "maximize": 3, "restore": 9}[op])
+            native.show(hwnd, 7 if inactive else {"minimize": 6, "maximize": 3, "restore": 9}[op])
     deadline = time.monotonic() + (CLOSE_S if op == "close" else 0.6)
     while not cancelled() and (op == "close" or native._pid(hwnd) == pid):
         if reached():
@@ -251,7 +253,7 @@ def show_desktop(blocked: list[str], cancelled: Callable[[], bool], limit: float
     if cancelled():
         return ActionResult(False, "Window command interrupted.")
     for h, _ in todo:
-        u.ShowWindowAsync(h, 7)
+        native.show(h, 7)
     end = time.monotonic() + limit
     while (left := [h for h, pid in todo if u.IsWindow(h) and native._pid(h) == pid and not u.IsIconic(h)]) and time.monotonic() < end and not cancelled():
         time.sleep(0.02)

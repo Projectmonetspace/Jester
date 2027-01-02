@@ -96,15 +96,16 @@ def raw(u) -> None:
     print("raw: notepad asked to the front from it:", where(), flush=True)
     launcher._front_windows(pad)
     print("raw: the long way:", where(), flush=True)
-    for name, do in (("ShowWindowAsync 6", lambda: u.ShowWindowAsync(task, 6)), ("ShowWindowAsync 7", lambda: u.ShowWindowAsync(task, 7)),
-                     ("SC_MINIMIZE", lambda: e.PostMessageW(task, 0x112, 0xF020, 0)),
-                     ("the taskbar's minimize all", lambda: e.PostMessageW(e.FindWindowW("Shell_TrayWnd", None), 0x111, 419, 0)),
-                     ("win+d", lambda: hand.hotkey(["win", "d"]))):
-        before = back()
-        ctypes.set_last_error(0)
-        got = do(), ctypes.get_last_error()
-        time.sleep(1)
-        print(f"raw: {name}: {got}; before: {before}; after: task manager small {small(task)}, notepad small {small(pad)}, in front {where()}", flush=True)
+    # Is the mouse lost everywhere while that window is in front, or only over it? Notepad beside it, pointer on its title.
+    back()
+    u.SetWindowPos(pad, None, 0, 0, 400, 120, 0x4 | 0x10)
+    time.sleep(0.5)
+    px, py, pw, _ = launcher.bounds([pad])[pad]
+    hand.move(px + pw / 2, py + 12)
+    print("raw: pointer over notepad", hand.position(), "wanted", (px + pw / 2, py + 12), "in front", where(), flush=True)
+    hand.click(px + pw / 2, py + 12)
+    time.sleep(0.5)
+    print("raw: after a click there, in front", where(), flush=True)
     other.kill()
     print("raw: at the end:", back(), flush=True)
 
@@ -170,26 +171,51 @@ def probe(out: Path) -> int:
         said.pop("task_id", None)
         print(f"{name}: {round(1000 * (time.monotonic() - t0))} ms, in front then: {front()}\n    {json.dumps(said, ensure_ascii=False)[:1500]}", flush=True)
         return said
+    wrong = []
+
+    def check(what, ok):
+        print("    " + ("as it should be: " if ok else "WRONG: ") + what, flush=True)
+        if not ok:
+            wrong.append(what)
+    task = next(h for h, app, _ in native.windows() if app.lower() == "taskmgr")
     time.sleep(1)
     print("in front:", front(), flush=True)
     raw(u)
     print("in front:", front(), flush=True)
-    ask("look", "jester_observe")
-    ask("look with picture", "jester_observe", detail="both")
-    ask("whole screen", "jester_observe", area="screen")
-    ask("windows", "jester_windows")
-    ask("keys", "jester_act", steps=[{"do": "keys", "keys": ["down"]}])
-    ask("click", "jester_act", steps=[{"do": "click", "x": 30, "y": 130}])
-    ask("type", "jester_type", text="calc")
-    ask("hotkey", "jester_hotkey", keys=["tab"])
-    ask("minimize", "jester_window", action="minimize", app="Task Manager")
-    ask("show desktop", "jester_window", action="show_desktop")
+    said = ask("look", "jester_observe")
+    check("a picture, and why there are no controls", "a picture" in said and "administrator" in said.get("note", "") and "jester_load" in said["note"])
+    said = ask("keys", "jester_act", steps=[{"do": "keys", "keys": ["down"]}])
+    check("a key isn't called done", said.get("state") == "failed" and "administrator" in said.get("summary", ""))
+    said = ask("click", "jester_act", steps=[{"do": "click", "x": 30, "y": 130}])
+    check("nor a click", said.get("state") == "failed" and "administrator" in said.get("summary", ""))
+    said = ask("minimize", "jester_window", action="minimize", app="Taskmgr")
+    check("minimized", said.get("state") == "done" and bool(u.IsIconic(task)))
+    said = ask("open again", "jester_open_app", app="Task Manager")
+    check("it is there again, with a picture", said.get("state") == "done" and not u.IsIconic(task) and "a picture" in said)
+    said = ask("show desktop", "jester_window", action="show_desktop")
+    check("the desktop", said.get("state") == "done" and bool(u.IsIconic(task)))
+    said = ask("restore", "jester_window", action="restore", app="Taskmgr")
+    check("restored", said.get("state") == "done" and not u.IsIconic(task))
+    busy = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(2)]
+    hog = subprocess.Popen([sys.executable, "-c", "import time; x = bytearray(700 << 20); time.sleep(99)"])
+    time.sleep(3)
+    said = ask("what is slow", "jester_load")
+    top = said.get("programs") or [{}]
+    share = 200 / (os.cpu_count() or 1)
+    check("the busy program is first, with its share", "python" in top[0].get("app", "") and abs(top[0]["processor_percent"] - share) < 12 and top[0]["memory_mb"] >= 700)
+    check("the whole computer", {"processor_percent", "memory", "disk", "running_for_days", "programs"} <= set(said) and said["processor_percent"] >= share - 12)
+    print("    Windows itself:", subprocess.run(["powershell", "-NoProfile", "-c", "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 6 | ForEach-Object { $_.Name + ' ' + [int]($_.WorkingSet64/1MB) }; "
+          "$o = Get-CimInstance Win32_OperatingSystem; 'used GB ' + [math]::Round(($o.TotalVisibleMemorySize - $o.FreePhysicalMemory)/1MB, 1)"], capture_output=True, text=True).stdout.split("\n"), flush=True)
+    for x in (*busy, hog):
+        x.kill()
     ask("open notepad", "jester_open_app", app="Notepad")
-    ask("type there", "jester_act", steps=[{"do": "type", "text": "hello"}])
-    ask("task manager again", "jester_open_app", app="Task Manager")
-    ask("look again", "jester_observe")
+    said = ask("type there", "jester_act", steps=[{"do": "type", "text": "hello"}])
+    check("an ordinary program works as before", said.get("state") == "done" and "hello" in json.dumps(said))
+    said = ask("close", "jester_window", action="close", app="Taskmgr")
+    check("closed, or said that it isn't", (said.get("state") == "done") == (not u.IsWindow(task)))
+    print("wrong:", wrong or "nothing", flush=True)
     c.proc.kill()
-    os._exit(0)                                         # Qt's own end isn't what is looked at here
+    os._exit(1 if wrong else 0)                         # Qt's own end isn't what is looked at here
 
 
 def main() -> int:

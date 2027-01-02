@@ -424,13 +424,16 @@ def _front_windows(hwnd: int) -> None:
 
     def there(limit: float) -> bool:
         end = time.monotonic() + limit
-        while u.GetForegroundWindow() != hwnd:
+        while u.GetForegroundWindow() != hwnd or u.IsIconic(hwnd):      # minimized, it can have the keyboard and still show nothing
             if time.monotonic() > end:
                 return False
             time.sleep(0.01)
         return True
     if u.IsIconic(hwnd):
         u.ShowWindow(hwnd, 9)        # SW_RESTORE; a window that fills the screen stays that way
+        if u.IsIconic(hwnd):
+            native.show(hwnd, 9)     # one with administrator rights
+            there(0.6)
     if u.GetForegroundWindow() == hwnd or u.SetForegroundWindow(hwnd) and there(0.1):
         return
     k = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]

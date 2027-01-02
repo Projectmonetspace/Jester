@@ -221,6 +221,8 @@ class Eyes:
             return agent_phone.do(self, t)
         if ask.get("windows"):
             return self.windows(t)
+        if ask.get("load"):
+            return self.load(t)
         if ask.get("page"):
             return self.page_words(t, ask["page"])
         changed = self._wait(t) if ask.get("until") else None
@@ -274,6 +276,7 @@ class Eyes:
             else:
                 smap = self.runner.device.map
             self.timings = {**getattr(device, "timings", {}), "look_ms": (time.monotonic() - began) * 1000}
+            above = now is not None and native.above(now.id)
             if obs.width and (now is None or now.id):
                 places = self._places(windows, smap)
             else:
@@ -298,7 +301,7 @@ class Eyes:
             if cfg.safety.get("blocked_apps") and not places:
                 area = None
         elements = [e for e in obs.elements if area is None or _inside(e, area)]
-        return self._tell(t, obs, area, elements, hidden, whole)
+        return self._tell(t, obs, area, elements, hidden, whole, above)
 
     @staticmethod
     def _own(rect: tuple[float, float, float, float], smap: Any) -> tuple[float, float, float, float]:
@@ -309,7 +312,7 @@ class Eyes:
         from . import launcher
         return {k: smap.rect_from_input(*v) for k, v in launcher.bounds([w.id for w in windows]).items()}
 
-    def _tell(self, t: Any, obs: Observation, area: Any, elements: list[Element], hidden: list[Any], whole: bool) -> Look | Refused:
+    def _tell(self, t: Any, obs: Observation, area: Any, elements: list[Element], hidden: list[Any], whole: bool, above: bool = False) -> Look | Refused:
         session, cfg, ask = t.session, self.runner.cfg, t.ask
         detail = ask.get("detail", "auto")
         off = cfg.observation.get("send_image", "auto") == "never"
@@ -320,7 +323,7 @@ class Eyes:
             obs.elements = elements
         sparse = not obs.a11y_available or sum(e.clickable or e.editable for e in elements) < 2
         picture = detail in ("image", "both") or "region" in ask or detail == "auto" and (
-            sparse or whole and "until" not in ask)             # the controls are only those of the window in front, and it asked for all
+            sparse or above or whole and "until" not in ask)             # the controls are only those of the window in front, and it asked for all
         if picture and not may:
             if detail != "auto":
                 return Refused("Pictures of the screen are off in the user's privacy settings. Ask for detail “elements”." if off else
@@ -345,6 +348,9 @@ class Eyes:
                 out["more"] = len(elements) - len(lines)
             if sparse and not picture:
                 out["note"] = f"This program names {'few of its' if lines else 'no'} controls" + (": detail “image” shows them." if may else ", and a picture isn't possible here.")
+        if above:
+            out["note"] = f"This program {native.ABOVE} It can't read its controls either. Look at the picture{'' if picture else ': detail “image”'}; jester_window works with it. " + (
+                "jester_load tells you what keeps the computer busy, without this window." if obs.app.casefold() == "taskmgr" else "Steps inside it are the user's.")
         image = None
         if picture:
             began = time.monotonic()
@@ -457,6 +463,16 @@ class Eyes:
         return Look({"windows": [{"app": native.called(w.app, w.title)[:60], **({"title": privacy.clean(w.title)[:120]} if whole or i == 0 else {})}
                                  for i, w in enumerate(seen[:40])]})
 
+    def load(self, t: Any) -> Look | Refused:
+        from . import load
+        cfg = self.runner.cfg
+        try:
+            got = load.read(lambda name: left_out(name, "", cfg) and not agent_work.own(name), t.cancel.is_set)      # Jester's own share isn't a secret
+        except (OSError, ValueError) as e:
+            log.info("couldn't read what keeps the computer busy: %s", type(e).__name__)
+            return Refused("This computer doesn't tell what keeps it busy.")
+        return Look(got) if got is not None else Refused("It was cancelled.")
+
     def page_words(self, t: Any, what: str) -> Look | Refused:
         page = getattr(self.runner.device, "page", None)
         if page is None or not page.link.connected:
@@ -529,10 +545,11 @@ def request(session: Any, name: str, args: dict[str, Any], epoch: int, Ticket: A
                "seconds": agent_tools._number(args.get("seconds", 5), agent_tools.MAX_WAIT_S, 0.1),
                **({"text": agent_work._name(args["text"], 200)} if "text" in args else {})}
         t = Ticket(session, "see", Work("Wait for the screen", lane="eyes"), epoch)
-    elif name == "jester_windows":
+    elif name in ("jester_windows", "jester_load"):
         if args:
             raise ValueError
-        ask, t = {"windows": True}, Ticket(session, "see", Work("List the windows", lane="eyes"), epoch)
+        ask, words = ({"windows": True}, "List the windows") if name == "jester_windows" else ({"load": True}, "See what keeps the computer busy")
+        t = Ticket(session, "see", Work(words, lane="eyes"), epoch)
     else:
         if set(args) != {"what"} or args["what"] not in ("snapshot", "text", "tabs", "errors"):
             raise ValueError("Say what: snapshot, text, tabs or errors.")

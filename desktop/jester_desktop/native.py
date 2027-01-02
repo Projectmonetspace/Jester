@@ -160,6 +160,48 @@ def _class(hwnd: int) -> str:
     return buf.value
 
 
+_asks: Any = None
+
+
+def above(hwnd: int) -> bool:
+    """Does it run with more rights than Jester (Task Manager, an installer)? Windows then shows it, and quietly drops every click, key and most
+    requests Jester sends. Asked with a message of Jester's own that no program knows: Windows says whether it would arrive."""
+    global _asks
+    if sys.platform != "win32" or not hwnd:
+        return False
+    if _asks is None:
+        from ctypes import wintypes as w
+        u = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+        u.PostMessageW.argtypes, u.PostMessageW.restype = [ctypes.c_void_p, w.UINT, ctypes.c_size_t, ctypes.c_ssize_t], w.BOOL
+        _asks = u, u.RegisterWindowMessageW("Jester.MayI")
+    u, word = _asks
+    return bool(word) and not u.PostMessageW(hwnd, word, 0, 0) and ctypes.get_last_error() == 5         # type: ignore[attr-defined]
+
+
+def barred(at: tuple[float, float] | None = None) -> str:
+    """Why a click at this place, or a key, would be lost. Empty: it would arrive."""
+    if sys.platform != "win32":
+        return ""
+    from ctypes import wintypes as w
+    u = _win()[0]
+    for hwnd in (u.GetForegroundWindow(), *([u.WindowFromPoint(w.POINT(round(at[0]), round(at[1])))] if at is not None else [])):
+        if above(hwnd):
+            return f"{called(*named(hwnd)) or 'This program'} {ABOVE} The user has to do this step there themselves, or bring another window to the front first"
+    return ""
+
+
+ABOVE = "runs with administrator rights, and Windows doesn't let Jester click or type there."
+_SYSTEM = {3: 0xF030, 6: 0xF020, 7: 0xF020, 9: 0xF120}      # SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE
+
+
+def show(hwnd: int, how: int) -> None:
+    """ShowWindowAsync, and for a window with more rights what its own title bar sends: that is let through."""
+    u = _win()[0]
+    u.ShowWindowAsync(hwnd, how)
+    if above(hwnd):
+        u.PostMessageW(hwnd, 0x0112, _SYSTEM[how], 0)
+
+
 def _rect(hwnd: int) -> tuple[int, int, int, int]:
     from ctypes import wintypes as w
     r = w.RECT()

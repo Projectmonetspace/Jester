@@ -14,7 +14,7 @@ from jester_core.datatypes import ActionResult, Observation
 from jester_core.tools import ToolError
 from PIL import Image, ImageChops
 
-from . import a11y, launcher
+from . import a11y, launcher, native
 from .capture import Capturer, Frame, ScreenMap, mask_rects
 from .hud.platform import capture_exclusion_supported
 from .input import InjectionLog, InputDriver
@@ -415,6 +415,10 @@ class DesktopDevice:
             if done is not None:
                 return done
             self._hands(True)
+        if name in POINTER_ACTIONS or name == "hotkey":
+            where = next((k for k in ("target", "from") if k in points), None)
+            if why := native.barred(self._pt(points, where) if where else None):
+                return ActionResult(False, why)
         if name in INPUT_ACTIONS and not self._wait_for_you():
             return ActionResult(False, "the user kept using the mouse or keyboard, so nothing was done; "
                                        "look again and retry")
