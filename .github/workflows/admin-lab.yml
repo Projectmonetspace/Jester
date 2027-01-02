@@ -1,0 +1,38 @@
+# What a connected program sees and can do while Task Manager, which has administrator rights, is in front. Measurements only; no key and no account.
+name: admin-lab
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/admin-lab.yml", "bench/admin_lab.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: No setup screen over everything
+        shell: pwsh
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+          Get-Process CloudExperienceHost*, WWAHost*, UserOOBEBroker* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: uv sync --all-packages --locked --python cpython-3.13-windows-x86_64-none
+      - name: Task Manager in front
+        shell: pwsh
+        run: uv run python bench/admin_lab.py --out lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "admin-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}
