@@ -187,7 +187,10 @@ def main() -> int:
         call_ok("show the desktop", "jester_window", lambda said: "desktop is in front" in said.get("summary", ""), action="show_desktop")
         call_ok("see that it is the desktop", "jester_observe", lambda said: desktop in str(said.get("window")), area="screen", detail="both")
         call_ok("show it again", "jester_window", lambda said: "No window" in said.get("summary", ""), action="show_desktop")
-        call_ok("the calculator again", "jester_window", action="focus", app=calc or "Calculator")
+        for n in range(5):                              # a Mac once refused to bring it back
+            if n:
+                call_ok(f"desktop, time {n + 1}", "jester_window", action="show_desktop")
+            call_ok(f"the calculator again, time {n + 1}", "jester_window", action="focus", app=calc or "Calculator")
         call_ok("it is in front", "jester_observe", lambda said: "alc" in said.get("app", ""))
 
     def call(tool, **asked):

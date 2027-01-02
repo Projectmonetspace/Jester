@@ -13,7 +13,7 @@ For programs connected under **Tools → External agents**, after a real Codex o
 - With several windows of one program, minimize and restore take the front one that fits and say how many more there are, instead of giving up.
 - Asked for the whole screen, Jester answers with a picture, if you share it. Programs are told to describe pictures, not to paste their data into the chat.
 
-**How it was tried:** finding, minimizing and restoring the Calculator, showing the desktop and recognising it, over the real connector on Windows 11, Windows Server (GitHub's machines) and Linux. On GitHub's Mac, “show the desktop” left one of three programs open at first, and the empty desktop couldn't be looked at. Both are corrected. A small OpenAI model, asked six everyday questions, said with the old words that it couldn't see the screen; with the new ones it went to Jester's tools for all six. That is one model and a small sample.
+**How it was tried:** finding, minimizing and restoring the Calculator, showing the desktop and recognising it, over the real connector on Windows 11, Windows Server (GitHub's machines) and Linux. On GitHub's Mac, “show the desktop” left one of three programs open at first, the empty desktop couldn't be looked at, and once a hidden program didn't come back. All three are corrected. A small OpenAI model, asked six everyday questions, said with the old words that it couldn't see the screen; with the new ones it went to Jester's tools for all six. That is one model and a small sample.
 
 **Not checked** — Codex's own model with the new words, and this version by hand on a real PC, Mac or phone. What was open in 0.14.1 still is.
 

@@ -136,6 +136,8 @@ def _mac(name, blocked, cancelled, op="minimize", first=False):
             return not any(x == w.handle for x in read(ax.AXUIElementCreateApplication(owner(w).processIdentifier()), "AXWindows") or ()) \
                 if owner(w) is not None else True
         small = read(w.handle, "AXMinimized")
+        if op != "minimize" and not small and (mine := owner(w)) is not None and mine.isHidden():
+            return False                                    # its window says that it isn't minimized, and nobody sees it
         if small is None or op in ("minimize", "restore"):
             return None if small is None else bool(small) == (op == "minimize")
         if small:
@@ -147,6 +149,8 @@ def _mac(name, blocked, cancelled, op="minimize", first=False):
         return None if got is None else abs(got[0] - want[0]) < 40 and abs(got[1] - want[1]) < 40
 
     def send(w):
+        if op not in ("minimize", "close") and (mine := owner(w)) is not None and mine.isHidden():
+            mine.unhide()
         if op in ("minimize", "restore"):
             return ax.AXUIElementSetAttributeValue(w.handle, "AXMinimized", op == "minimize") == 0
         if op == "close":
@@ -161,8 +165,20 @@ def _mac(name, blocked, cancelled, op="minimize", first=False):
             return ax.AXUIElementSetAttributeValue(w.handle, "AXPosition", at) == 0 and ax.AXUIElementSetAttributeValue(
                 w.handle, "AXSize", ax.AXValueCreate(ax.kAXValueCGSizeType, Quartz.CGSizeMake(width, height))) == 0
         mine = owner(w)
-        ax.AXUIElementPerformAction(w.handle, "AXRaise")
-        return bool(mine and mine.activateWithOptions_(2))      # NSApplicationActivateIgnoringOtherApps
+        if mine is None:
+            return False
+        end = time.monotonic() + 1.5
+        while True:                                         # asked once, it isn't always given the front, whatever the call says
+            ax.AXUIElementPerformAction(w.handle, "AXRaise")
+            ax.AXUIElementSetAttributeValue(ax.AXUIElementCreateApplication(mine.processIdentifier()), "AXFrontmost", True)
+            mine.activateWithOptions_(2)                    # NSApplicationActivateIgnoringOtherApps
+            again = time.monotonic() + 0.25
+            while time.monotonic() < again:
+                if reached(w) or cancelled():
+                    return True
+                time.sleep(0.02)
+            if time.monotonic() > end:
+                return True
 
     return _change(name, windows, blocked, cancelled, valid, reached, send, op, first)
 

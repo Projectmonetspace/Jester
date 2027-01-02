@@ -54,7 +54,7 @@ def test_wayland(monkeypatch):
 def test_ax(monkeypatch):
     windows = {1: ["a"], 2: ["b"], 3: ["c"]}
     minimized = []
-    apps = [SimpleNamespace(localizedName=lambda s=s: s, processIdentifier=lambda n=n: n, activationPolicy=lambda: 0)
+    apps = [SimpleNamespace(isHidden=lambda: False, localizedName=lambda s=s: s, processIdentifier=lambda n=n: n, activationPolicy=lambda: 0)
             for n, s in enumerate(["Finder", "Google Chrome", "ChatGPT"], 1)]
     workspace = SimpleNamespace(frontmostApplication=lambda: apps[0], runningApplications=lambda: apps)
     monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace)))
@@ -77,6 +77,7 @@ def test_ax(monkeypatch):
         return 0
 
     ax = SimpleNamespace(AXIsProcessTrusted=lambda: True, AXUIElementCreateApplication=lambda pid: pid,
+                         AXUIElementGetPid=lambda w, _: (0, next(k for k, v in windows.items() if w in v)),
                          AXUIElementCopyAttributeValue=read, AXUIElementSetAttributeValue=write)
     monkeypatch.setitem(sys.modules, "ApplicationServices", ax)
     assert not uw._mac("finder", ["finder"], lambda: False).ok
@@ -103,6 +104,39 @@ def test_ax(monkeypatch):
     assert minimized == ["a", "c"]
     ax.AXIsProcessTrusted = lambda: False
     assert "Accessibility" in uw._mac("finder", [], lambda: False).error
+
+
+@pytest.mark.parametrize("op", ["focus", "restore"])
+def test_a_hidden_mac_program_comes_back(monkeypatch, op):
+    """After "show the desktop" a real Mac once refused to bring the Calculator back: activateWithOptions said no, and nothing else was tried."""
+    state = SimpleNamespace(front=1, hidden=True, asked=0)
+
+    def app(name, pid):
+        return SimpleNamespace(localizedName=lambda: name, processIdentifier=lambda: pid, activationPolicy=lambda: 0, isHidden=lambda: pid == 2 and state.hidden,
+                               unhide=lambda: setattr(state, "hidden", False), activateWithOptions_=lambda _: False)
+    apps = [app("Finder", 1), app("Calculator", 2)]
+    workspace = SimpleNamespace(runningApplications=lambda: apps)
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace)))
+    from jester_desktop.a11y import ax as reader
+    monkeypatch.setattr(reader, "front_app", lambda: apps[state.front - 1])
+
+    def read(obj, key, _):
+        return 0, {"AXWindows": ["calc"] if obj == 2 else [], "AXMinimized": False, "AXMain": True}.get(key)
+
+    def write(obj, key, value):
+        if key == "AXFrontmost":
+            state.asked += 1
+            if state.asked == 2 and not state.hidden:         # the first time it doesn't take it yet
+                state.front = obj
+        return 0
+    monkeypatch.setitem(sys.modules, "ApplicationServices", SimpleNamespace(
+        AXIsProcessTrusted=lambda: True, AXUIElementCreateApplication=lambda pid: pid, AXUIElementCopyAttributeValue=read, AXUIElementSetAttributeValue=write,
+        AXUIElementPerformAction=lambda *_: 0, AXUIElementGetPid=lambda *_: (0, 2)))
+    got = uw._mac("calculator", [], lambda: False, op=op)
+    assert got.ok and not got.data.get("already") and not state.hidden and (op == "restore" or state.front == 2), got
+    if op == "focus":
+        state.front, state.hidden, state.asked = 1, True, 5
+        assert not uw._mac("calculator", [], lambda: state.asked > 5, op=op).ok and state.asked == 6        # Stop ends it
 
 
 def test_mac_desktop(monkeypatch):

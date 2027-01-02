@@ -44,7 +44,8 @@ def called(app: str, title: str) -> str:
 
 
 def is_desktop(app: str, title: str) -> bool:
-    return app.casefold() == "explorer" and title == "Program Manager"
+    """Windows calls it a window of its Explorer; on a Mac it is the Finder without a window."""
+    return app.casefold() == "explorer" and title == "Program Manager" or sys.platform == "darwin" and app == "Finder" and not title
 
 
 def pick(text: str, windows: list[tuple[int, str, str]]) -> tuple[int, str, str] | None:
