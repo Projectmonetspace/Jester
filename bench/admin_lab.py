@@ -23,7 +23,8 @@ from pathlib import Path
 
 
 def lowered(command: str, out: Path) -> int:
-    """Run it with an ordinary user's rights on this same desktop. Its exit code."""
+    """Run it at an ordinary program's level on this same desktop: that level is what Windows compares. Its exit code.
+    The groups stay, because GitHub's desktop belongs to administrators and a program without them can't draw on it."""
     adv, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
     k.GetCurrentProcess.restype = wintypes.HANDLE
 
@@ -32,7 +33,7 @@ def lowered(command: str, out: Path) -> int:
             raise ctypes.WinError(ctypes.get_last_error(), what)
     mine, low, sid = wintypes.HANDLE(), wintypes.HANDLE(), ctypes.c_void_p()
     need(adv.OpenProcessToken(wintypes.HANDLE(k.GetCurrentProcess()), 0x01FF, ctypes.byref(mine)), "OpenProcessToken")
-    need(adv.CreateRestrictedToken(mine, 0x4, 0, None, 0, None, 0, None, ctypes.byref(low)), "CreateRestrictedToken")      # LUA_TOKEN
+    need(adv.DuplicateTokenEx(mine, 0x01FF, None, 2, 1, ctypes.byref(low)), "DuplicateTokenEx")
     need(adv.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)), "medium")
 
     class Label(ctypes.Structure):
@@ -72,7 +73,6 @@ def probe(out: Path) -> int:
     cfg = load(None)
     cfg.log["enabled"] = False
     app = DesktopApp(cfg, resident=True)
-    print("this one is an administrator:", bool(ctypes.windll.shell32.IsUserAnAdmin()), flush=True)
 
     def run(job):
         loop, got = QtCore.QEventLoop(), []
