@@ -448,7 +448,7 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 - All local tests passed (5,011). Windows drawn at 1366×768 with a pretended refusal and a pretended list.
 - **Open:** a real ChatGPT plan, and the reason on that PC.
 
-**0.14.5 is published** (2027-01-02, tag `v0.14.5` on `a97e3b8`). On that commit: 5,011 tests here on Linux; GitHub's tests on Windows, Linux and Android. The Mac tests passed on the commit before it, with the same fix. Their run for the tag itself was still waiting for a machine when this was written.
+**0.14.5 is published** (2027-01-02, tag `v0.14.5` on `a97e3b8`). On that commit: 5,011 tests here on Linux; GitHub's tests on Windows, Linux, Mac and Android. Two Mac runs are marked as failed, on `main` and on the working branch: GitHub had no free Mac for one of their two jobs. Each job passed on this commit in another run.
 
 Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof of origin names this tag and commit. The 20 links of the notes open. The APK is 0.14.5 (1405). The fix is in the Windows, Mac and Linux programs. The archive and the `.deb` pass their self-test, and 0.14.4 updates to 0.14.5 and goes back, with the same settings.
 
