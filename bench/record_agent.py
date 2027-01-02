@@ -5,7 +5,7 @@ xvfb-run -a -s "-screen 0 1600x900x24" dbus-run-session -- python bench/record_a
 Needs Linux, claude, ffmpeg, openbox, tint2, xterm, xdotool, LibreOffice, Chromium, and OPENROUTER_API_KEY for Claude Code's model. Jester itself asks no model:
 Claude Code has Direct Control, sees the window in front, and has full access, all given before the recording starts. It has none of its own tools, so
 everything you see done goes through Jester. Home, settings and browser profile are new and empty. Written down: the video, what each call was and how
-long it took, the costs. Look through the video before you show it to anybody.
+long it took, the costs. Look through the video before you show it to anybody. Not as root: programs put a warning on the screen then.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ time1_font = Inter 11
 clock_font_color = #d8dce4 100
 clock_padding = 14 0
 """
-APPS = {"chromium": ("Chromium", "chromium --user-data-dir={home}/.chromium --no-first-run --no-default-browser-check --test-type --disable-infobars --force-renderer-accessibility --password-store=basic %U",
+APPS = {"chromium": ("Chromium", "{home}/bin/google-chrome %U",
                      "chromium", "x-scheme-handler/http;x-scheme-handler/https;text/html;")}
 
 
@@ -57,7 +57,7 @@ def desk() -> None:
     for p in (apps, conf / "openbox", conf / "tint2", conf / "libreoffice/4/user", conf / "gtk-3.0", HOME / "Documents"):
         p.mkdir(parents=True)
     for key, (name, line, icon, kinds) in APPS.items():
-        (apps / f"{key}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec=google-{line.replace('chromium', 'chrome', 1).format(home=HOME)}\nIcon={icon}\nMimeType={kinds}\nStartupWMClass=Chromium\n")
+        (apps / f"{key}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec={line.format(home=HOME)}\nIcon={icon}\nMimeType={kinds}\nStartupWMClass=Chromium\n")
     (conf / "mimeapps.list").write_text("[Default Applications]\n" + "".join(f"{k}=chromium.desktop\n" for k in APPS["chromium"][3].strip(";").split(";")))
     (conf / "openbox/rc.xml").write_text(RC)
     starts = [f"launcher_item_app = {p}\n" for p in (apps / "chromium.desktop", *map(Path, ("/usr/share/applications/libreoffice-calc.desktop", "/usr/share/applications/libreoffice-writer.desktop",
@@ -71,7 +71,12 @@ def desk() -> None:
         + item.format("Setup/Product", "WhatsNew", "false")     # its window beside the terminal, as you would have put it
         + "".join(item.format(f"Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.{k}']", "ooSetupFactoryWindowAttributes", "12,34,1040,778;1;,,,;")
                   for k in ("sheet.SpreadsheetDocument", "text.TextDocument")) + "</oor:items>")
-    shutil.copytree("/root/.pki", HOME / ".pki", dirs_exist_ok=True) if Path("/root/.pki").is_dir() else None      # which certificates this machine trusts; no keys of anybody
+    if (own := Path.home() / ".pki").is_dir():
+        shutil.copytree(own, HOME / ".pki", dirs_exist_ok=True)     # which certificates this machine trusts; no keys of anybody
+    (HOME / "bin").mkdir()
+    (HOME / "bin/google-chrome").write_text(f"#!/bin/sh\nexec {shutil.which('google-chrome')} --user-data-dir={HOME}/.chromium --no-first-run --no-default-browser-check --test-type "
+                                            '--disable-infobars --force-renderer-accessibility --password-store=basic "$@"\n')
+    (HOME / "bin/google-chrome").chmod(0o755)
 
 
 def main() -> int:
@@ -85,7 +90,8 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     key, size = os.environ.pop("OPENROUTER_API_KEY"), "1600x900"
     desk()
-    os.environ |= {"HOME": str(HOME), "JESTER_HOME": str(HOME / ".jester"), "XDG_CONFIG_HOME": str(HOME / ".config"), "XDG_DATA_HOME": str(HOME / ".local/share"), "SAL_USE_VCLPLUGIN": "gtk3",
+    os.chdir(HOME)                  # what is opened here starts in this home
+    os.environ |= {"PATH": f"{HOME}/bin:{os.environ['PATH']}", "HOME": str(HOME), "JESTER_HOME": str(HOME / ".jester"), "XDG_CONFIG_HOME": str(HOME / ".config"), "XDG_DATA_HOME": str(HOME / ".local/share"), "SAL_USE_VCLPLUGIN": "gtk3",
                    "GTK_MODULES": "gail:atk-bridge", "LANG": "C.UTF-8", "XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "XFCE"}
     os.environ.pop("QT_QPA_PLATFORM", None)
     subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "toolkit-accessibility", "true"])

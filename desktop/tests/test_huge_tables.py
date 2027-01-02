@@ -15,6 +15,9 @@ class Sheet(atspi.AtspiBackend):
     def __init__(self, count):
         self.count, self.asked = count, []
 
+    def _many(self, asks, timeout=1.0):
+        return [self._call(*a) for a in asks]
+
     def _call(self, bus, path, iface, method, sig=None, args=(), timeout=0.5):
         self.asked.append((path, method))
         cell = tuple(map(int, path.split(",")[1:])) if path.startswith("cell") else None

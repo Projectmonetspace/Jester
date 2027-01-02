@@ -585,7 +585,7 @@
     ]
   },
   "documents": {
-    "$comment": "Where a line break is only a line break, although a button that posts (Share, Comment) is on the screen: a field with one of `fields`, an app of `apps`, or a web page whose title ends in one of `sites`. A message field is never one. In one of `apps`, Enter as a key asks neither because of a button with a word of `not_posting` or `remarks` (Share and Comment are always there), but still because of Send or Reply.",
+    "$comment": "Where a line break is only a line break, although a button that posts (Share, Comment) is on the screen: a field with one of `fields`, an app of `apps`, or a web page whose title ends in one of `sites`. A message field is never one. In one of `apps`, Enter as a key asks neither because of a button with a word of `not_posting` or `remarks` (Share and Comment are always there), but still because of Send or Reply. `looks`: their Format menu is about the text; in any other app Format still counts as erasing.",
     "fields": [
       "document content", "page 1 content", "=document", "text editor", "editor content", "note body", "code editor", "rich text area"
     ],
@@ -601,6 +601,9 @@
     "not_posting": [
       "share", "publish", "forward", "शेयर करें", "साझा करें", "प्रकाशित करें", "compartir", "publicar", "partager", "publier", "teilen",
       "veröffentlichen", "weiterleiten", "compartilhar", "partilhar", "encaminhar", "مشاركة", "شارك", "نشر"
+    ],
+    "looks": [
+      "format", "formatear", "formater", "formatieren", "formatar"
     ],
     "remarks": [
       "comment", "comentar", "commenter", "kommentieren", "टिप्पणी करें"

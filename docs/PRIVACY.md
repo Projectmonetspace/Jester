@@ -92,6 +92,10 @@ Off until you choose how long to keep it. Then Jester keeps what you asked and w
 keychain it keeps nothing, unless you allow a file that others could read with **Keep it readable** on the History page. What is too old is never shown, kept or shared. It goes
 nowhere unless you turn on sharing with a paired device, on both. Deleting works on both. [What is kept, and the limits](PHASE-7.md#history-on-your-devices).
 
+## Reports about a problem
+
+Jester sends no reports. **Report a problem** shows you the text, which has the versions of Jester and your system in it, and your click opens GitHub's form with it in your browser. You read it there again and submit it yourself. Everybody can read it then. A connected program can write such a report too, but it can't send it or press the button.
+
 ## Text in a terminal (Linux)
 
 Jester can read the last lines of a terminal window on Linux. Before they go to a model, likely passwords and keys

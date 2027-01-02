@@ -146,7 +146,7 @@ def _desktop_dirs() -> list[Path]:
     dirs = [Path(home) / "applications"] + [Path(d) / "applications" for d in data]
     dirs.append(Path("/var/lib/flatpak/exports/share/applications"))
     dirs.append(Path.home() / ".local/share/flatpak/exports/share/applications")
-    return [d for d in dirs if d.is_dir()]
+    return [d for d in dirs if os.access(d, os.R_OK | os.X_OK) and os.path.isdir(d)]      # Path.is_dir fails on one that is somebody else's
 
 
 def _entries() -> Iterator[tuple[Path, configparser.SectionProxy]]:

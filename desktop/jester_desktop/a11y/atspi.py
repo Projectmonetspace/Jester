@@ -7,6 +7,7 @@ Wayland apps expose AT-SPI too, but coordinates may be window-relative there (do
 from __future__ import annotations
 
 import logging
+import time
 from collections import deque
 from typing import Any
 
@@ -124,6 +125,24 @@ class AtspiBackend:
         if reply.header.message_type == MessageType.error:
             raise RuntimeError(f"{iface}.{method}: {reply.body}")
         return reply.body
+
+    def _many(self, asks: list[tuple[str, str, str, str, str | None, tuple]], timeout: float = 1.0) -> list[Any]:
+        """Many questions at once: all are sent, then the answers are collected. Six times as fast as one after the other. None: an error."""
+        from jeepney import DBusAddress, HeaderFields, MessageType, new_method_call
+        conn, out = self._connect(), [None] * len(asks)
+        for start in range(0, len(asks), 200):                      # so that neither side's buffer fills up
+            waiting = {}
+            for i, (bus, path, iface, method, sig, args) in enumerate(asks[start:start + 200], start):
+                serial = next(conn.outgoing_serial)
+                waiting[serial] = i
+                conn.send(new_method_call(DBusAddress(path, bus_name=bus, interface=iface), method, sig, args), serial=serial)
+            end = time.monotonic() + timeout
+            while waiting:
+                reply = conn.receive(timeout=max(0.01, end - time.monotonic()))
+                i = waiting.pop(reply.header.fields.get(HeaderFields.reply_serial), None)
+                if i is not None and reply.header.message_type != MessageType.error:
+                    out[i] = reply.body
+        return out
 
     def _prop(self, bus: str, path: str, iface: str, name: str) -> Any:
         body = self._call(bus, path, PROPS, "Get", "ss", (iface, name))
@@ -284,15 +303,16 @@ class AtspiBackend:
 
     def _walk(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node]:
         out: list[Node] = []
-        q: deque[tuple[str, str]] = deque([win])
+        q: deque[tuple[tuple[str, str], int]] = deque()
         visited = 0
+        try:
+            q.append((win, self._state(win)))
+        except Exception:
+            return out
         while q and visited < max_nodes and not timer.over:
-            ref = q.popleft()
+            ref, bits = q.popleft()
             visited += 1
             try:
-                bits = self._state(ref)
-                if ref != win and not (_has(bits, S_SHOWING) and _has(bits, S_VISIBLE)):
-                    continue  # hidden subtree
                 role_n = self._role(ref)
                 if ROLE.get(role_n):
                     n = self._node(ref, role_n, bits, self._name(ref))
@@ -300,8 +320,12 @@ class AtspiBackend:
                         out.append(n)
                 if role_n in MANY and int(self._prop(ref[0], ref[1], ACC, "ChildCount")) > MOST_CHILDREN:
                     out.extend(self._cells(ref, timer))
-                else:
-                    q.extend(self._children(ref))
+                    continue
+                kids = self._children(ref)
+                for kid, state in zip(kids, self._many([(*k, ACC, "GetState", None, ()) for k in kids]), strict=True):
+                    now = _bits(state[0]) if state else 0
+                    if _has(now, S_SHOWING) and _has(now, S_VISIBLE):        # else a hidden subtree: a closed menu, another tab
+                        q.append((kid, now))
             except Exception:
                 continue
         return out
@@ -332,16 +356,18 @@ class AtspiBackend:
             (top, left), (bottom, right) = corner(box[0], box[1], 1), corner(box[0] + box[2], box[1] + box[3], -1)
         except LookupError:
             return out
-        for row in range(top, bottom + 1):
-            for column in range(left, right + 1):
-                if timer.over:
-                    return out
-                cell = tuple(self._call(table[0], table[1], TABLE, "GetAccessibleAt", "ii", (row, column))[0])
-                focused = _has(self._state(cell), S_FOCUSED)
-                if (text := self._text(cell)) or focused:
-                    where = self._extents(cell)
-                    if where is not None and where[2] > 0 and where[3] > 0:
-                        out.append(Node(role="list_item", bounds=where, name=self._name(cell), value=text, focused=focused, native_id=cell[1]))
+        got = self._many([(*table, TABLE, "GetAccessibleAt", "ii", (row, column)) for row in range(top, bottom + 1) for column in range(left, right + 1)])
+        cells = [tuple(x[0]) for x in got if x and x[0][1] != NULL]
+        texts = self._many([(*c, TEXT, "GetText", "ii", (0, -1)) for c in cells])
+        states = self._many([(*c, ACC, "GetState", None, ()) for c in cells])
+        for cell, said, state in zip(cells, texts, states, strict=True):
+            if timer.over:
+                break
+            text, focused = str(said[0]).rstrip("\r\n")[:400] if said else "", bool(state) and _has(_bits(state[0]), S_FOCUSED)
+            if text or focused:
+                where = self._extents(cell)
+                if where is not None and where[2] > 0 and where[3] > 0:
+                    out.append(Node(role="list_item", bounds=where, name=self._name(cell), value=text, focused=focused, native_id=cell[1]))
         return out
 
     def _from_cache(self, win: tuple[str, str], timer: Timer, max_nodes: int) -> list[Node] | None:

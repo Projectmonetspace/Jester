@@ -418,6 +418,22 @@ def test_find_desktop_entry(tmp_path, monkeypatch):
     assert launcher.find_desktop_entry("photoshop") is None
 
 
+def test_a_folder_that_isnt_yours_doesnt_stop_every_app(tmp_path, monkeypatch):
+    """A list of folders taken over from another account: opening anything failed with “Permission denied”."""
+    from jester_desktop import launcher
+    (tmp_path / "applications").mkdir()
+    real = launcher.Path.is_dir
+
+    def is_dir(self, *a, **k):
+        if "theirs" in str(self):
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *a, **k)
+    monkeypatch.setattr(launcher.Path, "is_dir", is_dir)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "theirs"))
+    assert launcher._desktop_dirs()[0] == tmp_path / "applications"
+
+
 # --------------------------------------------------------------------------- device: typing verification
 
 class _FakeA11y:

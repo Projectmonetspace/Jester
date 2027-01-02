@@ -524,7 +524,10 @@ class RiskGate:
         settings_app = self.is_settings_app(obs)
         if name in _POINTER_ACTIONS and el is not None:
             label = self._without_names(el.label())
+            docs = self.rules["documents"]
+            look = docs["looks"] if _has_phrase(obs.app, docs["apps"]) else ()      # Format there is how the text looks, not a disk
             for cat, words in self._label_words(el, obs).items():
+                words = [w for w in words if w not in look] if look and cat == "delete" else words
                 if cat == "settings" and not settings_app:
                     continue
                 hit = _has_phrase(label, words)

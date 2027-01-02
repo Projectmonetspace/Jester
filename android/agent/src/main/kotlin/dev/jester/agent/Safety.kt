@@ -441,7 +441,10 @@ class RiskGate(
         val settingsApp = isSettingsApp(obs)
         if (name in POINTER_ACTIONS && el != null) {
             val label = withoutNames(el.label())
-            for ((cat, words) in labelWords(el, obs)) {
+            val docs = rules.map("documents")  // Format there is how the text looks, not a disk
+            val look = if (hasPhrase(obs.app, docs.strings("apps")) != null) docs.strings("looks") else emptyList()
+            for ((cat, all) in labelWords(el, obs)) {
+                val words = if (cat == "delete") all - look.toSet() else all
                 if (cat == "settings" && !settingsApp) continue
                 if (hasPhrase(label, words) != null) return cat to "the target is labelled “${label.take(40)}”"
             }

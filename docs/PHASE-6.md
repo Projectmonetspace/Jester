@@ -51,7 +51,7 @@ Access also ends when its time is over and when Jester quits. Nothing but a clic
 - While a program may see your screen, a small bar on it names the program and has a Stop button. Nothing is looked at while nothing asks.
 - What the program sees goes to the company whose model it uses. That is between you and that program.
 
-- **Windows with administrator rights** (Task Manager, installers): Jester can show them, minimize them, bring them back and close them. Windows lets no ordinary program read, click or type there, and while such a window is in front Jester's mouse and keys reach nothing else either. The program is told so, and the step is yours. If you want Jester to work there, quit it and open it with **Run as administrator**. Programs that Jester opens then have these rights too, and so has whatever a connected program does through it. Use it for that one job, then open Jester the usual way again.
+- **Windows with administrator rights** (Task Manager, installers): Jester can show them, minimize them, bring them back and close them. Windows lets no ordinary program read, click or type there, and while such a window is in front Jester's mouse and keys reach nothing else either. The program is told so, and the step is yours. If you want Jester to work there, press **Restart as administrator** under **Manage**, below Full access. Windows asks you, and Jester comes back with these rights. Programs that Jester opens then have them too, and so has whatever a connected program does through it. Use it for that one job, then quit Jester and open it the usual way again. The button is there only if your own account is an administrator's.
 - **After an update of Jester, close the connected program completely, open it again and start a new conversation.** Codex keeps the list of tools a conversation began with. `jester_info` tells the program to say so.
 
 ## The tools
@@ -120,6 +120,10 @@ Manage → **Advanced** has the entry as text, the copies of the file before eac
 - **Updates.** The entry names a place in Jester's own folder that always leads to the Jester you use, also when you move a portable copy and start it once from its new place. **On Windows an update ends the connector** that open programs are using, because files in use can't be replaced there. Start those programs again afterwards, or reconnect Jester in them (`/mcp` in Claude Code).
 - **Uninstalling** on Windows takes the entries out first. A portable copy, a Mac and a Linux package can't do that by themselves: press **Remove** first, or run `jester agents remove --all`.
 - `jester agents list` shows what is registered.
+
+**When the program itself is stuck**, it can read [a guide written for it](../spec/agent-guide.md): how to do things, what an answer means, what it can't do. Jester gives it the address and the text, so it needs no web search of its own.
+
+**Something doesn't work?** Press **Report a problem** at the end of Tools → External agents, or let the program write the report. Jester shows you the text first. Nothing is sent: you can change it, and only your click opens GitHub's form with it, where you submit it yourself. GitHub shows reports to everybody, so leave out what is private.
 
 ## What protects it
 
