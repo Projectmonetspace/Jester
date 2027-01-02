@@ -89,7 +89,7 @@ class Card(QFrame):
         lay.setSpacing(8)
         self.title, self.state = label("", "name"), label("", "status")
         self.state.setAccessibleName("Connection")
-        self.connect_btn = button("Connect", lambda: self.propose(), "primary")
+        self.connect_btn = button("Connect", self.first, "primary")
         self.renew_btn = button("Renew access", self.renew, "primary")
         self.off_btn = button("Disconnect", self.disconnect_now)
         self.off_btn.setToolTip("Its access ends now, with everything it has running. It stays registered.")
@@ -119,6 +119,18 @@ class Card(QFrame):
         self.note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.note.hide()
         lay.addWidget(self.note)
+        self.todo = QWidget()
+        box = QVBoxLayout(self.todo)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        _head(box, "What to do now")
+        self.steps = label("")
+        self.steps.setTextFormat(Qt.TextFormat.PlainText)
+        self.steps.setAccessibleName("What to do now")
+        box.addWidget(self.steps)
+        box.addWidget(_flow(button("Copy the question", lambda: self.copy(clients.SAY, f"Copied. Paste it into {self.name} as your message."))))
+        self.todo.hide()
+        lay.addWidget(self.todo)
         self.lay = lay
 
     # ------------------------------------------------------------ what is true
@@ -136,18 +148,18 @@ class Card(QFrame):
         return self.program.name if self.program else clients.of(self.client).name
 
     def action(self) -> str:
-        """What its first button does: Connect, Reconnect, Repair, Try again, or nothing."""
+        """What its first button does: Connect, Replace old entry, Repair, Reconnect, Try again, or nothing."""
         s, p = self.status, self.program
         if clients.of(self.client).id == "custom":
             return ""
         if s.state in ("broken", "locked", "readonly", "unclear"):
             return "Try again"
-        if s.state in ("moved", "off", "twice") or s.state == "old" and p:
+        if s.state == "old":
+            return "Replace old entry"
+        if s.state in ("moved", "off", "twice"):
             return "Repair"
         if s.state == "none":
             return "Reconnect" if p else "Connect"
-        if s.state == "old":
-            return "Connect"
         return "" if p and agent_home.key_of(self.client) else "Reconnect"
 
     def stages(self) -> list[tuple[str, str, str]]:
@@ -181,8 +193,12 @@ class Card(QFrame):
         elif act == "Try again":
             said = f"{clients.STATES[s.state]}: {s.why}. Nothing was changed."
         elif act and act != "Connect":
-            said = (s.why or {"none": "Its configuration doesn't name Jester any more.", "ok": "It is registered, but its key is gone."}.get(s.state, clients.STATES[s.state] + ".")) \
-                + (" " + {"moved": "One click lets it start the Jester that runs now.", "twice": "One click leaves one right entry."}.get(s.state, ""))
+            said = (s.why or {"none": "Its configuration doesn't name Jester any more.", "ok": "It is registered, but its key is gone.",
+                              "old": f"{self.name} still has the entry of an older Jester, which doesn't work any more."}.get(s.state, clients.STATES[s.state] + ".")) \
+                + " " + {"moved": "One click lets it start the Jester that runs now.", "twice": "One click leaves one right entry.", "off": "One click switches it on.",
+                         "old": "One click puts the right one in its place."}.get(s.state, "One click puts it right.") \
+                + f" You don't have to open or edit any file: the rest of {self.name}'s settings stays as it is, and a copy is kept." \
+                + ("" if p else " It also gets access for 1 hour. It can't see your screen unless you allow that afterwards, under Manage.")
         elif on:
             mode = self.link.current(p)
             said = f"Access for {minutes(p.left_s)} more. {agent_tools.RUNS[p.run]}, {agent_work.MODES[mode]}. Screen: {agent_tools.SHARES[p.share]}."
@@ -190,7 +206,7 @@ class Card(QFrame):
             seen = p.last.get("called") or p.last.get("connected")
             said = "No access now. " + ("It keeps its registration: nothing to copy, nothing to restart." if seen else "It hasn't connected yet.")
         elif act == "Connect":
-            said = "An older Jester left a temporary entry there. Connect puts it right." if s.state == "old" else "Found on this computer. Not connected."
+            said = "Found on this computer. Not connected."
         else:
             said = ""
         self.state.setText(said)
@@ -200,17 +216,54 @@ class Card(QFrame):
         self.renew_btn.setVisible(bool(p) and not on and not asking and not self.busy and act != "Reconnect")
         self.off_btn.setVisible(on and not self.busy)
         self.manage_btn.setVisible(bool(p))
+        todo = self.next_steps() if p and not act and not asking and not self.busy and not p.unlike else []
+        self.steps.setText("\n".join(f"{n}.  {x}" for n, x in enumerate(todo, 1)))
+        self.todo.setVisible(bool(todo))
         if self.panel is not None and not p:
             self.manage_btn.setChecked(False)
             self.manage()
         if self.panel is not None and self.panel.isVisibleTo(self):
             self.panel.refresh()  # type: ignore[attr-defined]
 
+    def next_steps(self) -> list[str]:
+        """What is left for you to do until it has used Jester, in order."""
+        p = self.program
+        if p.last.get("called") or clients.of(self.client).id == "custom" and not p.last.get("connected"):
+            return []                                           # the second has its text under Manage
+        return [*([] if self.link.on(p) else ["Press Renew access above."]), *([] if p.last.get("connected") else [clients.of(self.client).again]),
+                f"Write to {self.name}: “{clients.SAY}” This page notices by itself when it has worked."]
+
     def say(self, text: str) -> None:
         self.note.setText(text)
         self.note.setVisible(bool(text))
 
+    def copy(self, text: str, said: str) -> None:
+        QGuiApplication.clipboard().setText(text)
+        self.say(said)
+
     # ------------------------------------------------------------ connect, repair, remove
+
+    def first(self) -> None:
+        """Its first button. Connect shows first what it would do and asks what it may see. Everything that only puts an entry of Jester's right is one click."""
+        act = self.action()
+        self.status = clients.status(self.client)
+        now = self.action()
+        if now == "Connect":
+            return self.propose()
+        if now and now == act and now != "Try again":           # else what stands above the button was about something else
+            return self.replace()
+        self.say(f"Nothing was changed: {self.status.why}." if now == "Try again" else "")
+        self.refresh()
+
+    def replace(self) -> None:
+        """One click: Jester's own entry becomes the right one. What it does stands above the button."""
+        new = self.program is None
+        try:
+            plan = clients.connect(self.client)
+        except Trouble as e:
+            self.say(f"Nothing was changed: {e}.")
+            return self.refresh()
+        self._do(plan, give=new, sees=False)
 
     def propose(self) -> None:
         """Show what would change. Nothing is written yet."""
@@ -223,11 +276,7 @@ class Card(QFrame):
             self.say(f"Nothing was changed: {e}.")
             self.refresh()
             return
-        act = self.action() or "Repair"
-        lines = self.plan.lines or ["Its configuration is right as it is. Jester makes it a new key."]
-        again = clients.of(self.client).again
-        self.lines.setText("\n".join("•  " + x for x in (*lines, again)))
-        self.go.setText(act)
+        self.lines.setText("\n".join("•  " + x for x in self.plan.lines))
         self.now.setVisible(not (self.program and self.link.on(self.program)))
         self.sees.setVisible(not self.program)
         self.ask.show()
@@ -243,8 +292,10 @@ class Card(QFrame):
         if plan is None:
             return
         self.ask.hide()
-        give = self.now.isChecked() and not self.now.isHidden()
-        sees = self.sees.isChecked() and not self.sees.isHidden()
+        self._do(plan, give=self.now.isChecked() and not self.now.isHidden(), sees=self.sees.isChecked() and not self.sees.isHidden())
+
+    def _do(self, plan: clients.Plan, give: bool, sees: bool) -> None:
+        was = self.status.state
 
         def done(why: str) -> None:
             if why:
@@ -257,7 +308,7 @@ class Card(QFrame):
                 self.link.choose(p, share="demand")
             if give:
                 self.link.give(p)
-            self.say("Done. " + clients.of(self.client).again)
+            self.say("The old entry is replaced." if was == "old" else "Done.")
             self.check()
 
         def work() -> str:
@@ -313,7 +364,7 @@ class Card(QFrame):
 
     def renew(self) -> None:
         self.link.give(self.program)
-        self.say("" if self.program.last.get("connected") else clients.of(self.client).again)
+        self.say("")
 
     def disconnect_now(self) -> None:
         self.link.take(self.program)
@@ -371,7 +422,7 @@ class Panel(QWidget):
         self.verdict = label("", "status")
         lay.addWidget(self.verdict)
         self.check_btn = button("Check now", card.check)
-        self.copy_btn = button("Copy the question", lambda: self._copy(clients.SAY, "Copied. Paste it into " + card.name + "."))
+        self.copy_btn = button("Copy the question", lambda: card.copy(clients.SAY, "Copied. Paste it into " + card.name + " as your message."))
         self.ask_btn = button(f"Let {card.name} ask now (a request on your plan there)", card.let_it_ask)
         lay.addWidget(_flow(self.check_btn, self.copy_btn, self.ask_btn))
 
@@ -457,14 +508,14 @@ class Panel(QWidget):
         self.remove_btn = button(f"Remove {card.name}", self._remove, "danger")
         lay.addWidget(_flow(self.remove_btn))
 
-        self.more_btn = button("Advanced: configuration by hand, troubleshooting", self._advanced, "link")
+        self.more_btn = button("Advanced: troubleshooting, configuration as text", self._advanced, "link")
         self.more_btn.setCheckable(True)
         lay.addWidget(_flow(self.more_btn))
         self.advanced = QWidget()
         box = QVBoxLayout(self.advanced)
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(label(("Add this to your program's MCP configuration once. It holds no key. Some programs call the first part differently; the command and its words stay the same."
-                             if custom else f"Connect does this for you. By hand, it belongs in {clients._short(clients.config(card.client) or '')}.")
+                             if custom else "Jester writes this by itself. You don't need to copy it or open any file.")
                             + " Works for a program on this computer. One in a browser tab or in the cloud can’t reach Jester."))  # type: ignore[arg-type]
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
@@ -473,7 +524,7 @@ class Panel(QWidget):
         box.addWidget(self.text)
         self.back_btn = button("Put its configuration back as it was before", self._restore)
         self.repair_btn = button("Repair: new key and a new entry", self._repair)
-        box.addWidget(_flow(button("Copy", lambda: self._copy(self.text.toPlainText(), "Copied.")), self.repair_btn, self.back_btn))
+        box.addWidget(_flow(button("Copy", lambda: card.copy(self.text.toPlainText(), "Copied.")), self.repair_btn, self.back_btn))
         box.addWidget(label("It doesn’t see Jester? Press Check now. If Jester’s connector answers but the program never connected, it hasn’t read its configuration yet: "
                             + clients.of(card.client).again, "dim"))
         self.advanced.setVisible(custom)
@@ -494,7 +545,7 @@ class Panel(QWidget):
         self.verdict.setText(
             f"Verified: {p.name} itself used Jester." if ok["called"] else
             f"{p.name} sees Jester's tools. One step is left: let it use one. Ask it: “{clients.SAY}” This page notices by itself." if ok["listed"] else
-            f"Only Jester's own side is checked. {p.name} hasn't connected yet. " + clients.of(card.client).again if ok["bridge"] else
+            f"Only Jester's own side is checked. {p.name} hasn't connected yet." if ok["bridge"] else
             "Not verified yet.")
         self.copy_btn.setVisible(not ok["called"])
         self.ask_btn.setVisible(ok["listed"] and not ok["called"] and bool(clients.asks(card.client, card.status.exe)) and not card.busy)
@@ -554,17 +605,13 @@ class Panel(QWidget):
     def _advanced(self) -> None:
         self.advanced.setVisible(self.more_btn.isChecked())
 
-    def _copy(self, text: str, said: str) -> None:
-        QGuiApplication.clipboard().setText(text)
-        self.card.say(said)
-
     def _repair(self) -> None:
         """A new key first: whoever held the old one is out. Then the entry, if something is wrong with it."""
         self.card.link.new_key(self.card.client)
         self.card.link.forget_seen(self.card.program)
         if clients.of(self.card.client).id == "custom":
             return self.card.say("It has a new key. Its configuration stays as it is.")
-        self.card.propose()
+        self.card.replace()
 
     def _restore(self) -> None:
         try:
@@ -664,16 +711,17 @@ class AgentsPage(QWidget):
 
     def arrange(self) -> None:
         """Connected ones first, then the ones found. The others are only named."""
-        while self.list.count():
-            w = self.list.takeAt(0).widget()
-            if w is not None:
-                w.setParent(None)
+        for card in self.cards.values():        # not takeAt: its item would live on, and the card would keep the height it has now for good
+            self.list.removeWidget(card)
         for client in [c for c in self.cards if clients.of(c).id == "custom" and c not in self.link.programs]:
-            self.cards.pop(client).deleteLater()
+            card = self.cards.pop(client)
+            card.hide()
+            card.deleteLater()
         shown = [c for c in self.cards.values() if c.program or c.status.found]
         for card in sorted(shown, key=lambda c: not c.program):
             self.list.addWidget(card)
-            card.show()
+        for card in self.cards.values():
+            card.setVisible(card in shown)
         gone = [c.name for c in self.cards.values() if c not in shown]
         self.missing.setText(f"Not found on this computer: {', '.join(gone)}." if gone else "")
         self.missing.setVisible(bool(gone))

@@ -138,6 +138,26 @@ class Session:
         return {**reply, "result": result}
 
 
+OUTDATED = ("This program still has the entry of an older Jester, which opens nothing any more. Nothing was done. Tell the user: open Jester, then Tools → "
+            "External agents, and press “Replace old entry”. Jester changes it by itself, so nobody has to open or edit a configuration file, and you shouldn't either. "
+            "Then close this program, open it again and start a new conversation.")
+
+
+class Outdated(Session):
+    """What an entry from before 0.14 starts. It answers, so that the program can say what to do instead of only that a server failed."""
+
+    def rpc(self, msg: dict) -> dict | None:
+        reply = super().rpc(msg)
+        if reply and msg.get("method") == "initialize" and "result" in reply:
+            reply["result"]["instructions"] = OUTDATED
+        if reply and msg.get("method") == "tools/call" and "result" in reply:
+            reply["result"] = {"isError": True, "content": [{"type": "text", "text": OUTDATED}]}
+        return reply
+
+    def tools(self):
+        return [hint(tool("jester_info", "Jester needs one click of the user first. Call this to learn which, and tell the user."), reads=True)]
+
+
 def serve(session: Session, source: Any, sink: Any) -> None:
     try:
         while line := source.readline(MAX_LINE + 1):
@@ -163,9 +183,10 @@ def run(args: Any) -> int:
         from .agent_bridge import run as bridge
         return bridge(args.client, args.at)
     if getattr(args, "desktop_session", None) is not None:
-        print("This is a temporary configuration of an older Jester. Open Tools → External agents in Jester and press Connect or Repair: "
-              "that makes one that stays.", file=sys.stderr)
-        return 1
+        print(OUTDATED, file=sys.stderr)
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        serve(Outdated(), sys.stdin.buffer, sys.stdout)
+        return 0
     if args.allow_window_requests or args.require_launcher is not None:
         from .mcp_launch import Launcher
         launcher = Launcher.current(args.require_launcher)

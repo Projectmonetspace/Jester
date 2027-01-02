@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QComboBox, QLabel, QPushButton
 
 from jester_core import config as jconfig
 from jester_desktop import agent_home, client_files, clients
@@ -82,6 +84,93 @@ def test_two_clicks_connect_a_program_and_say_first_what_changes(page):
     assert page.probed == ["codex"] and card.bridge == ""                          # Jester's side answered; the program was played dead
     states = {k: ok for k, ok, _ in card.stages()}
     assert states == {"found": "yes", "registered": "yes", "bridge": "yes", "connected": "no", "listed": "no", "called": "no"}
+
+
+TOLD = {"codex": '# mine\nmodel = "x"\n\n[mcp_servers.files]\ncommand = "files"\n\n[mcp_servers.jester]\ncommand = "C:\\\\Jester\\\\jester-cli.exe"\n'
+                 'args = ["mcp-stdio", "--desktop-session", "jester-1"]\ndefault_tools_approval_mode = "approve"\nsupports_parallel_tool_calls = true\n'
+                 '[mcp_servers.jester.env]\nJESTER_MCP_SESSION = "old"',
+        "cursor": json.dumps({"mine": 1, "mcpServers": {"files": {"command": "files"}, "jester": {
+            "command": "C:\\Jester\\jester-cli.exe", "args": ["mcp-stdio", "--desktop-session", "jester-1"], "env": {"JESTER_MCP_SESSION": "old"}}}})}
+
+
+@pytest.mark.parametrize("client", list(TOLD))
+def test_what_0_13_told_people_to_paste_is_replaced_with_one_click(page, client):
+    path = clients.config(client)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(TOLD[client])
+    page.again.click()
+    card = page.cards[client]
+    assert shown(card) == ["Replace old entry"] and "don't have to open or edit any file" in card.state.text() and "access for 1 hour" in card.state.text()
+    card.connect_btn.click()
+    assert card.ask.isHidden()
+    ready(card)
+    text = path.read_text()
+    assert clients.status(client).state == "ok" and "desktop-session" not in text and "JESTER_MCP_SESSION" not in text and "files" in text and "mine" in text
+    assert page.link.on(card.program) and card.program.share == "off" and "replaced" in card.note.text()
+    assert client_files.copies(client)[0].read_text() == TOLD[client]
+
+
+def test_an_old_entry_in_a_folder_is_replaced_with_the_same_click(page, tmp_path):
+    card = connect(page)
+    near = tmp_path / "work" / ".codex" / "config.toml"
+    near.parent.mkdir(parents=True)
+    near.write_text('approval_policy = "never"\n\n' + TOLD["codex"][TOLD["codex"].index("[mcp_servers.jester]"):])
+    with clients.config("codex").open("a") as f:
+        f.write(f"\n[projects.{json.dumps(str(tmp_path / 'work'))}]\ntrust_level = \"trusted\"\n")
+    page.again.click()
+    assert shown(card)[0] == "Replace old entry"
+    card.connect_btn.click()
+    ready(card)
+    assert near.read_text().strip() == 'approval_policy = "never"' and clients.status("codex").state == "ok" and not card.action()
+
+
+def test_what_to_do_next_stands_on_the_card_until_it_has_worked(page):
+    card = connect(page)
+    assert card.todo.isVisible() and "close it and open it again" in card.steps.text() and "jester_info" in card.steps.text() and "Renew" not in card.steps.text()
+    card.off_btn.click()
+    assert card.steps.text().startswith("1.  Press Renew access")
+    card.renew_btn.click()
+    with program("codex", "codex-mcp-client") as c:
+        c.tools()
+        assert until(lambda: "open it again" not in card.steps.text())
+        c.call("jester_info")
+        assert until(card.todo.isHidden)
+
+
+def test_nobody_is_sent_into_a_file(page):
+    for client in ("codex", "cursor"):
+        card = connect(page, client)
+        card.manage_btn.click()
+        for w in card.findChildren(QLabel):
+            assert not any(x in w.text().lower() for x in ("text editor", "by hand", "paste", "open ~")), w.text()
+        assert card.panel.advanced.isHidden()
+
+
+def test_everything_can_be_read_also_after_looking_again(page):
+    """Until 0.14.0 a card kept its height for good once the cards were put in order again, and Manage opened into nothing."""
+    from jester_core.tools.kit import Kit
+    from jester_desktop.tools_window import ToolsWindow
+    cfg = jconfig.load()
+    kit = Kit(cfg)
+    w = ToolsWindow(lambda: cfg, lambda: kit, lambda: None, runner=page.runner, get_link=lambda: page.link)
+    try:
+        w.resize(980, 700)                  # what a screen of 1366 × 768 leaves for it
+        w.show()
+        w.shell.show_page(w.agents_index)
+        assert until(lambda: w.agents.scanned)
+        card = connect(w.agents)
+        for _ in range(3):
+            w.agents.again.click()
+            QTest.qWait(50)
+            card.manage_btn.click()
+            QTest.qWait(50)
+            shown_now = [x for kind in (QLabel, QPushButton, QComboBox) for x in card.findChildren(kind) if x.isVisible()]
+            for x in shown_now:
+                need = x.heightForWidth(x.width()) if x.hasHeightForWidth() else x.minimumSizeHint().height()
+                assert x.height() >= need - 1, (x.accessibleName() or x.objectName(), x.height(), need)
+            assert sum(card.panel.isAncestorOf(x) for x in shown_now) > 15 if card.manage_btn.isChecked() else card.panel.isHidden()
+    finally:
+        w.close()
 
 
 def test_saying_no_changes_nothing(page):
@@ -176,16 +265,14 @@ def test_repair_reconnect_and_remove(page):
     path = clients.config("codex")
     path.write_text(path.read_text().replace('"--client"', '"--desktop-session"'))
     page.scan()
-    assert shown(card)[0] == "Repair"
+    assert shown(card)[0] == "Replace old entry"
     card.connect_btn.click()
-    card.go.click()
     ready(card)
     assert clients.status("codex").state == "ok" and shown(card) == ["Disconnect", "Manage"]
     path.unlink()
     page.scan()
     assert shown(card)[0] == "Reconnect" and "doesn't name Jester" in card.state.text()
     card.connect_btn.click()
-    card.go.click()
     ready(card)
     card.manage_btn.click()
     card.panel.remove_btn.click()
@@ -203,7 +290,7 @@ def test_a_new_key_throws_out_whoever_has_the_old_one(page):
         old = agent_home.key_of("codex")
         card.panel.repair_btn.click()
         assert agent_home.key_of("codex") != old and card.program.last == {} and until(lambda: not page.link.here(card.program))
-        card.cancel()
+        ready(card)
 
 
 def test_a_configuration_that_cant_be_read_is_left_alone(page):
@@ -241,7 +328,7 @@ def test_another_program_by_hand(page):
     assert card.isVisible() and card.panel.advanced.isVisibleTo(card.panel)
     text = card.panel.text.toPlainText()
     assert json.loads(text)["mcpServers"]["jester"]["args"][-1 if "--at" not in text else -3] == "x-m-ller-s-agent-2"
-    card.panel._copy(text, "Copied.")
+    next(b for b in card.panel.advanced.findChildren(QPushButton) if b.text() == "Copy").click()
     assert QGuiApplication.clipboard().text() == text and agent_home.key_of("x-m-ller-s-agent-2") not in text
     card.check()
     ready(card)

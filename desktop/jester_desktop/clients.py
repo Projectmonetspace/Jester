@@ -44,17 +44,15 @@ class Client:
 
 CLIENTS = {c.id: c for c in (
     Client("codex", "Codex", ("codex",), ("/Applications/Codex.app", "/Applications/ChatGPT.app"), ("mcp_servers",), toml=True,
-           again="Codex reads its configuration when it starts. If it is open now, finish what it is doing and start it again; “codex resume” goes on with the same "
-                 "conversation. In the app, start a new one."),
+           again="If Codex is open now, let it finish, close it and open it again. Then start a new conversation; in a terminal, “codex resume” goes on with the old one."),
     Client("claude-code", "Claude Code", ("claude",), (), ("mcpServers",),
-           again="Claude Code reads its servers when it starts. If it is open now, leave it with /exit when it suits you and go on with “claude --continue”: "
-                 "the conversation stays.", asks="Claude Code may ask about each of Jester's tools the first time. “Yes, don't ask again” is enough."),
+           again="If Claude Code is open now, leave it with /exit when it suits you. “claude --continue” goes on with the same conversation.", asks="Claude Code may ask about each of Jester's tools the first time. “Yes, don't ask again” is enough."),
     Client("cursor", "Cursor", ("cursor-agent", "cursor"), ("/Applications/Cursor.app", r"%LOCALAPPDATA%\Programs\cursor\Cursor.exe",
                                                             r"%ProgramFiles%\cursor\Cursor.exe"), ("mcpServers",),
            again="In Cursor, open Settings → Tools & MCP. If “jester” isn't there or is off, switch it on. Only if it doesn't appear, start Cursor again "
                  "when it suits you."),
     Client("opencode", "OpenCode", ("opencode",), ("/Applications/OpenCode.app",), ("mcp",),
-           again="OpenCode reads its servers when it starts. If it is open now, leave it when it suits you; “opencode --continue” goes on with the same conversation."),
+           again="If OpenCode is open now, leave it when it suits you. “opencode --continue” goes on with the same conversation."),
     Client("openclaw", "OpenClaw", ("openclaw",), ("/Applications/OpenClaw.app",), ("mcp", "servers"),
            again="OpenClaw takes it with its next answer."),
     Client("custom", "Custom MCP client", (), (), (), again="Start the program again, or let it read its servers anew."))}
@@ -160,9 +158,12 @@ def _line(one: Any) -> list[str]:
 
 
 def ours(one: Any) -> bool:
-    """Does this entry start Jester? By what it runs, not by what it is called."""
+    """Does this entry start Jester? By what it runs, not by what it is called. A temporary one is known by its key's name too, however it is started."""
     line = _line(one)
-    return "mcp-stdio" in line and (re.split(r"[\\/]", line[0])[-1].lower() in ("jester-cli", "jester-cli.exe", "jester", "jester.exe") or "jester_desktop.cli" in line)
+    if any(isinstance(one.get(k), dict) and OLD_ENV in one[k] for k in ("env", "environment")) if isinstance(one, dict) else False:
+        return True
+    return "mcp-stdio" in line and ("jester_desktop.cli" in line or any(
+        re.split(r"[\\/]", x)[-1].lower() in ("jester-cli", "jester-cli.exe", "jester", "jester.exe") for x in line[:line.index("mcp-stdio")]))
 
 
 @dataclass
@@ -176,6 +177,7 @@ class Status:
     state: str = "none"
     why: str = ""
     names: tuple[str, ...] = ()             # of the entries that start Jester
+    near: tuple[Path, ...] = ()             # files in folders of yours whose own old entry counts there, before this one
     foreign: bool = False                   # a server of somebody else is called "jester"
     exists: bool = False
 
@@ -184,7 +186,7 @@ class Status:
         return bool(self.exe) or self.exists
 
 
-STATES = {"none": "Not connected yet", "ok": "Registered", "old": "An older, temporary entry", "moved": "Points to another copy of Jester", "off": "Switched off there",
+STATES = {"none": "Not connected yet", "ok": "Registered", "old": "An entry of an older Jester, which doesn't work any more", "moved": "Points to another copy of Jester", "off": "Switched off there",
           "twice": "Registered more than once", "broken": "Its configuration can't be read", "locked": "Its configuration is in use", "readonly": "Its configuration is write-protected",
           "unclear": "Its configuration is unusual"}
 
@@ -204,11 +206,51 @@ def _read(client: str, text: str) -> Any:
     return client_files.read_toml(text) if CLIENTS[client].toml else client_files.read_json(text).data
 
 
+def _readable(client: str, text: str) -> Any:
+    """The same, also of a file that only can't be read because Jester stands in it twice."""
+    return _read(client, text if not CLIENTS[client].toml or _fine(text) else client_files.toml_drop(text, CLIENTS[client].table[0], NAME))
+
+
 def _locals(doc: Any) -> list[tuple[str, str]]:
     """Claude Code can also have a server for one folder only, and that one counts there: (folder, name) of those that start Jester."""
     projects = doc.get("projects") if isinstance(doc, dict) else None
     return [(str(where), name) for where, p in (projects.items() if isinstance(projects, dict) else ()) if isinstance(p, dict)
             for name, one in (p.get("mcpServers") or {}).items() if ours(one)]
+
+
+NEAR = {"codex": ((".codex", "config.toml"), ("mcp_servers",)), "claude-code": ((".mcp.json",), ("mcpServers",))}
+
+
+def _slow(folder: str) -> bool:
+    """On another computer, where a look can take half a minute."""
+    if folder.startswith(("\\\\", "//")):
+        return True
+    if WIN and (drive := os.path.splitdrive(folder)[0]):
+        import ctypes
+        return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 4  # type: ignore[attr-defined]
+    return False
+
+
+def _near(client: str, doc: Any) -> dict[Path, tuple[str, ...]]:
+    """Codex and Claude Code also read a file in the folder they work in, and that one wins. {file: names of the entries there that start another
+    Jester than the one of now}. Only in folders their own configuration names."""
+    if client not in NEAR or not isinstance(doc, dict) or not isinstance(doc.get("projects"), dict):
+        return {}
+    (way, table), main, out = NEAR[client], config(client), {}
+    for folder in list(doc["projects"])[:300]:
+        if not os.path.isabs(folder) or _slow(folder):
+            continue
+        path = Path(folder).joinpath(*way)
+        try:
+            if path == main or not path.is_file() or main is not None and main.exists() and path.samefile(main):
+                continue
+            there = _read(client, client_files.text_of(client_files.load(path)))
+        except (Trouble, OSError, ValueError):
+            continue                        # not ours to judge
+        have = there.get(table[0]) if isinstance(there, dict) else None
+        if names := tuple(n for n, one in (have.items() if isinstance(have, dict) else ()) if ours(one) and _line(one) != _line(entry(client))):
+            out[path] = names
+    return out
 
 
 def status(client: str) -> Status:
@@ -229,6 +271,7 @@ def status(client: str) -> Status:
             if CLIENTS[client].toml and len(client_files.toml_blocks(text, CLIENTS[client].table[0], NAME)) > 1 \
                     and _fine(client_files.toml_drop(text, CLIENTS[client].table[0], NAME)):
                 s.state, s.names, s.why = "twice", (NAME, NAME), "Codex can't read its configuration, because Jester stands in it twice."
+                s.near = tuple(_near(client, _readable(client, text)))
                 return s
             s.state, s.why = e.kind, str(e)
             return s
@@ -239,7 +282,11 @@ def status(client: str) -> Status:
     s.names = tuple(n for n, one in have.items() if ours(one))
     s.foreign = NAME in have and not ours(have[NAME])
     near = _locals(doc) if client == "claude-code" else []
-    if len(s.names) + len(near) > 1 or near:
+    files = _near(client, doc)
+    s.near = tuple(files)
+    if files:
+        s.state = "old"
+    elif len(s.names) + len(near) > 1 or near:
         s.state = "twice"
         if near:
             s.why = f"Also for {len(near)} folder{'s' if len(near) > 1 else ''} of its own, and there that entry counts."
@@ -271,15 +318,31 @@ class Plan:
     client: str
     lines: list[str] = field(default_factory=list)
     change: Change | None = None
+    before: list[Change] = field(default_factory=list)                          # files in your folders that come first
     commands: list[tuple[list[str], str]] = field(default_factory=list)         # its own commands, and the folder to run them in
     undo: list[list[str]] = field(default_factory=list)
 
     @property
     def nothing(self) -> bool:
-        return not self.commands and (self.change is None or self.change.nothing)
+        return not self.commands and not self.before and (self.change is None or self.change.nothing)
 
     def apply(self) -> None:
         """Do it. Trouble: nothing, or nothing any more, is changed."""
+        done: list[Change] = []
+        try:
+            for change in self.before:
+                client_files.write(change)
+                done.append(change)
+            self._main()
+        except Trouble:
+            for change in reversed(done):
+                try:
+                    client_files.write(Change(change.path, change.after, change.before or b"", change.client))
+                except Trouble:
+                    log.warning("a folder's own configuration couldn't be put back")
+            raise
+
+    def _main(self) -> None:
         if self.change is not None:
             client_files.write(self.change)
         for args, where in self.commands:
@@ -299,12 +362,28 @@ def _run(args: list[str], where: str = "", seconds: float = 40) -> subprocess.Co
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+def _without(client: str, files: tuple[Path, ...], doc: Any) -> tuple[list[Change], list[str]]:
+    """Takes the old entries out of files in your folders: the one for everywhere counts there then."""
+    changes, lines, found = [], [], _near(client, doc)
+    for path in files:
+        names, table = found.get(path, ()), NEAR[client][1]
+        client_files.writable(path)
+        raw = client_files.load(path)
+        text = new = client_files.text_of(raw)
+        for n in names:
+            new = client_files.toml_drop(new, table[0], n) if CLIENTS[client].toml else client_files.json_drop(new, (*table, n))
+        change = _checked(client, path, raw, text, new, set(names))
+        changes.append(Change(path, raw, change.after, client + "-folder"))
+        lines.append(f"Takes the old entry out of {_short(path)} too: in that folder it counted before the right one.")
+    return changes, lines
+
+
 def _checked(client: str, path: Path, raw: bytes | None, text: str, new: str, names: set[str]) -> Change:
     """Read the result again. All but Jester's entries must say what it said."""
     bom = "\ufeff" if text.startswith("\ufeff") and not new.startswith("\ufeff") else ""
     try:
         after = _read(client, new)
-        before = _read(client, text) if not CLIENTS[client].toml or _fine(text) else _read(client, client_files.toml_drop(text, CLIENTS[client].table[0], NAME))
+        before = _readable(client, text)
     except Trouble:
         raise Trouble("unclear", "the change couldn't be made safely") from None
     if not client_files.same_but(before, after, CLIENTS[client].table, names):
@@ -327,6 +406,8 @@ def connect(client: str) -> Plan:
     if s.state == "ok":
         return plan
     extra = [n for n in dict.fromkeys(s.names) if n != name]
+    if s.near:
+        plan.before, plan.lines = _without(client, s.near, _readable(client, text))
     if client == "claude-code" and _command(s.exe):
         # Its own command: it writes this file all the time, and only it knows how to do that beside an open session.
         doc = _read(client, text)
@@ -349,7 +430,9 @@ def connect(client: str) -> Plan:
             for n in extra:
                 new = client_files.toml_drop(new, table, n)
             keep = _servers(client, _read(client, new)).get(name) or {}
-            drop = tuple(k for k in ("env",) if set(keep.get("env") or {}) == {OLD_ENV}) + (("enabled",) if keep.get("enabled") is False else ())
+            drop: tuple[str, ...] = ("enabled",) if keep.get("enabled") is False else ()
+            if isinstance(keep.get("env"), dict) and OLD_ENV in keep["env"]:
+                drop += ("env" if len(keep["env"]) == 1 else "env." + OLD_ENV,)
             # Times and questions you set yourself stay as you set them.
             put = {k: v for k, v in want.items() if k in ("command", "args") or k not in keep}
             new = client_files.toml_set(new, table, name, put, drop)
@@ -378,7 +461,7 @@ def connect(client: str) -> Plan:
     if extra:
         plan.lines.append(f"Takes out {' and '.join(f'“{n}”' for n in extra)}, which also start{'s' if len(extra) == 1 else ''} Jester.")
     if s.state == "old":
-        plan.lines.append("Takes the place of the temporary entry of an older Jester.")
+        plan.lines.append("Takes the place of the entry an older Jester left.")
     if s.state == "moved":
         plan.lines.append("Lets it start the Jester that is running now.")
     if s.foreign:
@@ -393,17 +476,21 @@ def remove(client: str) -> Plan:
     """Take every entry out that starts Jester."""
     c, s = of(client), status(client)
     plan = Plan(client)
-    if s.path is None or not s.names and s.state != "twice":
+    if s.path is None or not s.names and not s.near and s.state != "twice":
         if s.state in ("broken", "locked", "unclear"):
             raise Trouble(s.state, s.why)
         return plan
     client_files.writable(s.path)
     raw = client_files.load(s.path)
     text = client_files.text_of(raw)
+    if s.near:
+        plan.before, plan.lines = _without(client, s.near, _readable(client, text))
     if client == "claude-code" and _command(s.exe):
         plan.commands = [([s.exe, "mcp", "remove", "-s", "local", n], where) for where, n in _locals(_read(client, text)) if os.path.isdir(where)]
         plan.commands += [([s.exe, "mcp", "remove", "-s", "user", n], "") for n in s.names]
         plan.lines.append("Runs “claude mcp remove”, Claude Code's own command.")
+        return plan
+    if not s.names:
         return plan
     new = text
     for n in s.names:

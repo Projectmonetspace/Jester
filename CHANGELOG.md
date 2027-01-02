@@ -3,6 +3,16 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Unreleased
+
+**Fixed: Tools → External agents**
+
+- **Manage could open squashed, with nothing readable in it.** It happened after **Look again**, on every system: the card kept the height it had.
+- **An old connection is replaced with one click.** A program connected with 0.13 or older shows **Replace old entry**. Jester changes it itself; you open no file and paste nothing. The rest of the program's settings stays, and a copy is kept. **Repair** and **Reconnect** are one click now too.
+- **An old entry in a project folder no longer wins.** Codex and Claude Code read a file in the folder they work in before the one for everywhere. Jester showed *Registered* although the old entry was used there. It finds those now and takes them out with the same click.
+- **What to do now** stands on the card, in numbered steps, until the program has used Jester.
+- A program that still has the old entry is told what you need to click, instead of only that a server failed.
+
 ## [0.14.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.0) (2027-01-02)
 
 Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each one once, with two clicks. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/docs/V0.14.md).

@@ -9,14 +9,15 @@ For 0.11 to 0.13, where you copied a configuration with a temporary key for each
 1. Open **Tools → External agents**. Jester looks for the programs it knows and shows a card for each.
 2. Press **Connect**. The card says which file changes and what goes in. Nothing is written yet. Two ticks are off until you want them: one hour of access now, and a look at the window in front when it asks.
 3. Press **Connect** again. Jester puts its one entry in, keeps everything else in that file, and keeps a private copy of the file as it was.
-4. If that program is open, it may have to start again to see Jester. The card says how, and how to go on with the same conversation. Jester never closes it.
-5. Ask it: “Use Jester's tool jester_info and tell me what it says.” The card notices by itself when that worked.
+4. **What to do now** on the card lists what is left: close that program and open it again if it is open, then ask it “Use Jester's tool jester_info and tell me what it says.” **Copy the question** copies that. Jester never closes a program of yours. The list goes away by itself when it worked.
+
+**Did you connect it with 0.13 or older?** The card says so and its button is **Replace old entry**. One click puts the right entry in the old one's place and gives access for an hour. You don't open or edit any file. What else stands there stays, and a private copy is kept. An old entry in a folder's own file (`.codex/config.toml` or `.mcp.json` in a project that Codex or Claude Code knows) is taken out too, because it counts before the other one in that folder. Until you click, the program itself can tell you what to do: the old entry answers it with that.
 
 | Later | |
 |---|---|
 | **Renew access** | Access for 1 hour, or for as long as you set under Manage. Nothing to copy, nothing to restart |
 | **Disconnect** | Ends access at once. The program keeps its entry |
-| **Repair** | Shown if the entry is there twice, is switched off, or points at a Jester that moved |
+| **Repair** | Shown if the entry is there twice, is switched off, or points at a Jester that moved. One click |
 | **Manage → Remove** | Takes the entry out and deletes its key |
 | **Stop everything now** | Ends access for all of them, stops what runs and throws away what waits |
 
@@ -99,9 +100,9 @@ Each has its own number. One has the mouse and the keyboard; the others wait the
 
 Pair it under **Tools → Phone**, then choose it under Manage. The phone decides: it asks you on its own screen, for 15 minutes or an hour, and asks again for what leaves a mark. A bar with Stop stays on it. Touch the phone, and the program waits. Jester itself, password and bank apps and blocked apps aren't shown. No model is asked on either device.
 
-## Advanced: by hand, and when something is wrong
+## When something is wrong
 
-Manage → **Advanced** has the entry to paste by hand, the copies of the file before each change, and a repair that also makes a new key.
+Manage → **Advanced** has the entry as text, the copies of the file before each change, and a repair that also makes a new key.
 
 | The card says | What to do |
 |---|---|

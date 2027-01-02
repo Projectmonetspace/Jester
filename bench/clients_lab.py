@@ -6,7 +6,8 @@ python bench/clients_lab.py --bin <folder with their commands> --place "Windows 
 Every case starts Jester in a process of its own:
   first      no configuration at all: two clicks, then which of the six stages were really seen
   busy       a configuration with three other servers, other settings and, where the format has them, comments: all of that has to stay
-  twice      Jester stands in it twice, or as a temporary entry of an older version: one click on Repair or Connect
+  twice      Jester stands in it twice, or as a temporary entry of an older version: one click on Repair or Replace old entry
+  folder     (Codex, Claude Code) the temporary entry stands in a folder's own configuration too, where it counts first: the same one click
   restart    Jester is started anew with the same home: the program reaches it again without any change, has no access, and gets it with one click
   sees       (Codex: bench/codex_lab.py) Claude Code and OpenCode with a played model that asks for the screen: does the picture arrive at the model?
   remove     Remove: only Jester's entry goes
@@ -144,6 +145,23 @@ def twice(client: str) -> str:
     return json.dumps(doc, indent=2)
 
 
+def folder(client: str) -> str:
+    """Exactly as 0.13 made it, for everywhere and in the folder “work”."""
+    work = Path.home() / "work"
+    if client == "codex":
+        old = ('[mcp_servers.jester]\ncommand = "jester-cli"\nargs = ["mcp-stdio", "--desktop-session", "jester-1"]\ndefault_tools_approval_mode = "approve"\n'
+               'supports_parallel_tool_calls = true\n[mcp_servers.jester.env]\nJESTER_MCP_SESSION = "played"\n')
+        (work / ".codex").mkdir(parents=True)
+        (work / ".codex" / "config.toml").write_text(old, encoding="utf-8")
+        return busy(client) + f"\n[projects.{json.dumps(str(work))}]\ntrust_level = \"trusted\"\n\n" + old
+    old = {"command": "jester-cli", "args": ["mcp-stdio", "--desktop-session", "jester-1"], "env": {"JESTER_MCP_SESSION": "played"}}
+    work.mkdir()
+    (work / ".mcp.json").write_text(json.dumps({"mcpServers": {"jester": old}}), encoding="utf-8")
+    doc = json.loads(busy(client))
+    doc["mcpServers"]["jester"] = {"type": "stdio", **old}
+    return json.dumps({**doc, "projects": {str(work): {"hasTrustDialogAccepted": True, "enabledMcpjsonServers": ["jester"]}}}, indent=2)
+
+
 # ------------------------------------------------------------------------------------------ one case, in a process with a home of its own
 
 class Case:
@@ -198,9 +216,10 @@ class Case:
         t0 = time.monotonic()
         self.row["button"] = self.card.connect_btn.text()
         self.click(self.card.connect_btn)
-        if sees:
-            self.click(self.card.sees)
-        self.click(self.card.go)
+        if not self.card.ask.isHidden():                # only the first Connect asks; putting an entry right is one click
+            if sees:
+                self.click(self.card.sees)
+            self.click(self.card.go)
         self.quiet()
         self.row["setup_s"] = round(time.monotonic() - t0, 2)
 
@@ -228,6 +247,18 @@ class Case:
         self.stages()
         after, mine, _ = self.servers()
         self.row |= {"others_kept": int(after == before and len(before) == 3), "entries": mine}
+
+    def folder(self) -> None:
+        """What 0.13 told people to paste, for everywhere and in a folder. Which one does the program itself use in that folder, before and after the click?"""
+        def used() -> str:
+            got = self.c._run([self.card.status.exe, "mcp", "get", "jester"], str(Path.home() / "work"), 60)
+            return "old" if "--desktop-session" in got.stdout else "new" if "--client" in got.stdout else "none"
+        before, _, _ = self.servers()
+        self.row["in_folder_before"] = used()
+        self.connect()
+        self.stages()
+        after, mine, text = self.servers()
+        self.row |= {"in_folder_after": used(), "others_kept": int(after == before and len(before) == 3), "entries": mine, "old_key_gone": int("JESTER_MCP_SESSION" not in text)}
 
     def restart(self) -> None:
         path = self.c.config(self.client)
@@ -362,7 +393,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path("lab"))
     ap.add_argument("--clients", default="codex,claude-code,opencode,openclaw,cursor")
     ap.add_argument("--case", default="")
-    ap.add_argument("--only", default="", help="only these homes: first, busy, twice, sees")
+    ap.add_argument("--only", default="", help="only these homes: first, busy, twice, folder, sees")
     ap.add_argument("--real", default="", metavar="MODEL", help="only OpenCode with this model of OpenRouter; needs OPENROUTER_API_KEY and costs a few cents")
     args = ap.parse_args()
     if args.case:                                   # the inner process: one line of JSON, then it is gone
@@ -383,7 +414,7 @@ def main() -> int:
 
     def one(client: str) -> None:
         from jester_desktop import clients
-        for home_of, cases in (("real", ("real",)),) if args.real else (("first", ("first", "restart")), ("busy", ("busy", "remove")), ("twice", ("twice",)), *((("sees", ("sees",)),) if client in ("claude-code", "opencode") else ())):
+        for home_of, cases in (("real", ("real",)),) if args.real else (("first", ("first", "restart")), ("busy", ("busy", "remove")), ("twice", ("twice",)), *((("folder", ("folder",)),) if client in ("codex", "claude-code") else ()), *((("sees", ("sees",)),) if client in ("claude-code", "opencode") else ())):
             if args.only and home_of not in args.only.split(","):
                 continue
             home = Path(tempfile.mkdtemp(prefix=f"jester-{client}-")).resolve()
@@ -396,15 +427,15 @@ def main() -> int:
                     "PATH": os.pathsep.join([*map(str, args.bin), env["PATH"]])}
             if args.real:
                 env |= {"LAB_MODEL": args.real, "LAB_MODEL_KEY": os.environ["OPENROUTER_API_KEY"]}
-            if home_of in ("busy", "twice"):
+            if home_of in ("busy", "twice", "folder"):
                 was = dict(os.environ)
                 os.environ.update(HOME=str(home), USERPROFILE=str(home), **codex)
                 with lock:
                     path = clients.config(client)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text({"busy": busy, "twice": twice, "folder": folder}[home_of](client), encoding="utf-8")
                 os.environ.update({k: was[k] for k in ("HOME", "USERPROFILE") if k in was})
                 os.environ.pop("CODEX_HOME", None)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text({"busy": busy, "twice": twice}[home_of](client), encoding="utf-8")
             for case in cases:
                 got = subprocess.run([sys.executable, __file__, "--case", case, "--clients", client], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=400)
                 line = next((x for x in got.stdout.splitlines() if x.startswith("ROW ")), "")

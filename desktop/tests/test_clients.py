@@ -155,6 +155,46 @@ def test_a_temporary_entry_of_an_older_jester_is_put_right(client):
         assert json.loads(text)["mcpServers"]["jester"]["env"] == {"MY": "1"}
 
 
+def test_an_old_key_goes_and_what_else_stands_beside_it_stays():
+    path = put("codex", OLD["codex"] + 'MINE = "1"   # keep\n')
+    clients.connect("codex").apply()
+    assert tomllib.loads(path.read_text())["mcp_servers"]["jester"]["env"] == {"MINE": "1"} and "# keep" in path.read_text()
+
+
+def test_an_old_entry_is_known_however_it_is_started():
+    key = {"env": {"JESTER_MCP_SESSION": "old"}}
+    assert clients.ours({"command": "cmd", "args": ["/c", "C:\\x\\jester-cli.exe", "mcp-stdio"]}) and clients.ours({"command": "anything.bat", **key})
+    assert not clients.ours({"command": "node", "args": ["mcp-stdio"]}) and not clients.ours({"command": "node", "args": ["mcp-stdio", "jester"]}) and not clients.ours("x")
+
+
+@pytest.mark.parametrize("client", ["codex", "claude-code"])
+def test_an_old_entry_in_a_folder_counts_first_and_goes_too(client, tmp_path, monkeypatch):
+    """Codex and Claude Code read a file in the folder they work in, and it wins over the one for everywhere."""
+    place = tmp_path / "work"
+    place.mkdir()
+    main = put(client, f'[projects.{json.dumps(str(place))}]\ntrust_level = "trusted"\n' if client == "codex" else json.dumps({"projects": {str(place): {}}}))
+    clients.connect(client).apply()
+    assert clients.status(client).state == "ok"
+    near = place / (".codex/config.toml" if client == "codex" else ".mcp.json")
+    near.parent.mkdir(exist_ok=True)
+    near.write_text('# team\n' + OLD["codex"] if client == "codex" else '{"mcpServers": {"team": {"command": "t"}, "jester": {"command": "jester-cli", "args": ["mcp-stdio", "--desktop-session", "x"]}}}')
+    before = near.read_bytes(), main.read_bytes()
+    s = clients.status(client)
+    assert s.state == "old" and s.near == (near,)
+    plan = clients.connect(client)
+    assert any("in that folder" in x for x in plan.lines)
+    with monkeypatch.context() as m:                        # the second step fails: the first is taken back
+        m.setattr(clients.Plan, "_main", lambda self: (_ for _ in ()).throw(Trouble("locked", "x")))
+        with pytest.raises(Trouble):
+            clients.connect(client).apply()
+        assert (near.read_bytes(), main.read_bytes()) == before
+    plan.apply()
+    assert clients.status(client).state == "ok" and "jester" not in near.read_text() and ("# team" in near.read_text() or "team" in json.loads(near.read_text())["mcpServers"])
+    near.write_bytes(before[0])
+    clients.remove(client).apply()
+    assert clients.status(client).state == "none" and "jester" not in near.read_text()
+
+
 @pytest.mark.parametrize("client", list(START))
 def test_jester_twice(client):
     path = put(client, START[client])

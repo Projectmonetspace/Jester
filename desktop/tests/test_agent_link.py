@@ -586,8 +586,15 @@ def test_the_link_can_go_right_after_it_let_go_of_a_client():
 
 
 def test_an_old_temporary_configuration_says_what_to_do():
-    done = subprocess.run([sys.executable, "-m", "jester_desktop.cli", "mcp-stdio", "--desktop-session", "jester-x"], capture_output=True, text=True, timeout=60)
-    assert done.returncode == 1 and "Connect or Repair" in done.stderr and not done.stdout
+    """It answers like a server: a program only passes on that one failed, and its model then sends people into the configuration file."""
+    says = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}}},
+            {"method": "notifications/initialized"}, {"id": 2, "method": "tools/list"}, {"id": 3, "method": "tools/call", "params": {"name": "jester_info", "arguments": {}}},
+            {"id": 4, "method": "tools/call", "params": {"name": "jester_open", "arguments": {"app": "x"}}}]
+    done = subprocess.run([sys.executable, "-m", "jester_desktop.cli", "mcp-stdio", "--desktop-session", "jester-x"], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          input="".join(json.dumps({"jsonrpc": "2.0", **m}) + "\n" for m in says), env={**os.environ, "PYTHONUTF8": "1"})
+    first, tools, *calls = [json.loads(x)["result"] for x in done.stdout.splitlines()]
+    assert "Replace old entry" in done.stderr and "Replace old entry" in first["instructions"] and [t["name"] for t in tools["tools"]] == ["jester_info"]
+    assert len(calls) == 2 and all(c["isError"] and "Replace old entry" in c["content"][0]["text"] for c in calls)
 
 
 # ---------------------------------------------------------------- keys on disk, and the path that stays

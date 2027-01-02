@@ -337,8 +337,12 @@ def toml_set(text: str, table: str, name: str, value: dict[str, Any], drop: tupl
         servers[name] = tomlkit.inline_table()
     entry = servers[name]
     for key in drop:
-        if key in entry:
-            del entry[key]
+        *way, key = key.split(".")
+        at = entry
+        for step in way:
+            at = at[step] if step in at else {}
+        if key in at:
+            del at[key]
     for key, v in value.items():
         if key not in entry or entry[key] != v:
             entry[key] = v

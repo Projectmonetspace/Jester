@@ -34,7 +34,7 @@ Three buttons under Tools → External agents decide how often Jester asks you: 
 
 With earlier versions, "close the tab" could close every tab in your browser: after one was closed, the next came to the front, and the AI model took that for the one you meant. Jester now closes the tab in front itself, and counts: it closes no more tabs or windows than your words ask for, and asks first where they don't say how many. Please update.
 
-Tools → External agents now lists the steps to connect Claude Code, Codex, Cursor, OpenCode, OpenClaw and others, with a command to paste for Claude Code and OpenCode. Both changes were tried on Linux, not yet by hand on a real Windows PC or Mac.
+Tools → External agents now lists the steps to connect Claude Code, Codex, Cursor, OpenCode, OpenClaw and others, with a command to paste for Claude Code and OpenCode (since 0.14 nothing is pasted any more). Both changes were tried on Linux, not yet by hand on a real Windows PC or Mac.
 
 [Everything in 0.12.2, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.12.2/CHANGELOG.md)
 
@@ -64,7 +64,7 @@ This version closes a gap in the question Jester asks before it sends or deletes
 
 ## Jester 0.11.0
 
-Open **Tools → External agents** to let a local MCP client request tasks. Start a session and use **Copy configuration**. The preview hides a temporary key. Keep the copied configuration private. Each task requires approval. **Tools → Connections** still lets Jester call other MCP servers.
+Open **Tools → External agents** to let a local MCP client request tasks. In this version you copied a configuration with a temporary key for each session; since 0.14 Jester writes it itself, with a click. Each task requires approval. **Tools → Connections** still lets Jester call other MCP servers.
 
 **Tools → Parallel tasks** shows hardware limits, research model choices and estimates. With automatic research enabled, supported public comparisons can use two readers without a special command. The pill shows active tasks. Maps results require review before Excel export and may be incomplete. Android adds camera question review and paired conversation sharing.
 
