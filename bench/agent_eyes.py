@@ -173,7 +173,7 @@ def main() -> int:
     def windows():
         """What a real user's Codex couldn't do: minimize the program it sees, show the desktop and say that it is the desktop."""
         calc = next((w["app"] for w in call("jester_windows").get("windows", ()) if "alc" in w["app"]), "")
-        desktop = {"win32": "the desktop itself", "darwin": "", "linux": ""}[sys.platform]
+        desktop = {"win32": "the desktop itself", "darwin": "desktop", "linux": "desktop"}[sys.platform]
 
         def call_ok(name, tool, right=lambda said: True, **asked):
             t0 = time.monotonic()

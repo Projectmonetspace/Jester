@@ -159,18 +159,26 @@ def test_the_desktop_is_called_that(link, screen, monkeypatch):
     assert see(session(link), "jester_windows")[0]["windows"][0]["app"] == see(session(link))[0]["app"] == "Calculator"
 
 
-def test_the_empty_desktop_can_be_seen_but_not_jesters_own_window(link, screen, monkeypatch):
-    nobody = Window(0, "", "")
+@pytest.mark.parametrize("front", ["", "Jester"])
+def test_the_desktop_can_be_seen_with_no_window_in_front_but_nothing_of_jesters(link, screen, monkeypatch, front):
+    """On a real Mac Jester itself is the program in front once all others are hidden: the desktop couldn't be looked at."""
+    nobody, observe = Window(0, "", ""), screen.observe
     monkeypatch.setattr(launcher, "with_keyboard", lambda: nobody)
-    monkeypatch.setattr(launcher, "ours", lambda: False)
+
+    def jesters():
+        o = observe()
+        o.app, o.window_title = front, front and "Jester · Settings"
+        return o
+    screen.observe = jesters
+    monkeypatch.setattr(link, "_own_windows", lambda: [(100, 100, 400, 300)])
     got, image = see(session(link), area="screen")
     assert got["state"] == "unavailable" and image is None                     # the whole screen isn't shared
     link.choose(link.p, whole=True)
     link.runner.cfg.observation["never_share"] = ["mail"]
-    got, image = see(session(link), area="screen")
+    got, image = see(session(link), area="screen", detail="both")
     assert got["state"] == "done" and image.size == SIZE and near(image.getpixel((790, 590)), (0, 0, 0))      # what you left out stays out
-    monkeypatch.setattr(launcher, "ours", lambda: True)
-    assert see(session(link), area="screen")[0]["state"] == "unavailable"
+    assert near(image.getpixel((300, 250)), (0, 0, 0)) and "controls" not in got and "desktop" in got["window"]
+    assert not any(w in json.dumps(got) for w in ("Save", "Sam", "Settings"))
 
 
 def test_asking_for_the_whole_screen_shows_it(link):

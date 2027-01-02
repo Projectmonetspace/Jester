@@ -43,6 +43,8 @@ class Refused:
 
 EMPTY = Refused("No window of another program is in front now. Jester's own windows are only for the user.")
 
+NOBODY = "the desktop, or Jester's own window, which is painted over"
+
 
 @dataclass
 class View:
@@ -261,7 +263,7 @@ class Eyes:
         began = time.monotonic()
         with self.one:
             front = self._front(cfg)
-            if isinstance(front, Refused) and not (whole and ("which window" in front.why or front is EMPTY and not launcher.ours())):
+            if isinstance(front, Refused) and not (whole and ("which window" in front.why or front is EMPTY)):
                 return front
             now, windows = front if not isinstance(front, Refused) else (None, launcher._list() or [])
             device = self._device()
@@ -276,8 +278,10 @@ class Eyes:
                 places = self._places(windows, smap)
             else:
                 places = {}
-        if left_out(obs.app, obs.window_title, cfg):
+        if left_out(obs.app, obs.window_title, cfg) and not (front is EMPTY and agent_work.own(obs.app)):
             return Refused("The program in front is one the user doesn't share, so nothing of it is shown.")
+        if front is EMPTY:          # the desktop, or Jester itself: its windows are painted over below, and what it read there is its own
+            obs.elements, obs.app, obs.window_title = [], "", NOBODY
         obs = privacy.clean_screen(obs)
         area: tuple[int, int, int, int] | None = (0, 0, obs.width, obs.height)
         hidden: list[tuple[float, float, float, float]] = [self._own(r, smap) for r in ask.get("own", ())]

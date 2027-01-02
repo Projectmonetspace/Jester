@@ -612,13 +612,6 @@ def with_keyboard() -> Window | None:
         d.close()
 
 
-def ours() -> bool:
-    """Does a window of Jester itself have the keyboard? with_keyboard() says the same for that as for an empty desktop."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QGuiApplication
-    return QGuiApplication.instance() is not None and QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive
-
-
 def windows(go_to: str | None = None) -> list[str]:
     """Titles of the open windows, front first, minimised ones too. With `go_to` (a title or an app, or part of one) the
     first that fits comes to the front, and only its title is returned."""
