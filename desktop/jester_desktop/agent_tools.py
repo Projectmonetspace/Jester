@@ -83,7 +83,7 @@ TASKS = hint(tool("jester_tasks", "This session's requests and their states, and
 INFO = hint(tool("jester_info", "Call this first: what you may see and do on the user's computer now, and how. Holds nothing of the screen. guide true: "
                  "the whole guide, for when you are stuck.", guide={"type": "boolean"}), reads=True)
 INFO["inputSchema"]["required"] = []
-REPORT = hint(tool("jester_report", "Jester itself failed and another way didn't help: write a bug report. The user reads it and decides; nothing is sent. Leave out what is private.",
+REPORT = hint(tool("jester_report", "Jester itself failed and another way didn't help: write a bug report. The user reads it and decides; nothing is sent. Nothing private in it.",
                    tried={"type": "string", "minLength": 1, "maxLength": 600}, happened={"type": "string", "minLength": 1, "maxLength": 1500}))
 
 _NUM = {"type": "number"}

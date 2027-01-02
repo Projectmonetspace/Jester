@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from PySide6.QtWidgets import QDialog
 
 from jester_desktop import agent_report, agent_tools
 from test_agent_link import link, session  # noqa: F401
@@ -40,6 +41,7 @@ def test_a_report_is_shown_and_not_sent(link, monkeypatch):  # noqa: F811
     got = s.call("jester_report", {"tried": "Open Paint", "happened": f"jester_open_app failed in {Path.home()}/x with {key}"})
     assert got["state"] == "shown" and "Nothing was sent" in got["reason"] and not opened
     w = link.bug
+    assert isinstance(w, QDialog)                                      # Jester's look is made for these; on a plain widget its light text stood on light grey
     assert w.isVisible() and key not in w.parts["happened"].toPlainText() and str(Path.home()) not in w.parts["happened"].toPlainText()
     assert s.call("jester_report", {"tried": "a", "happened": "b"})["state"] == "unavailable"           # never a pile of them
     w.parts["happened"].setPlainText("It failed & stopped #1")

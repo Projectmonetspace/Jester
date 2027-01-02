@@ -432,7 +432,7 @@ def test_a_window_with_administrator_rights_is_shown_and_said_so(link, screen, m
     monkeypatch.setattr(native, "above", lambda h: h == 1)
     got, image = see(session(link))
     assert image is not None and "administrator" in got["note"] and ("jester_load" in got["note"]) == (app == "Taskmgr")
-    assert "Run as administrator" in got["note"] and ("new conversation" in got["note"]) == (app == "Taskmgr")
+    assert "Restart as administrator" in got["note"] and ("new conversation" in got["note"]) == (app == "Taskmgr")
     assert "administrator" in see(session(link), detail="elements")[0]["note"]
     monkeypatch.setattr(native, "above", lambda h: False)
     assert "note" not in see(session(link))[0]

@@ -12,7 +12,7 @@ from jester_core import spec
 from jester_core.secrets import hide_secrets
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QPlainTextEdit, QVBoxLayout
 
 from . import __version__, look
 from .hud.platform import exclude_from_capture
@@ -44,14 +44,17 @@ def link(tried: str, happened: str, program: str) -> str:
                                                 "version": __version__, "device": version, "model": f"External agent: {program}" if program else ""})
 
 
-class Report(QWidget):
+class Report(QDialog):
     """Shown without taking your keyboard away from what you do."""
 
     def __init__(self, tried: str, happened: str, program: str, over: Callable[[], Any] = lambda: None) -> None:
         super().__init__(None, Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.program, self.over = program, over
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
+        self.program = program
+        self.finished.connect(lambda _: over())
         self.setWindowTitle("Jester · Report a problem")
+        self.setWindowIcon(look.app_icon())
         look.dress(self)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 20, 20, 20)
@@ -89,7 +92,3 @@ class Report(QWidget):
         tried, happened = map(clean, self.words())
         QGuiApplication.clipboard().setText(f"What should it do?\n{tried}\n\nWhat happened?\n{happened}\n\nJester {__version__}, {system()[1]}"
                                             + (f", {self.program}" if self.program else ""))
-
-    def closeEvent(self, e: Any) -> None:  # noqa: N802
-        super().closeEvent(e)
-        self.over()
