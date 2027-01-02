@@ -236,7 +236,7 @@ def probe(out: Path) -> int:
     check("its button is there, above what is behind it", run(lambda: mine_at(*at)))
     ask("look at the whole screen", "jester_observe", area="screen", detail="image")
     wide, high = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
-    said = ask("press its button", "jester_act", area="screen", places="thousandths", steps=[{"do": "click", "x": round(1000 * at[0] / wide), "y": round(1000 * at[1] / high)}])
+    said = ask("press its button", "jester_act", places="thousandths", steps=[{"do": "click", "x": round(1000 * at[0] / wide), "y": round(1000 * at[1] / high)}])
     check("only you can press it", said.get("state") == "failed" and "only for the user" in said.get("summary", "") and not opened and link.bug is not None)
     link.bug.open_btn.click()
     check("your own click opens the form", len(opened) == 1 and "issues/new" in opened[0].toString() and link.bug is None)
