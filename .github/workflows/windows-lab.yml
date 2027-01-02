@@ -53,7 +53,7 @@ jobs:
         if: always()
         shell: pwsh
         run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "lab-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}
 
@@ -94,6 +94,6 @@ jobs:
       - name: Seeing and using the screen on a Mac
         if: always() && runner.os == 'macOS'
         run: uv run python bench/agent_eyes.py --place "${{ matrix.os }}, GitHub machine" --out lab
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "clients-${{ matrix.os }}", path: "lab/", if-no-files-found: ignore}
