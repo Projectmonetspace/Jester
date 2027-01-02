@@ -359,7 +359,7 @@ Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac fil
 
 ## 2027-01-02 UTC — External agents: two faults from a real Windows PC
 
-The first report of 0.14.0 from a real PC (Windows 10, 1366 × 768): Manage opened with every line squashed, and the entry of an older Jester wasn't replaced. Fixed at 2f2f0ea, not released.
+The first report of 0.14.0 from a real PC (Windows 10, 1366 × 768): Manage opened with every line squashed, and the entry of an older Jester wasn't replaced. Fixed at 2f2f0ea, prepared as 0.14.1.
 
 - **Squashed:** came back every time here with Look again, then Manage. The card kept its old height because of how it was taken out of the list. The new test fails on 0.14.0 and passes now, and 440 random clicks through the page found nothing squashed.
 - **Old entry:** an entry in a project folder's own file counts first for Codex and Claude Code, and 0.14.0 never looked there. Whether that was the case on the reporting PC isn't known.

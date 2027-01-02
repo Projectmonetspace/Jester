@@ -6,7 +6,7 @@ AI model you choose.
 It runs on Windows, macOS, Linux (X11) and Android 11 or later. It works with OpenRouter, OpenAI, Anthropic, Gemini, Ollama,
 LM Studio and any OpenAI-compatible server, including uncensored models. It asks before it sends, buys or deletes.
 
-**Codex, Claude Code, Cursor, OpenCode or OpenClaw?** [Let it see and use your computer through Jester](docs/PHASE-6.md): two clicks, once. New in 0.14.0. [Other new controls](docs/TRY-1.0.md).
+**Codex, Claude Code, Cursor, OpenCode or OpenClaw?** [Let it see and use your computer through Jester](docs/PHASE-6.md): two clicks, once. New in 0.14. [Other new controls](docs/TRY-1.0.md).
 
 ![Jester is asked to look up the height of the Eiffel Tower and write it down. It searches Wikipedia, opens the article, switches to a text editor and types the answer: 330 metres.](docs/images/jester-demo.gif)
 
@@ -55,6 +55,12 @@ in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web 
 In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
+
+### Jester 0.14.1 · An old connection is replaced with one click
+
+If Codex, Claude Code or another program still has the entry of an older Jester, its card under Tools → External agents shows **Replace old entry**. One click puts it right, also in a project folder; you open no file and paste nothing. **Manage**, which could open squashed and unreadable, opens properly, and the card lists what is left to do. Tried with the real Codex and Claude Code on Linux and on GitHub's Windows machines, not yet by hand on a real PC.
+
+[Everything in 0.14.1, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/CHANGELOG.md)
 
 ### Jester 0.14.0 · Your coding agent sees and uses your computer
 

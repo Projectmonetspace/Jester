@@ -3,15 +3,19 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## Unreleased
+## [0.14.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.1) (2027-01-02)
 
-**Fixed: Tools → External agents**
+Two faults fixed under **Tools → External agents**. Nothing else has changed.
 
-- **Manage could open squashed, with nothing readable in it.** It happened after **Look again**, on every system: the card kept the height it had.
-- **An old connection is replaced with one click.** A program connected with 0.13 or older shows **Replace old entry**. Jester changes it itself; you open no file and paste nothing. The rest of the program's settings stays, and a copy is kept. **Repair** and **Reconnect** are one click now too.
-- **An old entry in a project folder no longer wins.** Codex and Claude Code read a file in the folder they work in before the one for everywhere. Jester showed *Registered* although the old entry was used there. It finds those now and takes them out with the same click.
+- **Manage could open squashed, with nothing readable in it.** It happened after **Look again**: the card kept the height it had. Now it opens fully and the page scrolls.
+- **An old connection is replaced with one click.** A program that still has the entry of 0.13 or older shows **Replace old entry**. Jester changes it itself; you open no file and paste nothing. The rest of the program's settings stays, and a copy is kept. **Repair** and **Reconnect** are one click now too.
+- **An old entry in a project folder no longer wins.** Codex and Claude Code read a file in the folder they work in before the one for everywhere, so Jester could show *Registered* although the old entry was used there. The same click takes those out.
 - **What to do now** stands on the card, in numbered steps, until the program has used Jester.
-- A program that still has the old entry is told what you need to click, instead of only that a server failed.
+- A program that still has the old entry is told which button you need to press, instead of only that a server failed.
+
+**How it was tried:** the real Codex and Claude Code, given the entry 0.13 told people to paste, for everywhere and in a project folder, used the new one there after one click on Linux, Windows 11 and Windows Server (GitHub's machines). The squashed card came back every time on Linux with 0.14.0, and no longer does.
+
+**Not checked** — The two faults were reported from a real Windows 10 PC; the fixes haven't been tried there yet. Nobody has tried this version by hand on a real PC, Mac or phone. What was open in 0.14.0 still is.
 
 ## [0.14.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.0) (2027-01-02)
 
