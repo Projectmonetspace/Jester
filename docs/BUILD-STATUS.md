@@ -356,3 +356,13 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 **From 0.13.0 to 0.14.0 inside Jester**, clicked through on Linux on a virtual screen: 0.14.0 was found, ready after 8 s, running after 5 s more. Going back took 5 s and left exactly the files of 0.13.0. The settings file didn't change.
 
 Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
+
+## 2027-01-02 UTC — External agents: two faults from a real Windows PC
+
+The first report of 0.14.0 from a real PC (Windows 10, 1366 × 768): Manage opened with every line squashed, and the entry of an older Jester wasn't replaced. Fixed at 2f2f0ea, not released.
+
+- **Squashed:** came back every time here with Look again, then Manage. The card kept its old height because of how it was taken out of the list. The new test fails on 0.14.0 and passes now, and 440 random clicks through the page found nothing squashed.
+- **Old entry:** an entry in a project folder's own file counts first for Codex and Claude Code, and 0.14.0 never looked there. Whether that was the case on the reporting PC isn't known.
+- **Checks:** 4,928 Python tests passed on Linux, and the Python tests on Windows and Linux on GitHub. The real Codex and Claude Code on Windows 11, Windows Server and Linux used the old entry in the folder before the one click and the new one after it. Repairing a double entry took one click with all five programs on both Windows systems.
+- **Mac, still open:** one timing test of the core, which this doesn't touch, failed on a busy machine, and the run with the real programs got no machine. Both are being run again.
+
