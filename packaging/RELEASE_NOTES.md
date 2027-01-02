@@ -1,44 +1,47 @@
-Jester 0.14.2: Codex, Claude Code and other connected programs know by themselves that they can see your screen and use the cursor.
+Jester 0.14.3: ask Codex or another connected program what slows your computer down, and get an answer. Task Manager no longer stops it.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/docs/SETUP.md) · [Connect a program](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/docs/PHASE-6.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/docs/SETUP.md) · [Connect a program](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/docs/PHASE-6.md)
 
-## What’s new in 0.14.2
+## What’s new in 0.14.3
 
-For programs connected under **Tools → External agents**, after a real Codex on a real Windows PC had to be told “use the cursor” and “look at the live view”.
+After a real Codex on a real Windows PC was asked what slows the laptop down, opened Task Manager, and couldn't say.
 
-- **They know by themselves what they can do.** The first thing Jester tells a program is now that it sees your screen and has your mouse cursor and keyboard, and that it should look, act and check without being told which tool to use. `jester_info` says what you allow at this moment and how to use it, and where you can change it.
-- **Calculator, Settings and other Store programs are found by the name you see.** Windows calls all of them the same inside, so “No open calculator window found” came back with the Calculator on the screen.
-- **Show the desktop.** One step minimizes every window. Programs you blocked stay as they are, and so does a question Jester is asking you. What is seen then is called the desktop, not “an Explorer window”.
-- With several windows of one program, minimize and restore take the front one that fits and say how many more there are, instead of giving up.
-- Asked for the whole screen, Jester answers with a picture, if you share it. Programs are told to describe pictures, not to paste their data into the chat.
+- **“What is slowing down my laptop?”** A connected program can now ask Jester: processor, memory, disk, battery, and the programs that use the most, measured for one second. Nothing is opened for it. It gets names of programs and numbers, also of programs in the background, but not of those you never want shown. It is off unless you share your screen with that program.
+- **Task Manager and other windows with administrator rights** can be minimized, brought back and closed. Windows ignored Jester's way of asking, and Jester said “Opened Task Manager” while it stayed minimized.
+- **No more “done” for a click that never arrived.** Windows doesn't let ordinary programs click or type in such a window, or anywhere else while it is in front. Jester now says so before it tries, and the connected program is told that this step is yours.
+- “Show the desktop” says when a window that can't be minimized is still in front.
 
-**How it was tried:** finding, minimizing and restoring the Calculator, showing the desktop and recognising it, over the real connector on Windows 11, Windows Server (GitHub's machines) and Linux. On GitHub's Mac, “show the desktop” left one of three programs open at first, the empty desktop couldn't be looked at, and once a hidden program didn't come back. All three are corrected. A small OpenAI model, asked six everyday questions, said with the old words that it couldn't see the screen; with the new ones it went to Jester's tools for all six. That is one model and a small sample.
+**How it was tried:** with a real Task Manager on Windows 11 and Windows Server (GitHub's machines), Jester without administrator rights. Two busy programs were named first, with the right share of the processor. gpt-4.1-mini, asked “can you check whats slowing down my laptop??” once, took the new tool; with the words of 0.14.2 it looked at the screen.
 
-**Not checked** — Codex's own model with the new words, and this version by hand on a real PC, Mac or phone. What was open in 0.14.1 still is.
+**Not checked** — Codex's own model with the new tool, and this version by hand on a real PC, Mac or phone. On a Mac and on Linux the numbers have a test, not a long trial.
 
-**From 0.14:** tray icon → **Check for updates…**, or install this version over it. Settings, keys and connections stay. **Then close each connected program and open it again:** it reads the new words only when it starts.
+**From 0.14:** tray icon → **Check for updates…**, or install this version over it. Settings, keys and connections stay. **Then close each connected program and open it again:** it learns about the new tool only when it starts.
 
 **From 0.13 or older:** the same, then open **Tools → External agents** and press **Replace old entry** for each program you had connected.
 
+### New in 0.14.2
+
+Connected programs know by themselves that they can see your screen and use the cursor, Calculator and other Store programs are found by the name you see, and one step shows the desktop. [Everything in 0.14.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md)
+
 ### New in 0.14.1
 
-An old connection of Codex, Claude Code or another program is replaced with one click, also in a project folder, and **Manage** can be read again. [Everything in 0.14.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md)
+An old connection of Codex, Claude Code or another program is replaced with one click, also in a project folder, and **Manage** can be read again. [Everything in 0.14.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md)
 
 ### New in 0.14.0
 
-Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each once, then one click renews access, and no configuration is copied any more. **The screen is off until you turn it on**, per program. **Settings → Providers → Use for everything** lets one provider do every job it can, and nothing goes to another. If your speech model fails, Jester no longer goes on to another company's by itself. [Everything in 0.14.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md) · [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/docs/V0.14.md)
+Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each once, then one click renews access, and no configuration is copied any more. **The screen is off until you turn it on**, per program. **Settings → Providers → Use for everything** lets one provider do every job it can, and nothing goes to another. If your speech model fails, Jester no longer goes on to another company's by itself. [Everything in 0.14.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md) · [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/docs/V0.14.md)
 
 ### New in 0.13.0
 
-Sums, opening programs, windows, one web address and plain file work need no AI model, and three buttons decide how often Jester asks you when a program uses it. [Everything in 0.13.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
+Sums, opening programs, windows, one web address and plain file work need no AI model, and three buttons decide how often Jester asks you when a program uses it. [Everything in 0.13.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
 
 ### New in 0.12.2
 
-"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
+"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
 
 ### New in 0.12.1
 
-0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
+0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
 
 ### New in 0.12.0
 
@@ -46,7 +49,7 @@ Sums, opening programs, windows, one web address and plain file work need no AI 
 - **On the computer:** several tasks from one request, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start.
 - **On both:** a history that you can share and delete, and a question before another company gets your work.
 
-Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
+Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
 
 **Coming from 0.11.0 or older?** 0.11.1 closed another gap, in the question Jester asks before it sends or deletes.
 

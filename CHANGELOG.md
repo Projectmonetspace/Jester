@@ -3,6 +3,19 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## [0.14.3](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.3) (2027-01-02)
+
+After a real Codex on a real Windows PC was asked what slows the laptop down, opened Task Manager, and couldn't say.
+
+- **“What is slowing down my laptop?”** A connected program can now ask Jester: processor, memory, disk, battery, and the programs that use the most, measured for one second. Nothing is opened for it. It gets names of programs and numbers, also of programs in the background, but not of those you never want shown. It is off unless you share your screen with that program.
+- **Task Manager and other windows with administrator rights** can be minimized, brought back and closed. Windows ignored Jester's way of asking, and Jester said “Opened Task Manager” while it stayed minimized.
+- **No more “done” for a click that never arrived.** Windows doesn't let ordinary programs click or type in such a window, or anywhere else while it is in front. Jester now says so before it tries, and the connected program is told that this step is yours.
+- “Show the desktop” says when a window that can't be minimized is still in front.
+
+**How it was tried:** with a real Task Manager on Windows 11 and Windows Server (GitHub's machines), Jester without administrator rights. Two busy programs were named first, with the right share of the processor. gpt-4.1-mini, asked “can you check whats slowing down my laptop??” once, took the new tool; with the words of 0.14.2 it looked at the screen.
+
+**Not checked** — Codex's own model with the new tool, and this version by hand on a real PC, Mac or phone. On a Mac and on Linux the numbers have a test, not a long trial.
+
 ## [0.14.2](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.2) (2027-01-02)
 
 For programs connected under **Tools → External agents**, after a real Codex on a real Windows PC had to be told “use the cursor” and “look at the live view”.

@@ -56,6 +56,12 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
 
+### Jester 0.14.3 · “What is slowing down my laptop?”
+
+Codex, Claude Code and other connected programs can ask Jester what uses the processor, memory and disk most, if you share your screen with them. Task Manager and other windows with administrator rights can be minimized, brought back and closed; Windows lets nobody but you click in them, and Jester now says so. Tried on Windows 11 and Windows Server without a person, not yet by hand on a real PC.
+
+[Everything in 0.14.3, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md)
+
 ### Jester 0.14.2 · Connected programs know that they can see and click
 
 You no longer have to tell Codex, Claude Code or another connected program to “use the cursor” or “look at the live view”: Jester says it at the start. Calculator and other Store programs are found by the name you see, and one step shows the desktop. Tried on Windows 11, Windows Server and Linux without a person, not yet by hand on a real PC.

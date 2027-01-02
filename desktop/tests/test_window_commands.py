@@ -349,7 +349,7 @@ def test_show_desktop(store, monkeypatch, blocked):
     u.GetWindow = lambda h, _: 1 if h == 22 else 0                                          # belongs to the Notepad window
     u.GetWindowLongW = lambda h, i: (0x80 if h == 21 else 0) if i == -20 else 0 if h == 31 else 0x20000
     raised = []
-    monkeypatch.setattr(launcher, "_front_windows", raised.append)
+    monkeypatch.setattr(launcher, "_front_windows", lambda h: raised.append(h) or setattr(u, "front", h))
     got = window_commands.show_desktop(blocked, lambda: False, limit=0.05)
     if blocked:
         assert not got.ok and "2 stay open" in got.error and (1, 7) not in u.sent and (12, 7) not in u.sent and not raised
@@ -357,6 +357,9 @@ def test_show_desktop(store, monkeypatch, blocked):
         # Not the taskbar, a palette, what is minimized or asleep, nor a question of Jester's that waits for you.
         assert got.ok and sorted(h for h, _ in u.sent) == [1, 10, 12, 30] and raised == [3]
         assert "4 windows" in got.data["summary"]
+        assert "desktop is in front" in got.data["summary"]
         assert window_commands.show_desktop([], lambda: False, limit=0.05).data["already"]
+        monkeypatch.setattr(launcher, "_front_windows", lambda h: setattr(u, "front", 22))           # a real Windows 11 kept a dialog there
+        assert "still in front" in window_commands.show_desktop([], lambda: False, limit=0.05).data["summary"]
     sent = len(u.sent)
     assert not window_commands.show_desktop([], lambda: True).ok and len(u.sent) == sent

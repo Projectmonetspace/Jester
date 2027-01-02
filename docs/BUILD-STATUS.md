@@ -398,7 +398,7 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 
 Not checked: an update on Windows, a Mac or a phone, and whether Codex's own model now uses Jester without being told.
 
-## 2027-01-02 UTC — Task Manager, and “what makes my laptop slow?” (after 0.14.2, not released)
+## 2027-01-02 UTC — Task Manager, and “what makes my laptop slow?” (prepared as 0.14.3)
 
 The user's Codex used Jester 0.14.2 without being told how: it opened Chrome, made a tab, minimized it and came back. Asked what slows the laptop down, it opened Task Manager and could only say that its details weren't shown. `bench/admin_lab.py` repeats that on a real Windows (workflow `admin-lab`): Task Manager with administrator rights, Jester at an ordinary program's level. With 0.14.2 it showed the same answer, and why:
 
@@ -410,5 +410,7 @@ The user's Codex used Jester 0.14.2 without being told how: it opened Chrome, ma
 **On real Windows** (Windows 11 on ARM and Windows Server 2025, GitHub's machines): look, key, click, minimize, open again, show the desktop, restore and close all behave so. With two busy programs and one holding 700 MB, `jester_load` put them first with the right share of the processor (49.5 of 50 percent), and the memory in use agreed with Windows itself (3.7 GB).
 
 **Asked a real model** (gpt-4.1-mini over OpenRouter, 3 questions, nothing carried out, 0.003 USD): for “can you check whats slowing down my laptop??” it took `jester_observe` with the words of 0.14.2 and `jester_load` with the new ones. One model, once; Codex's own wasn't asked.
+
+On a fresh Windows 11 a dialog of Windows itself stayed in front after “show the desktop”, and Jester said “The desktop is in front”. It now says that a window is still there.
 
 Full suite on Linux: 4,953 passed. Not checked: this on the user's own PC, and `jester_load` on a real Mac beyond its test.

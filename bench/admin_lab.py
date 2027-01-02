@@ -184,6 +184,12 @@ def probe(out: Path) -> int:
     time.sleep(1)
     print("in front:", front(), flush=True)
     raw(u)
+    from jester_desktop import launcher
+    for _ in range(10):                                  # a fresh Windows 11 opens windows of its own in these minutes
+        if u.GetForegroundWindow() == task:
+            break
+        launcher._front_windows(task)
+        time.sleep(0.5)
     print("in front:", front(), flush=True)
     said = ask("look", "jester_observe")
     check("a picture, and why there are no controls", "a picture" in said and "administrator" in said.get("note", "") and "jester_load" in said["note"])

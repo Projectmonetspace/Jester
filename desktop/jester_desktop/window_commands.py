@@ -259,7 +259,11 @@ def show_desktop(blocked: list[str], cancelled: Callable[[], bool], limit: float
         time.sleep(0.02)
     if desktop and not left and not kept:
         launcher._front_windows(desktop)
-    return shown(len(todo), len(left), kept)
+    got = shown(len(todo), len(left), kept)
+    front = u.GetForegroundWindow()
+    if got.ok and front and front != desktop and native._class(front) not in ("WorkerW", "Shell_TrayWnd"):        # a dialog of Windows, for example
+        got.data["summary"] = got.data["summary"].replace("The desktop is in front.", "One window can't be minimized and is still in front of the desktop.")
+    return got
 
 
 def shown(all_: int, left: int, kept: int, done: str = "minimized", what: str = "window") -> ActionResult:
