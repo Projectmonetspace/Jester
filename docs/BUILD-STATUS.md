@@ -426,3 +426,10 @@ Not checked: an update on Windows, a Mac or a phone, and the new tool with the u
 On their Windows laptop the same Codex conversation knew `jester_load` from `jester_info` and didn't have it: still 18 tools. Jester sends `notifications/tools/list_changed`; Codex only logs that (openai/codex issues 10105, 33266, 35583), so its conversation keeps the old list. Jester can't change that. `jester_info`, and a look at Task Manager, now say what the user has to do.
 
 With Jester opened by “Run as administrator” Codex read Task Manager and named the cause: 5.2 of 5.8 GB of memory in use. That is the user's own trial. Programs opened by such a Jester get the same rights, so the page says it while it lasts. `jester_load` itself hasn't been tried by their Codex yet.
+
+## 2027-01-02 UTC — the whole computer, a guide for a stuck agent, and a recording (prepared as 0.14.4)
+
+- **Restart as administrator** (Tools → External agents → Manage, Windows): `elevate.py`. On GitHub's windows-11-arm and windows-2025 the other Jester started after the first had ended, with the same settings. Windows' own question isn't shown there, because those accounts are administrators already: **not checked**.
+- **Tools, Settings and setup windows** have minimize and maximize, and fit the part of the screen that the taskbar leaves free (`widgets.py`, tests).
+- **Guide**: `spec/agent-guide.md`, on GitHub and through `jester_info` with `guide: true`. **Report**: `jester_report` opens a window for the user; nothing is sent by Jester. An agent's click on any window of Jester is refused; tried in the lab on both Windows machines.
+- **One big task by the real Claude Code**, recorded: [all six tries](PHASE-6.md#one-big-task-recorded). It found these faults of Jester, fixed here, each with a test: Calc's table of 2,147,483,647 cells froze Calc; Enter and the Format menu in documents were asked about; the same key twice in a moment arrived once; an empty shape made the overlay black without a compositor. And as another user: a folder that isn't yours in `XDG_DATA_DIRS` stopped every app from opening.

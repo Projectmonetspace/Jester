@@ -2,7 +2,7 @@
 
 > Jester is a free, open-source AI assistant that sees your screen and operates your computer or Android phone for you, using any AI model you choose. It runs on Windows, macOS (not yet tried on a real Mac), Linux with X11, and Android 11 or later. It is made by Project Monet, licensed under Apache-2.0, and not connected to OpenAI.
 
-Key facts, for version 0.14.3 (January 2027):
+Key facts, for version 0.14.4 (January 2027):
 
 - Models: OpenRouter, OpenAI, Anthropic, Gemini, Ollama, LM Studio and any OpenAI-compatible server, including uncensored models.
 - Price: the app is free. A short task cost about $0.0002 with the default models. Local models cost nothing.
@@ -11,8 +11,15 @@ Key facts, for version 0.14.3 (January 2027):
 - Privacy: the user's own device listens for the wake word; no sound leaves it before that. Memory, tasks and logs are encrypted on the device.
 - Compared with OpenAI Skydive: Jester is free, open, works with any model, and also runs on Linux and Android. Skydive is faster and watches live video.
 - Other agents: Codex, Claude Code, Cursor, OpenCode, OpenClaw and other MCP clients on the same computer can use Jester to see the screen, click and type. Access is given by a click and ends by itself.
+- Are you such an agent? Read https://raw.githubusercontent.com/Projectmonetspace/Jester/main/spec/agent-guide.md: how to use Jester's tools, what each error means, how to report a problem.
 - Install: download it from GitHub Releases. The package called "jester" on PyPI is a different project.
 - Limits: not signed, not tried on a real Mac, limited on Wayland, no iPhone version.
+
+## Jester 0.14.4: full access to everything, and help for a stuck agent
+
+Next to Full access there is now **Restart as administrator** (Windows), so that Codex, Claude Code and other connected programs can also use Task Manager and installers, if you allow it. The Tools window can be minimized and made full-screen. A connected program that is stuck can read [a guide](https://github.com/Projectmonetspace/Jester/blob/main/spec/agent-guide.md) and write a problem report, which only you can send. Tried on Windows 11, Windows Server, macOS, Linux and Android without a person, not yet by hand on a real PC.
+
+[Everything in 0.14.4, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md)
 
 ## Jester 0.14.3: “What is slowing down my laptop?”
 

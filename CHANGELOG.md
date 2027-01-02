@@ -3,10 +3,21 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## Unreleased
+## [0.14.4](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.4) (2027-01-02)
 
-- **A new tool that Codex can't find yet.** Codex keeps the list of tools that a conversation began with, so after the update to 0.14.3 it read about `jester_load` and didn't have it. Jester now tells the program what to say: close it, open it again, start a new conversation.
-- **Windows with administrator rights, if you want that.** The connected program is told that only you can allow it, by opening Jester with “Run as administrator”, and what that means. While Jester runs that way, Tools → External agents says so.
+Full access now really can mean the whole computer, if you say so, and a connected program that is stuck can help itself.
+
+- **Restart as administrator**, next to Full access under Tools → External agents → Manage (Windows). Windows asks you, then Jester starts again with these rights, and your connected programs can also use Task Manager, installers and other windows of administrators. It lasts until you quit Jester. Programs that Jester opens in that time get the same rights, and the page says so.
+- **The Tools window can be minimized and made full-screen.** It, Settings and the setup window fit your screen, so **Done** is no longer behind the taskbar.
+- **A guide for connected programs.** When Codex or Claude Code doesn't know how to go on, it can read [how Jester is used and what each error means](https://github.com/Projectmonetspace/Jester/blob/main/spec/agent-guide.md): on the web, or from Jester itself without the internet.
+- **Report a problem.** The connected program can write the report for you, or you open it under “Something doesn't work?”. You read it, change it, and send it on GitHub yourself. Nothing is sent without you, and a connected program can't press anything in Jester's own windows.
+- **After an update Codex may not find a new tool.** It keeps the list of tools that a conversation began with. Jester now tells it what to say to you: close it, open it again, start a new conversation.
+- **No needless questions in documents.** Enter in a spreadsheet with a “Share” or “Comment” button was taken for sending, and the Format menu for formatting a disk.
+- **Linux:** LibreOffice Calc no longer freezes while a program looks at a sheet, and sheets are read about twice as fast. Without a compositor the screen could go black for up to three seconds; fixed. The same letter twice arrives twice: a height of 599.1 was written as 59.1. A folder that belongs to another account no longer stops every app from opening.
+
+**How it was tried:** the button, the report window and the hand-over from one Jester to the next on GitHub's Windows 11 and Windows Server machines. All tests on Windows, macOS, Linux and Android. And one big task by a real Claude Code through Jester on Linux, [recorded in one piece](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/docs/PHASE-6.md#one-big-task-recorded).
+
+**Not checked** — Windows' own question after the button (those machines are administrators already and aren't asked), and this version by hand on a real PC, Mac or phone.
 
 ## [0.14.3](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.3) (2027-01-02)
 

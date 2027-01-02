@@ -1,47 +1,54 @@
-Jester 0.14.3: ask Codex or another connected program what slows your computer down, and get an answer. Task Manager no longer stops it.
+Jester 0.14.4: a button that gives your connected programs the whole computer, if you want that. And help for them when they are stuck.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/docs/SETUP.md) · [Connect a program](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/docs/PHASE-6.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/docs/SETUP.md) · [Connect a program](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/docs/PHASE-6.md)
 
-## What’s new in 0.14.3
+## What’s new in 0.14.4
 
-After a real Codex on a real Windows PC was asked what slows the laptop down, opened Task Manager, and couldn't say.
+Full access now really can mean the whole computer, if you say so, and a connected program that is stuck can help itself.
 
-- **“What is slowing down my laptop?”** A connected program can now ask Jester: processor, memory, disk, battery, and the programs that use the most, measured for one second. Nothing is opened for it. It gets names of programs and numbers, also of programs in the background, but not of those you never want shown. It is off unless you share your screen with that program.
-- **Task Manager and other windows with administrator rights** can be minimized, brought back and closed. Windows ignored Jester's way of asking, and Jester said “Opened Task Manager” while it stayed minimized.
-- **No more “done” for a click that never arrived.** Windows doesn't let ordinary programs click or type in such a window, or anywhere else while it is in front. Jester now says so before it tries, and the connected program is told that this step is yours.
-- “Show the desktop” says when a window that can't be minimized is still in front.
+- **Restart as administrator**, next to Full access under Tools → External agents → Manage (Windows). Windows asks you, then Jester starts again with these rights, and your connected programs can also use Task Manager, installers and other windows of administrators. It lasts until you quit Jester. Programs that Jester opens in that time get the same rights, and the page says so.
+- **The Tools window can be minimized and made full-screen.** It, Settings and the setup window fit your screen, so **Done** is no longer behind the taskbar.
+- **A guide for connected programs.** When Codex or Claude Code doesn't know how to go on, it can read [how Jester is used and what each error means](https://github.com/Projectmonetspace/Jester/blob/main/spec/agent-guide.md): on the web, or from Jester itself without the internet.
+- **Report a problem.** The connected program can write the report for you, or you open it under “Something doesn't work?”. You read it, change it, and send it on GitHub yourself. Nothing is sent without you, and a connected program can't press anything in Jester's own windows.
+- **After an update Codex may not find a new tool.** It keeps the list of tools that a conversation began with. Jester now tells it what to say to you: close it, open it again, start a new conversation.
+- **No needless questions in documents.** Enter in a spreadsheet with a “Share” or “Comment” button was taken for sending, and the Format menu for formatting a disk.
+- **Linux:** LibreOffice Calc no longer freezes while a program looks at a sheet, and sheets are read about twice as fast. Without a compositor the screen could go black for up to three seconds; fixed. The same letter twice arrives twice: a height of 599.1 was written as 59.1. A folder that belongs to another account no longer stops every app from opening.
 
-**How it was tried:** with a real Task Manager on Windows 11 and Windows Server (GitHub's machines), Jester without administrator rights. Two busy programs were named first, with the right share of the processor. gpt-4.1-mini, asked “can you check whats slowing down my laptop??” once, took the new tool; with the words of 0.14.2 it looked at the screen.
+**How it was tried:** the button, the report window and the hand-over from one Jester to the next on GitHub's Windows 11 and Windows Server machines. All tests on Windows, macOS, Linux and Android. And one big task by a real Claude Code through Jester on Linux, [recorded in one piece](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/docs/PHASE-6.md#one-big-task-recorded).
 
-**Not checked** — Codex's own model with the new tool, and this version by hand on a real PC, Mac or phone. On a Mac and on Linux the numbers have a test, not a long trial.
+**Not checked** — Windows' own question after the button (those machines are administrators already and aren't asked), and this version by hand on a real PC, Mac or phone.
 
-**From 0.14:** tray icon → **Check for updates…**, or install this version over it. Settings, keys and connections stay. **Then close each connected program and open it again:** it learns about the new tool only when it starts.
+**From 0.14:** tray icon → **Check for updates…**, or install this version over it. Settings, keys and connections stay. **Then close each connected program and open it again:** it learns about new tools only when it starts.
 
 **From 0.13 or older:** the same, then open **Tools → External agents** and press **Replace old entry** for each program you had connected.
 
+### New in 0.14.3
+
+Connected programs can ask Jester what slows your computer down, and Task Manager can be minimized, brought back and closed. [Everything in 0.14.3](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md)
+
 ### New in 0.14.2
 
-Connected programs know by themselves that they can see your screen and use the cursor, Calculator and other Store programs are found by the name you see, and one step shows the desktop. [Everything in 0.14.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md)
+Connected programs know by themselves that they can see your screen and use the cursor, Calculator and other Store programs are found by the name you see, and one step shows the desktop. [Everything in 0.14.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md)
 
 ### New in 0.14.1
 
-An old connection of Codex, Claude Code or another program is replaced with one click, also in a project folder, and **Manage** can be read again. [Everything in 0.14.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md)
+An old connection of Codex, Claude Code or another program is replaced with one click, also in a project folder, and **Manage** can be read again. [Everything in 0.14.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md)
 
 ### New in 0.14.0
 
-Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each once, then one click renews access, and no configuration is copied any more. **The screen is off until you turn it on**, per program. **Settings → Providers → Use for everything** lets one provider do every job it can, and nothing goes to another. If your speech model fails, Jester no longer goes on to another company's by itself. [Everything in 0.14.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md) · [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/docs/V0.14.md)
+Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each once, then one click renews access, and no configuration is copied any more. **The screen is off until you turn it on**, per program. **Settings → Providers → Use for everything** lets one provider do every job it can, and nothing goes to another. If your speech model fails, Jester no longer goes on to another company's by itself. [Everything in 0.14.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md) · [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/docs/V0.14.md)
 
 ### New in 0.13.0
 
-Sums, opening programs, windows, one web address and plain file work need no AI model, and three buttons decide how often Jester asks you when a program uses it. [Everything in 0.13.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
+Sums, opening programs, windows, one web address and plain file work need no AI model, and three buttons decide how often Jester asks you when a program uses it. [Everything in 0.13.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md).
 
 ### New in 0.12.2
 
-"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
+"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md).
 
 ### New in 0.12.1
 
-0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
+0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md).
 
 ### New in 0.12.0
 
@@ -49,7 +56,7 @@ Sums, opening programs, windows, one web address and plain file work need no AI 
 - **On the computer:** several tasks from one request, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start.
 - **On both:** a history that you can share and delete, and a question before another company gets your work.
 
-Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.3/CHANGELOG.md).
+Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md).
 
 **Coming from 0.11.0 or older?** 0.11.1 closed another gap, in the question Jester asks before it sends or deletes.
 

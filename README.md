@@ -13,6 +13,11 @@ LM Studio and any OpenAI-compatible server, including uncensored models. It asks
 _A real run at real speed: 17 seconds, $0.0008. "Look up how tall the Eiffel Tower is on Wikipedia, then write it in the open text
 editor." Jester 0.7.0, default models, Linux._
 
+![Claude Code is asked for a small report about the five tallest buildings. Through Jester it opens Wikipedia, types names and heights into a LibreOffice sheet, adds the average and a bar chart, saves it, writes a summary in a text editor and saves that too.](docs/images/jester-claude-code.gif)
+
+_Claude Code uses the same computer through Jester: Wikipedia, a spreadsheet with an average and a chart, a written summary, two saved files.
+Here at 8 times the speed; it took 3 minutes 18 seconds and $0.016. [The whole recording at real speed, and all tries](docs/PHASE-6.md#one-big-task-recorded)._
+
 **[Download](https://github.com/Projectmonetspace/Jester/releases/latest)** ·
 **[Setup guide](docs/SETUP.md)** ·
 [Automatic research and raw benchmarks](docs/ORCHESTRATOR.md) ·
@@ -55,6 +60,12 @@ in Pune”, then “Jester, open Firefox”. **Swarm** runs two independent web 
 In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “Jester, swarm” for instructions. A paired Android phone can control the computer’s tabs.
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
+
+### Jester 0.14.4 · Full access to everything, and help for a stuck agent
+
+Next to Full access there is now **Restart as administrator** (Windows), so that Codex, Claude Code and other connected programs can also use Task Manager and installers, if you allow it. The Tools window can be minimized and made full-screen. A connected program that is stuck can read [a guide](https://github.com/Projectmonetspace/Jester/blob/main/spec/agent-guide.md) and write a problem report, which only you can send. Tried on Windows 11, Windows Server, macOS, Linux and Android without a person, not yet by hand on a real PC.
+
+[Everything in 0.14.4, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.4/CHANGELOG.md)
 
 ### Jester 0.14.3 · “What is slowing down my laptop?”
 

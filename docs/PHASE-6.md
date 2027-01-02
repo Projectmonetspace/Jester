@@ -125,6 +125,29 @@ Manage → **Advanced** has the entry as text, the copies of the file before eac
 
 **Something doesn't work?** Press **Report a problem** at the end of Tools → External agents, or let the program write the report. Jester shows you the text first. Nothing is sent: you can change it, and only your click opens GitHub's form with it, where you submit it yourself. GitHub shows reports to everybody, so leave out what is private.
 
+## One big task, recorded
+
+Claude Code got one request and could use nothing but Jester:
+
+> Use Jester to make me a small report about the five tallest buildings in the world. Look up their heights on Wikipedia in the browser. Put the names and heights into a LibreOffice Calc sheet, add the average with a formula and a bar chart, and save it as tallest.ods in Documents. Then write a three-sentence summary in the text editor Mousepad and save it as summary.txt in Documents.
+
+**[The whole recording](images/jester-claude-code.mp4)** (3 minutes 27 seconds, 4 MB) is one piece at real speed, without cuts. Wikipedia refused the first try (“too many requests”), and Claude Code loaded the page again. Both files were opened and checked afterwards: the five heights are those on the page, the averages are formulas (667.8 m and 2,191 ft), the chart shows column B.
+
+Claude Code 2.1.358 with `deepseek/deepseek-v4.1-flash-1214` through OpenRouter, Linux, Direct Control, Full access, a new user with nothing of anybody's in it. Jester asked nothing during the task, because nothing was sent, deleted or paid.
+
+Every try of this task, in order:
+
+| Try | Result | Time | Calls of Jester | Cost |
+| --- | --- | --- | --- | --- |
+| 1 | stopped: Jester took Enter in the sheet for sending and asked | | | |
+| 2 | stopped: Jester took the Format menu for formatting a disk and asked | | | |
+| 3 | done | 157 s | 38 | $0.004 |
+| 4 | stopped: a height of 599.1 arrived as 59.1, and the screen went black for seconds | | | |
+| 5 | done; the chart lay over the average | 250 s | 49 | $0.008 |
+| 6 | done; this is the recording | 198 s | 59 | $0.016 |
+
+What stopped tries 1, 2 and 4 were faults of Jester, and 0.14.4 has them fixed. Six tries with one model on one computer say that it can be done, not how often it works for you. [bench/record_agent.py](../bench/record_agent.py) makes such a recording.
+
 ## What protects it
 
 - The entry holds no key. Each program has its own, made by Jester and kept in the system's keychain, or in a file only your user can read if there is no keychain. Jester says which.
