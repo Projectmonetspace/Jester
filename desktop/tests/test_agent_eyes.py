@@ -457,7 +457,7 @@ def test_what_keeps_the_computer_busy(link, screen, monkeypatch):
 
 def test_the_list_of_tools_stays_small():
     """A program pays for it in every one of its model's turns."""
-    assert len(json.dumps(agent_tools.offered("direct", "demand", False, False))) < 12_500
+    assert len(json.dumps(agent_tools.offered("direct", "demand", False, False))) < 13_100
 
 
 def test_looking_sets_up_no_keyboard_of_its_own(monkeypatch):

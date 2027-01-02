@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from jester_core.direct import Direct
 from jester_core.secrets import hide_secrets
 
-from . import agent_home, agent_tools, agent_work, measure
+from . import agent_home, agent_report, agent_tools, agent_work, measure
 from .agent_bridge import CHECK, MAX_LINE, proof
 from .agent_work import Grant, Work
 from .mcp_stdio import Session
@@ -250,15 +250,22 @@ class DesktopSession(Session):
 
     def _call(self, name, args):
         p = self.program
-        if name == "jester_info" and not args:
+        if name == "jester_info" and args == {"guide": True}:
+            return {"guide": agent_report.guide(), "online": agent_report.GUIDE}
+        if name == "jester_info" and args in ({}, {"guide": False}):
             on = self.host.on(p)
             return {"access": "on" if on else "off", "access_seconds_left": p.left_s, "works_as": agent_tools.RUNS[p.run],
                     "screen_access": agent_tools.SHARES[self.host.shares(p)], "whole_screen": p.whole, "confirmation": agent_work.MODES[p.mode],
                     "tasks": p.run != "direct", "android": self.host.phone_ready(p), "most_open_requests": MAX_OPEN,
                     "result": "status, usage and answer; the user looks first at what may be private",
-                    "how": agent_tools.now(p.run, self.host.shares(p), p.whole) if on else OFF}
+                    "how": agent_tools.now(p.run, self.host.shares(p), p.whole) if on else OFF,
+                    "stuck": f"jester_info with guide true, or read {agent_report.GUIDE}. Does Jester itself fail? jester_report."}
         if not self.host.on(p):
             raise ValueError(ENDED if name in ("jester_status", "jester_cancel", "jester_tasks") and self.tickets else NO if p.quiet > time.monotonic() else OFF)
+        if name == "jester_report":
+            if set(args) != set(agent_report.MOST) or not all(isinstance(args[k], str) and args[k].strip() and len(args[k]) <= n for k, n in agent_report.MOST.items()):
+                raise ValueError("A report needs tried (up to 600 characters) and happened (up to 1500).")
+            return self.host.report_bug(p, args["tried"], args["happened"])
         if name in ("jester_status", "jester_cancel"):
             t = self.tickets.get(args["task_id"]) if set(args) == {"task_id"} and isinstance(args["task_id"], str) else None
             if t is None:
@@ -438,6 +445,7 @@ class AgentLink(QObject):
         self.tidy.setSingleShot(True)
         self.tidy.setInterval(5000)
         self.tidy.timeout.connect(measure.give_back)
+        self.bug, self.bug_after = None, 0.0        # a report of a fault that you look at now, and when the next may come
         self.expiry = QTimer(self)
         self.expiry.setSingleShot(True)
         self.expiry.timeout.connect(self._ended)
@@ -680,6 +688,8 @@ class AgentLink(QObject):
             except OSError:
                 log.debug("couldn't take the address away", exc_info=True)
         self.address = ""
+        if self.bug is not None:
+            self.bug.close()
         for p in self.programs.values():
             p.until, p.trust = 0.0, None
         self.expiry.stop()
@@ -1123,6 +1133,20 @@ class AgentLink(QObject):
         box, self.box = self.box, None
         if box:
             box.reject()
+
+    def report_bug(self, p, tried, happened):
+        """Show it to you. One at a time, so that nobody can fill your screen with them."""
+        if self.bug is not None:
+            return {"state": "unavailable", "reason": "The user still has another report in front of them. One is enough; go on with the task."}
+        if time.monotonic() < self.bug_after:
+            return {"state": "unavailable", "reason": "There was a report a moment ago. Put everything into one."}
+
+        def over():
+            self.bug, self.bug_after = None, time.monotonic() + 60
+        self.bug = agent_report.Report(tried, happened, p.name, over)
+        self.bug.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.bug.show()
+        return {"state": "shown", "reason": "The user has it on the screen now and decides. Nothing was sent. Go on with the task; don't wait for it."}
 
     def confirm(self, title, text, note, callback, image=None, ticket=None):
         box = QMessageBox(QMessageBox.Icon.Question, title, "", QMessageBox.StandardButton.Yes |

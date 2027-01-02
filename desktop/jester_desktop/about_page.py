@@ -16,7 +16,9 @@ from .widgets import Later, button, label
 
 SOURCE = "https://github.com/Projectmonetspace/Jester"
 LINKS = (("Source code and licence", SOURCE), ("Credits", f"{SOURCE}/blob/main/NOTICE.md"),
-         ("Privacy: what goes where", f"{SOURCE}/blob/main/docs/PRIVACY.md"))
+         ("Privacy: what goes where", f"{SOURCE}/blob/main/docs/PRIVACY.md"),
+         ("Guide for Codex, Claude Code and other connected programs", f"{SOURCE}/blob/main/spec/agent-guide.md"),
+         ("Report a problem", f"{SOURCE}/issues/new/choose"))
 
 
 class LinkRow(QPushButton):

@@ -417,7 +417,10 @@ class DesktopDevice:
             self._hands(True)
         if name in POINTER_ACTIONS or name == "hotkey":
             where = next((k for k in ("target", "from") if k in points), None)
-            if why := native.barred(self._pt(points, where) if where else None):
+            at = self._pt(points, where) if where else None
+            if at is not None and launcher.mine_at(*at) or "to" in points and launcher.mine_at(*self._pt(points, "to")):
+                return ActionResult(False, "Jester's own window is there, and that is only for the user")
+            if why := native.barred(at):
                 return ActionResult(False, why)
         if name in INPUT_ACTIONS and not self._wait_for_you():
             return ActionResult(False, "the user kept using the mouse or keyboard, so nothing was done; "

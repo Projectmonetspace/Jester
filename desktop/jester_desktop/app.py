@@ -928,6 +928,7 @@ class DesktopApp:
             self._tools = ToolsWindow(lambda: self.cfg, lambda: self.kit, self.reload_tools, together=self.together,
                                       admission=self.session.background.admission, runner=self.session, get_link=self.agents)
             self._tools.setWindowIcon(jester_icon())
+            self._tools.on_restart, self._tools.not_now = self.quit, self._busy_now
         self._tools.on_task = self._parallel_task if self.session.resident else None
         if agents:
             self._tools.shell.show_page(self._tools.agents_index)

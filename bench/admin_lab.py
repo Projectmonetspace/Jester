@@ -122,7 +122,7 @@ def probe(out: Path) -> int:
     from agent_eyes import Program
     os.environ["JESTER_HOME"] = home                    # agent_eyes has one of its own
     from jester_core.config import load
-    from jester_desktop import agent_home, agent_work, native
+    from jester_desktop import agent_home, agent_report, agent_work, elevate, native
     from jester_desktop.agent_link import AgentLink
     from jester_desktop.app import DesktopApp
     from PySide6 import QtCore
@@ -182,7 +182,7 @@ def probe(out: Path) -> int:
             wrong.append(what)
     task = next(h for h, app, _ in native.windows() if app.lower() == "taskmgr")
     time.sleep(1)
-    print("started as administrator, by Windows:", native.raised(), "(the lab lowers the level, not the group, so True here)", flush=True)
+    print("started as administrator, by Windows:", elevate.raised(), "(the lab lowers the level, not the group, so True here)", flush=True)
     print("in front:", front(), flush=True)
     raw(u)
     from jester_desktop import launcher
@@ -221,6 +221,25 @@ def probe(out: Path) -> int:
     ask("open notepad", "jester_open_app", app="Notepad")
     said = ask("type there", "jester_act", steps=[{"do": "type", "text": "hello"}])
     check("an ordinary program works as before", said.get("state") == "done" and said.get("window", "").startswith("*"))
+    opened = []
+    agent_report.QDesktopServices.openUrl = lambda url: opened.append(url)
+    said = ask("report a bug", "jester_report", tried="Try the report", happened="Nothing happened")
+    check("shown, and nothing opened by itself", said.get("state") == "shown" and link.bug is not None and link.bug.isVisible() and not opened)
+    ask("notepad in front", "jester_window", action="focus", app="Notepad")
+    time.sleep(1)
+    spot = wintypes.RECT()
+    u.GetWindowRect(int(link.bug.winId()), ctypes.byref(spot))
+    where = link.bug.open_btn.mapTo(link.bug, link.bug.open_btn.rect().center())
+    ratio = link.bug.devicePixelRatioF()
+    at = (spot.left + (link.bug.geometry().x() - link.bug.frameGeometry().x() + where.x()) * ratio, spot.top + (link.bug.geometry().y() - link.bug.frameGeometry().y() + where.y()) * ratio)
+    from jester_desktop.launcher import mine_at
+    check("its button is there, above what is behind it", run(lambda: mine_at(*at)))
+    ask("look at the whole screen", "jester_observe", area="screen", detail="image")
+    wide, high = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    said = ask("press its button", "jester_act", area="screen", places="thousandths", steps=[{"do": "click", "x": round(1000 * at[0] / wide), "y": round(1000 * at[1] / high)}])
+    check("only you can press it", said.get("state") == "failed" and "only for the user" in said.get("summary", "") and not opened and link.bug is not None)
+    link.bug.open_btn.click()
+    check("your own click opens the form", len(opened) == 1 and "issues/new" in opened[0].toString() and link.bug is None)
     from jester_desktop import window_commands
     got = window_commands.run(("close", "taskmgr"), [], lambda: False)
     print("close:", got, flush=True)
@@ -229,6 +248,43 @@ def probe(out: Path) -> int:
     print("wrong:", wrong or "nothing", flush=True)
     c.proc.kill()
     os._exit(1 if wrong else 0)                         # Qt's own end isn't what is looked at here
+
+
+HAND_OVER = """
+import os, sys, time
+from jester_desktop import elevate
+print("can:", elevate.can(), "raised:", elevate.raised(), "kind:", elevate._kind(), flush=True)
+t = time.monotonic()
+print("start:", repr(elevate.start()), round(time.monotonic() - t, 1), "s", flush=True)
+time.sleep(12)
+"""
+
+
+def handed_over(out: Path) -> bool:
+    """One click on “Restart as administrator”. This machine's account already has these rights, so Windows starts it without its question;
+    everything else is as on your PC: the other Jester waits for the first to end, finds the same home, and opens its windows."""
+    home = tempfile.mkdtemp(prefix="jester-over-")
+    from jester_desktop import native
+
+    def windows():
+        return [title for _, app, title in native.windows() if title.startswith("Jester")]
+    first = subprocess.Popen([sys.executable, "-X", "utf8", "-c", HAND_OVER], env={**os.environ, "JESTER_HOME": home})
+    time.sleep(10)
+    early, t = windows(), time.monotonic()
+    first.wait(30)
+    while time.monotonic() - t < 60 and not windows():
+        time.sleep(0.5)
+    then = windows()
+    print(f"while the first one was there: {early}; {round(time.monotonic() - t, 1)} s later: {then}; in its home: {sorted(p.name for p in Path(home).iterdir())}", flush=True)
+    time.sleep(3)
+    try:
+        from PIL import ImageGrab
+        ImageGrab.grab().save(out / "handed-over.png")
+    except OSError as e:
+        print("no picture:", e)
+    subprocess.run(["powershell", "-NoProfile", "-c", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'jester_desktop.cli app --after' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
+                   capture_output=True)
+    return not early and bool(then)
 
 
 def main() -> int:
@@ -248,7 +304,9 @@ def main() -> int:
     code = lowered(f'"{sys.executable}" -X utf8 "{Path(__file__).resolve()}" --probe --out "{out}"', log)
     print(log.read_text(encoding="utf-8", errors="replace") if log.exists() else "nothing was said")
     print("ended with", code)
-    return 0 if code == 0 else 1
+    over = handed_over(out)
+    print("as it should be: the other Jester came after the first" if over else "WRONG: the other Jester", flush=True)
+    return 0 if code == 0 and over else 1
 
 
 if __name__ == "__main__":

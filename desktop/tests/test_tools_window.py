@@ -378,3 +378,26 @@ def test_research_model_review_and_off_switch(win, monkeypatch, qapp):
     again.choices["research_alternate"].setCurrentIndex(0)
     again.save()
     assert not jconfig.load().browser["research_alternate"]
+
+
+@pytest.mark.parametrize("which", ["tools", "settings"])
+@pytest.mark.parametrize("room", [(0, 0, 1366, 728), (0, 0, 1093, 582), (0, 40, 1280, 680)])
+def test_done_is_never_behind_the_taskbar(win, qapp, monkeypatch, which, room):
+    """A small laptop: 1366 × 768, or what 125% makes of it, less the taskbar at the bottom or at the top."""
+    from jester_desktop.setup_window import SetupWindow
+    from jester_desktop.tools_window import ToolsWindow
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QScreen
+    free = QRect(*room)
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda self: free)
+    w = ToolsWindow(win.cfg, win.kit, win.reload) if which == "tools" else SetupWindow()
+    flags = w.windowFlags()
+    assert flags & Qt.WindowType.WindowMinimizeButtonHint and flags & Qt.WindowType.WindowMaximizeButtonHint and flags & Qt.WindowType.WindowCloseButtonHint
+    w.move(free.right() - 200, free.bottom() - 200)
+    w.show()
+    for _ in range(4):
+        qapp.processEvents()
+    assert free.contains(w.frameGeometry())
+    done = next(b for b in w.findChildren(type(w.shell.rows[0]).__mro__[1]) if b.text() == "Done")
+    assert done.isVisible() and free.contains(QRect(done.mapToGlobal(done.rect().topLeft()), done.size()))
+    w.close()

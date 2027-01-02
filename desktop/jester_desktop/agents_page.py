@@ -11,11 +11,11 @@ from collections.abc import Callable
 from typing import Any
 
 from jester_core import settings
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
-from . import agent_home, agent_tools, agent_work, client_files, clients, native
+from . import agent_home, agent_report, agent_tools, agent_work, client_files, clients, elevate
 from .client_files import Trouble
 from .widgets import FlowLayout, Later, button, label
 
@@ -468,6 +468,15 @@ class Panel(QWidget):
         lay.addWidget(self.allowed)
         self.revoke_row = _flow(self.revoke)
         lay.addWidget(self.revoke_row)
+        self.admin = QWidget()
+        box = QVBoxLayout(self.admin)
+        box.setContentsMargins(0, 6, 0, 6)
+        box.addWidget(label("Full access stops at Windows' own line: Task Manager, installers and other windows with administrator rights. To work there too, Jester itself needs "
+                            "these rights. Programs it opens then usually get them as well. It lasts until you close Jester; give access again afterwards.", "dim"))
+        self.admin_btn = button("Restart as administrator", self._as_admin)
+        box.addWidget(_flow(self.admin_btn))
+        lay.addWidget(self.admin)
+        self.admin.setVisible(elevate.can())
         lay.addWidget(label(agent_work.KEPT, "dim"))
 
         _head(lay, "What may it see of your screen?")
@@ -602,6 +611,30 @@ class Panel(QWidget):
             return self.card.say("One of these programs' names can't be read.")
         self.card.say("")
 
+    def _as_admin(self) -> None:
+        """Windows asks you. This Jester quits only when the other one is on its way."""
+        page, why = self.card.page, self.card.page.not_now()
+        if why:
+            return self.card.say(why)
+        self.admin_btn.setEnabled(False)
+        self.card.say("Windows asks you now.")
+
+        window = int(self.window().winId())          # Windows puts its question in front of this
+
+        def done(wrong: str) -> None:
+            if not wrong:
+                return page.quit()
+            self.admin_btn.setEnabled(True)
+            self.card.say(wrong)
+
+        def go() -> None:
+            try:
+                wrong = elevate.start(window)
+            except (OSError, AttributeError) as e:
+                wrong = f"That didn't work ({type(e).__name__}). Nothing was changed."
+            page.later.call.emit(lambda: done(wrong))
+        threading.Thread(target=go, name="jester-as-admin", daemon=True).start()
+
     def _advanced(self) -> None:
         self.advanced.setVisible(self.more_btn.isChecked())
 
@@ -633,9 +666,12 @@ class Panel(QWidget):
 class AgentsPage(QWidget):
     """All of them. Looks for programs when it is first shown, never in the background."""
 
-    def __init__(self, cfg: Callable[[], Any], reload: Callable[[], Any], get_link: Callable[[], Any]) -> None:
-        """get_link: the one AgentLink of the running app, or None without one."""
+    def __init__(self, cfg: Callable[[], Any], reload: Callable[[], Any], get_link: Callable[[], Any],
+                 quit: Callable[[], Any] = lambda: None, not_now: Callable[[], str] = lambda: "") -> None:
+        """get_link: the one AgentLink of the running app, or None without one. quit ends Jester; not_now says why it can't just now."""
         super().__init__()
+        self.quit, self.not_now = quit, not_now
+        self.later = Later(self)
         self.cfg, self.reload, self.get_link = cfg, reload, get_link
         self.link: Any = None
         self.cards: dict[str, Card] = {}
@@ -654,8 +690,8 @@ class AgentsPage(QWidget):
         lay.addWidget(self.note)
         self.raised = label("Jester runs with administrator rights now. A connected program can work in every window, Task Manager too, and programs that Jester opens get "
                             "these rights as well. When you no longer need that, quit Jester and open it the usual way.", "dim")
-        self.raised.setVisible(native.raised())
         lay.addWidget(self.raised)
+        self.raised.setVisible(elevate.raised())            # in its place first: shown before, it would be a window of its own for a moment
         self.list = QVBoxLayout()
         self.list.setSpacing(12)
         lay.addLayout(self.list)
@@ -674,6 +710,8 @@ class AgentsPage(QWidget):
         self.never.setPlaceholderText("WhatsApp, Payroll")
         self.never.editingFinished.connect(self._never)
         lay.addWidget(self.never)
+        _head(lay, "Something doesn't work?")
+        lay.addWidget(_flow(button("Report a problem", self.report), button("Guide for connected programs", lambda: QDesktopServices.openUrl(QUrl(agent_report.GUIDE)), "link")))
         lay.addStretch(1)
         self.clock = QTimer(self)               # the minutes that are left, only while you look at them
         self.clock.setInterval(1000)
@@ -743,6 +781,11 @@ class AgentsPage(QWidget):
             self.clock.start()
         else:
             self.clock.stop()
+
+    def report(self) -> None:
+        self.bug = agent_report.Report("", "", "")
+        self.bug.show()
+        self.bug.activateWindow()
 
     def add_custom(self) -> None:
         name = " ".join(self.new_name.text().split())[:40]

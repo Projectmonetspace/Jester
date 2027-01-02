@@ -26,7 +26,7 @@ from . import look
 from .commandbar import clear_history
 from .hud import theme as th
 from .shell import Shell
-from .widgets import button, clear, label, scrolled
+from .widgets import button, clear, fit, keep_in_sight, label, scrolled
 
 STYLE = look.STYLE
 
@@ -67,8 +67,8 @@ class SetupWindow(QDialog):
         self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
         self.setSizeGripEnabled(True)
         look.dress(self)
-        self.setMinimumSize(520, 480)
-        self.resize(1240, 900)
+        self.setMinimumSize(520, 420)
+        fit(self, 1240, 900)
         self.on_saved = on_saved
 
         self.shell = Shell("Set up Jester" if first else "Settings",
@@ -173,6 +173,7 @@ class SetupWindow(QDialog):
 
     def showEvent(self, e: Any) -> None:  # noqa: N802
         super().showEvent(e)
+        QTimer.singleShot(0, self, lambda: keep_in_sight(self))
         if not self._started:
             self._started = True
             QTimer.singleShot(0, self.models.open_list)      # free list calls, and only when the cache is a day old

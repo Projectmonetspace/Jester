@@ -253,3 +253,33 @@ def test_x11_window_state(monkeypatch):
         d.close()
         wm.terminate()
         wm.wait(timeout=5)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not os.environ.get("DISPLAY") or os.environ.get("QT_QPA_PLATFORM") == "offscreen", reason="X11")
+def test_a_place_on_jesters_own_window_is_known():
+    """An agent sees them painted black. It must not press Yes there by guessing where it is."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QPushButton, QWidget
+
+    from jester_desktop.app import ensure_qapp
+    from jester_desktop.launcher import mine_at
+    app = ensure_qapp()
+    other = subprocess.Popen([sys.executable, "-c", "from Xlib import X, display; import time; d = display.Display(); s = d.screen();"
+                              "w = s.root.create_window(400, 100, 200, 200, 0, s.root_depth, override_redirect=True); w.map(); d.sync(); print(1, flush=True); time.sleep(60)"],
+                             stdout=subprocess.PIPE)
+    try:
+        other.stdout.readline()
+        mine, glass = QWidget(), QWidget(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.X11BypassWindowManagerHint)
+        QPushButton("Yes", mine).setGeometry(20, 20, 100, 40)
+        mine.setGeometry(50, 100, 200, 200)
+        glass.setGeometry(400, 100, 200, 200)
+        for w in (mine, glass):
+            w.show()
+        end = time.monotonic() + 5
+        while time.monotonic() < end and not mine_at(100, 140):
+            app.processEvents()
+        ratio = mine.devicePixelRatioF()
+        assert ratio == 1 and mine_at(100, 140) and mine_at(240, 290)
+        assert not mine_at(700, 500) and not mine_at(500, 200)            # the desktop; another program's, under a pane of Jester's that lets clicks through
+    finally:
+        other.kill()

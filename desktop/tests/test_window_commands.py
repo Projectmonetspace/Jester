@@ -363,3 +363,19 @@ def test_show_desktop(store, monkeypatch, blocked):
         assert "still in front" in window_commands.show_desktop([], lambda: False, limit=0.05).data["summary"]
     sent = len(u.sent)
     assert not window_commands.show_desktop([], lambda: True).ok and len(u.sent) == sent
+
+
+@pytest.mark.parametrize("action", [{"action": "click", "target": {"x": 0.5, "y": 0.5}}, {"action": "scroll", "direction": "down", "target": {"x": 0.5, "y": 0.5}},
+                                    {"action": "drag", "from": {"x": 0.1, "y": 0.1}, "to": {"x": 0.5, "y": 0.5}}])
+def test_nobody_but_you_clicks_in_jesters_own_windows(monkeypatch, action):
+    """Also where that window isn't the one in front: a question to you, seen as a black area, has its Yes at a place that can be guessed."""
+    from jester_desktop import device
+    dev = DesktopDevice.__new__(DesktopDevice)
+    dev.seen, dev._refs, dev.page, dev.pointer, dev.link = SimpleNamespace(clear=lambda: None), {}, None, "own", None
+    dev._wait_for_you = lambda **_: True
+    dev._pt = lambda points, key: points[key]
+    dev.injected = dev.on_hands = None
+    dev._perform = lambda *a: pytest.fail("clicked")
+    monkeypatch.setattr(device.launcher, "mine_at", lambda x, y: (x, y) == (500, 500))
+    got = dev.perform(action, {"from": (100, 100), "to": (500, 500)} if action["action"] == "drag" else {"target": (500, 500)})
+    assert not got.ok and "only for the user" in got.error

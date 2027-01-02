@@ -615,6 +615,40 @@ def with_keyboard() -> Window | None:
         d.close()
 
 
+def mine_at(x: float, y: float) -> bool:
+    """Would a click there land on one of Jester's own windows: a question to you, a setting, a report? False too where that can't be told."""
+    try:
+        if sys.platform == "win32":
+            from ctypes import wintypes as w
+
+            from . import native
+            return bool(native._pid(native._win()[0].WindowFromPoint(w.POINT(round(x), round(y)))) == os.getpid())
+        if sys.platform == "darwin":
+            import Quartz
+            for got in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, 0) or ():
+                b = got.get("kCGWindowBounds") or {}
+                # Layers from 20 on are the menu bar, the Dock and Jester's bar, which makes room by itself.
+                if got.get("kCGWindowLayer", 0) < 20 and 0 <= x - b.get("X", 0) < b.get("Width", 0) and 0 <= y - b.get("Y", 0) < b.get("Height", 0):
+                    return bool(got.get("kCGWindowOwnerPID") == os.getpid())
+            return False
+        from Xlib import X
+        from Xlib.display import Display
+        d = Display()
+        try:
+            root, pid = d.screen().root, d.intern_atom("_NET_WM_PID")
+            w = root
+            while w := w.translate_coords(root, round(x), round(y)).child:       # the window manager's frame, then what is in it
+                got = w.get_full_property(pid, X.AnyPropertyType)
+                if got is not None:
+                    return bool(got.value[0] == os.getpid())
+            return False
+        finally:
+            d.close()
+    except Exception:
+        log.debug("couldn't see whose window is there", exc_info=True)
+        return False
+
+
 def windows(go_to: str | None = None) -> list[str]:
     """Titles of the open windows, front first, minimised ones too. With `go_to` (a title or an app, or part of one) the
     first that fits comes to the front, and only its title is returned."""

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QFrame, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy, QWidget
 
 from .look import rich
@@ -78,6 +78,24 @@ class Later(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.call.connect(lambda fn: fn())
+
+
+def fit(window: QWidget, width: int, height: int) -> None:
+    """That size, or what the screen has room for beside the taskbar and a title bar. The bar with Done must not end up behind it."""
+    screen = window.screen() or QGuiApplication.primaryScreen()
+    if screen is not None:
+        room = screen.availableGeometry()
+        width, height = min(width, room.width() - 16), min(height, room.height() - 48)
+    window.resize(max(width, window.minimumWidth()), max(height, window.minimumHeight()))
+
+
+def keep_in_sight(window: QWidget) -> None:
+    """Its frame is known once it is shown: move it, if a part is beyond the free part of the screen."""
+    if window.isMaximized() or window.isFullScreen() or window.isMinimized() or window.screen() is None:
+        return
+    room, frame = window.screen().availableGeometry(), window.frameGeometry()
+    if not room.contains(frame):
+        window.move(max(room.left(), min(frame.left(), room.right() + 1 - frame.width())), max(room.top(), min(frame.top(), room.bottom() + 1 - frame.height())))
 
 
 def label(text: str = "", name: str = "", wrap: bool = True) -> QLabel:

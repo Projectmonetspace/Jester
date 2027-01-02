@@ -36,7 +36,7 @@ from . import autostart, capacity, firewall, look, peer
 from .page import install_extension
 from .shell import Shell
 from .together import Together
-from .widgets import scrolled
+from .widgets import fit, keep_in_sight, scrolled
 
 log = logging.getLogger(__name__)
 
@@ -89,13 +89,17 @@ class ToolsWindow(QDialog):
         self._adding: dict[str, dict[str, Any]] = {}
         self._shown: Any = None
         self.on_task: Callable[[str], Any] | None = None
+        self.on_restart: Callable[[], Any] = lambda: None       # quits Jester, for another that waits
+        self.not_now: Callable[[], str] = lambda: ""            # why it can't at this moment
         self._hardware: str | None = None
         self._team_hardware = ""
         self.on_schedules: Callable[[], None] = lambda: None    # they changed: the running app looks at once
         self.setWindowTitle("Jester tools")
         look.dress(self)
-        self.setMinimumSize(520, 480)
-        self.resize(980, 760)
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint, True)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(520, 420)
+        fit(self, 980, 760)
 
         self.shell = Shell("Tools", "What Jester may use besides your screen. Anything that sends, deletes or replaces "
                            "something still asks you first.", look.balls_pixmap(36))
@@ -131,6 +135,7 @@ class ToolsWindow(QDialog):
         super().showEvent(event)
         self.refresh()
         self._timer.start()
+        QTimer.singleShot(0, self, lambda: keep_in_sight(self))
 
     def hideEvent(self, event) -> None:
         self._timer.stop()              # nothing is looked at for a window that isn't there
@@ -510,7 +515,7 @@ class ToolsWindow(QDialog):
 
     def _agents_tab(self, lay: QVBoxLayout) -> None:
         from .agents_page import AgentsPage
-        self.agents = AgentsPage(self.cfg, self.reload, self._link)
+        self.agents = AgentsPage(self.cfg, self.reload, self._link, quit=lambda: self.on_restart(), not_now=lambda: self.not_now())
         lay.addWidget(self.agents, 1)
 
     def _link(self) -> Any:

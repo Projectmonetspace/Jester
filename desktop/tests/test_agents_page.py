@@ -55,8 +55,8 @@ def page(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("raised", [True, False])
 def test_it_says_when_jester_has_administrator_rights(page, monkeypatch, raised):
-    from jester_desktop import native
-    monkeypatch.setattr(native, "raised", lambda: raised)
+    from jester_desktop import elevate
+    monkeypatch.setattr(elevate, "raised", lambda: raised)
     w = AgentsPage(jconfig.load, lambda: None, lambda: page.link)
     assert w.raised.isVisibleTo(w) == raised and "open it the usual way" in w.raised.text()
     w.deleteLater()

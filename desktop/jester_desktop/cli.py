@@ -1590,6 +1590,8 @@ def build_parser() -> argparse.ArgumentParser:
     entry.add_argument("--open-tools", choices=("external-agents", "parallel"),
                        help="open a Tools page after setup without granting permissions")
     appp.add_argument("-q", "--quiet", action="store_true")
+    appp.add_argument("--after", type=int, metavar="PID", help=argparse.SUPPRESS)       # elevate.py: the Jester that is closing
+    appp.add_argument("--home", help=argparse.SUPPRESS)
     appp.add_argument("--fake-script", metavar="FILE.json", help=argparse.SUPPRESS)
     appp.set_defaults(func=cmd_app)
 
@@ -1799,6 +1801,11 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
+    if getattr(args, "home", None):
+        os.environ["JESTER_HOME"] = args.home
+    if getattr(args, "after", None):
+        from .updater import _wait_gone
+        _wait_gone(args.after, 30)
     if args.func not in (cmd_inbound, cmd_fetch_model) and not (args.func is cmd_config and args.action in ("path", "init")):
         _settle(args)      # before anything else leaves files here
     return args.func(args)
