@@ -349,4 +349,10 @@ Asked for: connect a program with a click and for good, one click to renew, proo
 - **Mac:** two faults found and fixed. Looking ended Jester, and its own bar took the keyboard from the program a task was using. At 3b3e54c looking, clicking and typing worked on GitHub's Mac without a failure (run 53199582284), and the tests and the packaged app passed (run 53199582389).
 - **GitHub's machines** at fc76f40: Python on Windows and Linux, the Mac tests and app, and the runs with the real programs on Windows 11, Windows Server and macOS passed. Windows and Linux programs passed at e342971, Android at 2f5782c; neither has changed since.
 
-**0.14.0 is prepared** (2027-01-02). Version numbers, changelog and release notes are in.
+**0.14.0 is published** (2027-01-02, tag at d1a5103), with files for Windows, Linux, Mac and Android. All tests and builds for the tag and on `main` passed on GitHub's machines.
+
+Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof names commit d1a5103 and the tag v0.14.0. The Android app has the certificate of the earlier releases and says 0.14.0. All 19 links in the notes open. Both Python packages install into an empty environment. The programs from the `.deb` and the `.tar.gz` pass their self-test on a virtual screen, and the connector from the `.tar.gz` lists its 18 tools.
+
+**From 0.13.0 to 0.14.0 inside Jester**, clicked through on Linux on a virtual screen: 0.14.0 was found, ready after 8 s, running after 5 s more. Going back took 5 s and left exactly the files of 0.13.0. The settings file didn't change.
+
+Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac files beyond what their builds do and a look inside.
