@@ -57,7 +57,7 @@ def now(run: str, share: str, whole: bool) -> str:
              "live": "You have a live view: jester_observe shows it, every jester_act answers with the screen as it is then, and jester_wait tells you when it changes."}[share]
     where = "the window in front, or with area: screen the whole screen with the desktop and the taskbar" if whole else "the window in front, not the rest of the screen"
     return (f"You see {where}. {shows} Work in it with jester_act: it uses the real mouse cursor and keyboard. You can also do {steps}. "
-            "Do what the user asks yourself and check it on the screen; they needn't tell you to use the cursor or to look.")
+            "jester_load says what makes the computer slow. Do what the user asks yourself and check it on the screen; they needn't tell you to use the cursor or to look.")
 
 
 TEXT = {"type": "string", "minLength": 1, "maxLength": 1000}

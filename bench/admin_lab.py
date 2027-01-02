@@ -217,6 +217,7 @@ def probe(out: Path) -> int:
     from jester_desktop import window_commands
     got = window_commands.run(("close", "taskmgr"), [], lambda: False)
     print("close:", got, flush=True)
+    time.sleep(2)                                       # it disappears at once and ends a moment later
     check("closed", got.ok and not u.IsWindow(task))
     print("wrong:", wrong or "nothing", flush=True)
     c.proc.kill()

@@ -397,3 +397,18 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 **From 0.14.1 to 0.14.2**, on Linux: the published 0.14.1 says that 0.14.2 is out. Its replacement step, run from the command line with the published files, took 3.8 s, and the new version opens. Going back left exactly the files of 0.14.1. The settings file didn't change. The buttons for it weren't clicked through this time.
 
 Not checked: an update on Windows, a Mac or a phone, and whether Codex's own model now uses Jester without being told.
+
+## 2027-01-02 UTC — Task Manager, and “what makes my laptop slow?” (after 0.14.2, not released)
+
+The user's Codex used Jester 0.14.2 without being told how: it opened Chrome, made a tab, minimized it and came back. Asked what slows the laptop down, it opened Task Manager and could only say that its details weren't shown. `bench/admin_lab.py` repeats that on a real Windows (workflow `admin-lab`): Task Manager with administrator rights, Jester at an ordinary program's level. With 0.14.2 it showed the same answer, and why:
+
+- Windows refuses Jester's request to minimize or restore such a window. Task Manager stayed minimized, Jester said “Opened Task Manager”, and there was neither a picture nor a control. The command of the window's own title bar is let through; Jester uses it now.
+- A click or key there is lost without an error, and Jester said “1 step done”. It now asks Windows first whether its input would arrive, and says that it wouldn't. While such a window is in front, the mouse doesn't move anywhere, also not over other windows.
+- The program wasn't told why there are no controls. It is now, always with a picture unless it asks for none.
+- Even a visible Task Manager can't be sorted or switched by Jester, so it seldom answers the question. `jester_load` does, without opening anything.
+
+**On real Windows** (Windows 11 on ARM and Windows Server 2025, GitHub's machines): look, key, click, minimize, open again, show the desktop, restore and close all behave so. With two busy programs and one holding 700 MB, `jester_load` put them first with the right share of the processor (49.5 of 50 percent), and the memory in use agreed with Windows itself (3.7 GB).
+
+**Asked a real model** (gpt-4.1-mini over OpenRouter, 3 questions, nothing carried out, 0.003 USD): for “can you check whats slowing down my laptop??” it took `jester_observe` with the words of 0.14.2 and `jester_load` with the new ones. One model, once; Codex's own wasn't asked.
+
+Full suite on Linux: 4,953 passed. Not checked: this on the user's own PC, and `jester_load` on a real Mac beyond its test.

@@ -51,6 +51,8 @@ Access also ends when its time is over and when Jester quits. Nothing but a clic
 - While a program may see your screen, a small bar on it names the program and has a Stop button. Nothing is looked at while nothing asks.
 - What the program sees goes to the company whose model it uses. That is between you and that program.
 
+- **Windows with administrator rights** (Task Manager, installers): Jester can show them, minimize them, bring them back and close them. Windows lets no ordinary program read, click or type there, and while such a window is in front Jester's mouse and keys reach nothing else either. The program is told so, and the step is yours.
+
 ## The tools
 
 | Tool | What it does, without a model |
@@ -59,6 +61,7 @@ Access also ends when its time is over and when Jester quits. Nothing but a clic
 | `jester_act` | Up to ten steps in one call: click, drag, scroll, type, keys, open a program. By number or by place in the picture, in pixels, or in thousandths with `places`. It stops at the first that fails |
 | `jester_wait` | Waits until the screen changes or a text appears or goes |
 | `jester_windows` | The open windows, without those left out |
+| `jester_load` | Why the computer is slow: processor, memory, disk, battery, and the programs that use the most, measured for one second. Names of programs and numbers only, also of those in the background; not the ones you left out. Only for a program that may see your screen |
 | `jester_page` | The web page in front, through [Jester's browser extension](SETUP.md): fields and links, text, tabs, or errors |
 | `jester_calculate` | A sum; with `show_in`, typed into that calculator and read back from its display |
 | `jester_open_app`, `jester_window`, `jester_close` | Open a program; minimize, maximize, restore or focus a window, or `show_desktop` to minimize all of them; close one |
