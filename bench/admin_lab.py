@@ -66,8 +66,11 @@ def raw(u) -> None:
     e.PostMessageW.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
     task = next(h for h, app, _ in native.windows() if app.lower() == "taskmgr")
     other = subprocess.Popen(["notepad.exe"])
-    time.sleep(4)
-    pad = next((h for h, app, _ in native.windows() if app.lower() == "notepad"), 0)
+    for _ in range(40):
+        time.sleep(0.5)
+        if pad := next((h for h, app, _ in native.windows() if app.lower() == "notepad"), 0):
+            break
+    time.sleep(1)
     for name, h in (("task manager", task), ("notepad", pad)):
         ctypes.set_last_error(0)
         posted = e.PostMessageW(h, e.RegisterWindowMessageW("Jester.MayI"), 0, 0), ctypes.get_last_error()
@@ -210,9 +213,11 @@ def probe(out: Path) -> int:
         x.kill()
     ask("open notepad", "jester_open_app", app="Notepad")
     said = ask("type there", "jester_act", steps=[{"do": "type", "text": "hello"}])
-    check("an ordinary program works as before", said.get("state") == "done" and "hello" in json.dumps(said))
-    said = ask("close", "jester_window", action="close", app="Taskmgr")
-    check("closed, or said that it isn't", (said.get("state") == "done") == (not u.IsWindow(task)))
+    check("an ordinary program works as before", said.get("state") == "done" and said.get("window", "").startswith("*"))
+    from jester_desktop import window_commands
+    got = window_commands.run(("close", "taskmgr"), [], lambda: False)
+    print("close:", got, flush=True)
+    check("closed", got.ok and not u.IsWindow(task))
     print("wrong:", wrong or "nothing", flush=True)
     c.proc.kill()
     os._exit(1 if wrong else 0)                         # Qt's own end isn't what is looked at here

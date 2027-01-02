@@ -264,6 +264,7 @@ def test_no_release_round_trip_on_windows(monkeypatch):
     import sys
 
     d = device(FakeLink(web([BUY]), click={"native": True}, hovered=True))
+    monkeypatch.setattr("jester_desktop.native.barred", lambda at=None: "")      # asks the real Windows
     monkeypatch.setattr(sys, "platform", "win32")
     assert go(d, "click").ok
     assert [args for op, args in d.page.link.log if op == "hovered"] == [{"ref": "1:d:0", "name": "Buy"}]

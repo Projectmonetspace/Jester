@@ -111,7 +111,7 @@ ACT = hint(_need(tool("jester_act", "Use the real mouse cursor and keyboard, in 
                       view={"type": "string", "maxLength": 12, "description": "The view your numbers and places are from. Usual: the last one you got"},
                       places=_PLACES, observe={"type": "string", "enum": ["none", *DETAILS], "description": "What to answer with afterwards"}), "steps"), destroys=True, world=True)
 WINDOWS = hint(tool("jester_windows", "The open windows: program and title, the one in front first. Their names are the ones jester_window takes."), reads=True)
-LOAD = hint(tool("jester_load", "Why is the computer slow, hot or loud? Processor, memory, disk, battery and the busiest programs now. Better than opening Task Manager."), reads=True)
+LOAD = hint(tool("jester_load", "Why is the computer slow, hot or loud? Processor, memory, disk, battery and the busiest programs now. Better than Task Manager."), reads=True)
 PAGE = hint(_need(tool("jester_page", "The web page in front, through Jester's browser extension: snapshot (headings, text, fields and links as a list), text, tabs, or errors "
                        "(what its console reported since you first asked, if the user allows that).",
                        what={"type": "string", "enum": ["snapshot", "text", "tabs", "errors"]}), "what"), reads=True, world=True)
