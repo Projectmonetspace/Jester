@@ -3,7 +3,7 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## [0.14.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.0) (not released yet)
+## [0.14.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.0) (2027-01-02)
 
 Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each one once, with two clicks. [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/docs/V0.14.md).
 
@@ -31,7 +31,7 @@ Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through 
 
 **How it was tried:** the real Codex, Claude Code, OpenCode, OpenClaw and Cursor's command-line program were connected, renewed, repaired and removed on Linux, Windows 11, Windows Server and macOS (GitHub's machines). Their models were played in most runs, because real ones need an account. With a real model thinking in OpenCode, 847 × 36 was worked out on the real Calculator by clicking: three calls, the right result on the display, no model call by Jester. A smaller model couldn't do it: it mixed up the buttons.
 
-**Not checked** — A physical phone, a Pentium, a restart of the whole computer, a Mac used by hand, the windowed Cursor app, and a real ChatGPT plan.
+**Not checked** — Nobody has tried this version by hand on a real PC, Mac or phone; it ran on Linux and on GitHub's machines. Also open: a Pentium, a restart of the whole computer, the windowed Cursor app, and a real ChatGPT plan.
 
 ## [0.13.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.13.0) (2027-01-01)
 

@@ -315,7 +315,7 @@ Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac fil
 
 ## 2027-01-01 UTC — 0.13, first round
 
-Asked for: no model for simple work, direct tools for external agents with three ways of asking, several requests at once, every finding of the audit of 0.12.1, and splitting only where it pays. [What was done, measured, what failed and what is open](V0.13.md). The version number is still 0.12.2. Nothing was merged, tagged or published: that waits for the user's word.
+Asked for: no model for simple work, direct tools for external agents with three ways of asking, several requests at once, every finding of the audit of 0.12.1, and splitting only where it pays. [What was done, measured, what failed and what is open](V0.13.md). The version number is still 0.12.2.
 
 Local checks on Linux: Python 4,665 passed, 43 skipped, none failed. Android's shared code 2,167 passed, and the app's tests for settings and history.
 
@@ -342,8 +342,11 @@ Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac fil
 
 ## 2027-01-01 UTC — 0.14: computer use for any agent
 
-Asked for: connect a program with a click and for good, one click to renew, proof by the real program, three ways of working (Jester Agent, Direct Control, Hybrid), the screen for any agent, one provider for everything, and measurements on real systems. [What is built, measured, what failed and what isn't checked](V0.14.md). The version number is 0.14.0. Nothing was merged, tagged or published: that waits for the user's word.
+Asked for: connect a program with a click and for good, one click to renew, proof by the real program, three ways of working (Jester Agent, Direct Control, Hybrid), the screen for any agent, one provider for everything, and measurements on real systems. [What is built, measured, what failed and what isn't checked](V0.14.md). The version number is 0.14.0.
 
 - **Local checks on Linux** at 3b3e54c: Python 4,918 passed, none failed.
 - **Packaged programs for Windows and Linux** at 78445e2 (run 53198437904): built, updated, taken back, and moved to another folder with a program's configuration still right.
 - **Mac:** two faults found and fixed. Looking ended Jester, and its own bar took the keyboard from the program a task was using. At 3b3e54c looking, clicking and typing worked on GitHub's Mac without a failure (run 53199582284), and the tests and the packaged app passed (run 53199582389).
+- **GitHub's machines** at fc76f40: Python on Windows and Linux, the Mac tests and app, and the runs with the real programs on Windows 11, Windows Server and macOS passed. Windows and Linux programs passed at e342971, Android at 2f5782c; neither has changed since.
+
+**0.14.0 is prepared** (2027-01-02). Version numbers, changelog and release notes are in.

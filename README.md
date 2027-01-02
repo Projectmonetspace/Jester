@@ -60,7 +60,7 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 Codex, Claude Code, Cursor, OpenCode and OpenClaw can see and use your computer through Jester. Connect each once under Tools → External agents, with two clicks; later one click renews access. No configuration to copy, and no key in it. In Direct Control the connected program does the thinking, and Jester asks no model and needs no key.
 
-What it may see is off until you turn it on, for each program by itself. Password managers and online banking are never shown, and deleting, sending, paying and passwords are still asked about. New too: one provider for everything, with nothing going to another. It was tested on Linux and on GitHub's Windows and Mac machines, not with a physical phone or a real ChatGPT plan.
+What it may see is off until you turn it on, for each program by itself. Password managers and online banking are never shown, and deleting, sending, paying and passwords are still asked about. New too: one provider for everything, with nothing going to another. It was tested on Linux and on GitHub's Windows and Mac machines, not by hand on a real PC or phone, and not with a real ChatGPT plan.
 
 [Everything in 0.14.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.0/CHANGELOG.md)
 
