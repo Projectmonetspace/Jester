@@ -359,7 +359,7 @@ Not checked: an update on Windows, a Mac or a phone, and the Windows and Mac fil
 
 ## 2027-01-02 UTC — External agents: two faults from a real Windows PC
 
-The first report of 0.14.0 from a real PC (Windows 10, 1366 × 768): Manage opened with every line squashed, and the entry of an older Jester wasn't replaced. Fixed at 2f2f0ea, prepared as 0.14.1.
+The first report of 0.14.0 from a real PC (Windows 10, 1366 × 768): Manage opened with every line squashed, and the entry of an older Jester wasn't replaced. Fixed at 2f2f0ea, published as 0.14.1.
 
 - **Squashed:** came back every time here with Look again, then Manage. The card kept its old height because of how it was taken out of the list. The new test fails on 0.14.0 and passes now, and 440 random clicks through the page found nothing squashed.
 - **Old entry:** an entry in a project folder's own file counts first for Codex and Claude Code, and 0.14.0 never looked there. Whether that was the case on the reporting PC isn't known.
@@ -367,4 +367,12 @@ The first report of 0.14.0 from a real PC (Windows 10, 1366 × 768): Manage open
 - **Mac:** the real Codex and Claude Code used the new entry in the folder after one click there too, and a double entry took one click with all five programs.
 - **A test that was too tight:** `test_the_first_one_still_answers_if_it_is_quicker_and_then_the_second_comes_later` failed twice on GitHub's Mac, once at 2f2f0ea and once at 1db9fcf, and passed once. It allowed 0.1 s; with 0.15 s added to each wait it fails on Linux too. It now has 0.6 s and still fails if Jester stops waiting longer for a second model. Jester itself is unchanged by this.
 - **From 0.14.0 to 0.14.1**, the swap on Linux with the published 0.14.0 and the build of 1db9fcf: 4.4 s, opened, settings kept. Going back left exactly the files of 0.14.0.
+
+**0.14.1 is published** (2027-01-02, tag at 5bd07e5), with files for Windows, Linux, Mac and Android. All tests and builds for the tag and on `main` passed on GitHub's machines.
+
+Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof names commit 5bd07e5 and the tag v0.14.1. The Android app has the certificate of the earlier releases and says 0.14.1. All 19 links in the notes open. Both Python packages install into an empty environment. The programs from the `.deb` and the `.tar.gz` pass their self-test on a virtual screen. The connector lists its 18 tools, and answers an old entry by naming the button to press.
+
+**From 0.14.0 to 0.14.1 inside Jester**, clicked through on Linux on a virtual screen: found, ready after 8 s, running after 4 s more. Going back left exactly the files of 0.14.0. The settings file didn't change.
+
+Not checked: an update on Windows, a Mac or a phone, and the two fixes by hand on a real PC.
 
