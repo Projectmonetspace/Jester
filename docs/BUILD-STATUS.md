@@ -376,7 +376,7 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 
 Not checked: an update on Windows, a Mac or a phone, and the two fixes by hand on a real PC.
 
-## 2027-01-02 UTC — Connected programs know what they can do (prepared as 0.14.2)
+## 2027-01-02 UTC — Connected programs know what they can do (published as 0.14.2)
 
 The user confirmed 0.14.1 on their own Windows PC and showed a chat in which Codex had to be told to use the cursor and the live view. Causes found in the code, each with a test that failed before:
 
@@ -386,6 +386,14 @@ The user confirmed 0.14.1 on their own Windows PC and showed a chat in which Cod
 
 **Asked a real model** (gpt-5-mini over OpenRouter, 6 questions, first tool only, nothing carried out, two rounds, 0.023 USD together). With the words of 0.14.1 it answered “can you see my screen?”, “can you click on things yourself?” and “can you send me a screenshot?” by saying that it couldn't or only with permission. With the new words it chose a Jester tool for all six in the second round, and `show_desktop` for minimizing everything. The first round still had one “only if you allow it”; a sentence was added for that, and one clause was changed afterwards. This is one model and a small sample; Codex's own model wasn't asked.
 
-**Real screens**, over the real connector without a model: listing, minimize, restore, show the desktop, seeing that it is the desktop, and back. All passed on Windows 11 with the Store Calculator, on Windows Server 2025, and on Linux. On a Mac (macOS 15) “show the desktop” left one of three programs open at 7ae0658: hiding the one in front brings up the next. Since 184920a it is asked again; on the repeat all three were hidden in 0.6 s. That repeat showed a second fault: with everything hidden, a Mac makes Jester itself the program in front, and Jester then refused to show the whole screen. It shows it now, with its own windows painted over and nothing read from them. On the third run (a7fc902) that worked, but the Calculator didn't come back, as it had in the two runs before: macOS refused the one request for the front. Jester now shows a hidden program first and goes on asking for up to 1.5 s.
+**Real screens**, over the real connector without a model: listing, minimize, restore, show the desktop, seeing that it is the desktop, and back. All passed on Windows 11 with the Store Calculator, on Windows Server 2025, and on Linux. On a Mac (macOS 15) “show the desktop” left one of three programs open at 7ae0658: hiding the one in front brings up the next. Since 184920a it is asked again; on the repeat all three were hidden in 0.6 s. That repeat showed a second fault: with everything hidden, a Mac makes Jester itself the program in front, and Jester then refused to show the whole screen. It shows it now, with its own windows painted over and nothing read from them. On the third run (a7fc902) that worked, but the Calculator didn't come back, as it had in the two runs before: macOS refused the one request for the front. Jester now shows a hidden program first and goes on asking for up to 1.5 s. On the fourth run (0bfca6b) every step passed there, with the Calculator hidden and brought back five times in a row.
 
 Full suite on Linux at 7ae0658: 4,938 passed. For 0.14.2 with the second Mac fix: 4,940 passed at a7fc902, 4,942 with the third one. At 184920a the python tests passed on GitHub, real Windows included.
+
+**0.14.2 is published** (2027-01-02, tag at 0bfca6b), with files for Windows, Linux, Mac and Android. All tests and builds for the tag passed on GitHub's machines, the Mac's 4,876 tests included. On `main` the Mac tests were cancelled before they began, because GitHub had no free Mac; they were started again.
+
+Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof names commit 0bfca6b and the tag v0.14.2. The Android app has the certificate of the earlier releases and says 0.14.2. All 19 links in the notes open. Both Python packages install into an empty environment. The programs from the `.deb` and the `.tar.gz` pass their self-test on a virtual screen. The connector lists its 18 tools and gives the new words at the start.
+
+**From 0.14.1 to 0.14.2**, on Linux: the published 0.14.1 says that 0.14.2 is out. Its replacement step, run from the command line with the published files, took 3.8 s, and the new version opens. Going back left exactly the files of 0.14.1. The settings file didn't change. The buttons for it weren't clicked through this time.
+
+Not checked: an update on Windows, a Mac or a phone, and whether Codex's own model now uses Jester without being told.
