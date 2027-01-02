@@ -376,3 +376,16 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 
 Not checked: an update on Windows, a Mac or a phone, and the two fixes by hand on a real PC.
 
+## 2027-01-02 UTC — Connected programs know what they can do (after 0.14.1, not released)
+
+The user confirmed 0.14.1 on their own Windows PC and showed a chat in which Codex had to be told to use the cursor and the live view. Causes found in the code, each with a test that failed before:
+
+- The words Jester gives a program at the start never said “cursor” or “live view”, and `jester_info` listed settings without saying what they allow. Both do now.
+- `jester_window` compared only the name of the process. Store programs all run in `ApplicationFrameHost`, so Calculator was never found.
+- Nothing could show the desktop. `show_desktop` does, and the view then says that it is the desktop.
+
+**Asked a real model** (gpt-5-mini over OpenRouter, 6 questions, first tool only, nothing carried out, two rounds, 0.023 USD together). With the words of 0.14.1 it answered “can you see my screen?”, “can you click on things yourself?” and “can you send me a screenshot?” by saying that it couldn't or only with permission. With the new words it chose a Jester tool for all six in the second round, and `show_desktop` for minimizing everything. The first round still had one “only if you allow it”; a sentence was added for that, and one clause was changed afterwards. This is one model and a small sample; Codex's own model wasn't asked.
+
+**Real screens**, over the real connector without a model: listing, minimize, restore, show the desktop, seeing that it is the desktop, and back. All passed on Windows 11 with the Store Calculator, on Windows Server 2025, and on Linux. On a Mac (macOS 15) “show the desktop” left one of three programs open at 7ae0658: hiding the one in front brings up the next. Since 184920a it is asked again; the repeat on a real Mac was still waiting for a machine when this was written.
+
+Full suite on Linux at 7ae0658: 4,938 passed. At 184920a the python tests passed on GitHub, real Windows included.
