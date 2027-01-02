@@ -184,7 +184,7 @@ def main() -> int:
         call_ok("listed by the name you see", "jester_windows", lambda said: bool(calc))
         call_ok("minimize the calculator", "jester_window", action="minimize", app=calc or "Calculator")
         call_ok("restore it", "jester_window", action="restore", app=calc or "Calculator")
-        call_ok("show the desktop", "jester_window", action="show_desktop")
+        call_ok("show the desktop", "jester_window", lambda said: "desktop is in front" in said.get("summary", ""), action="show_desktop")
         call_ok("see that it is the desktop", "jester_observe", lambda said: desktop in str(said.get("window")), area="screen", detail="both")
         call_ok("show it again", "jester_window", lambda said: "No window" in said.get("summary", ""), action="show_desktop")
         call_ok("the calculator again", "jester_window", action="focus", app=calc or "Calculator")

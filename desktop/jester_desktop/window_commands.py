@@ -260,10 +260,10 @@ def show_desktop(blocked: list[str], cancelled: Callable[[], bool], limit: float
     return shown(len(todo), len(left), kept)
 
 
-def shown(all_: int, left: int, kept: int, done: str = "minimized") -> ActionResult:
-    open_ = ([f"{left} window{'s' if left > 1 else ''} didn't close down"] if left else []) + (
+def shown(all_: int, left: int, kept: int, done: str = "minimized", what: str = "window") -> ActionResult:
+    open_ = ([f"{left} {what}{'s are' if left > 1 else ' is'} still open"] if left else []) + (
         [f"{kept} stay{'s' if kept == 1 else ''} open because of your blocked apps setting"] if kept else [])
-    said = f"{all_ - left} window{'' if all_ - left == 1 else 's'} {done}" if all_ else "No window was open" if not kept else "Nothing was minimized"
+    said = f"{all_ - left} {what}{'' if all_ - left == 1 else 's'} {done}" if all_ else "No window was open" if not kept else "Nothing was minimized"
     if open_:
         return ActionResult(False, f"{said}, but {' and '.join(open_)}.")
     return ActionResult(True, data={"summary": f"{said}. The desktop is in front.", "already": not all_})

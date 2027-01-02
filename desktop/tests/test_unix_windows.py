@@ -105,6 +105,40 @@ def test_ax(monkeypatch):
     assert "Accessibility" in uw._mac("finder", [], lambda: False).error
 
 
+def test_mac_desktop(monkeypatch):
+    """On a real Mac one of three stayed: hiding the front program brings up the next, which was hidden a moment before."""
+    shown, asked = [], []
+
+    class App:
+        def __init__(self, name, pid, policy=0):
+            self.name, self.pid, self.policy = name, pid, policy
+            self.hidden = False
+            shown.append(self)
+        localizedName = lambda self: self.name                              # noqa: E731
+        bundleIdentifier = lambda self: "com.apple." + self.name.lower()    # noqa: E731
+        processIdentifier = lambda self: self.pid                           # noqa: E731
+        activationPolicy = lambda self: self.policy                         # noqa: E731
+        isHidden = lambda self: self.hidden                                 # noqa: E731
+        isTerminated = lambda self: False                                   # noqa: E731
+
+        def hide(self):
+            asked.append(self.name)
+            self.hidden = True
+            if asked == ["Calculator", "TextEdit"]:
+                calc.hidden = False
+    App("Finder", 1)
+    calc, _, mine, _ = App("Calculator", 2), App("TextEdit", 3), App("Jester", os.getpid()), App("Agent", 5, policy=1)
+    workspace = SimpleNamespace(runningApplications=lambda: shown)
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace)))
+    monkeypatch.setattr(uw.sys, "platform", "darwin")
+    assert not uw.show_desktop(["calculator"], lambda: False, limit=0.05).ok and "Calculator" not in asked
+    for app in shown:
+        app.hidden = False
+    asked.clear()
+    got = uw.show_desktop([], lambda: False)
+    assert got.ok and "3 programs hidden" in got.data["summary"] and asked == ["Calculator", "TextEdit", "Finder", "Calculator"] and not mine.hidden
+
+
 @pytest.mark.skipif(sys.platform != "linux" or not os.getenv("DISPLAY") or not shutil.which("openbox"),
                     reason="needs openbox on X11")
 def test_x11_window_state(monkeypatch):

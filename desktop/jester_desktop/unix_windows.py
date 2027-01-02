@@ -302,9 +302,12 @@ def _mac_desktop(blocked, cancelled, limit, shown):
         todo.append(app)
     if cancelled():
         return ActionResult(False, "Window command interrupted.")
-    for app in todo:
-        app.hide()
-    end = time.monotonic() + limit
+    todo.sort(key=lambda a: str(a.bundleIdentifier() or "") == "com.apple.finder")      # the desktop itself is Finder's: last
+    end, again = time.monotonic() + limit, 0.0
     while (left := [a for a in todo if not a.isHidden() and not a.isTerminated()]) and time.monotonic() < end and not cancelled():
+        if time.monotonic() >= again:           # hiding the one in front brings up the next, which then shows itself again
+            again = time.monotonic() + 0.3
+            for app in left:
+                app.hide()
         time.sleep(0.05)
-    return shown(len(todo), len(left), kept, "hidden")
+    return shown(len(todo), len(left), kept, "hidden", "program")
