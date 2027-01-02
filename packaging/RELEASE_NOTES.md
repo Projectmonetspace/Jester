@@ -1,38 +1,44 @@
-Jester 0.14.1 fixes connecting Codex, Claude Code and other programs: an old connection is replaced with one click, and Manage can be read again.
+Jester 0.14.2: Codex, Claude Code and other connected programs know by themselves that they can see your screen and use the cursor.
 
-[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/docs/SETUP.md) · [Connect a program](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/docs/PHASE-6.md)
+[Downloads](#downloads) · [Setup](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/docs/SETUP.md) · [Connect a program](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/docs/PHASE-6.md)
 
-## What’s new in 0.14.1
+## What’s new in 0.14.2
 
-- **Manage could open squashed, with nothing readable in it.** It happened after **Look again**: the card kept the height it had. Now it opens fully and the page scrolls.
-- **An old connection is replaced with one click.** A program that still has the entry of 0.13 or older shows **Replace old entry**. Jester changes it itself; you open no file and paste nothing. The rest of the program's settings stays, and a copy is kept. **Repair** and **Reconnect** are one click now too.
-- **An old entry in a project folder no longer wins.** Codex and Claude Code read a file in the folder they work in before the one for everywhere, so Jester could show *Registered* although the old entry was used there. The same click takes those out.
-- **What to do now** stands on the card, in numbered steps, until the program has used Jester.
-- A program that still has the old entry is told which button you need to press, instead of only that a server failed.
+For programs connected under **Tools → External agents**, after a real Codex on a real Windows PC had to be told “use the cursor” and “look at the live view”.
 
-**How it was tried:** the real Codex and Claude Code, given the entry 0.13 told people to paste, for everywhere and in a project folder, used the new one there after one click on Linux, Windows 11 and Windows Server (GitHub's machines). The squashed card came back every time on Linux with 0.14.0, and no longer does.
+- **They know by themselves what they can do.** The first thing Jester tells a program is now that it sees your screen and has your mouse cursor and keyboard, and that it should look, act and check without being told which tool to use. `jester_info` says what you allow at this moment and how to use it, and where you can change it.
+- **Calculator, Settings and other Store programs are found by the name you see.** Windows calls all of them the same inside, so “No open calculator window found” came back with the Calculator on the screen.
+- **Show the desktop.** One step minimizes every window. Programs you blocked stay as they are, and so does a question Jester is asking you. What is seen then is called the desktop, not “an Explorer window”.
+- With several windows of one program, minimize and restore take the front one that fits and say how many more there are, instead of giving up.
+- Asked for the whole screen, Jester answers with a picture, if you share it. Programs are told to describe pictures, not to paste their data into the chat.
 
-**Not checked** — The two faults were reported from a real Windows 10 PC; the fixes haven't been tried there yet. Nobody has tried this version by hand on a real PC, Mac or phone. What was open in 0.14.0 still is.
+**How it was tried:** finding, minimizing and restoring the Calculator, showing the desktop and recognising it, over the real connector on Windows 11, Windows Server (GitHub's machines) and Linux. On GitHub's Mac, “show the desktop” left one of three programs open at first. That is corrected, and the repeat on a Mac isn't done yet. A small OpenAI model, asked six everyday questions, said with the old words that it couldn't see the screen; with the new ones it went to Jester's tools for all six. That is one model and a small sample.
 
-**From 0.14.0:** tray icon → **Check for updates…**, or install this version over it. Settings, keys and connections stay. On Windows, close a connected program and open it again after the update. If its card says **Replace old entry**, press that once.
+**Not checked** — Codex's own model with the new words, and this version by hand on a real PC, Mac or phone. What was open in 0.14.1 still is.
+
+**From 0.14:** tray icon → **Check for updates…**, or install this version over it. Settings, keys and connections stay. **Then close each connected program and open it again:** it reads the new words only when it starts.
 
 **From 0.13 or older:** the same, then open **Tools → External agents** and press **Replace old entry** for each program you had connected.
 
+### New in 0.14.1
+
+An old connection of Codex, Claude Code or another program is replaced with one click, also in a project folder, and **Manage** can be read again. [Everything in 0.14.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md)
+
 ### New in 0.14.0
 
-Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each once, then one click renews access, and no configuration is copied any more. **The screen is off until you turn it on**, per program. **Settings → Providers → Use for everything** lets one provider do every job it can, and nothing goes to another. If your speech model fails, Jester no longer goes on to another company's by itself. [Everything in 0.14.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/CHANGELOG.md) · [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/docs/V0.14.md)
+Codex, Claude Code, Cursor, OpenCode and OpenClaw can use your computer through Jester: see the screen, click, type, and check the result. You connect each once, then one click renews access, and no configuration is copied any more. **The screen is off until you turn it on**, per program. **Settings → Providers → Use for everything** lets one provider do every job it can, and nothing goes to another. If your speech model fails, Jester no longer goes on to another company's by itself. [Everything in 0.14.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md) · [How it was measured, with all failures](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/docs/V0.14.md)
 
 ### New in 0.13.0
 
-Sums, opening programs, windows, one web address and plain file work need no AI model, and three buttons decide how often Jester asks you when a program uses it. [Everything in 0.13.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/CHANGELOG.md).
+Sums, opening programs, windows, one web address and plain file work need no AI model, and three buttons decide how often Jester asks you when a program uses it. [Everything in 0.13.0](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
 
 ### New in 0.12.2
 
-"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/CHANGELOG.md).
+"Close the tab" closes one tab; before, it could close every tab in your browser. External agents shows the steps to connect each program. [Everything in 0.12.2](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
 
 ### New in 0.12.1
 
-0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/CHANGELOG.md).
+0.12.1 closed a gap in the questions Jester asks: a step you had approved once could be repeated in the same task without a question. It also keeps local models with Ollama from losing part of your request, and reacts faster to voice. [Everything in 0.12.1](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
 
 ### New in 0.12.0
 
@@ -40,7 +46,7 @@ Sums, opening programs, windows, one web address and plain file work need no AI 
 - **On the computer:** several tasks from one request, lists of businesses in Excel checked on their own websites, sign-in with OpenRouter or a ChatGPT plan, a morning briefing, and updates inside Jester that go back if the new version doesn't start.
 - **On both:** a history that you can share and delete, and a question before another company gets your work.
 
-Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.1/CHANGELOG.md).
+Most of it is off until you turn it on. [Everything in 0.12.0, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md).
 
 **Coming from 0.11.0 or older?** 0.11.1 closed another gap, in the question Jester asks before it sends or deletes.
 

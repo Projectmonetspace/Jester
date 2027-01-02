@@ -3,7 +3,7 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
-## Unreleased
+## [0.14.2](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.2) (2027-01-02)
 
 For programs connected under **Tools → External agents**, after a real Codex on a real Windows PC had to be told “use the cursor” and “look at the live view”.
 
@@ -12,6 +12,10 @@ For programs connected under **Tools → External agents**, after a real Codex o
 - **Show the desktop.** One step minimizes every window. Programs you blocked stay as they are, and so does a question Jester is asking you. What is seen then is called the desktop, not “an Explorer window”.
 - With several windows of one program, minimize and restore take the front one that fits and say how many more there are, instead of giving up.
 - Asked for the whole screen, Jester answers with a picture, if you share it. Programs are told to describe pictures, not to paste their data into the chat.
+
+**How it was tried:** finding, minimizing and restoring the Calculator, showing the desktop and recognising it, over the real connector on Windows 11, Windows Server (GitHub's machines) and Linux. On GitHub's Mac, “show the desktop” left one of three programs open at first. That is corrected, and the repeat on a Mac isn't done yet. A small OpenAI model, asked six everyday questions, said with the old words that it couldn't see the screen; with the new ones it went to Jester's tools for all six. That is one model and a small sample.
+
+**Not checked** — Codex's own model with the new words, and this version by hand on a real PC, Mac or phone. What was open in 0.14.1 still is.
 
 ## [0.14.1](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.1) (2027-01-02)
 

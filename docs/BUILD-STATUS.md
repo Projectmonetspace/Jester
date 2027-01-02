@@ -376,7 +376,7 @@ Checked on the published files, on Linux: all nine match their SHA-256 lists, an
 
 Not checked: an update on Windows, a Mac or a phone, and the two fixes by hand on a real PC.
 
-## 2027-01-02 UTC — Connected programs know what they can do (after 0.14.1, not released)
+## 2027-01-02 UTC — Connected programs know what they can do (prepared as 0.14.2)
 
 The user confirmed 0.14.1 on their own Windows PC and showed a chat in which Codex had to be told to use the cursor and the live view. Causes found in the code, each with a test that failed before:
 

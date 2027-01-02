@@ -56,6 +56,12 @@ In **Tools → Parallel tasks**, enable **Allow Swarm on request**, then say “
 
 [Jester 0.8.0](https://github.com/Projectmonetspace/Jester/releases/tag/v0.8.0) introduced paired web tasks.
 
+### Jester 0.14.2 · Connected programs know that they can see and click
+
+You no longer have to tell Codex, Claude Code or another connected program to “use the cursor” or “look at the live view”: Jester says it at the start. Calculator and other Store programs are found by the name you see, and one step shows the desktop. Tried on Windows 11, Windows Server and Linux without a person, not yet by hand on a real PC.
+
+[Everything in 0.14.2, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md)
+
 ### Jester 0.14.1 · An old connection is replaced with one click
 
 If Codex, Claude Code or another program still has the entry of an older Jester, its card under Tools → External agents shows **Replace old entry**. One click puts it right, also in a project folder; you open no file and paste nothing. **Manage**, which could open squashed and unreadable, opens properly, and the card lists what is left to do. Tried with the real Codex and Claude Code on Linux and on GitHub's Windows machines, not yet by hand on a real PC.

@@ -2,7 +2,7 @@
 
 > Jester is a free, open-source AI assistant that sees your screen and operates your computer or Android phone for you, using any AI model you choose. It runs on Windows, macOS (not yet tried on a real Mac), Linux with X11, and Android 11 or later. It is made by Project Monet, licensed under Apache-2.0, and not connected to OpenAI.
 
-Key facts, for version 0.14.1 (January 2027):
+Key facts, for version 0.14.2 (January 2027):
 
 - Models: OpenRouter, OpenAI, Anthropic, Gemini, Ollama, LM Studio and any OpenAI-compatible server, including uncensored models.
 - Price: the app is free. A short task cost about $0.0002 with the default models. Local models cost nothing.
@@ -13,6 +13,12 @@ Key facts, for version 0.14.1 (January 2027):
 - Other agents: Codex, Claude Code, Cursor, OpenCode, OpenClaw and other MCP clients on the same computer can use Jester to see the screen, click and type. Access is given by a click and ends by itself.
 - Install: download it from GitHub Releases. The package called "jester" on PyPI is a different project.
 - Limits: not signed, not tried on a real Mac, limited on Wayland, no iPhone version.
+
+## Jester 0.14.2: Connected programs know that they can see and click
+
+You no longer have to tell Codex, Claude Code or another connected program to “use the cursor” or “look at the live view”: Jester says it at the start. Calculator and other Store programs are found by the name you see, and one step shows the desktop. Tried on Windows 11, Windows Server and Linux without a person, not yet by hand on a real PC.
+
+[Everything in 0.14.2, and what is not checked](https://github.com/Projectmonetspace/Jester/blob/v0.14.2/CHANGELOG.md)
 
 ## Jester 0.14.1: An old connection is replaced with one click
 
