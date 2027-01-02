@@ -1264,8 +1264,13 @@ class ModelsPage(QWidget):
 
     def open_list(self) -> None:
         """When the page is first shown: the cache is on screen already; refresh it if it is a day old."""
-        if self.cat.stale() or not self.cat.models:
+        if self.cat.stale() or not self.cat.models or catalogue.missing(self.cfg(), self.cat):
             self.refresh()
+
+    def take(self) -> None:
+        """One provider's list came by itself (Test, or its window): show it."""
+        self.cat = catalogue.cached()
+        self.reload()
 
     def refresh(self, then: Callable[[], None] | None = None) -> None:
         """Load the lists again; then() runs once a list that began after this call is there."""

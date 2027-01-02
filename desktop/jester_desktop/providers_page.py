@@ -117,6 +117,7 @@ class ProvidersPage(QWidget):
         inner.setObjectName("pane")
         from .setup_guide import Guide
         self.browse = lambda kind: None
+        self.listed: Callable[[], None] = lambda: None     # a provider's models came just now
         content = QVBoxLayout(inner)
         content.setContentsMargins(0, 0, 0, 0)
         from .one_provider import OneCard
@@ -406,7 +407,13 @@ class ProvidersPage(QWidget):
     def _told(self, pid: str, got: Any) -> None:
         self.reload()
         name = catalogue.provider_name(pid, self.cfg().providers.get(pid))
-        self.say(f"<b>{html.escape(name)}</b>: {html.escape(got.text)}", "ok" if got.ok else "error")
+        more = ""
+        if got.ok:
+            self.listed()
+            if pid == "chatgpt" and one.active(self.cfg()) != pid and not any(
+                    r.startswith("chatgpt:") for refs in self.cfg().roles.values() for r in refs or []):
+                more = " Choose one in Models, or press “Use for everything” beside it."
+        self.say(f"<b>{html.escape(name)}</b>: {html.escape(got.text)}{more}", "ok" if got.ok else "error")
 
     def remove(self, pid: str) -> None:
         r = keys.row(self.cfg(), pid)

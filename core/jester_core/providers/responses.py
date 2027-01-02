@@ -3,6 +3,7 @@ and without the fields that route refuses (max_output_tokens, temperature…). S
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import TYPE_CHECKING, Any, Generator
 
@@ -154,10 +155,55 @@ class ResponsesProvider(Provider):
         return models(self._client, self.base_url, self._token())
 
 
-def models(client: Any, base_url: str, token: str) -> list[dict[str, Any]]:
-    """What this account may use, in OpenAI's own order."""
-    r = client.get(f"{base_url}/models", headers={"Authorization": f"Bearer {token}"}, timeout=20)
-    r.raise_for_status()
-    rows = r.json().get("models") or []
-    return [{"id": m["slug"], "name": m.get("display_name") or m["slug"], "description": m.get("description") or ""}
-            for m in rows if isinstance(m, dict) and m.get("slug") and m.get("visibility", "list") == "list"]
+class NoList(ValueError):
+    """Why there is no list of models: words for you, with OpenAI's own code, and nothing else it sent."""
+
+
+def models(client: Any, base_url: str, token: str, waits: tuple[float, ...] = (0.7, 2.0)) -> list[dict[str, Any]]:
+    """What this account may use, in OpenAI's own order. Asked again where waiting can help. Raises NoList."""
+    import httpx
+    t0 = time.monotonic()
+    for wait in (*waits, None):
+        if time.monotonic() - t0 > 10:
+            wait = None
+        try:
+            r = client.get(f"{base_url}/models", headers={"Authorization": f"Bearer {token}"}, timeout=20)
+        except httpx.HTTPError as e:
+            if wait is None:
+                raise NoList(f"OpenAI can't be reached ({type(e).__name__}). Try again in a moment.") from None
+        else:
+            if r.status_code < 500 or wait is None:
+                break
+        time.sleep(wait)
+    try:
+        doc = r.json()
+    except ValueError:
+        doc = None
+    if r.status_code >= 400:
+        raise NoList(_no_list(r.status_code, doc))
+    rows = (doc.get("models") or doc.get("data")) if isinstance(doc, dict) else None
+    if not isinstance(rows, list):
+        raise NoList("OpenAI's list of models looks different than Jester knows it. An update of Jester may be needed.")
+    out = [{"id": str(m.get("slug") or m["id"]), "name": str(m.get("display_name") or m.get("slug") or m["id"]), "description": str(m.get("description") or "")}
+           for m in rows if isinstance(m, dict) and (m.get("slug") or m.get("id")) and m.get("visibility", "list") == "list"]
+    if not out:
+        raise NoList("OpenAI offers this ChatGPT account no models for other apps.")
+    return out
+
+
+def _no_list(status: int, doc: Any) -> str:
+    """OpenAI's refusals, as developers.openai.com/siwc lists them under "Errors and recovery"."""
+    err = doc.get("error") if isinstance(doc, dict) else None
+    code = str((err.get("code") if isinstance(err, dict) else err) or "")
+    code = code if re.fullmatch(r"[a-z0-9_]{3,80}", code) else ""
+    told = f"({status}{f', {code}' if code else ''})"
+    if code == "subscription_sharing_user_not_eligible":
+        return (f"OpenAI doesn't let this ChatGPT account be used in other apps {told}. It decides that by plan, workspace and its own rules; "
+                "signing in again doesn't change it. Try another account, or ask OpenAI's support.")
+    if code == "subscription_sharing_usage_limit_exceeded" or status == 429:
+        return f"Your ChatGPT plan's limit is reached, or the one you set for Jester {told}."
+    if status == 401:
+        return f"OpenAI no longer accepts this sign-in {told}. Sign out and sign in again."
+    if status == 403:
+        return f"OpenAI refused it for this account {told}. It may not be offered for your plan, workspace or country."
+    return f"OpenAI can't answer at the moment {told}. Try again in a few minutes." if status >= 500 else f"OpenAI answered with an error {told}."

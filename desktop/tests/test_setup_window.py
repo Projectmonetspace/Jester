@@ -474,6 +474,85 @@ def test_the_chatgpt_plan_from_sign_in_to_sign_out(net, monkeypatch):
     assert not net.paid
 
 
+@pytest.fixture
+def plan(net, monkeypatch):
+    """Signed in with ChatGPT; what OpenAI then says about its models is up to the test."""
+    from jester_core import sign_in
+    from jester_core.providers.responses import NoList
+    state = {"me": None, "why": "OpenAI refused it for this account (403).", "asked": 0}
+    me = sign_in.Account("me@example.com", True)
+    monkeypatch.setattr(sign_in, "account", lambda: state["me"])
+    monkeypatch.setattr(sign_in, "held", lambda: "tok-123456" if state["me"] else None)
+    monkeypatch.setattr(sign_in, "token", lambda client=None: "tok-123456")
+    monkeypatch.setattr(sign_in, "chatgpt", lambda browse, cancel, another=False: state.update(me=me) or me)
+
+    def models(c, url, token):
+        state["asked"] += 1
+        if state["why"]:
+            raise NoList(state["why"])
+        return [{"id": "gpt-x", "name": "GPT X"}]
+    monkeypatch.setattr("jester_core.providers.responses.models", models)
+    return state
+
+
+def test_no_chatgpt_models_says_why_and_one_click_tries_again(net, plan):
+    from PySide6.QtWidgets import QDialog
+    w = window()
+    w.show_page(1)
+    w.providers.sign_in("chatgpt")
+    assert pump(lambda: "no ChatGPT models to choose from" in w.status.text())
+    assert "refused it for this account (403)" in w.status.text() and "jester:chatgpt-models" in w.status.text()
+    assert slots.now(w.cfg, "planner").ref.startswith("openrouter:") and w.pages.currentIndex() == 1
+    plan["why"] = ""
+    w._link("jester:chatgpt-models")
+    assert pump(lambda: any(d.isVisible() for d in w.providers.findChildren(QDialog)))
+    d = next(d for d in w.providers.findChildren(QDialog) if d.isVisible())
+    assert d.picked()[0] == "chatgpt:gpt-x" and d.go.isEnabled() and d.again.isHidden()
+    d.reject()
+    plan["why"] = "Your ChatGPT plan's limit is reached (429)."         # the models from before stay, and it is said
+    w._link("jester:chatgpt-models")
+    assert pump(lambda: "from last time" in w.status.text() and "limit is reached (429)" in w.status.text())
+    assert "chatgpt:gpt-x" in {m.ref for m in w.models.cat.models}
+    assert not net.paid
+
+
+def test_testing_chatgpt_puts_its_models_in_the_list(net, plan):
+    w = window()
+    w.providers.sign_in("chatgpt")
+    assert pump(lambda: "no ChatGPT models" in w.status.text() and not w.providers.busy)
+    plan["why"] = ""
+    button(w.providers.provider_rows["chatgpt"], "Test").click()
+    assert pump(lambda: "1 model." in w.status.text()) and "Use for everything" in w.status.text()
+    assert "chatgpt:gpt-x" in {m.ref for m in w.models.cat.models} and not net.paid
+
+
+def test_use_for_everything_asks_for_the_models_itself(net, plan):
+    w = window()
+    w.providers.sign_in("chatgpt")
+    assert pump(lambda: "no ChatGPT models" in w.status.text() and not w.providers.busy)
+    d = w.providers.for_everything("chatgpt")
+    assert d.asking and not d.go.isEnabled() and "Asking ChatGPT" in d.rows["plan"][1].text()
+    assert pump(lambda: not d.asking)
+    assert "refused it for this account (403)" in d.rows["plan"][1].text() and not d.go.isEnabled()
+    assert "403" not in d.rows["see"][1].text() and not d.again.isHidden()          # the reason stands there once
+    plan["why"] = ""
+    d.again.click()
+    assert pump(lambda: d.go.isEnabled())
+    assert d.picked()[0] == "chatgpt:gpt-x" and d.again.isHidden() and "GPT X" in d.rows["see"][1].text()
+    assert "chatgpt:gpt-x" in {m.ref for m in w.models.cat.models}
+    d.accept()
+    assert pump(lambda: slots.now(w.cfg, "planner").ref == "chatgpt:gpt-x") and not net.paid
+
+
+def test_signed_in_without_models_asks_when_settings_open(net, plan):
+    w = window()
+    w.providers.sign_in("chatgpt")
+    assert pump(lambda: "no ChatGPT models" in w.status.text())
+    plan["why"], before = "", plan["asked"]
+    again = window()
+    assert pump(lambda: plan["asked"] > before and "chatgpt:gpt-x" in {m.ref for m in again.models.cat.models})
+
+
 def test_a_sign_in_can_be_stopped(net, monkeypatch):
     from jester_core import sign_in
 

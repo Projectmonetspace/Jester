@@ -48,8 +48,12 @@ class OneDialog(QDialog):
         self.grid.setColumnStretch(1, 1)
         area.setWidget(inner)
         outer.addWidget(area, 1)
+        self.again = button("Load its models again", self.load, "primary")
+        self.asking = False
+        outer.addWidget(self.again, 0, Qt.AlignmentFlag.AlignLeft)
         self.model, self.hear = QComboBox(), QComboBox()
         self.model.setAccessibleName("Model for everything")
+        self.model.setPlaceholderText("No models yet")
         self.hear.setAccessibleName("What hears you")
         found = one.parts(cfg, pid, cat)
         for box, job in ((self.model, "plan"), (self.hear, "hear")):
@@ -72,6 +76,33 @@ class OneDialog(QDialog):
         outer.addWidget(bb)
         self.rows: dict[str, tuple[Any, Any]] = {}
         self.fill()
+        if not self.picked()[0]:
+            self.load()
+
+    def load(self) -> None:
+        """Its models aren't here: ask for them now, so that nothing has to be done somewhere else first."""
+        page = self.parent()
+        if self.asking or not hasattr(page, "in_background"):
+            return
+        self.asking = True
+        self.fill()
+        cfg, pid = self.cfg, self.pid
+
+        def got(_: Any) -> None:
+            page.listed()
+            self.asking, self.cat = False, catalogue.cached()
+            part = next(p for p in one.parts(self.cfg, self.pid, self.cat) if p.job == "plan")
+            try:
+                self.model.blockSignals(True)
+            except RuntimeError:                              # the window was closed meanwhile
+                return
+            self.model.clear()
+            for ref, words in part.others:
+                self.model.addItem(words, ref)
+            self.model.setCurrentIndex(max(0, self.model.findData(part.ref)))
+            self.model.blockSignals(False)
+            self.fill()
+        page.in_background(lambda: catalogue.load_again(cfg, pid), got)
 
     def picked(self) -> tuple[str, str]:
         return str(self.model.currentData() or ""), str(self.hear.currentData() or "")
@@ -80,18 +111,25 @@ class OneDialog(QDialog):
         planner, hear = self.picked()
         found = one.parts(self.cfg, self.pid, self.cat, planner, hear)
         for a, b in self.rows.values():
-            a.deleteLater()
-            b.deleteLater()
+            for x in (a, b):
+                x.hide()                                      # gone at once, not a moment later
+                x.deleteLater()
         self.rows = {}
+        none = next(p.why for p in found if p.job == "plan")
+        self.again.setVisible(not planner)
+        self.again.setEnabled(not self.asking)
+        self.model.setEnabled(bool(planner))
         same = [p for p in found if p.job in ("research", "coordinate", "helpers")]
         n = 0
         for p in found:
             if p in same[1:]:
                 continue
             words = p.said(self.cfg)
+            if not planner and p.job != "hear" and words and p.why == none:
+                words = "Needs one of its models."            # the reason stands once, under Planning
             title = "Research, several tasks, helpers" if p in same else p.title
             if p.job in ("plan", "hear"):
-                words = p.why
+                words = p.why if p.job == "hear" or not self.asking else f"Asking {self.name} for its models…"
             a = label(title, "name", False)
             b = label(words, "dim")
             if p.job in ("plan", "hear"):

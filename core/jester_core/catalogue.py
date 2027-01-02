@@ -291,17 +291,23 @@ _mem_lock = threading.Lock()
 _mem: tuple[str, float, Catalogue] | None = None
 
 
+def _stamp(f: Any) -> float:
+    try:
+        return float(f.stat().st_mtime)
+    except OSError:
+        return 0.0
+
+
 def cached() -> Catalogue:
     """What is on disk (empty when nothing is). Never touches the network."""
     global _mem
     f = _file()
-    try:
-        stamp = f.stat().st_mtime
-    except OSError:
-        return Catalogue()
+    stamp = _stamp(f)
     with _mem_lock:
         if _mem is not None and _mem[:2] == (str(f), stamp):
             return _mem[2]
+    if not stamp:
+        return Catalogue()
     try:
         doc = json.loads(f.read_text(encoding="utf-8"))
         if doc.get("version") != CACHE_VERSION:
@@ -334,6 +340,7 @@ def refresh(cfg: Config, client: httpx.Client | None = None) -> Catalogue:
         if pid.startswith("custom-") or (p.get("key_env") and get_secret(p["key_env"])):
             jobs[pid] = lambda pid=pid: load_provider(cfg, pid, c)  # type: ignore[misc]
     rows: list[Model] = []
+    began = time.monotonic()
     for pid in [pid for pid in jobs if not cfg.allows(pid)]:      # one provider for everything: the others aren't even asked for a list
         del jobs[pid]
         rows += [m for m in old.models if m.provider == pid]
@@ -344,34 +351,100 @@ def refresh(cfg: Config, client: httpx.Client | None = None) -> Catalogue:
             for pid, f in futs.items():
                 try:
                     rows += f.result()
-                except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+                except Exception as e:  # noqa: BLE001 - whatever one list does, the others must arrive
                     if pid != "ollama":   # Ollama not running is normal
-                        code = getattr(getattr(e, "response", None), "status_code", None)
-                        problems[pid] = "the key was refused" if code in (401, 403) else (
-                            f"error {code}" if code else "not reachable")
+                        problems[pid] = _why(cfg, pid, e)
                         log.info("couldn't list %s: %s", pid, redact(str(e))[:120])
                         rows += [m for m in old.models if m.provider == pid]
     finally:
         if own:
             c.close()
-    if "openrouter" in problems and not any(m.provider == "openrouter" for m in rows):
-        return Catalogue(rows or old.models, old.fetched_at, problems)
-    at = old.fetched_at if "openrouter" in problems else time.time()  # still old: try again next time
-    cat = Catalogue(rows, at, problems)
-    _save(cat)
+    with _change:
+        late = {pid for pid, at in _kept.items() if at > began}        # loaded by itself meanwhile (keep): newer than what is here
+        if late:
+            rows = [m for m in rows if m.provider not in late] + [m for m in cached().models if m.provider in late]
+            problems = {p: why for p, why in problems.items() if p not in late}
+        _problems.clear()
+        _problems.update(problems)
+        at = old.fetched_at if "openrouter" in problems else time.time()  # still old: try again next time
+        cat = Catalogue(rows, at, problems)
+        if rows:
+            _save(cat)
+    return cat if rows else Catalogue(old.models, at, problems)
+
+
+def _why(cfg: Config, pid: str, e: Exception) -> str:
+    if (cfg.providers.get(pid) or {}).get("kind") == "responses" and isinstance(e, ValueError):
+        return redact(str(e))[:300]                      # NoList and SignInError are words for you already
+    code = getattr(getattr(e, "response", None), "status_code", None)
+    return "the key was refused" if code in (401, 403) else f"error {code}" if code else "not reachable"
+
+
+_change = threading.RLock()
+_kept: dict[str, float] = {}
+_problems: dict[str, str] = {}
+
+
+def problem(pid: str) -> str:
+    """Why this provider's list couldn't be loaded the last time, in words. "": it was, or nobody asked yet."""
+    return _problems.get(pid, "")
+
+
+def keep(pid: str, models: list[Model]) -> Catalogue:
+    """One provider's list that was just loaded by itself (Test), put into the catalogue in place of what it had."""
+    with _change:
+        old = cached()
+        cat = Catalogue([m for m in old.models if m.provider != pid] + models, old.fetched_at)
+        _kept[pid] = time.monotonic()
+        _problems.pop(pid, None)
+        _save(cat)
     return cat
 
 
-def _save(cat: Catalogue) -> None:
+def load_again(cfg: Config, pid: str, client: httpx.Client | None = None) -> str:
+    """Ask this provider alone for its list, now. "" when it is here, else why not."""
+    import httpx
+
+    from .providers.base import DIRECT_LOCAL
+    c = client or httpx.Client(mounts=DIRECT_LOCAL, timeout=30, headers={"User-Agent": "Jester"})
     try:
-        f = _file()
+        keep(pid, load_provider(cfg, pid, c))
+    except Exception as e:  # noqa: BLE001 - told, never a crash
+        _problems[pid] = _why(cfg, pid, e)
+        log.info("couldn't list %s: %s", pid, redact(str(e))[:120])
+    finally:
+        if client is None:
+            c.close()
+    return problem(pid)
+
+
+def missing(cfg: Config, cat: Catalogue) -> bool:
+    """You are signed in somewhere whose models aren't here. They may have come since, so it is worth asking before a day is over."""
+    here = {m.provider for m in cat.models}
+    return any(p.get("kind") == "responses" and pid not in here and cfg.allows(pid) and bool(get_secret(p.get("key_env")))
+               for pid, p in cfg.providers.items())
+
+
+def _save(cat: Catalogue) -> None:
+    global _mem
+    f = _file()
+    try:
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps({"version": CACHE_VERSION, "fetched_at": cat.fetched_at,
                                    "models": [asdict(m) for m in cat.models]}), encoding="utf-8")
-        tmp.replace(f)
+        for wait in (0.05, 0.2, 0.5, None):
+            try:
+                tmp.replace(f)
+                break
+            except PermissionError:                      # Windows: another program is reading it just now
+                if wait is None:
+                    raise
+                time.sleep(wait)
     except OSError:
         log.info("couldn't save the model list", exc_info=True)
+        with _mem_lock:                                  # what was loaded still counts until Jester closes
+            _mem = (str(f), _stamp(f), cat)
 
 
 def teach_config(cfg: Config, refs: Iterable[str], cat: Catalogue | None = None) -> None:

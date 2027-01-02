@@ -25,6 +25,10 @@ OpenAI's page, you sign in there and agree; Jester never sees your password. Aft
 as with any model of theirs. *Manage usage* opens the page where you set a limit for Jester or take the permission back, and *Sign out*
 ends it on both sides. Speech isn't included, so talking needs another key or [speech on your computer](SETUP.md#install-with-python).
 
+**Signed in, but no models?** Jester shows OpenAI's reason, and **Try again** asks once more. OpenAI decides which accounts other apps may use: at `403,
+subscription_sharing_user_not_eligible` signing in again doesn't help, only another account or [OpenAI's support](https://help.openai.com). At
+`401` sign out and in again. At `503` wait a few minutes.
+
 The sign-in is kept encrypted. Without a system keychain it lasts until Jester closes. The phone doesn't have it yet.
 
 **A Claude plan can't be used this way:** Anthropic allows its sign-in only in its own apps

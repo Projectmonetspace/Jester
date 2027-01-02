@@ -88,7 +88,7 @@ def parts(cfg: Config, pid: str, cat: catalogue.Catalogue | None = None, planner
     info = cfg.model_info(*split_ref(ref)) if ref else None
     sees = bool(m.vision if m is not None else info and info.vision)
     choose = [(x.ref, x.name or x.id) for x in able[:60]]
-    none = "" if ref else f"{name}'s models couldn't be listed yet. Press Test beside it."
+    none = "" if ref else catalogue.problem(pid) or f"{name}'s models aren't here yet."
     words = "" if sees or not ref else "It gets the words on the screen, not a picture: it can't see one."
     point, why = ref, ""
     if info is None or not sees or info.coords == "none":

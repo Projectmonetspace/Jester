@@ -50,6 +50,7 @@ class OpenAI:
         self.n, self.refresh_error, self.revoke = 0, None, 200
         self.reply = lambda body: self.say("OK")
         self.answer = {}
+        self.lists = []                  # what /v1/models answers instead, one after the other
 
     @staticmethod
     def say(*parts, end="response.completed"):
@@ -92,6 +93,8 @@ class OpenAI:
             self.posts.append({k: v[0] for k, v in parse_qs(req.content.decode()).items()})
             return httpx.Response(self.revoke)
         if path == "/v1/models":
+            if self.lists:
+                return self.lists.pop(0) if len(self.lists) > 1 else self.lists[0]
             return httpx.Response(200, json={"models": [{"slug": "gpt-x", "display_name": "GPT X", "visibility": "list"},
                                                         {"slug": "gpt-old", "display_name": "Old", "visibility": "hide"}]})
         if path == "/v1/responses":
@@ -376,3 +379,106 @@ def test_signed_out_it_is_like_a_provider_without_a_key(openai):
     with pytest.raises(AllProvidersFailed):
         Router(cfg).complete("planner", [Message("user", "hi")])
     assert not openai.seen
+
+
+# ------------------------------------------------------------------ the list of its models
+
+def refused(status, code="", **kw):
+    return httpx.Response(status, json={"error": {"code": code, "message": "secret-detail me@example.com"}} if code else kw)
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    from jester_core.providers import responses
+    slept = []
+    monkeypatch.setattr(responses.time, "sleep", slept.append)
+    monkeypatch.setattr(catalogue, "load_ollama", lambda cfg, c: [])
+    return slept
+
+
+def rows(pid="openrouter"):
+    return [catalogue.Model(pid, "a/b", "AB")]
+
+
+@pytest.mark.parametrize("answer, words, calls", [
+    (refused(403, "subscription_sharing_user_not_eligible"), "doesn't let this ChatGPT account be used in other apps (403, subscription_sharing_user_not_eligible)", 1),
+    (refused(403, detail="region"), "refused it for this account (403)", 1),
+    (refused(401, "subscription_sharing_invalid_user"), "Sign out and sign in again", 1),
+    (refused(429, "subscription_sharing_usage_limit_exceeded"), "limit is reached", 1),
+    (refused(503, "subscription_sharing_user_unavailable"), "Try again in a few minutes", 3),
+    (httpx.Response(200, json={"models": []}), "looks different", 1),
+    (httpx.Response(200, json={"models": [{"slug": "x", "visibility": "hide"}]}), "no models for other apps", 1),
+    (httpx.Response(200, json=["odd"]), "looks different", 1),
+    (httpx.Response(200, text="<html>"), "looks different", 1)])
+def test_no_list_says_why_and_the_other_lists_still_come(openai, quick, monkeypatch, caplog, answer, words, calls):
+    monkeypatch.setattr(catalogue, "load_openrouter", lambda c: rows())
+    signed_in(openai)
+    openai.lists = [answer]
+    cfg = config.load()
+    cat = catalogue.refresh(cfg, openai.client)
+    assert {m.provider for m in cat.models} == {"openrouter"}
+    assert words in cat.problems["chatgpt"] and words in catalogue.problem("chatgpt")
+    assert sum(p == "/v1/models" for _, _, p in openai.seen) == calls
+    from jester_core import one
+    assert next(p for p in one.parts(cfg, "chatgpt", cat) if p.job == "plan").why == cat.problems["chatgpt"]
+    got = keys.test(cfg, "chatgpt", openai.client)
+    assert not got.ok and words in got.text
+    assert "secret-detail" not in caplog.text + got.text and "example.com" not in caplog.text + got.text
+
+
+def test_a_short_failure_is_asked_again(openai, quick):
+    signed_in(openai)
+    openai.lists = [refused(503), refused(502), httpx.Response(200, json={"models": [{"slug": "gpt-x"}]})]
+    assert [m.id for m in catalogue.refresh(config.load(), openai.client).models if m.provider == "chatgpt"] == ["gpt-x"]
+    assert quick == [0.7, 2.0] and not catalogue.problem("chatgpt")
+
+
+def test_testing_it_brings_its_models(openai, quick, monkeypatch):
+    """0.14.4: Test counted the models and threw them away, while the window said to press Test."""
+    monkeypatch.setattr(catalogue, "load_openrouter", lambda c: rows())
+    signed_in(openai)
+    openai.lists = [refused(403)]
+    cfg = config.load()
+    cat = catalogue.refresh(cfg, openai.client)
+    assert catalogue.missing(cfg, cat)
+    openai.lists = []
+    assert keys.test(cfg, "chatgpt", openai.client).ok
+    assert {m.ref for m in catalogue.cached().models} == {"openrouter:a/b", "chatgpt:gpt-x"}
+    assert not catalogue.problem("chatgpt") and not catalogue.missing(cfg, catalogue.cached())
+
+
+def test_what_another_provider_does_costs_no_chatgpt_models(openai, quick, monkeypatch):
+    signed_in(openai)
+
+    def breaks(c):
+        raise AttributeError("their list changed")
+    monkeypatch.setattr(catalogue, "load_openrouter", breaks)
+    cat = catalogue.refresh(config.load(), openai.client)
+    assert [m.ref for m in cat.models] == ["chatgpt:gpt-x"] == [m.ref for m in catalogue.cached().models]
+    assert cat.stale() and "openrouter" in cat.problems
+
+
+def test_a_list_that_cant_be_written_still_counts(openai, quick, monkeypatch):
+    from pathlib import Path
+    monkeypatch.setattr(catalogue, "load_openrouter", lambda c: rows())
+    catalogue.refresh(config.load(), openai.client)
+    signed_in(openai)
+
+    def busy(self, to):
+        raise PermissionError("another program has it open")
+    monkeypatch.setattr(Path, "replace", busy)
+    catalogue.refresh(config.load(), openai.client)
+    assert "chatgpt:gpt-x" in {m.ref for m in catalogue.cached().models}
+
+
+def test_a_list_that_began_before_doesnt_undo_a_newer_one(openai, quick, monkeypatch):
+    signed_in(openai)
+    cfg = config.load()
+    openai.lists = [refused(403)]
+
+    def slow(c):
+        catalogue.keep("chatgpt", [catalogue.Model("chatgpt", "gpt-new", "New")])
+        return rows()
+    monkeypatch.setattr(catalogue, "load_openrouter", slow)
+    cat = catalogue.refresh(cfg, openai.client)
+    assert {m.ref for m in cat.models} == {"openrouter:a/b", "chatgpt:gpt-new"} and "chatgpt" not in cat.problems

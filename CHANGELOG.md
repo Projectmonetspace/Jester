@@ -3,6 +3,14 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Unreleased
+
+- **Signed in with ChatGPT, but no models to choose from.** Jester said “press Test”, and Test asked OpenAI for the models, counted them and threw them away. Now Test puts them in the list, **Use for everything** asks for them by itself, and there is a **Try again**.
+- **Jester says why OpenAI gives no list**, with OpenAI's own code: it doesn't let this account be used in other apps, the sign-in has ended, the plan's limit is reached, or it can't answer at the moment. Before, all of this was “couldn't be listed yet”.
+- A short failure at OpenAI is asked again. Trouble with another provider's list, or a list that can't be written to disk, no longer costs you the ChatGPT models, and if they are missing, Settings asks again instead of waiting a day.
+
+**Not checked:** a real ChatGPT plan; the answers come from OpenAI's documentation.
+
 ## [0.14.4](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.4) (2027-01-02)
 
 Full access now really can mean the whole computer, if you say so, and a connected program that is stuck can help itself.

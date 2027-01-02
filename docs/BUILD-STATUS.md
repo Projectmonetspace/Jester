@@ -439,3 +439,11 @@ With Jester opened by “Run as administrator” Codex read Task Manager and nam
 Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof of origin names this tag and commit. The links of the notes open. The APK has the same signing certificate as 0.14.3. The archive and the .deb pass their self-test (18 of 18), the wheels install with pip and have the guide and `jester_report`, and 0.14.3 updates to 0.14.4 and goes back with the same files and settings. The Windows and Mac files weren't opened by hand.
 
 **Open, found by the lab on a Mac:** once, right after “show the desktop”, a look at the screen named `loginwindow` as the program in front and no desktop. The next steps worked. Nothing in 0.14.4 touches this; 0.14.3 had no Mac lab run to compare with. The same name is there when a Mac is locked, so it can't simply be called the desktop.
+
+## 2027-01-02 UTC — No ChatGPT models after signing in (after 0.14.4, not released)
+
+- Reported from a real Windows PC on 0.14.4: signed in, the list of models empty, “couldn't be listed yet. Press Test beside it”.
+- **Was it the update?** `git diff v0.14.3 v0.14.4` changes nothing in the sign-in, the providers, the catalogue or this window's logic. Jester's request is the one OpenAI's guide describes today. What OpenAI answered on that PC isn't known: Jester kept the reason to itself. Since December people with paid plans report `403 subscription_sharing_user_not_eligible` in other apps too.
+- **Jester's own faults**, each with a test that failed on the 0.14.4 code: Test threw the models away; the reason was never shown; no second try after a short failure, and none for a day; an unexpected error in another provider's list, or a list file that Windows had open, lost the ChatGPT models too.
+- All local tests passed (5,011). Windows drawn at 1366×768 with a pretended refusal and a pretended list.
+- **Open:** a real ChatGPT plan, and the reason on that PC.

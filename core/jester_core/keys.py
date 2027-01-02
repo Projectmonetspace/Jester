@@ -165,6 +165,8 @@ def test(cfg: Config, pid: str, client: httpx.Client | None = None, value: str =
                 Check(False, f"Sarvam answered {r.status_code}; try again later."))
         found = (catalogue.load_ollama(cfg, c) if pid == "ollama" else
                  catalogue.load_provider(cfg, pid, c, key=key) if key else catalogue.load_provider(cfg, pid, c))
+        if key and not value.strip() and found:          # asked for anyway: from now on they can be chosen
+            catalogue.keep(pid, found)
         return Check(True, f"{'Running' if not key else 'Signed in' if p.get('kind') == 'responses' else 'Key works'}: {len(found)} model{'s' if len(found) != 1 else ''}.")
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
@@ -174,7 +176,7 @@ def test(cfg: Config, pid: str, client: httpx.Client | None = None, value: str =
         return Check(False, "Ollama isn't running here." if pid == "ollama" else "Couldn't reach it.")
     except (ValueError, KeyError, TypeError) as e:
         if p.get("kind") == "responses":
-            return Check(False, redact(str(e))[:120])
+            return Check(False, redact(str(e))[:300])
         return Check(False, f"Unexpected reply: {redact(str(e))[:80]}")
     finally:
         if own:

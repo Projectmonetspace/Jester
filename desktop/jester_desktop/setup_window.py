@@ -89,6 +89,7 @@ class SetupWindow(QDialog):
         self.models = ModelsPage(lambda: self.cfg, self._saved, self.say)
         self.providers = ProvidersPage(lambda: self.cfg, self._saved, self.say, self._key_added)
         self.providers.browse = self._browse_models
+        self.providers.listed = self.models.take
         self.voice = VoicePage(lambda: self.cfg, self._saved, self.say, on_mic)
         self.edits = Edits(lambda: self.cfg)
         self.edits.changed.connect(self._count)
@@ -432,7 +433,12 @@ class SetupWindow(QDialog):
     def _plan_added(self, note: str) -> None:
         """You signed in with ChatGPT: say what that means, and use its first model when nothing else can plan yet."""
         def told() -> None:
-            mine = [m for m in catalogue.cached().models if m.provider == "chatgpt"]
+            mine = [m for m in self.models.cat.models if m.provider == "chatgpt"]
+            why = catalogue.problem("chatgpt")
+            if mine and why:                                  # the models are from last time; what OpenAI says now comes first
+                self.say(f"<b>You're signed in, but the list of ChatGPT models is from last time.</b> {html.escape(why)}{html.escape(note)} "
+                         f'<a style="color:{th.TEXT}" href="jester:chatgpt-models">Try again</a>', "warn")
+                return
             if mine and one.active(self.cfg) != "chatgpt":
                 self.say(f"<b>You're signed in with ChatGPT.</b>{html.escape(note)}", "ok")
                 self.providers.for_everything("chatgpt").rejected.connect(lambda: plain(mine))
@@ -440,13 +446,19 @@ class SetupWindow(QDialog):
             plain(mine)
 
         def plain(mine: list[catalogue.Model]) -> None:
+            if not mine:
+                why = catalogue.problem("chatgpt") or "OpenAI's list of its models didn't come."
+                self.say(f"<b>You're signed in, but there are no ChatGPT models to choose from.</b> {html.escape(why)} "
+                         f"Jester goes on with the models you had.{html.escape(note)} "
+                         f'<a style="color:{th.TEXT}" href="jester:chatgpt-models">Try again</a>', "warn")
+                return
             if mine and not slots.now(self.cfg, "planner").ref:
                 self._saved(slots.choose(self.cfg, "planner", mine[0].ref))
             use = (f"{html.escape(slots.line(self.cfg))}." if slots.now(self.cfg, "planner").ref.startswith("chatgpt:") else
-                   "Choose one of its models in Models to use it." if mine else "Its models couldn't be listed yet; try Test.")
+                   "Choose one of its models in Models to use it.")
             self.say(f"<b>You're using your ChatGPT plan.</b> What Jester asks counts towards it. {use}{html.escape(note)} "
-                     f'<a style="color:{th.TEXT}" href="{sign_in.USAGE}">Manage usage</a>', "ok" if mine else "warn")
-            if mine and not slots.now(self.cfg, "planner").ref.startswith("chatgpt:"):
+                     f'<a style="color:{th.TEXT}" href="{sign_in.USAGE}">Manage usage</a>', "ok")
+            if not slots.now(self.cfg, "planner").ref.startswith("chatgpt:"):
                 self.show_page(0)
                 self.models.search.setText("chatgpt:")
         self.models.refresh(told)
@@ -454,6 +466,9 @@ class SetupWindow(QDialog):
     def _link(self, url: str) -> None:
         if url == "jester:save-file":
             self.providers.save_file()
+        elif url == "jester:chatgpt-models":
+            self.say("Asking OpenAI for your ChatGPT plan's models…", "info")
+            self._plan_added("")
         else:
             QDesktopServices.openUrl(QUrl(url))
 
