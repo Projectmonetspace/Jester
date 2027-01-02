@@ -127,15 +127,15 @@ def test_the_first_one_still_answers_if_it_is_quicker_and_then_the_second_comes_
     class Slow(Line):
         def stream(self, req):
             self.asked.append(req.model)
-            time.sleep(0.4 if req.model == "a" else 1.5)
+            time.sleep(1.0 if req.model == "a" else 3.0)
             yield "x"
             return base.Response("x", self.id, req.model)
     line = Slow()
     r = router(line, "a", "b", silence=8)
     r.second_s = 0.2
     assert ask(r)[1] == "a" and line.asked == ["a", "b"] and "openrouter:a" not in r._silent
-    r.second_s = 0.25
-    assert ask(r)[1] == "a" and line.asked == ["a", "b", "a"]         # it didn't help the last time: 0.5 s now
+    r.second_s = 0.8
+    assert ask(r)[1] == "a" and line.asked == ["a", "b", "a"]         # it didn't help the last time: 1.6 s now, with room for a busy Mac
 
 
 def test_the_beaten_one_is_counted_and_a_limit_stops_only_the_second():

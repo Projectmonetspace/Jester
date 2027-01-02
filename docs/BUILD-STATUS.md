@@ -364,5 +364,7 @@ The first report of 0.14.0 from a real PC (Windows 10, 1366 × 768): Manage open
 - **Squashed:** came back every time here with Look again, then Manage. The card kept its old height because of how it was taken out of the list. The new test fails on 0.14.0 and passes now, and 440 random clicks through the page found nothing squashed.
 - **Old entry:** an entry in a project folder's own file counts first for Codex and Claude Code, and 0.14.0 never looked there. Whether that was the case on the reporting PC isn't known.
 - **Checks:** 4,928 Python tests passed on Linux, and the Python tests on Windows and Linux on GitHub. The real Codex and Claude Code on Windows 11, Windows Server and Linux used the old entry in the folder before the one click and the new one after it. Repairing a double entry took one click with all five programs on both Windows systems.
-- **Mac, still open:** one timing test of the core, which this doesn't touch, failed on a busy machine, and the run with the real programs got no machine. Both are being run again.
+- **Mac:** the real Codex and Claude Code used the new entry in the folder after one click there too, and a double entry took one click with all five programs.
+- **A test that was too tight:** `test_the_first_one_still_answers_if_it_is_quicker_and_then_the_second_comes_later` failed twice on GitHub's Mac, once at 2f2f0ea and once at 1db9fcf, and passed once. It allowed 0.1 s; with 0.15 s added to each wait it fails on Linux too. It now has 0.6 s and still fails if Jester stops waiting longer for a second model. Jester itself is unchanged by this.
+- **From 0.14.0 to 0.14.1**, the swap on Linux with the published 0.14.0 and the build of 1db9fcf: 4.4 s, opened, settings kept. Going back left exactly the files of 0.14.0.
 
