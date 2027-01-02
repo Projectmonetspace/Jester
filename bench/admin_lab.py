@@ -182,6 +182,7 @@ def probe(out: Path) -> int:
             wrong.append(what)
     task = next(h for h, app, _ in native.windows() if app.lower() == "taskmgr")
     time.sleep(1)
+    print("started as administrator, by Windows:", native.raised(), "(the lab lowers the level, not the group, so True here)", flush=True)
     print("in front:", front(), flush=True)
     raw(u)
     from jester_desktop import launcher

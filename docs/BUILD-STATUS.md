@@ -420,3 +420,9 @@ Full suite on Linux: 4,953 passed. Not checked: this on the user's own PC, and `
 Checked on the published files, on Linux: all nine match their SHA-256 lists, and GitHub's proof of origin names this tag and commit. The 19 links of the notes open. The APK has the same signing certificate as 0.14.2. The archive and the .deb pass their self-test (18 of 18), the wheels install with pip and offer `jester_load`, and 0.14.2 updates to 0.14.3 and goes back with the same files and settings.
 
 Not checked: an update on Windows, a Mac or a phone, and the new tool with the user's own Codex.
+
+## 2027-01-02 UTC — 0.14.3 on the user's PC (after it, not released)
+
+On their Windows laptop the same Codex conversation knew `jester_load` from `jester_info` and didn't have it: still 18 tools. Jester sends `notifications/tools/list_changed`; Codex only logs that (openai/codex issues 10105, 33266, 35583), so its conversation keeps the old list. Jester can't change that. `jester_info`, and a look at Task Manager, now say what the user has to do.
+
+With Jester opened by “Run as administrator” Codex read Task Manager and named the cause: 5.2 of 5.8 GB of memory in use. That is the user's own trial. Programs opened by such a Jester get the same rights, so the page says it while it lasts. `jester_load` itself hasn't been tried by their Codex yet.

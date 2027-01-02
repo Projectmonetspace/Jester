@@ -51,7 +51,8 @@ Access also ends when its time is over and when Jester quits. Nothing but a clic
 - While a program may see your screen, a small bar on it names the program and has a Stop button. Nothing is looked at while nothing asks.
 - What the program sees goes to the company whose model it uses. That is between you and that program.
 
-- **Windows with administrator rights** (Task Manager, installers): Jester can show them, minimize them, bring them back and close them. Windows lets no ordinary program read, click or type there, and while such a window is in front Jester's mouse and keys reach nothing else either. The program is told so, and the step is yours.
+- **Windows with administrator rights** (Task Manager, installers): Jester can show them, minimize them, bring them back and close them. Windows lets no ordinary program read, click or type there, and while such a window is in front Jester's mouse and keys reach nothing else either. The program is told so, and the step is yours. If you want Jester to work there, quit it and open it with **Run as administrator**. Programs that Jester opens then have these rights too, and so has whatever a connected program does through it. Use it for that one job, then open Jester the usual way again.
+- **After an update of Jester, close the connected program completely, open it again and start a new conversation.** Codex keeps the list of tools a conversation began with. `jester_info` tells the program to say so.
 
 ## The tools
 

@@ -45,19 +45,24 @@ HOW = ("Jester gives you the user's own computer: you see its screen and use its
        "If a call says that access is off or Jester is closed, tell the user that sentence; this program needs no restart.")
 
 
+# Codex keeps the list a conversation began with, also after Jester said that it changed: after an update it couldn't find a new tool, and gave up.
+LATE = ("If you don't have a tool that is named here, this conversation began before Jester was updated. Tell the user: close this program completely, open it again "
+        "and start a new conversation; Jester needs nothing.")
+
+
 def now(run: str, share: str, whole: bool) -> str:
     """What the program can do at this moment and how, for jester_info: you may have changed it since it read HOW."""
     if run == "agent":
-        return "Give Jester whole tasks in plain words with jester_task, then call jester_status until each is over. Jester's own models look at the screen and work it."
+        return "Give Jester whole tasks in plain words with jester_task, then call jester_status until each is over. Jester's own models look at the screen and work it. " + LATE
     steps = "single steps by name: programs, windows, clicks, text, keys, web addresses, files and sums"
     if share == "off":
         return (f"You can do {steps}. You can't see the screen: the user hasn't turned that on. If you need it, tell them where: in Jester, Tools → External agents → "
-                "Manage, under what this program may see.")
+                "Manage, under what this program may see. " + LATE)
     shows = {"demand": "jester_observe shows it whenever you ask.", "after": "jester_observe shows it, and so does the answer to every jester_act.",
              "live": "You have a live view: jester_observe shows it, every jester_act answers with the screen as it is then, and jester_wait tells you when it changes."}[share]
     where = "the window in front, or with area: screen the whole screen with the desktop and the taskbar" if whole else "the window in front, not the rest of the screen"
     return (f"You see {where}. {shows} Work in it with jester_act: it uses the real mouse cursor and keyboard. You can also do {steps}. "
-            "jester_load says what makes the computer slow. Do what the user asks yourself and check it on the screen; they needn't tell you to use the cursor or to look.")
+            "jester_load says what makes the computer slow. Do what the user asks yourself and check it on the screen; they needn't tell you to use the cursor or to look. " + LATE)
 
 
 TEXT = {"type": "string", "minLength": 1, "maxLength": 1000}

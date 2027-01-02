@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
-from . import agent_home, agent_tools, agent_work, client_files, clients
+from . import agent_home, agent_tools, agent_work, client_files, clients, native
 from .client_files import Trouble
 from .widgets import FlowLayout, Later, button, label
 
@@ -652,6 +652,10 @@ class AgentsPage(QWidget):
         self.note = label("", "dim")
         self.note.hide()
         lay.addWidget(self.note)
+        self.raised = label("Jester runs with administrator rights now. A connected program can work in every window, Task Manager too, and programs that Jester opens get "
+                            "these rights as well. When you no longer need that, quit Jester and open it the usual way.", "dim")
+        self.raised.setVisible(native.raised())
+        lay.addWidget(self.raised)
         self.list = QVBoxLayout()
         self.list.setSpacing(12)
         lay.addLayout(self.list)

@@ -343,6 +343,8 @@ def test_info_says_what_it_can_do_now_and_how(link):
     assert "can't see" in got and "External agents" in got and "jester_observe" not in got and "jester_act" not in got
     got = how(run="agent", share="off")
     assert "jester_task" in got and "jester_act" not in got
+    for run, share in (("agent", "off"), ("direct", "off"), ("direct", "demand")):      # a real Codex kept its old list after an update, and gave up
+        assert "start a new conversation" in how(run=run, share=share)
     link.take(link.p)
     assert s.call("jester_info", {})["how"] == agent_link.OFF
 

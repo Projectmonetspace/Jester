@@ -191,6 +191,18 @@ def barred(at: tuple[float, float] | None = None) -> str:
 
 
 ABOVE = "runs with administrator rights, and Windows doesn't let Jester click or type there."
+RAISE = ("If the user wants Jester to work in such windows, only they can allow it: close Jester and open it with “Run as administrator”. "
+         "Programs that Jester opens then have these rights too, so it is for this one job.")
+
+
+def raised() -> bool:
+    """Did you start Jester itself with administrator rights?"""
+    try:
+        return bool(ctypes.WinDLL("shell32").IsUserAnAdmin())  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return False
+
+
 _SYSTEM = {3: 0xF030, 6: 0xF020, 7: 0xF020, 9: 0xF120}      # SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE
 
 

@@ -350,7 +350,8 @@ class Eyes:
                 out["note"] = f"This program names {'few of its' if lines else 'no'} controls" + (": detail “image” shows them." if may else ", and a picture isn't possible here.")
         if above:
             out["note"] = f"This program {native.ABOVE} It can't read its controls either. Look at the picture{'' if picture else ': detail “image”'}; jester_window works with it. " + (
-                "jester_load tells you what keeps the computer busy, without this window." if obs.app.casefold() == "taskmgr" else "Steps inside it are the user's.")
+                f"jester_load tells you what keeps the computer busy, without this window. {agent_tools.LATE}" if obs.app.casefold() == "taskmgr" else "Steps inside it are the user's.") + (
+                f" {native.RAISE}")
         image = None
         if picture:
             began = time.monotonic()

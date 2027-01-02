@@ -3,6 +3,11 @@
 What changed in each version of Jester, newest first. Downloads are on the
 [Releases page](https://github.com/Projectmonetspace/Jester/releases).
 
+## Unreleased
+
+- **A new tool that Codex can't find yet.** Codex keeps the list of tools that a conversation began with, so after the update to 0.14.3 it read about `jester_load` and didn't have it. Jester now tells the program what to say: close it, open it again, start a new conversation.
+- **Windows with administrator rights, if you want that.** The connected program is told that only you can allow it, by opening Jester with “Run as administrator”, and what that means. While Jester runs that way, Tools → External agents says so.
+
 ## [0.14.3](https://github.com/Projectmonetspace/Jester/releases/tag/v0.14.3) (2027-01-02)
 
 After a real Codex on a real Windows PC was asked what slows the laptop down, opened Task Manager, and couldn't say.
